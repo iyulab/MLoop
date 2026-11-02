@@ -44,6 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `isNormal` of `analyze distribution`, and the shape `info --analyze` prints, can change for a column: the Kolmogorov-Smirnov p-value accounts for the mean and the standard deviation being taken from
   the column itself, and passes fewer columns that are not normal.
 - `analyze` and `info --analyze` say when an analysis read more than 5% of a column as its median because the values are missing (outliers, feature importance).
+- A search no longer varies LightGBM's subsample fraction: it had no effect on a model, because ML.NET samples rows only when a frequency is given as well. A search of the same seed
+  walks through other settings than before.
 - **`train --ensemble` on a regression also tries a small neural network (`NeuralNetwork`), and the blend chooses from each trainer's best two trials beside the best ten.** Alone the network is
   often worse than trees; it is wrong on other rows, which is what a blend gains from. Measured in 60 s with five splits, against the blend before: on 25 public regression tables not used while building it the
   RMSE was lower on 19, level on 4 and higher on 2 (median -2 %; on five of them 27 to 88 %). Against FLAML on the same tables the blend went from ahead on 6 and behind on 12 to ahead on 15 and
