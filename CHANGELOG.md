@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`mloop predict <picture>` scores one picture with an image-classification model.** A folder of pictures worked, but one picture file was taken for the data table itself: it was re-encoded as text and refused for a missing `ImagePath` column, with advice to add it to a temporary copy.
 - **A folder whose name starts with `.` or `__` is not a class.** The guide said so, but the image-classification loader, `mloop info` and the class count read it as one, so pictures a tool had left there (a notebook's checkpoints, an archive's metadata) were trained as a class of their own.
 - **`mloop train` trains a YOLO folder again.** Since 0.51.0 the check before a training run asked every object-detection folder for a COCO annotations file, so an `images/` + `labels/` dataset was refused («No COCO annotations file found») although the loader reads it. (`POST /train` and `POST /datasets` share the check.)
 - **`mloop init --task image-anomaly` sets up an image-anomaly project.** It made an image-classification one — `datasets/images/<class>/` and a next step installing TensorFlow. It now makes `datasets/normal/` and names ONNX Runtime and an encoder; `mloop train` with no folder finds `datasets/normal/` (and no longer takes `datasets/` as a whole, where a labelled check folder would have been read as normal pictures). The README said image anomaly needs no runtime install; it needs ONNX Runtime.

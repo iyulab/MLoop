@@ -178,8 +178,9 @@ public static partial class PredictCommand
         return new PredictModel(resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval);
     }
 
-    /// <summary>The file to predict over: the argument, or datasets/predict.csv; a folder of images becomes its table. Null after an error was shown.</summary>
-    private static string? ResolveDataFile(string? dataFile, string projectRoot, string? taskType, FileSystemManager fileSystem, MLoopConfig? userConfig)
+    /// <summary>The file to predict over: the argument, or datasets/predict.csv; for a classifier of pictures, a folder of pictures
+    /// or one picture becomes its table. Null after an error was shown.</summary>
+    internal static string? ResolveDataFile(string? dataFile, string projectRoot, string? taskType, FileSystemManager fileSystem, MLoopConfig? userConfig)
     {
         // Resolve data file path (Convention: datasets/predict.csv)
         string resolvedDataFile;
@@ -205,19 +206,24 @@ public static partial class PredictCommand
             // Validate explicit data file
             resolvedDataFile = ProjectPaths.Resolve(dataFile, projectRoot);
 
-            if (Directory.Exists(resolvedDataFile)
-                && string.Equals(taskType, "image-classification", StringComparison.OrdinalIgnoreCase))
+            var onePicture = File.Exists(resolvedDataFile) && ImageDirectoryLoader.IsSupportedImage(resolvedDataFile);
+            if ((onePicture || Directory.Exists(resolvedDataFile))
+                && TaskTypes.Canonical(taskType) == "image-classification")
             {
-                // A folder of pictures is what an image model is asked about; the table it scores
+                // Pictures are what an image model is asked about — a folder of them, or one; the table it scores
                 // (one ImagePath per row) is built here rather than by the user.
-                var images = ImageDirectoryLoader.ListImages(resolvedDataFile);
+                IReadOnlyList<string> images = onePicture
+                    ? [Path.GetFullPath(resolvedDataFile)]
+                    : ImageDirectoryLoader.ListImages(resolvedDataFile);
                 if (images.Count == 0)
                 {
                     ErrorConsole.Error(Markup.Escape($"No images found under {resolvedDataFile} (looked in subfolders too)."),
-                        $"Put pictures in it ({ImageDirectoryLoader.SupportedExtensionList}), or name another folder: mloop predict <folder>");
+                        $"Put pictures in it ({ImageDirectoryLoader.SupportedExtensionList}), or name a picture or another folder: mloop predict <image-or-folder>");
                     return null;
                 }
-                ValueLine.Write("[green]>[/] Images: ", $"{images.Count:N0} under {Path.GetFileName(Path.TrimEndingDirectorySeparator(resolvedDataFile))}");
+                ValueLine.Write("[green]>[/] Images: ", onePicture
+                    ? Path.GetFileName(resolvedDataFile)
+                    : $"{images.Count:N0} under {Path.GetFileName(Path.TrimEndingDirectorySeparator(resolvedDataFile))}");
                 resolvedDataFile = ImageDirectoryLoader.WriteImageTable(images);
             }
             else if (!TabularDataFile.Exists(resolvedDataFile))
