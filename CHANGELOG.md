@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-11-30
+
 ### Added
 
 - **`mloop predict <pictures> --save-images <folder>` writes a copy of each picture with what was found drawn on it** — an object detector's boxes with their labels and scores, or an image-anomaly model's distances as a heat map over the part of the picture the encoder read, tinted where they pass where the held-out normal pictures ended, the farthest patch outlined and the score written. A picture within normal stays clear. The originals are not changed, and a folder inside the one being read is refused. Drawn with SkiaSharp, already a dependency; ASCII labels use a built-in font, so a Linux install with no fonts draws them too (`MLoop.Core.Data.PictureOverlay`). Labels are placed so that none covers another, even when two boxes lie on the same object.
@@ -3189,7 +3191,21 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.43.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.54.0...HEAD
+[0.54.0]: https://github.com/iyulab/MLoop/compare/v0.53.1...v0.54.0
+[0.53.1]: https://github.com/iyulab/MLoop/compare/v0.53.0...v0.53.1
+[0.53.0]: https://github.com/iyulab/MLoop/compare/v0.52.0...v0.53.0
+[0.52.0]: https://github.com/iyulab/MLoop/compare/v0.51.0...v0.52.0
+[0.51.0]: https://github.com/iyulab/MLoop/compare/v0.50.0...v0.51.0
+[0.50.0]: https://github.com/iyulab/MLoop/compare/v0.49.1...v0.50.0
+[0.49.1]: https://github.com/iyulab/MLoop/compare/v0.49.0...v0.49.1
+[0.49.0]: https://github.com/iyulab/MLoop/compare/v0.48.0...v0.49.0
+[0.48.0]: https://github.com/iyulab/MLoop/compare/v0.47.0...v0.48.0
+[0.47.0]: https://github.com/iyulab/MLoop/compare/v0.46.0...v0.47.0
+[0.46.0]: https://github.com/iyulab/MLoop/compare/v0.45.1...v0.46.0
+[0.45.1]: https://github.com/iyulab/MLoop/compare/v0.45.0...v0.45.1
+[0.45.0]: https://github.com/iyulab/MLoop/compare/v0.44.0...v0.45.0
+[0.44.0]: https://github.com/iyulab/MLoop/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/iyulab/MLoop/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/iyulab/MLoop/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/iyulab/MLoop/compare/v0.40.0...v0.41.0
