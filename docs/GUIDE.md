@@ -1527,8 +1527,14 @@ Start REST API server for model serving.
 # Start server on default port (5000)
 mloop serve
 
-# Custom port and host
-mloop serve --port 8080 --host 0.0.0.0
+# Custom port
+mloop serve --port 8080
+
+# On an address other machines can reach, set a signing key first. The server refuses to start
+# there with the default key: that key is public, and `mloop token` signs with it on any machine.
+# (a key is at least 32 characters)
+Jwt__Key=<your-key> mloop serve --port 8080 --host 0.0.0.0
+mloop token -r admin --key <your-key>
 
 # Run in background (prints the process id; stop it with `kill <pid>`, `taskkill /PID <pid> /F` on Windows).
 # On Linux and macOS the server's own output goes to .mloop/temp/serve-<port>.log, not to the terminal.
@@ -1638,9 +1644,11 @@ Use it as a bearer token:
 ```
 
 The signing key must be the one the server uses. In development that is the default key, so a
-token issued here works against a locally started `mloop serve` with no further setup; in
-production, where `Jwt:Key` is set, pass the same value with `--key` or the server will reject the
-token it did not sign.
+token issued here works against a locally started `mloop serve` with no further setup. The default
+key is public, so the server accepts it on localhost only: bound to any other address
+(`--host 0.0.0.0`, a port-only setting such as `ASPNETCORE_HTTP_PORTS`) it refuses to start until
+`Jwt:Key` is set. Where `Jwt:Key` is set — any such address, and production — pass the same value
+with `--key` or the server will reject the token it did not sign.
 
 ---
 
@@ -2133,12 +2141,12 @@ mloop docker
 # - docker-compose.yml   Complete service configuration
 # - .dockerignore        Exclude unnecessary files
 
-# Build and run
+# Build and run. A container serves on every address, so it needs a signing key of its own:
+# without Jwt__Key the server refuses to start (the built-in key is public).
 docker build -t my-ml-model .
-docker run -p 5000:5000 my-ml-model
+docker run -p 5000:5000 -e Jwt__Key=<random-secret-of-32-or-more-characters> my-ml-model
 
-# Or use docker-compose. It serves in the Production environment, where the API refuses to
-# start on the default signing key, so the key is required rather than defaulted:
+# Or use docker-compose. It serves in the Production environment and requires the key:
 JWT_SIGNING_KEY=<random secret, 32+ characters> docker compose up -d
 ```
 

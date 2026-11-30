@@ -99,6 +99,22 @@ public class ServeCommand : Command
     internal static bool IsBindableHost(string host) =>
         host is "*" or "+" || Uri.CheckHostName(host.Trim('[', ']')) != UriHostNameType.Unknown;
 
+    /// <summary>
+    /// Whether the server this command would start is certain to refuse: <paramref name="host"/> is reachable from another
+    /// machine and nothing here could give the server a signing key. A key can come from the environment (<c>Jwt__Key</c>,
+    /// with or without the <c>ASPNETCORE_</c> / <c>DOTNET_</c> prefix) or from an <c>appsettings*.json</c> in the project,
+    /// which the server reads and this command does not — with one present the server decides.
+    /// </summary>
+    internal static bool ServesDefaultKeyOffLoopback(string host, string projectRoot, IEnumerable<string> environmentNames)
+    {
+        if (MLoop.Core.Security.DefaultKeyExposure.IsLoopbackHost(host))
+            return false;
+        string[] keyNames = ["Jwt__Key", "ASPNETCORE_Jwt__Key", "DOTNET_Jwt__Key"];
+        if (environmentNames.Any(name => keyNames.Contains(name, StringComparer.OrdinalIgnoreCase)))
+            return false;
+        return !Directory.EnumerateFiles(projectRoot, "appsettings*.json").Any();
+    }
+
     private static async Task<int> ExecuteAsync(
         int port,
         string host,
@@ -160,6 +176,18 @@ public class ServeCommand : Command
                     + (OperatingSystem.IsMacOS() && port == 5000
                         ? " (on macOS the AirPlay Receiver holds port 5000: turn it off in System Settings > General > AirDrop & Handoff)"
                         : ""));
+                return 1;
+            }
+
+            // The server refuses the default signing key on an address another machine can reach. Where it is certain
+            // that it will — no key in the environment, no settings file in the project to carry one — say so here, in
+            // the server's words, rather than start a process to say it (a detached one says it into a log file).
+            if (ServesDefaultKeyOffLoopback(host, projectRoot, Environment.GetEnvironmentVariables().Keys.Cast<string>()
+                    .Where(name => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)))))
+            {
+                ErrorConsole.Error(
+                    MLoop.Core.Security.DefaultKeyExposure.Refusal($"http://{host}:{port}"),
+                    $"Jwt__Key=<your-key> mloop serve --host {host} --port {port}   — then: mloop token --key <your-key>");
                 return 1;
             }
 

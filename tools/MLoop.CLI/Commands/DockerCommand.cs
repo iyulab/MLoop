@@ -234,9 +234,9 @@ ENV ASPNETCORE_URLS=http://+:{port}
 ENV MLOOP_PROJECT_ROOT=/app
 ENV {MLoop.Core.Storage.ModelName.EnvironmentVariable}={modelName}
 
-# The environment is left at its default so that `docker run` works with no further setup; the
-# API then serves on a development signing key and says so. Deploying this image for real means
-# setting both of the following, which is what the generated compose file does:
+# A container serves on every address, so it needs a signing key of its own: without one the
+# server refuses to start (the built-in key is public). Set it when you run the image, as the
+# generated compose file does:
 #   -e ASPNETCORE_ENVIRONMENT=Production -e Jwt__Key=<random secret, 32+ characters>
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
