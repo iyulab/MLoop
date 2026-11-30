@@ -322,7 +322,8 @@ internal static class TrainPresenter
     /// </summary>
     public static void DisplayProductionComparison(
         TrainingResult result,
-        ModelInfo production)
+        ModelInfo production,
+        string? evaluateOnTheSameRows = null)
     {
         AnsiConsole.Write(new Rule("[blue]Production Comparison[/]").LeftJustified());
         AnsiConsole.WriteLine();
@@ -359,7 +360,27 @@ internal static class TrainPresenter
         }
 
         AnsiConsole.Write(compTable);
+        // The two columns are not one measurement: each model was scored on the rows held out of its own training run.
+        // After the data has moved, the older model's figure is of rows that no longer look like what it is asked.
+        AnsiConsole.MarkupLine("[grey]Each model's scores are on its own held-out rows — the two columns are not the same rows.[/]");
+        if (evaluateOnTheSameRows is not null)
+        {
+            AnsiConsole.MarkupLine("[grey]To compare the two on the same rows:[/]");
+            ValueLine.Write("  ", evaluateOnTheSameRows);
+        }
         AnsiConsole.WriteLine();
+    }
+
+    /// <summary>
+    /// The <c>mloop evaluate</c> line that scores the new experiment and production on one labeled file. With no test file
+    /// in the project (<paramref name="hasTestFile"/> false) the file is a placeholder: evaluate has nothing to read by default.
+    /// </summary>
+    public static string EvaluateAgainstProductionLine(string experimentId, bool hasTestFile, string modelName)
+    {
+        var line = $"mloop evaluate {experimentId}{(hasTestFile ? "" : " <labeled-file>")} --against production";
+        if (!string.Equals(modelName, MLoop.Core.Storage.ModelName.Default, StringComparison.Ordinal))
+            line += $" --name {modelName}";
+        return line;
     }
 
     /// <summary>

@@ -174,7 +174,10 @@ public sealed class FeedbackBasedTrigger : IRetrainingTrigger
         else
             details = $"Accuracy {currentAccuracy:P1} is at or above threshold {condition.Threshold:P1} ({evidence})";
 
-        return new ConditionResult(condition, IsMet: isMet, CurrentValue: currentAccuracy, Details: details);
+        return new ConditionResult(condition, IsMet: isMet, CurrentValue: currentAccuracy, Details: details)
+        {
+            PastThresholdButNotEstablished = !isMet && currentAccuracy < condition.Threshold
+        };
     }
 
     /// <summary>Which answers the accuracy is of, when scoped, and what was left out.</summary>
@@ -241,7 +244,10 @@ public sealed class FeedbackBasedTrigger : IRetrainingTrigger
         else
             details = $"Interval coverage {coverage.Observed:P1} of {stated} is at or above {floor:P1} ({evidence})";
 
-        return new ConditionResult(condition, IsMet: isMet, CurrentValue: coverage.Observed, Details: details);
+        return new ConditionResult(condition, IsMet: isMet, CurrentValue: coverage.Observed, Details: details)
+        {
+            PastThresholdButNotEstablished = !isMet && coverage.Observed < floor
+        };
     }
 
     /// <summary>
@@ -313,7 +319,10 @@ public sealed class FeedbackBasedTrigger : IRetrainingTrigger
         else
             details = $"Error {ratio:0.00}× the held-out error ({Formatted(error.Rmse)} against {Formatted(baseline)}, {evidence}) is under {condition.Threshold:0.##}×";
 
-        return new ConditionResult(condition, IsMet: isMet, CurrentValue: ratio, Details: details);
+        return new ConditionResult(condition, IsMet: isMet, CurrentValue: ratio, Details: details)
+        {
+            PastThresholdButNotEstablished = !isMet && ratio >= condition.Threshold
+        };
     }
 
     private static string Formatted(double value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);

@@ -815,7 +815,12 @@ public static partial class TrainCommand
         // Show comparison if production model exists
         if (production?.Metrics != null && result.Metrics != null)
         {
-            TrainPresenter.DisplayProductionComparison(result, production);
+            var testFile = ProjectDataFiles.Resolve(
+                DatasetRole.Test, await new ConfigLoader(fileSystem, projectDiscovery).LoadUserConfigAsync(),
+                projectDiscovery.FindRoot(), new DatasetDiscovery(fileSystem)).Path;
+            TrainPresenter.DisplayProductionComparison(
+                result, production,
+                TrainPresenter.EvaluateAgainstProductionLine(result.ExperimentId, testFile is not null, resolvedModelName));
         }
 
         var promoted = await modelRegistry.AutoPromoteAsync(
