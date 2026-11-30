@@ -90,6 +90,80 @@ public class ServeCommandTests
     [InlineData("")]
     [InlineData("a b")]
     public void A_value_that_is_not_a_host_is_refused(string host) => Assert.False(ServeCommand.IsBindableHost(host));
+    // ---- the public default key is not served to other machines ----
+
+    /// <summary>
+    /// With no key in the environment and no settings file in the project, the server is certain to refuse a reachable
+    /// address, so the command says so before starting it.
+    /// </summary>
+    [Theory]
+    [InlineData("0.0.0.0")]
+    [InlineData("*")]
+    [InlineData("192.168.0.12")]
+    [InlineData("api.example.com")]
+    public void A_reachable_host_with_no_key_anywhere_is_refused_up_front(string host)
+    {
+        var project = Directory.CreateTempSubdirectory("mloop-serve-key-").FullName;
+        try
+        {
+            Assert.True(ServeCommand.ServesDefaultKeyOffLoopback(host, project, ["PATH", "HOME"]));
+        }
+        finally
+        {
+            Directory.Delete(project, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("localhost")]
+    [InlineData("127.0.0.1")]
+    [InlineData("::1")]
+    public void A_loopback_host_starts_with_no_key(string host)
+    {
+        var project = Directory.CreateTempSubdirectory("mloop-serve-key-").FullName;
+        try
+        {
+            Assert.False(ServeCommand.ServesDefaultKeyOffLoopback(host, project, ["PATH"]));
+        }
+        finally
+        {
+            Directory.Delete(project, recursive: true);
+        }
+    }
+
+    /// <summary>A key the server could read is the server's to judge: the command does not refuse on its behalf.</summary>
+    [Theory]
+    [InlineData("Jwt__Key")]
+    [InlineData("JWT__KEY")]
+    [InlineData("ASPNETCORE_Jwt__Key")]
+    public void A_key_in_the_environment_leaves_the_decision_to_the_server(string name)
+    {
+        var project = Directory.CreateTempSubdirectory("mloop-serve-key-").FullName;
+        try
+        {
+            Assert.False(ServeCommand.ServesDefaultKeyOffLoopback("0.0.0.0", project, ["PATH", name]));
+        }
+        finally
+        {
+            Directory.Delete(project, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_settings_file_in_the_project_leaves_the_decision_to_the_server()
+    {
+        var project = Directory.CreateTempSubdirectory("mloop-serve-key-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(project, "appsettings.json"), "{}");
+            Assert.False(ServeCommand.ServesDefaultKeyOffLoopback("0.0.0.0", project, ["PATH"]));
+        }
+        finally
+        {
+            Directory.Delete(project, recursive: true);
+        }
+    }
+
     // ---- a server in the background holds nothing of the caller's ----
 
     /// <summary>

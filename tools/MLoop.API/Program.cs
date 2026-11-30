@@ -110,6 +110,17 @@ try
                 "Cannot start in Production with default JWT key. Set Jwt:Key in configuration.");
         }
 
+        // The default key is public: it identifies callers on this machine only. Every way an address reaches the server
+        // is read here — --urls / ASPNETCORE_URLS, the port-only settings (which bind every address) and Kestrel's own
+        // endpoints section — so starting the API directly is held to the same rule as `mloop serve --host`.
+        var reachable = MLoop.API.BindAddresses.ReachableFromElsewhere(builder.Configuration);
+        if (reachable.Count > 0)
+        {
+            var refusal = MLoop.Core.Security.DefaultKeyExposure.Refusal(string.Join(", ", reachable));
+            Log.Fatal(refusal);
+            throw new InvalidOperationException(refusal);
+        }
+
         jwtKey = MLoop.Core.Security.DevJwtDefaults.Key;
         Log.Warning("Using default JWT key — NOT SAFE for production. Set Jwt:Key in configuration.");
     }
@@ -361,9 +372,11 @@ try
     Log.Information("MLoop.API started successfully");
     await app.RunAsync();
 }
-catch (Exception ex)
+catch (Exception ex) when (ex is not HostAbortedException)
 {
     Log.Fatal(ex, "Application terminated unexpectedly");
+    // A server that did not start, or stopped on an error, did not succeed: whatever started it reads the exit code.
+    Environment.ExitCode = 1;
 }
 finally
 {

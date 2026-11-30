@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- **The server refuses the default signing key on an address another machine can reach.** `mloop serve --host 0.0.0.0` (any host but `localhost` or a loopback address) started with the built-in key and one warning in its log — and that key is public: `mloop token -r admin` signs with it on any machine, so anyone who could reach the address could train, promote, roll back and upload. The server now stops before it listens and says to set `Jwt:Key` (`Jwt__Key=<at least 32 characters>`); `mloop serve` says the same before starting it. Starting the API directly is held to the same rule (`--urls`, `ASPNETCORE_URLS`, the port-only `ASPNETCORE_HTTP_PORTS` / `HTTPS_PORTS`, `Kestrel:Endpoints`). `mloop serve` on localhost — the default — is unchanged and needs no setup. **If you serve on a network address without `Jwt:Key`, set one and issue tokens with `mloop token --key`.** That includes an image built from the Dockerfile `mloop docker` writes and started with plain `docker run`: it used to start on the built-in key and now needs `-e Jwt__Key=<secret>` (the generated compose file already required one). A server that fails to start now exits with a non-zero code (it exited 0, so `mloop serve` reported a clean run).
+
 ## [0.54.0] - 2026-11-30
 
 ### Added
