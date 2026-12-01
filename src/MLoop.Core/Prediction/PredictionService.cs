@@ -392,6 +392,8 @@ public class PredictionService
         }
     }
 
+    private static bool IsBlank(object? value) => value is null || (value is string text && string.IsNullOrWhiteSpace(text));
+
     private static void RequireSchemaColumnOverlap(Dictionary<string, object>[] rows, InputSchemaInfo schema)
     {
         // The columns the model reads: not the label, and not the ones training left out (a timestamp, an identifier) —
@@ -404,7 +406,23 @@ public class PredictionService
             return;
 
         if (rows.Any(r => r.Keys.Any(inputColumns.Contains)))
-            return;
+        {
+            // Some rows carry the model's columns; a row that carries none of them is still a row of nothing, scored as
+            // the model's answer to an empty input (a text classifier with an encoder answered one at confidence 1.0).
+            // Each row stands for itself: refused by number. A row that carries some of the columns is read as before.
+            var empty = Enumerable.Range(0, rows.Length)
+                .Where(i => !rows[i].Any(field => inputColumns.Contains(field.Key) && !IsBlank(field.Value)))
+                .Select(i => i + 1)
+                .ToList();
+            if (empty.Count == 0)
+                return;
+            var which = empty.Count == 1
+                ? $"Row {empty[0]} carries"
+                : $"{empty.Count} rows carry ({string.Join(", ", empty.Take(10))}{(empty.Count > 10 ? ", …" : "")})";
+            throw new ArgumentException(
+                $"{which} none of the model's input columns [{string.Join(", ", inputColumns.Take(8))}]: there is nothing in it to answer from. " +
+                "Send every row with the model's columns, or leave the row out.");
+        }
 
         var provided = rows.SelectMany(r => r.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList();
         throw new ArgumentException(

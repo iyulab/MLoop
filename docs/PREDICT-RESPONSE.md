@@ -192,7 +192,7 @@ parse: a zero exit carries the envelope above, a non-zero exit carries the error
 is never empty in either case.
 
 `POST /predict` returns `400` for a caller error (for example, input rows sharing no column with the
-trained schema, or a row with no text for a text model — text classification, sentence similarity, NER and
+trained schema, a row that carries none of the model's columns even when other rows do, or a row with no text for a text model — text classification, sentence similarity, NER and
 question answering read their text columns and nothing else, so such a row is refused, naming the rows and the
 column, where another model reads a missing column as missing and says so in `warnings`) and `500` otherwise, both
 as a problem document.

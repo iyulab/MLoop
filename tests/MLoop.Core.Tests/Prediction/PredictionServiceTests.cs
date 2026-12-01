@@ -423,6 +423,26 @@ public class PredictionServiceTests : IDisposable
         Assert.DoesNotContain("Expected columns like [X, TimeStamp", ex.Message);
     }
 
+    // A row with none of the model's columns, sent beside rows that have them, was answered as the model's answer to an empty
+    // input — a classifier reading one text column through an encoder gave such a row a class at confidence 1.0.
+    [Fact]
+    public void Predict_ARowWithNoneOfTheModelsColumns_AmongRowsThatHaveThem_IsRefusedByNumber()
+    {
+        var data = _mlContext.Data.LoadFromEnumerable(new[] { new SimpleRegression { X = 1f, Y = 2f }, new SimpleRegression { X = 2f, Y = 4f } });
+        var model = _mlContext.Transforms.Concatenate("Features", "X")
+            .Append(_mlContext.Regression.Trainers.SingleThreadSdca(labelColumnName: "Y")).Fit(data);
+        var schema = new InputSchemaInfo
+        {
+            Columns = [new() { Name = "X", DataType = "Numeric", Purpose = "Feature" }, new() { Name = "Y", DataType = "Numeric", Purpose = "Label" }],
+            CapturedAt = DateTime.UtcNow
+        };
+        Dictionary<string, object>[] rows = [new() { ["X"] = 1.5 }, new() { ["Wrong"] = "x" }, new() { ["X"] = "" }];
+
+        var ex = Assert.Throws<ArgumentException>(() => new PredictionService(_mlContext).Predict(rows, schema, model, "regression", "Y"));
+
+        Assert.Contains("2 rows carry (2, 3) none of the model's input columns [X]", ex.Message, StringComparison.Ordinal);
+    }
+
     // A text model's rows used to be answered without their text when another row of the batch had it: a tag for a sentence
     // of no words, an answer from a passage with no question. The refusal fires before the model is used, so any model stands in.
     [Theory]
