@@ -315,7 +315,7 @@ public static class TrainingInput
         if (BlankColumns(dataFile, definition.Label) is [var blank, ..])
             return new Refusal(
                 $"'{blank}' is empty in every row of {name}: the model has no text to learn from.",
-                "Fill the column with the text to learn from, or remove it from the file.");
+                "Fill the column with the text to learn from. If the text is in another column, train on that one (mloop.yaml columns: <name>: type: text) and take this one out of the file.");
 
         Microsoft.ML.IDataView data;
         try
