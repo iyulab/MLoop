@@ -262,9 +262,11 @@ def ko_sim_family(i, p, c):
 
 
 def ko_sim_rows(families, n, kinds=None):
+    # Same event or unrelated only: pairs sharing a person and a city with a different event (scored 2) taught the
+    # regression that sharing the frame is half-similar, and unrelated pairs of one frame then scored above paraphrases.
     rows, kind = [], []
     for k in range(n):
-        want = kinds[k] if kinds else rng.choice(["same", "same", "near", "unrelated"])
+        want = kinds[k] if kinds else rng.choice(["same", "unrelated"])
         i, p, c = families[k % len(families)] if kinds else rng.choice(families)
         a, b = ko_sim_family(i, p, c)
         if want == "same":
