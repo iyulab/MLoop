@@ -523,6 +523,35 @@ public static class TrainingInput
             : new Refusal("image-anomaly cannot train yet.", string.Join(" ", missing.Select(m => m.EndsWith('.') ? m : m + ".")));
     }
 
+    /// <summary>
+    /// Why a table whose columns are read through a text encoder (<c>encoder:</c> under a column in <c>mloop.yaml</c>) cannot train
+    /// yet: ONNX Runtime, which runs every encoder, is not installed, or a named encoder is not installed or reads pictures. Said
+    /// before the data is read or an experiment made — the run used to make the experiment and fail when it first embedded the column.
+    /// <c>null</c> when no column names an encoder, or all of them can run.
+    /// </summary>
+    public static Refusal? EncoderColumnsRefusal(ModelDefinition definition)
+    {
+        var encoded = definition.Columns?
+            .Where(column => !string.IsNullOrWhiteSpace(column.Value.Encoder))
+            .ToList();
+        if (encoded is not { Count: > 0 })
+            return null;
+
+        var missing = new List<string>();
+        if (OnnxRuntimeNative.Unavailable() is { } noRuntime)
+            missing.Add(noRuntime);
+        var store = new MLoop.Core.Embedding.EncoderStore();
+        foreach (var id in encoded.Select(column => column.Value.Encoder!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (store.Resolve(id, MLoop.Core.Embedding.EncoderKind.Text).Refusal is { } noEncoder)
+                missing.Add(noEncoder);
+        if (missing.Count == 0)
+            return null;
+        var columns = string.Join(", ", encoded.Select(column => $"'{column.Key}'"));
+        return new Refusal(
+            $"The text encoder declared on {columns} in mloop.yaml cannot run yet.",
+            string.Join(" ", missing.Select(m => m.EndsWith('.') ? m : m + ".")));
+    }
+
     private static bool IsImageAnomaly(string task) =>
         string.Equals(MLoop.Core.Models.TaskTypes.Canonical(task), "image-anomaly", StringComparison.Ordinal);
 

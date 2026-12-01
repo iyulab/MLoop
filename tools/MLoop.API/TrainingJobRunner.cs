@@ -138,6 +138,9 @@ public class TrainingJobRunner : BackgroundService
                     throw new InvalidOperationException($"{headerOnlyRefusal} {TrainingInput.HeaderOnlyDataFileGuidance}");
                 if (TrainingInput.DuplicateColumnRefusal(dataFile, definition.Task) is { } duplicateRefusal)
                     throw new InvalidOperationException($"{duplicateRefusal} {TrainingInput.DuplicateColumnGuidance}");
+                // A column read through a text encoder that cannot run yet fails here, as `mloop train` refuses it.
+                if (TrainingInput.EncoderColumnsRefusal(definition) is { } encoderMissing)
+                    throw new InvalidOperationException($"{encoderMissing.Message} {encoderMissing.Hint}");
                 // A text task that cannot learn from the table fails here, before an experiment is made, as `mloop train` refuses it.
                 if (TrainingInput.TextDataRefusal(dataFile, definition, job.AllowUnreadText) is { } textRefusal)
                     throw new InvalidOperationException($"{textRefusal.Message} {textRefusal.Hint}");

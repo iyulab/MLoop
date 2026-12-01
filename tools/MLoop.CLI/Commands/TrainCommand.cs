@@ -358,6 +358,11 @@ public static partial class TrainCommand
                 ErrorConsole.Error(Markup.Escape(notRunnable.Message), Markup.Escape(notRunnable.Hint ?? ""));
                 return 1;
             }
+            if (!analyzeData && TrainingInput.EncoderColumnsRefusal(effectiveDefinition) is { } encoderMissing)
+            {
+                ErrorConsole.Error(Markup.Escape(encoderMissing.Message), Markup.Escape(encoderMissing.Hint ?? ""));
+                return 1;
+            }
 
             var mergedSources = new List<string>();
             var resolvedDataFile = await ResolveDataFileAsync(

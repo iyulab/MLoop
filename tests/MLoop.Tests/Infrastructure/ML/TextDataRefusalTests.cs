@@ -173,6 +173,33 @@ public sealed class TextDataRefusalTests : IDisposable
     }
 
     [Fact]
+    public void A_column_whose_text_encoder_is_not_installed_is_refused_before_the_data_is_read()
+    {
+        var before = Environment.GetEnvironmentVariable("MLOOP_ENCODERS");
+        Environment.SetEnvironmentVariable("MLOOP_ENCODERS", Path.Combine(_directory, "no-encoders"));
+        try
+        {
+            var definition = Definition("multiclass-classification", "Label",
+                new Dictionary<string, ColumnOverride> { ["Text"] = new() { Type = "text", Encoder = "multilingual-minilm" } });
+
+            var refusal = TrainingInput.EncoderColumnsRefusal(definition);
+
+            Assert.NotNull(refusal);
+            Assert.Contains("'Text'", refusal.Message, StringComparison.Ordinal);
+            Assert.Contains("Encoder 'multilingual-minilm' is not installed", refusal.Hint, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MLOOP_ENCODERS", before);
+        }
+    }
+
+    [Fact]
+    public void A_table_without_an_encoder_column_is_not_asked_about_encoders() =>
+        Assert.Null(TrainingInput.EncoderColumnsRefusal(Definition("multiclass-classification", "Label",
+            new Dictionary<string, ColumnOverride> { ["Text"] = new() { Type = "text" } })));
+
+    [Fact]
     public void A_table_task_is_not_asked() =>
         Assert.Null(TrainingInput.TextDataRefusal(Write("reviews.csv", "Text,Label", KoreanReviews), Definition("multiclass-classification", "Label"), allowUnreadText: false));
 }

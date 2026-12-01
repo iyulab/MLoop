@@ -400,7 +400,8 @@ models:
 ```
 
 **A text column can also be read through a text encoder.** With `encoder:` (an installed text encoder — `mloop
-encoder install multilingual-minilm`), a `type: text` column keeps its word and character n-grams and gains its
+encoder install multilingual-minilm` — which runs on ONNX Runtime, `mloop runtime install onnxruntime`; training refuses
+to start, naming what is missing, until both are there), a `type: text` column keeps its word and character n-grams and gains its
 sentence vector beside them (`<column>.embedding` — 384 numbers for `multilingual-minilm`): training embeds every
 text once, and the trainers read both. The vector carries meaning across paraphrases and languages (Korean,
 Japanese, Chinese, …) that n-grams do not; the n-grams carry the endings and style a sentence vector drops. On

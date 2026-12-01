@@ -97,7 +97,7 @@ from the ML.NET trainers underneath, so they are stated here rather than discove
   start** when it loses more than half — naming what reads the text instead (`--allow-unread-text` trains
   anyway). For
   classification, a tabular model (`--task multiclass-classification`) reads every character; a text
-  encoder (`mloop encoder install multilingual-minilm`) declared on a column (`encoder:`) adds its
+  encoder (`mloop encoder install multilingual-minilm`, run by `mloop runtime install onnxruntime`) declared on a column (`encoder:`) adds its
   sentence vector, and on two columns their cosine — a regression over two sentence columns reads
   Korean sentence pairs.
 - **NER tags whole words** — one label per space-separated word. Where words carry attached particles,
