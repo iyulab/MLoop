@@ -111,8 +111,9 @@ from the ML.NET trainers underneath, so they are stated here rather than discove
   1920×1080 (ten epochs by default). It trains on one thread, as a guard against an intermittent native
   crash in TorchSharp; that guard is part of the cost.
 - **The pretrained weights download on first use** and ML.NET's downloader can fail on large files
-  ([dotnet/machinelearning#6980](https://github.com/dotnet/machinelearning/issues/6980)); training then
-  prints the file, the folder it is looked for in, and the command that fetches it.
+  ([dotnet/machinelearning#6980](https://github.com/dotnet/machinelearning/issues/6980)); MLoop then fetches
+  the file itself and trains again. Only when that fails too does training stop, printing the file, the
+  folder it is looked for in, and the command that fetches it.
 
 ## Quick Start
 
