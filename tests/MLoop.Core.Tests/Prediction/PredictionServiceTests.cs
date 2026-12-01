@@ -423,6 +423,39 @@ public class PredictionServiceTests : IDisposable
         Assert.DoesNotContain("Expected columns like [X, TimeStamp", ex.Message);
     }
 
+    // A text model's rows used to be answered without their text when another row of the batch had it: a tag for a sentence
+    // of no words, an answer from a passage with no question. The refusal fires before the model is used, so any model stands in.
+    [Theory]
+    [InlineData("ner")]
+    [InlineData("question-answering")]
+    public void Predict_TextModel_RowWithoutItsText_IsRefusedNamingTheRowAndTheColumn(string task)
+    {
+        var data = _mlContext.Data.LoadFromEnumerable(new[] { new SimpleRegression { X = 1f, Y = 2f }, new SimpleRegression { X = 2f, Y = 4f } });
+        var model = _mlContext.Transforms.Concatenate("Features", "X")
+            .Append(_mlContext.Regression.Trainers.SingleThreadSdca(labelColumnName: "Y")).Fit(data);
+        var schema = new InputSchemaInfo
+        {
+            Columns =
+            [
+                new() { Name = "context", DataType = "Text", Purpose = "Feature" },
+                new() { Name = "question", DataType = "Text", Purpose = "Feature" },
+                new() { Name = "answer_start", DataType = "Numeric", Purpose = "Feature" },
+                new() { Name = "answer", DataType = "Text", Purpose = "Label" },
+            ],
+            CapturedAt = DateTime.UtcNow
+        };
+        Dictionary<string, object>[] rows =
+        [
+            new() { ["context"] = "Alice works at Acme.", ["question"] = "Where does Alice work?" },
+            new() { ["context"] = "Bob works at Hooli." },
+        ];
+
+        var ex = Assert.Throws<ArgumentException>(() => new PredictionService(_mlContext).Predict(rows, schema, model, task, "answer"));
+
+        Assert.Contains("Row 2 has no text in 'question'", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("answer_start", ex.Message, StringComparison.Ordinal);   // a number the model does not read at prediction
+    }
+
     // Posting rows to a forecasting model used to
     // return 200 with every output field null (the stateful SSA forecaster extracts nothing from a
     // stateless per-row Transform — silent no-op, the same family as the guard above). Must fail fast instead,

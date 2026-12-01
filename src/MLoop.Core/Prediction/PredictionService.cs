@@ -109,6 +109,10 @@ public class PredictionService
         // leaves out is read as missing, MissingNumbers), but zero overlap is unambiguous caller error.
         RequireSchemaColumnOverlap(rows, schema);
 
+        // A text model's text is not a feature it can do without: a row without it was answered as if it had one (a tag for
+        // a sentence of no words, an answer from a passage with no question). Refused, naming the rows and the column.
+        RequireTextOfTextModels(rows, schema, taskType);
+
         // A column a row leaves out, or a value that is not a number, is read as missing and the model answers anyway:
         // say so, so the answer is not mistaken for one made from a complete row.
         warnings.AddRange(ServedRowAudit.Describe(rows, schema));
@@ -357,6 +361,35 @@ public class PredictionService
         foreach (var (name, value) in row)
             byName[schemaNames.TryGetValue(CanonicalText.Nfc(name), out var schemaName) ? schemaName : name] = value;
         return byName;
+    }
+
+    /// <summary>The tasks whose model reads whole texts through a pretrained text model, and nothing else.</summary>
+    private static readonly HashSet<string> TextModelTasks =
+        new(StringComparer.OrdinalIgnoreCase) { "text-classification", "sentence-similarity", "ner", "question-answering" };
+
+    private static void RequireTextOfTextModels(Dictionary<string, object>[] rows, InputSchemaInfo schema, string taskType)
+    {
+        if (!TextModelTasks.Contains(taskType))
+            return;
+        foreach (var column in schema.Columns.Where(c =>
+                     string.Equals(c.Purpose, "Feature", StringComparison.OrdinalIgnoreCase)
+                     && string.Equals(c.DataType, "Text", StringComparison.OrdinalIgnoreCase)))
+        {
+            var without = new List<int>();
+            for (var i = 0; i < rows.Length; i++)
+            {
+                if (!rows[i].TryGetValue(column.Name, out var value) || string.IsNullOrWhiteSpace(value?.ToString()))
+                    without.Add(i + 1);
+            }
+            if (without.Count == 0)
+                continue;
+            var which = without.Count == 1
+                ? $"Row {without[0]} has"
+                : $"{without.Count} rows have ({string.Join(", ", without.Take(10))}{(without.Count > 10 ? ", …" : "")})";
+            throw new ArgumentException(
+                $"{which} no text in '{column.Name}': a {taskType} model reads that text and cannot answer without it. " +
+                $"Send every row with its '{column.Name}' text, or leave the row out.");
+        }
     }
 
     private static void RequireSchemaColumnOverlap(Dictionary<string, object>[] rows, InputSchemaInfo schema)

@@ -279,6 +279,8 @@ public static class FeedbackCommand
             {
                 AnsiConsole.MarkupLine($"  Weight: [grey]{w.ToString(CultureInfo.InvariantCulture)}[/]");
             }
+            if (!jsonOutput)
+                AnsiConsole.MarkupLine(NextAfterAdd);
 
             if (jsonOutput)
                 Console.WriteLine(JsonSerializer.Serialize(new
@@ -485,6 +487,8 @@ public static class FeedbackCommand
             else
             {
                 AnsiConsole.MarkupLine($"[green]✓[/] Feedback recorded for [cyan]{result.Recorded}[/] of {total} row(s) of {Markup.Escape(fromFile)}");
+                if (result.Recorded > 0)
+                    AnsiConsole.MarkupLine(NextAfterAdd);
                 if (allRejected.Count > 0)
                 {
                     var listed = string.Join('\n', allRejected.Take(10).Select(r => $"  row {r.Row}  {Shown(r.PredictionId)}  {r.Reason}"));
@@ -640,6 +644,7 @@ public static class FeedbackCommand
             else
             {
                 OutputMetricsAsPanel(metrics, valueTask, otherExperiments, valueError);
+                AnsiConsole.MarkupLine($"[grey]Next: [blue]mloop trigger check --name {Markup.Escape(modelName)}[/] — whether this, with the other retraining conditions, calls for retraining.[/]");
             }
 
             return 0;
@@ -650,6 +655,10 @@ public static class FeedbackCommand
             return 1;
         }
     }
+
+    /// <summary>What to run after feedback is recorded.</summary>
+    private const string NextAfterAdd =
+        "[grey]Next: [blue]mloop feedback metrics[/] — how the model's answers did against what was recorded (then [blue]mloop trigger check[/]).[/]";
 
     /// <summary>The error of a value model's answers on their feedback — of one experiment's, or null for every experiment's — with the RMSE the production experiment recorded on its held-out rows to read it against (only when the answers are production's own).</summary>
     private sealed record ValueErrorReading(MLoop.DataStore.Interfaces.ValueError Error, double? HeldOutRmse, string? ExperimentId);

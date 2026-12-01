@@ -236,6 +236,14 @@ public static class TriggerCommand
                 modelName);
             AnsiConsole.MarkupLine("[grey]It ends with the [blue]mloop train[/] line that retrains on that dataset together with your training file.[/]");
         }
+        else
+        {
+            // Nothing calls for retraining yet: what moves the conditions is more answers and more feedback. A retraining set can
+            // still be built now, by choice.
+            AnsiConsole.MarkupLine("[grey]Next: keep logging answers ([blue]mloop serve[/], [blue]mloop predict --log[/]) and recording what was right ([blue]mloop feedback add[/]), then check again.[/]");
+            AnsiConsole.MarkupLine("[grey]To retrain now anyway: [blue]mloop sample create --name {0}[/] builds a set from the answers with feedback and ends with the [blue]mloop train[/] line.[/]",
+                Markup.Escape(modelName));
+        }
     }
 
     internal static string FormatThreshold(RetrainingCondition condition)

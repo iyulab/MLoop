@@ -10,7 +10,9 @@
     sim/train.csv · sim/test.csv · sim/new.csv        English sentence pairs scored 0-5 (5 = same meaning); new.csv has no score
     ko/train.csv · ko/test.csv · ko/new.csv           Korean reviews in three classes (칭찬, 불만, 문의)
     ko-sim/train.csv · ko-sim/test.csv · ko-sim/new.csv   Korean sentence pairs scored 0-5
-    ko-loop/new.csv · ko-loop/labels.csv              60 more Korean reviews to send to a served model, and their true classes in the same order
+    ko-loop/new.csv · ko-loop/labels.csv              60 Korean reviews in phrasings the training rows never use, to send to a served model, and
+                                                      their true classes in the same order
+    ko-loop/check.csv                                 30 more such reviews with their classes, to compare a retrained model with production on
     bad/                                              tables that are wrong on purpose
 
 Every sentence is made from templates and word lists written here - no row of any corpus is read or written. The rows to
@@ -221,19 +223,34 @@ def ko_fill(tpl, t):
     return tpl
 
 
+# Phrasings the training rows never use — the field's own words after the model went live. Some read like another class
+# word by word (돈이 아깝지 않네요 / 돈이 아까워요), which is what feedback and a retraining have to teach.
+KO_FIELD = {
+    "칭찬": ["{t:은는} 돈이 아깝지 않네요", "{t:이가} 기대 이상이라 강력 추천합니다", "가족들도 {t:을를} 아주 좋아해요",
+           "{t:은는} 이 가격에 이 정도면 대만족이에요"],
+    "불만": ["{t:은는} 돈이 아까워요", "{t:이가} 설명과 달라서 짜증 나요", "두 번 다시 {t:을를} 주문하지 않을 거예요",
+           "{t:은는} 이 가격에 이 정도면 사기예요"],
+    "문의": ["{t:은는} 해외로도 보내 주시나요?", "{t:이가} 품절이면 언제 입고되나요?", "{t:을를} 교환하려면 무엇이 필요한가요?",
+           "{t:은는} 이 가격에 몇 개까지 살 수 있나요?"],
+}
+
+
 def ko_rows():
     combos = [(c, tpl, t, o) for c, tpls in KO.items() for tpl in tpls for t in KO_THINGS for o in KO_OPENERS]
-    train, test, new, loop = split(combos, 330, 60, 40, 60)
+    train, test, new = split(combos, 330, 60, 40)
+    field = [(c, tpl, t, o) for c, tpls in KO_FIELD.items() for tpl in tpls for t in KO_THINGS for o in KO_OPENERS]
+    loop, check = split(field, 60, 30)
     fmt = lambda c, tpl, t, o: (o + ko_fill(tpl, t), c)
-    return [[fmt(*x) for x in part] for part in (train, test, new, loop)]
+    return [[fmt(*x) for x in part] for part in (train, test, new, loop, check)]
 
 
-tr, te, nw, lp = ko_rows()
+tr, te, nw, lp, ck = ko_rows()
 write(f"{root}/ko/train.csv", ["Text", "Label"], tr, korean=True)
 write(f"{root}/ko/test.csv", ["Text", "Label"], te, korean=True)
 write(f"{root}/ko/new.csv", ["Text"], [(t,) for t, _ in nw], korean=True)
 write(f"{root}/ko-loop/new.csv", ["Text"], [(t,) for t, _ in lp], korean=True)
 write(f"{root}/ko-loop/labels.csv", ["Text", "actual"], lp, korean=True)
+write(f"{root}/ko-loop/check.csv", ["Text", "Label"], ck, korean=True)
 truth["ko_new"] = [{"text": t, "label": c} for t, c in nw]
 
 KO_PEOPLE = ["민수", "지영", "서준", "하은", "도윤", "수빈", "예준", "지민", "현우", "유진", "성민", "다은"]
