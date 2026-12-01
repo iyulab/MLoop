@@ -167,8 +167,11 @@ public class TrainInputResolutionApiTests : IClassFixture<TestWebApplicationFact
         response.StatusCode.Should().Be(HttpStatusCode.Accepted, await BodyOf(response));
         var jobId = JsonDocument.Parse(await BodyOf(response)).RootElement.GetProperty("jobId").GetString();
 
+        // The job runner takes one job at a time, and the tests of this class that train a picture set (a real TensorFlow
+        // run, about half a minute on a Windows machine) queue ahead of this one in whatever order the test runner chose for
+        // this build. Wait for the job's own end, not for a count of seconds that those runs can use up.
         string? status = null, message = null;
-        for (var i = 0; i < 120 && status is not ("Completed" or "Failed"); i++)
+        for (var i = 0; i < 600 && status is not ("Completed" or "Failed"); i++)
         {
             await Task.Delay(500);
             var job = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement;
