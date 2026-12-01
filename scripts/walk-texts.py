@@ -178,7 +178,7 @@ def sim_rows(families, n, kinds=None):
 
 families = list(itertools.product(range(len(SIM_TPL)), PEOPLE, CITIES))
 f_train, f_test, f_new = split(families, 600, 150, 200)
-tr, _ = sim_rows(f_train, 300)
+tr, _ = sim_rows(f_train, 900)   # a fixed ten epochs learn a pair score slowly: 300 pairs left a paraphrase level with the unrelated ones
 te, _ = sim_rows(f_test, 60)
 nw, kinds = sim_rows(f_new, 20, ["same"] * 10 + ["unrelated"] * 10)
 order = list(range(20)); rng.shuffle(order)
