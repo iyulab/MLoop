@@ -118,7 +118,12 @@ public static class EncoderCommand
                         var progress = new Progress<(long Downloaded, long? Total)>(p =>
                         {
                             if (p.Total is { } total && task.MaxValue != total)
+                            {
                                 task.MaxValue = total;
+                                // The size in the description too: a console that is not a terminal shows the description and
+                                // the percentage only, and the download is several hundred megabytes.
+                                task.Description = $"Downloading {Markup.Escape(entry.Id)} ({Math.Max(1, total / (1024 * 1024))} MB)";
+                            }
                             task.Value = p.Downloaded;
                         });
                         return await store.InstallAsync(entry, http, progress, cancellationToken);

@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A table whose column is read through a text encoder is refused before the data is read when the encoder cannot run** (`mloop train`, `POST /train`): ONNX Runtime not installed, or the encoder named under the column not installed — the refusal names the columns and the commands to install what is missing. Before, the run made its experiment and failed when it first embedded the column.
 - **The retraining loop names its next command.** `mloop sample create --name <model>` ends with the `mloop train --data <training file> <sample>` line that retrains on the sample together with the training file (with `--weight` when the sample is weighted) — it said only that the dataset was "ready for retraining", and plain `mloop train` reads the original file alone and reports the same model. `mloop train <file> <another file>` now says that several files go in `--data`, with the line to run. The comparison `mloop train` prints against production says that each model's scores are on its own held-out rows, not the same rows, and gives the `mloop evaluate <experiment> --against production` line that compares them on one file. `mloop trigger check` prints the reason under its table when a value is past its threshold and the condition is still not met (`69.8%` against `< 70%`, not met: the value's 95% interval reaches the other side) — the sentence was in `--json` only. Output only; no decision changes.
 
+### Fixed
+
+- **`mloop encoder install` says the size of the download** in its progress line once the server gives it (`Downloading multilingual-minilm (470 MB)`). The size was in a column a console that is not a terminal does not show, so a log or a container read only a percentage of several hundred megabytes.
+
 ## [0.54.1] - 2026-12-02
 
 ### Security

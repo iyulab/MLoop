@@ -282,7 +282,7 @@ def ko_sim_rows(families, n, kinds=None):
 
 families = list(itertools.product(range(len(KO_SIM_TPL)), KO_PEOPLE, KO_CITIES))
 f_train, f_test, f_new = split(families, 500, 150, 150)
-tr, _ = ko_sim_rows(f_train, 300)
+tr, _ = ko_sim_rows(f_train, 900)
 te, _ = ko_sim_rows(f_test, 60)
 nw, kinds = ko_sim_rows(f_new, 20, ["same"] * 10 + ["unrelated"] * 10)
 order = list(range(20)); rng.shuffle(order)
