@@ -68,6 +68,17 @@ public class RetrainingLoopSeamTests
         Assert.Null(ParseFailureReport.SeveralDataFilesHint(Program.BuildRootCommand().Parse(args)));
 
     [Fact]
+    public void A_better_candidate_is_pointed_at_promote_and_a_worse_production_at_rollback()
+    {
+        Assert.Contains("mloop promote exp-002", EvaluateCommand.NextAfterComparison(MLoop.Core.Evaluation.PairedVerdict.CandidateBetter, "exp-002", "exp-001", "default", isProduction: false));
+        Assert.Contains("mloop promote exp-002 --name churn", EvaluateCommand.NextAfterComparison(MLoop.Core.Evaluation.PairedVerdict.CandidateBetter, "exp-002", "exp-001", "churn", isProduction: false));
+        Assert.Contains("keep exp-001", EvaluateCommand.NextAfterComparison(MLoop.Core.Evaluation.PairedVerdict.BaselineBetter, "exp-002", "exp-001", "default", isProduction: false));
+        Assert.Contains("mloop rollback --to exp-001", EvaluateCommand.NextAfterComparison(MLoop.Core.Evaluation.PairedVerdict.BaselineBetter, "exp-002", "exp-001", "default", isProduction: true));
+        Assert.Null(EvaluateCommand.NextAfterComparison(MLoop.Core.Evaluation.PairedVerdict.CandidateBetter, "exp-002", "exp-001", "default", isProduction: true));
+        Assert.Contains("more labelled rows", EvaluateCommand.NextAfterComparison(MLoop.Core.Evaluation.PairedVerdict.Indistinguishable, "exp-002", "exp-001", "default", isProduction: false));
+    }
+
+    [Fact]
     public void The_same_rows_line_names_the_new_experiment_against_production()
     {
         Assert.Equal("mloop evaluate exp-004 --against production", TrainPresenter.EvaluateAgainstProductionLine("exp-004", hasTestFile: true, "default"));
