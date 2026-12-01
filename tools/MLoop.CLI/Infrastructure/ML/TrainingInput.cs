@@ -300,6 +300,73 @@ public static class TrainingInput
     public sealed record Refusal(string Message, string? Hint = null);
 
     /// <summary>
+    /// Why a text task (text classification, sentence similarity, NER, question answering) cannot train on <paramref name="dataFile"/>,
+    /// said before an experiment is made: a column it would read is empty in every row, its text is in letters the pretrained model
+    /// cannot read (unless <paramref name="allowUnreadText"/>), a NER row's tags do not match its words, or no column says where an
+    /// answer starts — <see cref="MLoop.Core.DeepLearning.TextTaskInput"/>. <c>null</c> for another task or a file this cannot read
+    /// (training then says what it finds). <paramref name="reportedAs"/> as in <see cref="LabelColumnRefusal"/>.
+    /// </summary>
+    public static Refusal? TextDataRefusal(string dataFile, ModelDefinition definition, bool allowUnreadText, string? reportedAs = null)
+    {
+        if (!MLoop.Core.DeepLearning.TextTaskInput.IsTextTask(definition.Task) || string.IsNullOrEmpty(definition.Label) || !File.Exists(dataFile))
+            return null;
+        var name = Path.GetFileName(reportedAs ?? dataFile);
+        // A column with no value in any row is said before the table is read: the reader fails on it with advice about commas.
+        if (BlankColumns(dataFile, definition.Label) is [var blank, ..])
+            return new Refusal(
+                $"'{blank}' is empty in every row of {name}: the model has no text to learn from.",
+                "Fill the column with the text to learn from, or remove it from the file.");
+
+        Microsoft.ML.IDataView data;
+        try
+        {
+            data = new CsvDataLoader(new Microsoft.ML.MLContext(seed: 0)).LoadData(dataFile, definition.Label, definition.Task);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+        var overrides = definition.Columns?.ToDictionary(column => column.Key, column => column.Value.Type);
+        return MLoop.Core.DeepLearning.TextTaskInput.Refusal(data, definition.Task!, definition.Label, overrides, name, allowUnreadText) is { } problem
+            ? new Refusal(problem.Message, problem.Hint)
+            : null;
+    }
+
+    /// <summary>The columns of a CSV/TSV file, other than <paramref name="label"/>, that hold no value in any row; empty for a file with no rows.</summary>
+    private static List<string> BlankColumns(string dataFile, string label)
+    {
+        if (!dataFile.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) && !dataFile.EndsWith(".tsv", StringComparison.OrdinalIgnoreCase))
+            return [];
+        try
+        {
+            using var reader = EncodingDetector.OpenReader(dataFile);
+            var separator = dataFile.EndsWith(".tsv", StringComparison.OrdinalIgnoreCase) ? '\t' : ',';
+            using var csv = CsvHelper.CsvReader.Create(reader, CsvDialect.Reader(hasHeader: false, separator: separator, trim: true));
+            if (!csv.Read())
+                return [];
+            var header = CsvDialect.Record(csv).Select(h => h.TrimStart('\uFEFF')).ToArray();
+            var filled = new bool[header.Length];
+            var rows = 0;
+            while (csv.Read())
+            {
+                var record = CsvDialect.Record(csv);
+                if (record.All(string.IsNullOrWhiteSpace))
+                    continue;
+                rows++;
+                for (var i = 0; i < header.Length && i < record.Length; i++)
+                    filled[i] |= !string.IsNullOrWhiteSpace(record[i]);
+            }
+            return rows == 0
+                ? []
+                : [.. header.Where((column, i) => !filled[i] && !string.Equals(column, label, StringComparison.Ordinal))];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return []; // unreadable as a table: the reader after this says why
+        }
+    }
+
+    /// <summary>
     /// What a model definition lacks or gets wrong before any data is read: the task absent or not one the
     /// tool knows, a label a supervised task needs, the columns ranking, recommendation and forecasting
     /// need. One answer for <c>mloop train</c> and <c>POST /train</c> — the server used to check none of it,

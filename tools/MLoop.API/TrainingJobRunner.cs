@@ -138,6 +138,9 @@ public class TrainingJobRunner : BackgroundService
                     throw new InvalidOperationException($"{headerOnlyRefusal} {TrainingInput.HeaderOnlyDataFileGuidance}");
                 if (TrainingInput.DuplicateColumnRefusal(dataFile, definition.Task) is { } duplicateRefusal)
                     throw new InvalidOperationException($"{duplicateRefusal} {TrainingInput.DuplicateColumnGuidance}");
+                // A text task that cannot learn from the table fails here, before an experiment is made, as `mloop train` refuses it.
+                if (TrainingInput.TextDataRefusal(dataFile, definition, job.AllowUnreadText) is { } textRefusal)
+                    throw new InvalidOperationException($"{textRefusal.Message} {textRefusal.Hint}");
                 var prepared = await TrainingInput.PrepareAsync(dataFile, definition, job.MaxRows, projectRoot);
                 if (prepared.DroppedMissingLabels > 0)
                     notes.Add($"{prepared.DroppedMissingLabels} rows without a label dropped");

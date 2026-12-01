@@ -386,7 +386,7 @@ public static partial class TrainCommand
     private static async Task<PreparedData> PrepareTabularDataAsync(
         string resolvedDataFile, ModelDefinition effectiveDefinition, string projectRoot, string? records,
         int? maxRows, string? samplingStrategy, int? seed, bool? dropMissingLabels, bool analyzeData,
-        string? generateScript, string? balance, TrainJsonEmitter? events = null)
+        string? generateScript, string? balance, TrainJsonEmitter? events = null, bool allowUnreadText = false)
     {
         var allDataFilesUsed = new List<string> { resolvedDataFile };
         string? testDataFile = null;
@@ -501,6 +501,13 @@ public static partial class TrainCommand
         if (TrainingInput.DuplicateColumnRefusal(resolvedDataFile, effectiveDefinition.Task, reportedAs: namedDataFile) is { } duplicateRefusal)
         {
             ErrorConsole.Error(duplicateRefusal, TrainingInput.DuplicateColumnGuidance);
+            return PreparedData.Exit(1);
+        }
+
+        // A text task that cannot learn from this table is said to be that before an experiment is made (TextTaskInput).
+        if (TrainingInput.TextDataRefusal(resolvedDataFile, effectiveDefinition, allowUnreadText, reportedAs: namedDataFile) is { } textRefusal)
+        {
+            ShowRefusal(textRefusal);
             return PreparedData.Exit(1);
         }
 

@@ -58,6 +58,7 @@ public class TrainingJobStore
             Epochs = request.Epochs,
             Ensemble = request.Ensemble,
             Portable = request.Portable,
+            AllowUnreadText = request.AllowUnreadText,
             Metric = request.Metric,
             TestSplit = request.TestSplit,
             MaxRows = request.MaxRows,
@@ -204,6 +205,7 @@ public class TrainingJob
     public int? Epochs { get; set; }
     public bool Ensemble { get; set; }
     public bool Portable { get; set; }
+    public bool AllowUnreadText { get; set; }
     public string Metric { get; set; } = "auto";
     public double? TestSplit { get; set; }
     public int? MaxRows { get; set; }
@@ -265,6 +267,10 @@ public class TrainingJob
 /// promotion itself (its own gate, a review) and then calls <c>POST /promote</c>. Absent or <c>true</c>: promoted when it
 /// beats production and passes the gates, as <c>mloop train</c> does.
 /// </param>
+/// <param name="AllowUnreadText">
+/// <c>true</c> trains a text task on text its model cannot read (mostly letters above Latin-1, such as Korean), as
+/// <c>mloop train --allow-unread-text</c>; absent or <c>false</c>: the job fails before an experiment is made, saying what reads it instead.
+/// </param>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public record TrainingJobRequest(
     string? DataFile,
@@ -282,7 +288,8 @@ public record TrainingJobRequest(
     int? MaxTrials = null,
     int? Epochs = null,
     bool Ensemble = false,
-    bool Portable = false)
+    bool Portable = false,
+    bool AllowUnreadText = false)
 {
     /// <summary>The model the job trains into — a method, not a property: a property would be a field of the request body
     /// (the schema listed <c>modelName</c> as an input the binder then ignored): the name through the model-name gate - it becomes a directory, and a name with
