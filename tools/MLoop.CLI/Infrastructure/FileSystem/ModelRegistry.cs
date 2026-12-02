@@ -56,6 +56,9 @@ public class ModelRegistry : IModelRegistry
         CancellationToken cancellationToken = default)
     {
         var resolvedName = ResolveModelName(modelName);
+        // One change of the slot at a time, across processes: the previous experiment is read, the files replaced and the
+        // history recorded under the same lock, so a second promotion sees the first one's result as its "previous".
+        using var slotLock = await ProductionSlotLock.AcquireAsync(_projectRoot, resolvedName, cancellationToken);
         // Promoting is what rewrites a pointer that cannot be read, so a damaged one is reported and not an obstacle:
         // there is no previous experiment to record, and the files it pointed at are replaced below.
         var (previousPointer, damagedPointer) = await ProductionMetadata.TryReadAsync(GetProductionPath(resolvedName), cancellationToken);
