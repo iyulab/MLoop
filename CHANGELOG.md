@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`DELETE /jobs/{id}` cancels a training job** (admin). A queued job is cancelled at once; a running one answers `202` and stops inside the fit it is running — a trainer search or a deep-learning fit — then reads the new status `Cancelled`, with production unchanged and any experiment it had begun kept in staging as a failed one. A job already deciding its promotion answers `409` and completes. Before, a job could only be stopped by stopping the server; each job now trains in its own ML.NET context, which a cancellation takes down without touching the next job.
+
 ### Changed
 
 - **A text training run that cannot learn from its table is refused before it starts** (`mloop train`, `POST /train`; text classification, sentence similarity, NER, question answering), and no experiment is made: a column the model reads holding letters it cannot read for more than half of its characters (Korean, Chinese, Japanese, Cyrillic and similar text — the pretrained models read only Latin-1), a NER row whose tags do not match its words (named by its row number, with its words and tags), a question-answering table with no column saying where each answer starts, and a text column empty in every row. The refusal names what to do next — for Korean classification and similarity the multilingual encoder route, with the commands. Before, such text was warned about and trained for the fixed epochs — a Korean three-class table given to text classification trained on its punctuation and was promoted at 0.69 accuracy — a tag-count mismatch failed after the experiment was made with «Specified argument was out of the range of valid values», and an empty text column failed in the table reader with advice about commas. **A run that trained on such text before now needs `--allow-unread-text`** (`"allowUnreadText": true` in `POST /train`), which trains it as before, with the warning.
