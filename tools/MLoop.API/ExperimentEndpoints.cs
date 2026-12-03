@@ -328,6 +328,7 @@ public static class ExperimentEndpoints
             EvaluationEngine evaluationEngine,
             IFileSystemManager fileSystem,
             IProjectDiscovery projectDiscovery,
+            MLoop.Core.Embedding.EmbedderPool encoders,
             ILogger<Program> logger,
             CancellationToken ct) =>
         {
@@ -367,32 +368,65 @@ public static class ExperimentEndpoints
                 if (!ProjectPaths.IsWithinReal(resolvedTestPath, projectRootPath.Value))
                     return TypedResults.BadRequest(new ErrorResponse("Test data file must be within the project directory."));
 
-                if (!TabularDataFile.Exists(resolvedTestPath))
+                // A picture model is evaluated on a folder (an uploaded folder dataset), as `mloop evaluate <exp-id> <folder>`:
+                // class subfolders for image classification and image anomaly, a COCO folder for object detection.
+                var canonicalTask = MLoop.Core.Models.TaskTypes.Canonical(experiment.Task);
+                var anomaly = canonicalTask == "image-anomaly";
+                var pictures = anomaly || MLoop.Core.Data.DataLoaderFactory.IsDirectoryBased(experiment.Task);
+                if (!pictures && !string.IsNullOrWhiteSpace(request.NormalClass))
+                    return TypedResults.BadRequest(new ErrorResponse($"normalClass names the normal subfolder of an image-anomaly test folder; this model is {experiment.Task}."));
+                if (pictures)
+                {
+                    if (FolderRefusal(request, experiment.Task, anomaly) is { } folderRefusal)
+                        return TypedResults.BadRequest(new ErrorResponse(folderRefusal));
+                    if (!Directory.Exists(resolvedTestPath))
+                        return TypedResults.BadRequest(new ErrorResponse(
+                            $"Test folder not found: {testDataPath} (a model for {experiment.Task} is evaluated on a folder of pictures — upload one with POST /datasets)."));
+
+                    if (anomaly)
+                    {
+                        var (result, anomalyRefusal) = await Task.Run(() => MLoop.Core.ImageAnomaly.ImageAnomalyFolderEvaluation.Evaluate(
+                            modelPath, resolvedTestPath, request.NormalClass, encoders), ct);
+                        if (result is null)
+                            return TypedResults.BadRequest(new ErrorResponse(anomalyRefusal!));
+                        return TypedResults.Ok(new EvaluateResponse(modelName, experimentId, experiment.Task, testDataPath, null,
+                            result.Quality.AsMetrics(), null, null, null, null, null, null, result.NormalClasses, result.AnomalyClasses));
+                    }
+
+                    if (MLoop.Core.Data.PictureFiles.Unreadable(MLoop.Core.Data.ImageDirectoryLoader.ListImages(resolvedTestPath)) is { } unreadable)
+                        return TypedResults.BadRequest(new ErrorResponse($"{unreadable} {MLoop.Core.Data.PictureFiles.UnreadableHint}"));
+                }
+                else if (!TabularDataFile.Exists(resolvedTestPath))
                     return TypedResults.BadRequest(new ErrorResponse($"Test data file not found: {testDataPath}"));
 
                 // What `mloop evaluate` does before it measures: the file read as a table (Parquet, Excel, JSON, TSV),
                 // then checked against the experiment's schema — a refused file is the caller's to fix, not a 500.
-                var trainingDataWarning = await ModelComparison.TrainingDataWarningAsync(experiment, resolvedTestPath, ct);
-                resolvedTestPath = await TabularDataFile.AsCsvAsync(resolvedTestPath);
-                var validation = await new SchemaValidator(fileSystem, projectDiscovery).ValidateAsync(resolvedTestPath, modelName, experimentId);
-                if (!validation.IsValid)
-                    return TypedResults.BadRequest(new SchemaRefusalResponse(
-                        "Schema validation failed. " + (validation.ErrorMessage
-                            ?? "Missing columns: " + string.Join(", ", validation.MissingColumns)),
-                        validation.MissingColumns,
-                        validation.Suggestions));
-                var warnings = new List<string>(validation.Warnings);
-                if (trainingDataWarning is not null)
-                    warnings.Insert(0, trainingDataWarning);
+                var warnings = new List<string>();
+                string? weightColumn = null;
+                if (!pictures)
+                {
+                    var trainingDataWarning = await ModelComparison.TrainingDataWarningAsync(experiment, resolvedTestPath, ct);
+                    resolvedTestPath = await TabularDataFile.AsCsvAsync(resolvedTestPath);
+                    var validation = await new SchemaValidator(fileSystem, projectDiscovery).ValidateAsync(resolvedTestPath, modelName, experimentId);
+                    if (!validation.IsValid)
+                        return TypedResults.BadRequest(new SchemaRefusalResponse(
+                            "Schema validation failed. " + (validation.ErrorMessage
+                                ?? "Missing columns: " + string.Join(", ", validation.MissingColumns)),
+                            validation.MissingColumns,
+                            validation.Suggestions));
+                    warnings.AddRange(validation.Warnings);
+                    if (trainingDataWarning is not null)
+                        warnings.Insert(0, trainingDataWarning);
+
+                    // The rows count by the same weight `mloop evaluate` would give them — the one asked for, else
+                    // the column the experiment was trained with when the file has it.
+                    (weightColumn, var weightWarning) = ModelComparison.ResolveWeight(request.Weight, experiment, resolvedTestPath);
+                    if (weightWarning is not null)
+                        warnings.Add(weightWarning);
+                }
 
                 var labelColumn = experiment.Config.LabelColumn;
                 var taskType = experiment.Task;
-
-                // The rows count by the same weight `mloop evaluate` would give them — the one asked for, else
-                // the column the experiment was trained with when the file has it.
-                var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(request.Weight, experiment, resolvedTestPath);
-                if (weightWarning is not null)
-                    warnings.Add(weightWarning);
 
                 ComparisonBaseline? baseline = null;
                 if (!string.IsNullOrWhiteSpace(request.Against))
@@ -461,9 +495,24 @@ public static class ExperimentEndpoints
         .WithTags("Experiments")
         .RequireAuthorization("Admin");
     }
+
+    /// <summary>
+    /// The request fields a folder of pictures cannot answer: a weight or slice column (a folder has no columns), and for
+    /// an image-anomaly model a baseline to compare with — its evaluation scores the folder as a whole, not row by row.
+    /// </summary>
+    internal static string? FolderRefusal(EvaluateRequest request, string? task, bool anomaly)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Weight))
+            return $"weight names a column ({request.Weight}), and a folder of pictures has none ({task}).";
+        if (!string.IsNullOrWhiteSpace(request.SliceBy))
+            return $"sliceBy names a column ({request.SliceBy}), and a folder of pictures has none ({task}); the confusion counts say how each class's pictures were answered.";
+        if (anomaly && !string.IsNullOrWhiteSpace(request.Against))
+            return "against compares two models row by row, and an image-anomaly model is scored on the folder as a whole; evaluate each experiment on the same folder.";
+        return null;
+    }
 }
 
-/// <summary>A <c>POST /evaluate</c> body — the options of <c>mloop evaluate</c>; <c>SliceBy</c> is <c>--slice-by</c>.</summary>
+/// <summary>A <c>POST /evaluate</c> body — the options of <c>mloop evaluate</c>; <c>SliceBy</c> is <c>--slice-by</c>, <c>NormalClass</c> <c>--normal-class</c>.</summary>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public record EvaluateRequest(
     string TestDataPath,
@@ -471,4 +520,5 @@ public record EvaluateRequest(
     string? Name = null,
     string? Weight = null,
     string? Against = null,
-    string? SliceBy = null);
+    string? SliceBy = null,
+    string? NormalClass = null);
