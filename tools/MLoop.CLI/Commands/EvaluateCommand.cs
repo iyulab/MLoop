@@ -218,6 +218,12 @@ public static partial class EvaluateCommand
                 var folder = Directory.Exists(resolvedTestDataFile)
                     ? resolvedTestDataFile
                     : Path.GetDirectoryName(Path.GetFullPath(resolvedTestDataFile))!;
+                if (!string.IsNullOrWhiteSpace(sliceBy))
+                {
+                    ErrorConsole.Error($"--slice-by reads a column of the test table, and a folder of pictures has none ({experimentData!.Task}).",
+                        "Evaluate without --slice-by; the confusion counts say how each class's pictures were answered.");
+                    return 1;
+                }
                 if (MLoop.Core.Data.PictureFiles.Unreadable(MLoop.Core.Data.ImageDirectoryLoader.ListImages(folder)) is { } unreadable)
                 {
                     ErrorConsole.Error(Markup.Escape(unreadable), MLoop.Core.Data.PictureFiles.UnreadableHint);

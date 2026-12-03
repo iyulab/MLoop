@@ -191,6 +191,7 @@ if [[ " ${RUNTIMES[*]} " == *" tf "* ]]; then
   ev=\$(mloop evaluate exp-001 datasets/images --json 2>/dev/null | sed -n '/^{/,\$p')
   echo "\$ev" | grep -q '"testMetrics"' || fail "evaluate (image classification): \$ev"
   echo "\$ev" | grep -q '"micro_accuracy"' || fail "evaluate (image classification) reports no micro_accuracy: \$ev"
+  echo "\$ev" | grep -q '"confusion": *{' || fail "evaluate (image classification) carries no confusion counts: \$ev"
   echo "tf: ok"
 fi
 
@@ -209,6 +210,7 @@ if [[ " ${RUNTIMES[*]} " == *" torch "* ]]; then
   ev=\$(mloop evaluate exp-001 /work/data/text.csv --json 2>/dev/null | sed -n '/^{/,\$p')
   echo "\$ev" | grep -q '"testMetrics"' || fail "evaluate (text classification): \$ev"
   echo "\$ev" | grep -q '"micro_accuracy"' || fail "evaluate (text classification) reports no micro_accuracy: \$ev"
+  echo "\$ev" | grep -q '"confusion": *{' || fail "evaluate (text classification) carries no confusion counts: \$ev"
   # Object detection, on the same runtime: train, then the lifecycle - a second experiment kept in staging, a shadow
   # prediction by it, promotion, rollback, the promotion history, and the same boxes over HTTP.
   cd /tmp && mloop init det --task object-detection >/tmp/od-init.log 2>&1 || { cat /tmp/od-init.log; fail "mloop init (object detection)"; }
