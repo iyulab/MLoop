@@ -108,11 +108,7 @@ public class KillOnCloseJobTests
             for (var waited = 0; !File.Exists(pidFile) && waited < 600 && !parent.HasExited; waited++)
                 await Task.Delay(50);
             Assert.True(File.Exists(pidFile), "the helper process did not start its child");
-            // The file is written whole before the helper sleeps; read what is in it once it holds a number.
-            int childId = 0;
-            for (var tries = 0; tries < 100 && !int.TryParse(File.ReadAllText(pidFile).Trim(), out childId); tries++)
-                await Task.Delay(50);
-            child = Process.GetProcessById(childId);
+            child = Process.GetProcessById(int.Parse(File.ReadAllText(pidFile), System.Globalization.CultureInfo.InvariantCulture));
             Assert.False(child.HasExited, "the child must be running before its parent is killed");
 
             parent.Kill();   // this process only — no tree: the child is not the parent's to end
@@ -140,7 +136,10 @@ public class KillOnCloseJobTests
 
         var child = LongLivedChild();
         using var job = Environment.GetEnvironmentVariable(HoldVariable) == "1" ? KillOnCloseJob.Hold(child) : null;
-        await File.WriteAllTextAsync(pidFile!, child.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        // The test reads the file as soon as it exists, so it appears whole: written beside it, then renamed into place. Written under
+        // its own name it exists while still open, and Windows refuses the read.
+        await File.WriteAllTextAsync(pidFile + ".tmp", child.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        File.Move(pidFile + ".tmp", pidFile!);
         await Task.Delay(TimeSpan.FromMinutes(2));
     }
 
