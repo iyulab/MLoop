@@ -230,7 +230,9 @@ internal static class DeepLearningHandlers
             var labelPrep = mlContext.Transforms.Text.TokenizeIntoWords(tags, config.LabelColumn, [MLoop.Core.Prediction.TagSequence.Separator])
                 .Append(mlContext.Transforms.Conversion.MapValueToKey(tagKeys, tags))
                 .Fit(trainSet);
-            var preparedTrain = labelPrep.Transform(trainSet);
+            // One tag per token, as the trainer widens them — it widens a short sentence's tags in place and reads
+            // back what it wrote (NerTokenTags).
+            var preparedTrain = NerTokenTags.Apply(mlContext, labelPrep.Transform(trainSet), textCol, tagKeys);
 
             var pipeline = mlContext.MulticlassClassification.Trainers.NamedEntityRecognition(
                     labelColumnName: tagKeys, outputColumnName: "PredictedLabel",
