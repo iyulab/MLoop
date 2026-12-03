@@ -1,7 +1,7 @@
 name: CI
 
 on:
-  # A run on request (any branch) validates on ubuntu only, like a pull request.
+  # A run on request (any branch) validates on all three systems, so a branch can be checked before it merges.
   workflow_dispatch:
   # Documentation is not skipped. Two of this repository's guards assert about published text
   # rather than about code — one checks that every command example in the README still parses,
@@ -32,10 +32,8 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        # Cost diet: PRs validate on ubuntu only (fast, cheap feedback); pushes to
-        # main/develop run the full 3-OS matrix (windows=2x, macOS=10x billing) to keep
-        # cross-OS ML.NET native validation on the integration branch before release.
-        # TEMPORARY (feat/csvhelper-34 only; restore main's ci.yml with the merge): a run on request also covers the three systems.
+        # PRs validate on ubuntu only (fast feedback); pushes to main/develop and runs on request
+        # cover all three systems, because the ML.NET natives differ between them.
         os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
         dotnet-version: ['10.0.x']
       fail-fast: false
@@ -50,20 +48,6 @@ jobs:
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: ${{ matrix.dotnet-version }}
-
-    # TEMPORARY (feat/csvhelper-34 only): this branch pins a FilePrepper that is not on nuget.org yet, so a run on request
-    # packs it from FilePrepper's main as the pinned version and restores from that folder.
-    - name: Checkout FilePrepper (unpublished pin)
-      if: github.event_name == 'workflow_dispatch'
-      uses: actions/checkout@v4
-      with:
-        repository: iyulab/FilePrepper
-        path: _filepreper
-
-    - name: Pack the unpublished FilePrepper
-      if: github.event_name == 'workflow_dispatch'
-      shell: bash
-      run: dotnet pack _filepreper/src/FilePrepper -c Release -p:Version=0.13.3 -o "${GITHUB_WORKSPACE}/_feed"
 
     - name: Cache NuGet packages
       uses: actions/cache@v4
@@ -95,8 +79,7 @@ jobs:
         sudo ldconfig
 
     - name: Restore dependencies
-      shell: bash
-      run: dotnet restore MLoop.slnx ${{ github.event_name == 'workflow_dispatch' && '-p:RestoreAdditionalProjectSources="${GITHUB_WORKSPACE}/_feed"' || '' }}
+      run: dotnet restore MLoop.slnx
 
     - name: Build
       run: dotnet build MLoop.slnx --configuration Release --no-restore
@@ -122,7 +105,6 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
-    if: github.event_name != 'workflow_dispatch' # TEMPORARY (feat/csvhelper-34 only): cannot restore the unpublished pin
     timeout-minutes: 15
 
     steps:
@@ -168,7 +150,6 @@ jobs:
 
   security-scan:
     runs-on: ubuntu-latest
-    if: github.event_name != 'workflow_dispatch' # TEMPORARY (feat/csvhelper-34 only): cannot restore the unpublished pin
     timeout-minutes: 15
     permissions:
       security-events: write
