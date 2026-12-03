@@ -144,7 +144,8 @@ public class PictureFolderEvaluateApiTests : IClassFixture<TestWebApplicationFac
     [InlineData("image-anomaly", "against", "production", "scored on the folder as a whole")]
     public async Task WhatAFolderCannotAnswer_IsA400(string task, string field, string value, string expected)
     {
-        var name = SeedExperiment($"refuse-{task}-{field}", task == "image-anomaly" ? "image-anomaly" : task);
+        // Model names are lower case (the server looks for the folder by the lower-case name — on a case-sensitive file system too).
+        var name = SeedExperiment($"refuse-{task}-{field.ToLowerInvariant()}", task == "image-anomaly" ? "image-anomaly" : task);
         WritePictures(Path.Combine(_factory.TestProjectRoot, "datasets", $"{name}-test", "a"), 2, anomalous: false);
         var body = new Dictionary<string, string> { ["name"] = name, ["experimentId"] = "exp-001", ["testDataPath"] = $"datasets/{name}-test", [field] = value };
 
