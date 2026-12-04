@@ -11,7 +11,7 @@ namespace MLoop.CLI.Commands;
 /// </summary>
 public class PrepCommand : Command
 {
-    public PrepCommand() : base("prep", "Data preprocessing tools (powered by FilePrepper)")
+    public PrepCommand() : base("prep", "Built-in data preparation, declared in mloop.yaml. Steps such as filling gaps or scaling, with no code; to run your own C# scripts, use preprocess.")
     {
         // YAML pipeline execution (uses MLoop.Core + FilePrepper library)
         this.Add(PrepRunCommand.Create());

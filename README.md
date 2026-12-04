@@ -486,12 +486,12 @@ The section above shows the ones a first project uses. This is the whole surface
 | Command | What it does |
 |---------|--------------|
 | `init` | Initialize a new ML project with multi-model support |
-| `train` | Train a model using AutoML |
+| `train` | Train a model by searching ML.NET trainers in a time budget |
 | `predict` | Make predictions with a trained model |
 | `evaluate` | Evaluate model performance on test data |
 | `promote` | Promote an experiment to production |
 | `rollback` | Return production to the experiment it held before |
-| `threshold` | Choose a binary classifier's decision threshold for a target precision, or show or remove it |
+| `threshold` | Set a binary classifier's decision threshold for a precision; also shows or removes it |
 | `calibrate` | Show, refit or remove a classifier's probability calibration — `train` fits one on the search's out-of-fold answers; refit it on labeled rows of your own without retraining |
 | `explain` | Show which input columns a trained model relies on — the fall of its score when each column's values are shuffled among the rows of a labeled file |
 | `export` | Export a model as ONNX with a manifest, for runtimes without ML.NET (`export onnx [--verify]`) |
@@ -501,8 +501,8 @@ The section above shows the ones a first project uses. This is the whole surface
 | `info` | Display dataset profiling information |
 | `analyze` | Read-only EDA aspects: profile, correlation, importance, outliers, distribution, series |
 | `detect` | One-shot time-series anomaly detection, no training required |
-| `preprocess` | Run the preprocessing scripts in `.mloop/scripts/preprocess/`, or the rule-discovery workflow |
-| `prep` | Data preprocessing tools |
+| `preprocess` | Run your own C# preprocessing scripts in `.mloop/scripts/preprocess/` — for built-in steps without code, use `prep` |
+| `prep` | Built-in data preparation (filling gaps, scaling, …) declared in `mloop.yaml`, with no code — for your own scripts, use `preprocess` |
 | `features` | Feature selection policy, written to `mloop.yaml` |
 | `validate` | Validate project configuration |
 | `logs` | View prediction logs |
