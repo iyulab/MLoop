@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The training settings of an image-anomaly run say what it does**: `Test Split` is the share of pictures held out of the bank (10%, none under 10 pictures) rather than the `test_split` it does not read, `Label Column` is "none" rather than `Label`, and `Metric` says nothing is searched for. A new image-anomaly model in `mloop.yaml` no longer gets `label: Label`. A table task that learns without labels (anomaly detection, clustering) shows "none" where it showed an empty label.
 - **Runtime sizes are the download on your platform**: `mloop runtime list`, `runtime install` and the "requires … runtime" refusal said ~100 MB for libtorch everywhere (the package is 43 MB on an Apple-silicon Mac, 76 MB on Windows, 128 MB on Linux) and ~120 MB for ONNX Runtime (152 MB), and now say "download" beside the figure, which is not the size on disk.
 - **`mloop runtime install tf` on a platform TensorFlow has no build for says where it runs and what runs here instead**, as `train` already did, rather than "is not available for osx-arm64".
+- **The guide says how a multipart form carries pictures** to `POST /predict` and `POST /embed`: every file part is a picture, whatever its field name, in the order sent.
 
 ## [0.54.1] - 2026-12-02
 
