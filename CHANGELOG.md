@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A label with many values under `binary-classification` names the way to change the task where you are.** The refusal said the task is set by `mloop init --task` or `task:` in mloop.yaml; `mloop train` takes `--task` itself, and it now says `--task regression` (or `--task multiclass-classification`) on the command, and a `POST /train` job's refusal names the request's `task` field.
 - **`mloop evaluate` on a file without the label column says so.** It printed "Schema validation passed", then "Specified label column 'price' was not found" with advice to change the label in mloop.yaml or run `mloop train --label` — advice for training, which changes what the model answers rather than what the file holds. It now says the file has no column `<label>`, the label the experiment was trained to answer, and points at `mloop predict` for rows without labels.
 - **`mloop promote` suggests commands that run.** Its next steps named `mloop info --name <model>`, which takes a data file and no model name and failed with "Required argument missing"; it now suggests `mloop status`. A test parses every next step `train` and `promote` suggest against the CLI.
 

@@ -159,7 +159,7 @@ public class TrainingJobRunner : BackgroundService
                     if (classes is { Error: null, ClassCount: <= 1 })
                         throw new InvalidOperationException($"{TrainingInput.SingleClassRefusal} {TrainingInput.SingleClassGuidance}");
                     if (classes is { Error: null } && TrainingInput.BinaryLabelRefusal(definition.Task, definition.Label, classes.ClassDistribution.Keys) is { } binaryRefusal)
-                        throw new InvalidOperationException($"{binaryRefusal} {TrainingInput.BinaryLabelGuidance}");
+                        throw new InvalidOperationException($"{binaryRefusal} {TrainingInput.BinaryLabelGuidance("the request's `task` field")}");
                     if (classes is { Error: null, NeedsAttention: true })
                         notes.Add(classes.Summary);
 

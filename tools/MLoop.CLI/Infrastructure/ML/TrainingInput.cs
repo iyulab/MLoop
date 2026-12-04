@@ -527,10 +527,14 @@ public static class TrainingInput
         return $"A binary-classification model chooses between two classes, but the label '{label}' holds {values.Count} different values ({examples}{(values.Count > 3 ? ", …" : "")}).";
     }
 
-    /// <summary>What to do when <see cref="BinaryLabelRefusal"/> is the answer.</summary>
-    public const string BinaryLabelGuidance =
+    /// <summary>
+    /// What to do when <see cref="BinaryLabelRefusal"/> is the answer, naming first the way to set the task where the run was asked for -
+    /// <paramref name="setHere"/>: <c>--task</c> on the command line, the <c>task</c> field of a request. It said only
+    /// <c>mloop init --task</c> or mloop.yaml, and the command just run takes <c>--task</c> itself.
+    /// </summary>
+    public static string BinaryLabelGuidance(string setHere) =>
         "Train it as multiclass-classification if each value is a class, as regression if the label is a number to estimate " +
-        "(the task is set by `mloop init --task` or `task:` in mloop.yaml), or reduce the label to two values.";
+        $"(set the task with {setHere}, or `task:` in mloop.yaml), or reduce the label to two values.";
 
     /// <summary>
     /// Why <paramref name="balance"/> cannot be honoured for <paramref name="definition"/>, or null: not a balance
