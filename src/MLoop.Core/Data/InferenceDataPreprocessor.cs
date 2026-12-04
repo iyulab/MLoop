@@ -76,6 +76,10 @@ public static class InferenceDataPreprocessor
             // 5. Column order. The loader merges the numeric columns into the feature vector by position, so the file's
             //    columns stand where training had them, whatever order the file wrote them in.
             current = Step(CsvDataLoader.ReorderColumnsToSchema(current, trainedSchema.Columns.Select(c => c.Name).ToList(), log), current, tempFiles);
+
+            // 6. Category spelling. A model knows its categories in the bytes it was trained on; the same text in another
+            //    Unicode form (decomposed Hangul) is written in that spelling, or every category reads as unseen.
+            current = Step(Prediction.CategoricalMapper.SpelledAsTrained(current, trainedSchema), current, tempFiles);
         }
         else
         {
