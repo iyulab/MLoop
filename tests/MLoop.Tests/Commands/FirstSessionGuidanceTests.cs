@@ -86,4 +86,34 @@ public class FirstSessionGuidanceTests
         Assert.Contains(steps, s => s == "mloop predict <image-folder> --name default");
         Assert.DoesNotContain(steps, s => s.Contains("data.csv"));
     }
+
+    /// <summary>
+    /// Every next step the CLI suggests is a command it accepts as written. <c>promote</c> suggested <c>mloop info --name default</c>,
+    /// which takes a data file and no model name and failed with "Required argument missing" — found by following the screen.
+    /// </summary>
+    [Fact]
+    public void EverySuggestedNextStepIsACommandTheCliAccepts()
+    {
+        var root = MLoop.CLI.Program.BuildRootCommand();
+        string[] suggested =
+        [
+            .. TrainPresenter.NextStepsAfterTraining("default", "exp-001", promotionFollows: true),
+            .. TrainPresenter.NextStepsAfterTraining("churn", "exp-007", promotionFollows: false),
+            .. TrainPresenter.NextStepsAfterTraining("default", "exp-001", promotionFollows: true, records: "data.items"),
+            .. TrainPresenter.NextStepsAfterTraining("default", "exp-001", promotionFollows: true, taskType: "object-detection"),
+            .. PromoteCommand.NextStepsAfterPromotion("default"),
+        ];
+
+        foreach (var line in suggested)
+        {
+            Assert.StartsWith("mloop ", line, StringComparison.Ordinal);
+            var errors = root.Parse(line["mloop ".Length..]).Errors;
+            Assert.True(errors.Count == 0, $"'{line}' does not parse: {string.Join("; ", errors.Select(e => e.Message))}");
+        }
+    }
+
+    /// <summary>The check above sees a suggestion the CLI refuses — the one <c>promote</c> used to make.</summary>
+    [Fact]
+    public void ASuggestionTheCliRefusesIsSeen()
+        => Assert.NotEmpty(MLoop.CLI.Program.BuildRootCommand().Parse("info --name default").Errors);
 }

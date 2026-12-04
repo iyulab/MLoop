@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`mloop promote` suggests commands that run.** Its next steps named `mloop info --name <model>`, which takes a data file and no model name and failed with "Required argument missing"; it now suggests `mloop status`. A test parses every next step `train` and `promote` suggest against the CLI.
+
 ## [0.54.1] - 2026-12-02
 
 ### Security
