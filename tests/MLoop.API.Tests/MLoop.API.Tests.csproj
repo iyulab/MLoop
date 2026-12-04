@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <!-- Tests only: ONNX Runtime's native library, so POST /embed runs without the on-demand runtime. -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />

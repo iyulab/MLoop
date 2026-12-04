@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using MLoop.Core.Storage;
 
 namespace MLoop.API.Tests;
