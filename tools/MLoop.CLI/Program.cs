@@ -42,13 +42,18 @@ internal class Program
         }
         var rootCommand = BuildRootCommand();
 
-        // Display banner
+        // A bare `mloop` shows the banner, which lists the commands as `--help` does; parsing an empty line
+        // would add "Required command was not provided" and the same list again.
+        int exitCode;
         if (args.Length == 0)
         {
             DisplayBanner();
+            exitCode = 0;
         }
-
-        var exitCode = Execute(rootCommand, args);
+        else
+        {
+            exitCode = Execute(rootCommand, args);
+        }
 
         // Lazy update check (skip for update command itself)
         var firstArg = args.Length > 0 ? args[0] : null;

@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A bare `mloop` shows its banner and exits with 0.** It went on to report "Required command was not provided", print the same command list a second time and exit with 1.
 - **A deep-learning training whose pretrained weights ML.NET fails to download now fetches them itself and trains again** (text classification, sentence similarity, NER, question answering, object detection). ML.NET's downloader fails on large files with an abandoned-mutex error (dotnet/machinelearning#6980) — the 496 MB question-answering encoder on a clean Linux machine, even with nothing else running — and the run ended telling the user to fetch the file by hand. MLoop now downloads the file ML.NET named into the folder the trainer reads, and the remedy is printed only when that download fails too.
 - **A retraining sample built from logged predictions carries only the model's columns** (`mloop sample create --name`, `POST /samples`). A field a client sent that the model was not trained on was written as a column of its own, and the `mloop train --data` line the tool printed then refused the sample, whose columns no longer matched the training file's.
 - **`mloop encoder install` says the size of the download** in its progress line once the server gives it (`Downloading multilingual-minilm (470 MB)`). The size was in a column a console that is not a terminal does not show, so a log or a container read only a percentage of several hundred megabytes.
