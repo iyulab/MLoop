@@ -1582,7 +1582,9 @@ curl -X POST http://localhost:5000/predict \
 ```
 
 **Features**:
-- One server serves one project — the directory it starts in (or `MLOOP_PROJECT_ROOT`); several models in it by `?name=`
+- One server serves one project — the directory it starts in (or `MLOOP_PROJECT_ROOT`); several models in it by `?name=`.
+  A second server started on the same project refuses to start and names the one that serves it (process, address, since
+  when): its training jobs belong to the first
 - Auto-loads production model from registry
 - Training jobs (`POST /train` → `GET /jobs/{id}`) run one at a time in the background while predictions keep
   answering. Each job is recorded in `.mloop/jobs/`, so a restarted server still knows it: a job that was running when
