@@ -99,6 +99,8 @@ CITIES = ["Paris", "London", "Berlin", "Madrid", "Rome", "Vienna", "Oslo", "Lisb
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
 TIMES = ["7 pm", "9 am", "noon", "6 pm", "8 am"]
 COMPANIES = ["Acme", "Globex", "Initech", "Soylent", "Hooli", "Vandelay", "Stark", "Wayne", "Wonka", "Tyrell"]
+CUT_NAMES = ["Initech", "Vandelay", "Tyrell"]
+VERBS = ["rocks", "wins", "waits", "grows", "sings"]
 FILLER = ["The office is busy.", "It opened last year.", "Lunch is served at noon.", "Parking is limited."]
 
 def ner_rows(n):
@@ -109,7 +111,9 @@ def ner_rows(n):
         row = [(f"{p} lives in {c}", "B-PER O O B-LOC"),
                (f"We meet {d} at {t}", f"O O B-DATE O {tt}"),
                (f"{p} flew to {c} on {d}", "B-PER O O B-LOC O B-DATE"),
-               (f"The train from {c} arrives at {t}", f"O O O B-LOC O O {tt}")][rng.randint(0, 3)]
+               (f"The train from {c} arrives at {t}", f"O O O B-LOC O O {tt}"),
+               # a short sentence whose name the tokenizer cuts (Ty-rell): ML.NET's trainer tagged its verb as the name
+               (f"{rng.choice(CUT_NAMES)} {rng.choice(VERBS)}", "B-ORG O")][rng.randint(0, 4)]
         if row[0] not in seen:
             seen.add(row[0]); rows.append(row)
     return rows
@@ -123,6 +127,7 @@ write(f"{root}/ner-train.csv", ["Sentence", "Label"], ner_train)
 write(f"{root}/ner-test.csv", ["Sentence", "Label"], ner_test)
 write(f"{root}/ner-probe.csv", ["Sentence"], [(ner_train[0][0],)])
 open(f"{root}/ner-probe.expected", "w").write(ner_train[0][1])
+write(f"{root}/ner-short.csv", ["Sentence"], [("Tyrell sings",), ("Initech waits",), ("Vandelay grows",)])
 
 combos = list(itertools.product(PEOPLE, COMPANIES, CITIES)); rng.shuffle(combos)
 qa = []
@@ -282,6 +287,9 @@ if [[ " ${RUNTIMES[*]} " == *" text "* ]]; then
   want=\$(cat /work/data/ner-probe.expected)
   got=\$(mloop predict /work/data/ner-probe.csv --experiment exp-001 --json 2>/dev/null | sed -n '/^{/,\$p')
   echo "\$got" | grep -q "\"predictedLabel\": *\"\$want\"" || fail "ner tags are not at their own words: want \$want, got \$got"
+  # a short sentence's verb is not the name before it (the trainer once overwrote its tag with the name's)
+  short=\$(mloop predict /work/data/ner-short.csv --experiment exp-001 --json 2>/dev/null | sed -n '/^{/,\$p')
+  [ "\$(echo "\$short" | grep -o '"predictedLabel": *"B-ORG O"' | wc -l)" -eq 3 ] || fail "ner short sentences: want B-ORG O for each, got \$short"
   # extractive answers
   cd /tmp && mloop init qa --task question-answering >/tmp/qa-init.log 2>&1 || { cat /tmp/qa-init.log; fail "mloop init (question-answering)"; }
   cd qa

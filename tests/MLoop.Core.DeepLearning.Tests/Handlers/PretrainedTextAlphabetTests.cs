@@ -1,6 +1,4 @@
-using System.Reflection;
 using Microsoft.ML;
-using Microsoft.ML.Runtime;
 using Microsoft.ML.Tokenizers;
 using MLoop.Core.DeepLearning;
 
@@ -114,14 +112,5 @@ public class PretrainedTextAlphabetTests
     }
 
     // TorchSharp's own tokenizer instance — the one TextClassification, SentenceSimilarity, NER and QA build.
-    private static Tokenizer TrainersTokenizer()
-    {
-        var extensions = typeof(Microsoft.ML.TorchSharp.NasBert.NerTrainer).Assembly
-            .GetType("Microsoft.ML.TorchSharp.Extensions.TokenizerExtensions", throwOnError: true)!;
-        var env = (IHostEnvironment)new MLContext(seed: 1);
-        using var channel = env.Register(nameof(PretrainedTextAlphabetTests)).Start(nameof(PretrainedTextAlphabetTests));
-        return (Tokenizer)extensions
-            .GetMethod("GetInstance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!
-            .Invoke(null, [channel])!;
-    }
+    private static Tokenizer TrainersTokenizer() => NerTokenTags.TrainersTokenizer(new MLContext(seed: 1));
 }
