@@ -43,8 +43,11 @@ public sealed class FilePromotionManager : IPromotionManager
 
         records.Add(record);
 
-        await File.WriteAllTextAsync(historyPath,
-            JsonSerializer.Serialize(records, JsonOptions), cancellationToken).ConfigureAwait(false);
+        // Replaced whole, so a process that dies while writing leaves the previous history and not a cut file. The
+        // read-add-write above is one step only under the production slot lock (ProductionSlotLock), which the caller holds.
+        await MLoop.Core.Storage.AtomicFile.ReplaceAsync(historyPath,
+            temporary => File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(records, JsonOptions), cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<string?> BackupProductionAsync(
@@ -53,6 +56,10 @@ public sealed class FilePromotionManager : IPromotionManager
     {
         var modelPath = GetModelPath(modelName);
         var productionPath = Path.Combine(modelPath, ExperimentLayout.ProductionDirectory);
+
+        // A promotion in another process must not replace the slot half way through the copy.
+        using var slotLock = await MLoop.Core.Storage.ProductionSlotLock.AcquireAsync(_projectRoot, modelName, cancellationToken)
+            .ConfigureAwait(false);
 
         // The presence of the production directory — not a registry file — is what
         // determines whether there is anything to back up. Reading a separate registry
