@@ -790,6 +790,13 @@ token, and a `POST /train` job records the `sub` of the token that started it. A
 the login name of the machine is never written on its own, because the project folder goes into git. Entries written before
 this was recorded have neither field.
 
+A promotion replaces the slot whole: it writes the new one beside it (`production.incoming/`, the pointer `metadata.json` last)
+and swaps the two folders with two renames. A promotion stopped while it writes — Ctrl-C, a killed process — leaves production
+as it was; one stopped between the two renames is finished by the next promotion, rollback or backup, or by the next read that
+finds no slot. A file you put in `production/` by hand does not survive a promotion: the slot holds what the experiment has.
+`mloop threshold` and `mloop calibrate` write the production copy of their file under the same lock, and only while production
+still serves that experiment.
+
 Each promotion also records the SHA-256 of the model it put in the slot (`modelSha256` in `production/metadata.json`).
 `mloop predict` and `mloop serve` compare `production/model.zip` with it when they load it and say, once per load, that the
 file was changed after it was promoted (disk damage, a file written over by hand, another tool). By default that is a

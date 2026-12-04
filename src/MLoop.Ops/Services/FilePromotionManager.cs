@@ -60,6 +60,8 @@ public sealed class FilePromotionManager : IPromotionManager
         // A promotion in another process must not replace the slot half way through the copy.
         using var slotLock = await MLoop.Core.Storage.ProductionSlotLock.AcquireAsync(_projectRoot, modelName, cancellationToken)
             .ConfigureAwait(false);
+        // A change of the slot stopped part way is finished (or undone) first, so the backup copies a whole slot.
+        MLoop.Core.Storage.ProductionSlot.Recover(productionPath);
 
         // The presence of the production directory — not a registry file — is what
         // determines whether there is anything to back up. Reading a separate registry

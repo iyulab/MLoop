@@ -10,8 +10,10 @@ namespace MLoop.Core.Storage;
 /// <remarks>
 /// The lock is per model and not reentrant (it is an operating-system file lock held with no sharing): a method that holds it
 /// must not call another that takes it. <see cref="AcquireAsync"/> is taken by the operation that changes the slot
-/// (<c>ModelRegistry.PromoteAsync</c>, which also records the history inside it) and by the backup
-/// (<c>FilePromotionManager.BackupProductionAsync</c>), never by a method one of those calls.
+/// (<c>ModelRegistry.PromoteAsync</c>, which also records the history inside it), by the backup
+/// (<c>FilePromotionManager.BackupProductionAsync</c>) and by a file written beside the production model
+/// (<see cref="ProductionSlot.UpdateIfServingAsync"/>), never by a method one of those calls; a reader that finds no slot takes it
+/// only to recover one (<see cref="ProductionSlot.RecoverForReaderAsync"/>, without waiting on a holder for long).
 /// </remarks>
 public static class ProductionSlotLock
 {
