@@ -1316,8 +1316,9 @@ every image-anomaly model), and a bank changed after its promotion is warned abo
 `mloop serve`, `POST /predict` takes `{"images": ["<base64>", …]}` or image files as multipart form data (at most 64) and
 answers each with `score`, `crop`, `distances` and `imageSha256`; the server logs each picture by that hash with its score and
 answers with the `predictionId` it was logged under, as it does an image classifier's. Feedback can name that id, but the
-model makes no normal-or-anomalous decision for it to be checked against, so `feedback metrics` has nothing meaningful to
-report for it yet. An encoder that is not installed or not the bank's is a 409.
+model makes no normal-or-anomalous decision for it to be checked against: the score is read as a value, as a regression's is, so
+`feedback metrics` reports no accuracy for it and `trigger check` shows `accuracy_threshold` as `– n/a` rather than a drop to 0 %
+(feedback saying «anomalous» never equals a number). An encoder that is not installed or not the bank's is a 409.
 
 ### `mloop detect`
 

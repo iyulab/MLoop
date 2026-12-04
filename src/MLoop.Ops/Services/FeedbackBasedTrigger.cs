@@ -277,7 +277,9 @@ public sealed class FeedbackBasedTrigger : IRetrainingTrigger
                 Details: $"Error rise does not apply: the {valueTask} model in production recorded no RMSE on its held-out rows" +
                          (string.Equals(valueTask, "ranking", StringComparison.OrdinalIgnoreCase)
                              ? " — a ranking score is not on the scale of its labels, so its feedback has no error to read"
-                             : " to compare the feedback with"))
+                             : string.Equals(valueTask, "image-anomaly", StringComparison.OrdinalIgnoreCase)
+                                 ? " — an image-anomaly score is a distance, not on the scale of its labels, so its feedback has no error to read"
+                                 : " to compare the feedback with"))
             {
                 Applies = false,
             };
