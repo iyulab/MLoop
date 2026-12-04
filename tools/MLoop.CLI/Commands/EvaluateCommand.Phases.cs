@@ -153,6 +153,20 @@ public static partial class EvaluateCommand
     }
 
     /// <summary>
+    /// <paramref name="file"/> as a command run from <paramref name="projectRoot"/> names it: relative when it is in the project (spelled
+    /// either way — a temporary folder reached through a link is the same place), the full path otherwise.
+    /// </summary>
+    internal static string ShownFromProjectRoot(string file, string projectRoot)
+    {
+        var full = Path.GetFullPath(file);
+        if (ProjectPaths.IsWithin(full, projectRoot))
+            return Path.GetRelativePath(projectRoot, full);
+        if (ProjectPaths.IsWithinReal(full, projectRoot))
+            return Path.GetRelativePath(ProjectPaths.RealPath(projectRoot), ProjectPaths.RealPath(full));
+        return full;
+    }
+
+    /// <summary>
     /// A table test set read as a CSV and checked against the schema the model was trained on (a directory of images
     /// is not). Returns the file to read — null after an error was shown.
     /// </summary>
@@ -164,7 +178,9 @@ public static partial class EvaluateCommand
         if (await ModelComparison.TrainingDataWarningAsync(experimentData!, resolvedTestDataFile) is { } leak)
             WarningConsole.Warn(Markup.Escape(leak));
 
-        var shownAs = Path.GetFileName(resolvedTestDataFile);
+        // As the user names it from the project root, so the suggested `mloop predict` finds it (a bare file name did not, for a file
+        // under datasets/).
+        var shownAs = ShownFromProjectRoot(resolvedTestDataFile, projectDiscovery.FindRoot());
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
         resolvedTestDataFile = await TabularDataFile.AsCsvAsync(resolvedTestDataFile, records);
 

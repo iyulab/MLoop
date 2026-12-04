@@ -196,15 +196,18 @@ public class EvaluateCommandJsonTests : IDisposable
     public async Task Evaluate_AFileWithoutTheLabel_SaysTheFileNeedsTheColumnTheModelAnswers()
     {
         var testCsvPath = await CreateRegressionFixtureAsync("default", "exp-001");
-        var unlabeled = Path.Combine(_testProjectRoot, "unlabeled.csv");
+        Directory.CreateDirectory(Path.Combine(_testProjectRoot, "datasets"));
+        var unlabeled = Path.Combine(_testProjectRoot, "datasets", "unlabeled.csv");
         File.WriteAllLines(unlabeled, File.ReadAllLines(testCsvPath).Select(line => line[..line.LastIndexOf(',')]));
 
         var (exitCode, stdout, _) = await CliRunner.RunAsync("evaluate", "exp-001", unlabeled, "--json");
 
         Assert.Equal(1, exitCode);
         var error = System.Text.Json.JsonDocument.Parse(stdout).RootElement.GetProperty("error").GetString()!;
-        Assert.Contains("unlabeled.csv has no column 'Y'", error, StringComparison.Ordinal);
-        Assert.Contains("mloop predict", error, StringComparison.Ordinal);
+        var shown = Path.Combine("datasets", "unlabeled.csv");
+        Assert.Contains($"{shown} has no column 'Y'", error, StringComparison.Ordinal);
+        // The suggested command names the file as it is found from the project root, so it runs as printed.
+        Assert.Contains($"run mloop predict {shown}", error, StringComparison.Ordinal);
         Assert.DoesNotContain("mloop train --label", error, StringComparison.Ordinal);
     }
 
