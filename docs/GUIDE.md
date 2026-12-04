@@ -2111,7 +2111,7 @@ and compares that with `mloop predict`'s answer (`verification.layered`). A grap
 `verification`. Use it: ML.NET's converter can report success and write a wrong graph — a text
 n-gram step loaded from a saved model exports counting only its longest n-grams, which answered
 differently on every row. ONNX Runtime's native library is not part of MLoop; install it once with
-`mloop runtime install onnxruntime` (about 120 MB download).
+`mloop runtime install onnxruntime` (about 152 MB download).
 
 Binary classification, multiclass classification and regression are supported. Numeric columns
 and category columns (one-hot encoded) export; **a text column does not** — ML.NET's text

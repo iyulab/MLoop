@@ -31,7 +31,8 @@ public static class RuntimeRegistry
             ["win-x64"] = "runtimes/win-x64/native",
             ["linux-x64"] = "runtimes/linux-x64/native",
         },
-        ApproximateSizeMB = 182,
+        // The download, as nuget.org serves it (measured 2026-12-04): one package for both platforms.
+        DownloadSizeMB = new Dictionary<string, int> { ["win-x64"] = 182, ["linux-x64"] = 182 },
         RequiredByTasks = ["image-classification"]
     };
 
@@ -66,7 +67,15 @@ public static class RuntimeRegistry
             ["osx-x64"] = "runtimes/osx-x64/native",
             ["osx-arm64"] = "runtimes/osx-arm64/native"
         },
-        ApproximateSizeMB = 100,
+        // The download, as nuget.org serves it (measured 2026-12-04) — a package per platform, of very different sizes:
+        // one figure for all of them read 100 MB on a Mac that fetched 43 and on Linux that fetched 128.
+        DownloadSizeMB = new Dictionary<string, int>
+        {
+            ["win-x64"] = 76,
+            ["linux-x64"] = 128,
+            ["osx-x64"] = 123,
+            ["osx-arm64"] = 43,
+        },
         RequiredByTasks = ["object-detection", "text-classification", "sentence-similarity", "ner", "question-answering"]
     };
 
@@ -109,7 +118,17 @@ public static class RuntimeRegistry
             ["osx-x64"] = "runtimes/osx-x64/native",
             ["osx-arm64"] = "runtimes/osx-arm64/native",
         },
-        ApproximateSizeMB = 120,
+        // The download, as nuget.org serves it for 1.31.1 (measured 2026-12-04): one package carries every platform, and only
+        // this platform's library is kept from it.
+        DownloadSizeMB = new Dictionary<string, int>
+        {
+            ["win-x64"] = 152,
+            ["win-arm64"] = 152,
+            ["linux-x64"] = 152,
+            ["linux-arm64"] = 152,
+            ["osx-x64"] = 152,
+            ["osx-arm64"] = 152,
+        },
         // Not a task's "required runtime" — no task is gated on it by name — but image anomaly scores through it too.
         RequiredByTasks = [],
         UsedBy = ["image-anomaly", "embed", "export onnx --verify"]
@@ -152,7 +171,19 @@ public class RuntimeDefinition
     public required string Version { get; init; }
     public required Dictionary<string, string[]> NativeLibraries { get; init; }
     public required Dictionary<string, string> NativeSearchPaths { get; init; }
-    public required int ApproximateSizeMB { get; init; }
+
+    /// <summary>
+    /// The size of the package downloaded on each platform it has, in MB — what the person waits for, not what stays on
+    /// disk (<c>mloop runtime list</c> reads that from the installed files).
+    /// </summary>
+    public required Dictionary<string, int> DownloadSizeMB { get; init; }
+
+    /// <summary>
+    /// The download on this machine's platform; on a platform the runtime does not have, the largest of them (the figure is
+    /// then only said beside «not available»).
+    /// </summary>
+    public int ApproximateSizeMB =>
+        DownloadSizeMB.TryGetValue(PlatformDetector.TryGetRuntimeIdentifier() ?? "", out var mb) ? mb : DownloadSizeMB.Values.DefaultIfEmpty(0).Max();
     public required string[] RequiredByTasks { get; init; }
 
     /// <summary>What a reader installs it for, as <c>mloop runtime list</c> says it: the tasks that require it, unless named otherwise.</summary>
@@ -179,5 +210,12 @@ public static class PlatformDetector
         };
 
         return $"{os}-{arch}";
+    }
+
+    /// <summary>This machine's runtime identifier, or <c>null</c> on a platform <see cref="GetRuntimeIdentifier"/> refuses.</summary>
+    public static string? TryGetRuntimeIdentifier()
+    {
+        try { return GetRuntimeIdentifier(); }
+        catch (PlatformNotSupportedException) { return null; }
     }
 }

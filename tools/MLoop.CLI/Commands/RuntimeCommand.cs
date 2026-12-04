@@ -60,7 +60,7 @@ public static class RuntimeCommand
                         ? $"[dim]Not available for {Markup.Escape(status.RuntimeIdentifier)}[/]"
                     : status.NeedsReinstall
                         ? $"[yellow]{Markup.Escape(status.InstalledVersion!)} on disk, needs {Markup.Escape(runtime.Version)} — run install again[/]"
-                        : $"[dim]Not installed (~{runtime.ApproximateSizeMB}MB)[/]";
+                        : $"[dim]Not installed (~{runtime.ApproximateSizeMB}MB download)[/]";
 
                 var sizeText = status.Installed
                     ? $"{status.SizeBytes / (1024 * 1024)}MB"
