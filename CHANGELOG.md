@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`mloop trigger check` and `GET /trigger` have a seventh default condition, `error_change`: the error of a model that answers a value changed for the worse while it was in production.** `error_rise` compares the feedback error with the held-out error, so it needs many rows after a change before its interval clears the ratio; `error_change` reads the same feedback as a sequence, in the order the answers were given, through a change detector (ADWIN2 over rows weighted by their feedback weight), and is met while the most recent change it found is upward. On constructed streams over five public regression tables an abrupt change was found in a median of 2 days of feedback where `error_rise` took 9; unchanged streams of 50,000 rows did not meet it. It stands beside `error_rise`, which still sees a gap present from the first answer. What it cannot see — labelling that favours some answers without recording their weights, a kind of answer never labelled, a very thin weighted sample — is in the guide. It applies where `error_rise` does; for a class answer it shows `n/a`. In the library: `ConditionType.ErrorChange`, `RetrainingDefaults.ErrorChange()`, `MLoop.Ops.Services.ErrorChange` and `WeightedAdwin`.
+- **Feedback records when its answer was given** (`predictedAt` in the feedback files, `mloop feedback list --json` and `GET /feedback`; `FeedbackEntry.PredictedAt`), read from the prediction's log line on both `mloop feedback add` and `--from-file` (and `POST /feedback`). Feedback recorded before has none; `error_change` leaves it out and says how many. `ValueError.Rows` carries the rows the feedback error is read from.
+
 ## [0.54.1] - 2026-12-02
 
 ### Security

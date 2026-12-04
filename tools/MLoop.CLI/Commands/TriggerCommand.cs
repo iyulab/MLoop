@@ -243,6 +243,7 @@ public static class TriggerCommand
             ConditionType.DataDrift => $"[yellow]PSI >= {condition.Threshold:0.##}[/]",
             ConditionType.IntervalCoverage => $"[yellow]< level - {condition.Threshold * 100:0.##}%[/]",
             ConditionType.ErrorRise => $"[yellow]>= {condition.Threshold:0.##}x held-out error[/]",
+            ConditionType.ErrorChange => "[yellow]changed for the worse[/]",
             _ => $"[yellow]{condition.Threshold}[/]"
         };
     }
@@ -261,6 +262,7 @@ public static class TriggerCommand
             ConditionType.DataDrift => $"[{color}]PSI {result.CurrentValue:0.000}[/]",
             ConditionType.IntervalCoverage => $"[{color}]{result.CurrentValue:P1}[/]",
             ConditionType.ErrorRise => $"[{color}]{result.CurrentValue:0.00}x[/]",
+            ConditionType.ErrorChange => $"[{color}]{result.CurrentValue:N0} rows[/]",
             _ => $"[{color}]{result.CurrentValue}[/]"
         };
     }

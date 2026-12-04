@@ -374,6 +374,7 @@ $.feedback: array
 $.feedback[]: object
 $.feedback[].actualValue: number
 $.feedback[].modelName: string
+$.feedback[].predictedAt: string
 $.feedback[].predictedValue: boolean
 $.feedback[].predictionId: string
 $.feedback[].source: string

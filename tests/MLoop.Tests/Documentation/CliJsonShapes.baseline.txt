@@ -102,6 +102,7 @@ $[].actualValue: string
 $[].experimentId: string
 $[].interval: null
 $[].modelName: string
+$[].predictedAt: string
 $[].predictedValue: string
 $[].predictionId: string
 $[].source: null

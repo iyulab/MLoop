@@ -23,7 +23,8 @@ public sealed record LogEntryView(
 /// <summary><c>GET /feedback</c>.</summary>
 public sealed record FeedbackListResponse(int Count, string ModelName, IReadOnlyList<FeedbackEntryView> Feedback);
 
-/// <summary>One recorded feedback.</summary>
+/// <summary>One recorded feedback: <c>timestamp</c> when it was recorded, <c>predictedAt</c> when its answer was given (absent for feedback
+/// recorded before entries carried it).</summary>
 public sealed record FeedbackEntryView(
     string PredictionId,
     string ModelName,
@@ -31,7 +32,8 @@ public sealed record FeedbackEntryView(
     object ActualValue,
     string? Source,
     double? Weight,
-    DateTimeOffset Timestamp);
+    DateTimeOffset Timestamp,
+    DateTimeOffset? PredictedAt = null);
 
 /// <summary><c>POST /feedback</c>.</summary>
 public sealed record FeedbackRecordedResponse(string PredictionId, bool Recorded, DateTime Timestamp);

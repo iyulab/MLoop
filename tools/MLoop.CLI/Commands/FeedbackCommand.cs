@@ -761,7 +761,8 @@ public static class FeedbackCommand
             f.Weight,
             f.ExperimentId,
             f.Interval,
-            Timestamp = f.Timestamp.ToString("o")
+            Timestamp = f.Timestamp.ToString("o"),
+            PredictedAt = f.PredictedAt?.ToString("o"),
         });
 
         Console.WriteLine(JsonSerializer.Serialize(output, options));

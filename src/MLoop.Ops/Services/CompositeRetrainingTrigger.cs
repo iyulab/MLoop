@@ -28,6 +28,7 @@ public static class RetrainingDefaults
     public const string DriftName = "input_drift";
     public const string CoverageName = "interval_coverage";
     public const string ErrorRiseName = "error_rise";
+    public const string ErrorChangeName = "error_change";
 
     /// <summary>
     /// How many times the error the model made on its held-out rows its feedback error must be established at before retraining is
@@ -102,6 +103,17 @@ public static class RetrainingDefaults
         new(ConditionType.ErrorRise, ErrorRiseName, ratio,
             $"Trigger retraining when the error of a model that answers values is established at {ratio:0.##} times the error it made on its held-out rows or more");
 
+    /// <summary>
+    /// The confidence δ of the change detector <c>error_change</c> reads the error with — the value of the paper's experiments, and the
+    /// only one its false-alarm behaviour was measured at (on long unchanged streams, under labelling that changes partway, with heavy
+    /// weights). Not an option: another value is another, unmeasured condition.
+    /// </summary>
+    public const double ErrorChangeDelta = 0.002;
+
+    public static RetrainingCondition ErrorChange() =>
+        new(ConditionType.ErrorChange, ErrorChangeName, ErrorChangeDelta,
+            "Trigger retraining when the error of a model that answers values changed for the worse while it was in production (read in the order the answers were given)");
+
     public static RetrainingCondition Feedback(int count = FeedbackVolume) =>
         new(ConditionType.FeedbackVolume, FeedbackVolumeName, count,
             $"Trigger retraining when {count}+ new feedback entries are available");
@@ -115,7 +127,7 @@ public static class RetrainingDefaults
             $"Trigger retraining when an input column's PSI against the training data reaches {threshold:0.##}");
 
     /// <summary>Every default condition, in the order they are reported.</summary>
-    public static IReadOnlyList<RetrainingCondition> All { get; } = [Accuracy(), Coverage(), ErrorRise(), Feedback(), Interval(), Drift()];
+    public static IReadOnlyList<RetrainingCondition> All { get; } = [Accuracy(), Coverage(), ErrorRise(), ErrorChange(), Feedback(), Interval(), Drift()];
 }
 
 /// <summary>
