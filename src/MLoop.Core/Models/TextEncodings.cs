@@ -12,7 +12,7 @@ namespace MLoop.Core.Models;
 /// The text columns a model also reads through a text encoder (<see cref="EncoderKind.Text"/>): each is a text column
 /// of the data, featurized as any text column is, and the model was trained on its sentence vector too — a column
 /// beside it (<see cref="VectorColumnOf"/>). It lives beside the model
-/// (<see cref="ExperimentLayout.TextEncodersFileName"/>) and <see cref="ScoringModel.Load(MLContext, string, string?, ScoringLayers)"/>
+/// (<see cref="ExperimentLayout.TextEncodersFileName"/>) and <see cref="ScoringModel.Load(MLContext, string, Action{string}, string?, ScoringLayers)"/>
 /// puts the same encoding in front of the model, so predict, serve and evaluate give the model the vectors it was
 /// trained on from the text a row carries — and refuse when the installed encoder is not the one it was trained with.
 /// </summary>

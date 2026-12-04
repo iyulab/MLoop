@@ -156,7 +156,7 @@ public static class PredictEndpoint
                     }
 
                     var (forecast, forecastError) = await ForecastReplayService.ComputeForecastAsync(
-                        mlContext, modelPath, answeringId, requestedHorizon);
+                        mlContext, modelPath, answeringId, changed => logger.LogWarning("{Integrity}", changed), requestedHorizon);
 
                     if (forecast is null)
                     {

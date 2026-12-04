@@ -60,7 +60,7 @@ public static class ModelIntegrity
 
     /// <summary>
     /// Refuses a production model that changed after its promotion when the project's mloop.yaml sets
-    /// <c>integrity: refuse_changed_model: true</c>. Every scoring load passes here (<see cref="ScoringModel.Load(Microsoft.ML.MLContext, string, string?, ScoringLayers)"/>),
+    /// <c>integrity: refuse_changed_model: true</c>. Every scoring load passes here (<see cref="ScoringModel.Load(Microsoft.ML.MLContext, string, System.Action{string}, string?, ScoringLayers)"/>),
     /// so no path scores a model the project said not to trust. Nothing to refuse — a matching hash, a slot without a record, a model outside
     /// the production slot — returns silently.
     /// </summary>

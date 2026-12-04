@@ -30,7 +30,7 @@ public class ScoringModelUnreadableFileTests : IDisposable
         var path = Path.Combine(_dir, ExperimentLayout.ModelFileName);
         File.WriteAllText(path, content);
 
-        var ex = Assert.Throws<UnreadableStateFileException>(() => ScoringModel.Load(new MLContext(seed: 1), path));
+        var ex = Assert.Throws<UnreadableStateFileException>(() => ScoringModel.Load(new MLContext(seed: 1), path, _ => { }));
 
         Assert.Equal(path, ex.Path);
         Assert.Contains(path, ex.Message, StringComparison.Ordinal);
@@ -43,6 +43,6 @@ public class ScoringModelUnreadableFileTests : IDisposable
     {
         var path = Path.Combine(_dir, "absent", ExperimentLayout.ModelFileName);
 
-        Assert.False(Record.Exception(() => ScoringModel.Load(new MLContext(seed: 1), path)) is UnreadableStateFileException);
+        Assert.False(Record.Exception(() => ScoringModel.Load(new MLContext(seed: 1), path, _ => { })) is UnreadableStateFileException);
     }
 }

@@ -49,13 +49,24 @@ public class PredictionService
         }
 
         // Runtime ensured and decision threshold applied — the answer predict, serve and evaluate all give.
-        var model = ScoringModel.Load(_mlContext, modelPath, taskType);
+        var loadWarnings = new List<string>();
+        var model = ScoringModel.Load(_mlContext, modelPath, loadWarnings.Add, taskType);
 
         // ② regression wave (heteroscedastic): the sibling σ-model for per-row band widths, when the
         // interval carries the normalized-conformal parameters and the file was promoted alongside.
         var residualModel = interval?.IsHeteroscedastic == true ? ScoringModel.LoadResidual(_mlContext, modelPath) : null;
 
-        return Predict(rows, schema, model, taskType, labelColumn, interval, residualModel, unknownStrategy);
+        var result = Predict(rows, schema, model, taskType, labelColumn, interval, residualModel, unknownStrategy);
+        if (loadWarnings.Count == 0)
+            return result;
+        // What the load said comes first: it is about the model every answer below came from.
+        return new PredictionResult
+        {
+            TaskType = result.TaskType,
+            Rows = result.Rows,
+            Metadata = result.Metadata,
+            Warnings = [.. loadWarnings, .. result.Warnings ?? []],
+        };
     }
 
     /// <summary>

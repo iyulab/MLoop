@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`MLoop.Core`: `ScoringModel.Load` takes a warning sink** (`Action<string> warn`, after the model path), and `ForecastReplayService.ComputeForecastAsync` takes one after the experiment id. The load says through it what must be said beside the answers — today, a production model that changed after its promotion. Migration: pass where your host reports warnings (a logger, a console); `_ => { }` keeps the old silence.
+
+### Fixed
+
+- **A production model that changed after its promotion is warned about on every path that scores with it** (when `integrity: refuse_changed_model` is off, as by default). Before, only `mloop predict` on a file and the server's model cache said so; `mloop predict --json` (its `warnings`), `mloop evaluate` of the production model, a forecasting model's predictions (on the command line and from the server) and an in-process `PredictionService` scoring a model file used the changed model without a word. The warning now comes from the load itself, as the refusal already did.
+
 ## [0.54.1] - 2026-12-02
 
 ### Security

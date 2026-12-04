@@ -83,6 +83,12 @@ public static class WarningConsole
     public static void Warn(MarkupText markup) => Warn(markup.ToString());
 
     /// <summary>
+    /// <see cref="Warn(string)"/> for a sentence that is text, not markup — one written by MLoop.Core, which knows no console, and passed
+    /// where it asks for a sink (a changed production model, <c>ScoringModel.Load</c>).
+    /// </summary>
+    public static void WarnText(string text) => Warn(Markup.Escape(text));
+
+    /// <summary>
     /// Renders a <c>Warning:</c> line (ambient console — silenced in machine mode) and reports the
     /// same text as a <c>warning</c> event when a machine-output scope is active.
     /// <paramref name="markup"/> is Spectre markup, used as given — a string built elsewhere escapes its user data with

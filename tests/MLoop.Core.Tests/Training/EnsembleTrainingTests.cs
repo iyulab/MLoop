@@ -162,7 +162,7 @@ public class EnsembleTrainingTests
             result.Calibration!.WriteBeside(path);
 
             // The path every scoring command takes: the file, then the calibration beside it.
-            var loaded = ScoringModel.Load(new MLContext(), path, task: null);
+            var loaded = ScoringModel.Load(new MLContext(), path, _ => { }, task: null);
             var expected = result.ScoringModel(ctx).Transform(test);
             var scored = loaded.Transform(test);
 

@@ -61,7 +61,7 @@ public class EvaluationEngine
             {
                 // Runtime ensured, and scored at the model's decision threshold when one was chosen: the
                 // answers it gives in production.
-                var trainedModel = ScoringModel.Load(_mlContext, modelPath, out var modelSchema, taskType);
+                var trainedModel = ScoringModel.Load(_mlContext, modelPath, WarningConsole.WarnText, out var modelSchema, taskType);
 
                 // Directory-based tasks (image classification, object detection) consume an image
                 // directory, not a CSV — load via the matching directory loader and score before the
@@ -353,7 +353,7 @@ public class EvaluationEngine
             List<string> tempFiles = new();
             try
             {
-                var model = ScoringModel.Load(_mlContext, modelPath, taskType, layers);
+                var model = ScoringModel.Load(_mlContext, modelPath, WarningConsole.WarnText, taskType, layers);
                 var keep = string.IsNullOrEmpty(weightColumn) ? null : new[] { weightColumn };
                 var testData = LoadTestData(testDataPath, labelColumn, taskType, trainedSchema, keep, out tempFiles, keepColumns: keep);
                 var scored = model.Transform(testData);

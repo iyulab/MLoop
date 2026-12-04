@@ -1,4 +1,5 @@
 using MLoop.Core.Models;
+using MLoop.Core.Storage;
 
 namespace MLoop.Core.Tests.Models;
 
@@ -145,7 +146,30 @@ public sealed class ModelIntegrityTests : IDisposable
         ProjectFile("integrity:\n  refuse_changed_model: true\n");
         var path = ChangedProductionModel();   // not a model archive: without the refusal this would be an UnreadableStateFileException
 
-        Assert.Throws<ChangedModelException>(() => ScoringModel.Load(new Microsoft.ML.MLContext(seed: 1), path));
+        Assert.Throws<ChangedModelException>(() => ScoringModel.Load(new Microsoft.ML.MLContext(seed: 1), path, _ => { }));
+    }
+
+    [Fact]
+    public void Every_scoring_load_says_a_changed_model_it_does_not_refuse_before_the_file_is_read()
+    {
+        var path = ChangedProductionModel();   // not a model archive: the load fails after the statement, which shows it came first
+        var said = new List<string>();
+
+        Assert.Throws<UnreadableStateFileException>(() => ScoringModel.Load(new Microsoft.ML.MLContext(seed: 1), path, said.Add));
+
+        var statement = Assert.Single(said);
+        Assert.Contains("changed after it was promoted", statement, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_scoring_load_of_a_model_that_matches_its_record_says_nothing()
+    {
+        var path = Slot("production", [1, 2, 3]);
+        var said = new List<string>();
+
+        Assert.Throws<UnreadableStateFileException>(() => ScoringModel.Load(new Microsoft.ML.MLContext(seed: 1), path, said.Add));
+
+        Assert.Empty(said);
     }
 
     [Fact]

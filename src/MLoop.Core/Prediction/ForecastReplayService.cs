@@ -32,6 +32,7 @@ public static class ForecastReplayService
     /// <c>labelColumn</c>; <c>null</c> resolves the config sitting next to <paramref name="modelPath"/>
     /// instead (e.g. a promoted model's own <c>production/config.json</c>).
     /// </param>
+    /// <param name="warn">What to say beside the forecast (a production model changed after its promotion — <see cref="Models.ScoringModel"/>).</param>
     /// <param name="requestedHorizon">
     /// Optional horizon override (<c>POST /predict</c> body <c>{"horizon":N}</c>). The saved
     /// SSA model's horizon is fixed at train time (<c>variableHorizon</c> is not enabled), so a
@@ -40,9 +41,9 @@ public static class ForecastReplayService
     /// <c>null</c> (the field omitted from the request body) always uses the trained horizon.
     /// </param>
     public static async Task<(ForecastOutput? Forecast, string? Error)> ComputeForecastAsync(
-        MLContext mlContext, string modelPath, string? experimentId, int? requestedHorizon = null)
+        MLContext mlContext, string modelPath, string? experimentId, Action<string> warn, int? requestedHorizon = null)
     {
-        var model = Models.ScoringModel.Load(mlContext, modelPath, out var modelSchema);
+        var model = Models.ScoringModel.Load(mlContext, modelPath, warn, out var modelSchema);
 
         // SSA model needs data with the correct value column to transform.
         // The record the model was trained under says which file and column: it is found from the model file itself
