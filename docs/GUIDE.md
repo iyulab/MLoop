@@ -1501,6 +1501,15 @@ rows weighed the same way (the experiment's training weight by default, and a `w
 it). It returns `weightColumn`, `metrics`, `confusion`, `comparison`, and with `sliceBy` the per-value `slices`. A
 relative `testDataPath` is the project's.
 
+A picture model is evaluated on a folder, as `mloop evaluate <exp-id> <folder>` is — a folder dataset uploaded with
+`POST /datasets`, its `dataFile` given as `testDataPath`. Image classification reads class subfolders and answers its
+metrics and `confusion` (the classes are the folder names); object detection reads a COCO folder and answers mAP; image
+anomaly reads one subfolder of normal pictures (`normal`, `good` or `ok`, or the one `normalClass` names — the body's
+`--normal-class`) and the rest as anomalous, and answers its metrics with `normalClasses` and `anomalyClasses`. What a
+folder cannot answer is a `400`: `weight` and `sliceBy` (a folder has no columns), and `against` for image anomaly (its
+model is scored on the folder as a whole). `mloop evaluate` refuses `--weight`, `--slice-by` and, for image anomaly,
+`--against` the same way.
+
 ### `mloop validate`
 
 Validate `mloop.yaml` — task types, column types, metrics, and prep steps.

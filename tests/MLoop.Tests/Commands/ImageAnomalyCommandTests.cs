@@ -143,6 +143,14 @@ public sealed class ImageAnomalyCommandTests : IDisposable
         Assert.NotEqual(0, lonely.ExitCode);
         Assert.Contains("normal", lonely.Stderr);
         Assert.Equal(0, (await CliRunner.RunAsync("evaluate", "exp-001", "check", "--normal-class", "good")).ExitCode);
+
+        // what a folder scored as a whole cannot answer is refused, not ignored
+        var weighted = await CliRunner.RunAsync("evaluate", "exp-001", "check", "--weight", "w");
+        Assert.NotEqual(0, weighted.ExitCode);
+        Assert.Contains("--weight names a column", weighted.Stderr);
+        var against = await CliRunner.RunAsync("evaluate", "exp-001", "check", "--against", "production");
+        Assert.NotEqual(0, against.ExitCode);
+        Assert.Contains("scored on the folder as a whole", against.Stderr);
     }
 
     [Fact]
