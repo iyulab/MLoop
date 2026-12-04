@@ -27,6 +27,23 @@ public sealed class ExclusiveFileLock : IDisposable
         Path.Combine(projectRoot, ".mloop", "temp", "locks", name + ".lock");
 
     /// <summary>
+    /// Holds <paramref name="lockPath"/> exclusively if nobody else does, without waiting; null when another holder has it. For a lock held
+    /// for a process's life, where waiting would only delay the same refusal.
+    /// </summary>
+    public static ExclusiveFileLock? TryAcquire(string lockPath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(lockPath))!);
+        try
+        {
+            return new ExclusiveFileLock(new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 1));
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Waits until <paramref name="lockPath"/> can be held exclusively, retrying with a short growing pause.
     /// </summary>
     /// <exception cref="IOException">Nobody let go within <paramref name="timeout"/>; the message names the file.</exception>

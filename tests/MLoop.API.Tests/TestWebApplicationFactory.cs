@@ -32,10 +32,21 @@ public class TestWebApplicationFactory : WebApplicationFactory<ProgramTests>
     /// runtimes the machine running them has installed.</summary>
     public MLoop.CLI.Infrastructure.ML.TrainingInput.Refusal? MissingPrerequisite { get; set; }
 
-    public TestWebApplicationFactory()
+    /// <summary>
+    /// The server claims its project as a deployment does (<see cref="MLoop.API.ServeInstance"/>). Off by default: tests start a second host over
+    /// the fixture's project (<c>WithWebHostBuilder</c>) to vary one setting, which a claim would refuse.
+    /// </summary>
+    public bool ClaimsProject { get; init; }
+
+    public TestWebApplicationFactory() : this(Path.Combine(Path.GetTempPath(), $"mloop-test-{Guid.NewGuid()}"))
+    {
+    }
+
+    /// <summary>A server on <paramref name="projectRoot"/> — another factory's <see cref="TestProjectRoot"/>, for two servers on one project.</summary>
+    protected TestWebApplicationFactory(string projectRoot)
     {
         // Create a temporary test project directory with .mloop marker
-        _testProjectRoot = Path.Combine(Path.GetTempPath(), $"mloop-test-{Guid.NewGuid()}");
+        _testProjectRoot = projectRoot;
         Directory.CreateDirectory(_testProjectRoot);
         Directory.CreateDirectory(Path.Combine(_testProjectRoot, ".mloop"));
         Directory.CreateDirectory(Path.Combine(_testProjectRoot, "datasets"));
@@ -72,6 +83,8 @@ public class TestWebApplicationFactory : WebApplicationFactory<ProgramTests>
             ReplaceService<IFeedbackCollector>(services, new FileFeedbackCollector(_testProjectRoot));
             ReplaceService<IPromotionManager>(services, new FilePromotionManager(_testProjectRoot));
             ReplaceService<MLoop.CLI.Infrastructure.ML.TrainingPrerequisites>(services, (_, _) => MissingPrerequisite);
+            if (!ClaimsProject)
+                ReplaceService(services, MLoop.API.ServeInstance.WithoutClaim());
             // Encoders live outside any project; the test's own directory, so a test can install one and others see none.
             ReplaceService(services, new MLoop.Core.Embedding.EmbedderPool(new MLoop.Core.Embedding.EncoderStore(EncoderRoot)));
         });

@@ -99,11 +99,10 @@ public static class CalibrateCommand
                 return Fail($"--method {method} does not calibrate a {task} model: {string.Join(", ", methods)}.");
             var binary = task == "binary-classification";
 
-            // Production answers from its own copy: a calibration fit on the experiment in production is set there too.
-            var productionModel = production?.ExperimentId.Equals(id, StringComparison.OrdinalIgnoreCase) == true
-                ? Path.Combine(registry.GetProductionPath(name), ExperimentLayout.ModelFileName)
-                : null;
-            var targets = new[] { modelPath, productionModel }.OfType<string>().ToArray();
+            // Production answers from its own copy: a calibration fit on the experiment in production is set there too - under the
+            // slot's lock and only while the slot still serves it, so it never lands beside the next promotion's model.
+            var inProduction = production?.ExperimentId.Equals(id, StringComparison.OrdinalIgnoreCase) == true;
+            var productionDirectory = registry.GetProductionPath(name);
 
             if (clear)
             {
@@ -113,14 +112,14 @@ public static class CalibrateCommand
                     WarningConsole.Warn(Markup.Escape(
                         $"The calibration beside {id} is the one training fitted on out-of-fold answers; the metrics recorded for {id} are the calibrated model's. " +
                         "Clearing it leaves the trainer's own probabilities, which can be far from calibrated, and only retraining brings the fitted one back."));
-                foreach (var path in targets)
-                    if (File.Exists(ProbabilityCalibration.PathBeside(path)))
-                        File.Delete(ProbabilityCalibration.PathBeside(path));
-                return Emit(name, id, null, "cleared", productionModel is not null, jsonOutput);
+                ClearBeside(modelPath);
+                inProduction = await ProductionSlot.UpdateIfServingAsync(productionDirectory, id,
+                    slot => ClearBeside(Path.Combine(slot, ExperimentLayout.ModelFileName)), CancellationToken.None);
+                return Emit(name, id, null, "cleared", inProduction, jsonOutput);
             }
 
             if (data is null)
-                return Emit(name, id, ProbabilityCalibration.ReadBeside(modelPath), "current", productionModel is not null, jsonOutput);
+                return Emit(name, id, ProbabilityCalibration.ReadBeside(modelPath), "current", inProduction, jsonOutput);
 
             if (binary && DecisionThreshold.ReadBeside(modelPath) is not null)
                 return Fail($"{id} has a decision threshold, chosen on the probabilities a calibration replaces — it would no longer reach the precision it was chosen for. " +
@@ -158,8 +157,9 @@ public static class CalibrateCommand
                     return Fail($"{Path.GetFileName(data)} has no labeled rows to calibrate on.");
             }
 
-            foreach (var path in targets)
-                calibration.WriteBeside(path);
+            calibration.WriteBeside(modelPath);
+            inProduction = await ProductionSlot.UpdateIfServingAsync(productionDirectory, id,
+                slot => calibration.WriteBeside(Path.Combine(slot, ExperimentLayout.ModelFileName)), CancellationToken.None);
             // Platt is a likelihood fit, not an ECE fit: on few rows, or rows the model already fits well,
             // it can leave the probabilities less calibrated than they were. Said plainly, not hidden.
             if (calibration is { EceBefore: { } eceBefore, EceAfter: { } eceAfter } && eceAfter > eceBefore)
@@ -167,7 +167,7 @@ public static class CalibrateCommand
                     $"The calibration is worse than the model's own probabilities on these rows (ECE {Format(eceBefore)} → {Format(eceAfter)}). " +
                     $"With {calibration.Rows.ToString("N0", CultureInfo.InvariantCulture)} rows the model's probabilities may already be as good as it gets — " +
                     $"remove it (mloop calibrate {id} --clear), or fit on more rows the model was not trained on."));
-            return Emit(name, id, calibration, "fit", productionModel is not null, jsonOutput);
+            return Emit(name, id, calibration, "fit", inProduction, jsonOutput);
         }
         catch (Exception ex)
         {
@@ -210,6 +210,12 @@ public static class CalibrateCommand
     }
 
     private static string Format(double? ece) => ece is { } v ? v.ToString("0.000", CultureInfo.InvariantCulture) : "—";
+
+    private static void ClearBeside(string modelPath)
+    {
+        if (File.Exists(ProbabilityCalibration.PathBeside(modelPath)))
+            File.Delete(ProbabilityCalibration.PathBeside(modelPath));
+    }
 
     private static int Fail(string message)
     {

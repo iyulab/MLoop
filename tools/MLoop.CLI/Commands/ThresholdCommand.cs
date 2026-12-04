@@ -114,21 +114,21 @@ public static class ThresholdCommand
             // The class is named the way the label was written; which side of the threshold it is on
             // is the training conversion's decision, read from the saved schema.
             var vocabulary = BinaryLabelVocabulary.Of(experiment.Config.InputSchema);
-            // Production answers from its own copy: a threshold set on the experiment in production is set there too.
-            var productionModel = production?.ExperimentId.Equals(id, StringComparison.OrdinalIgnoreCase) == true
-                ? Path.Combine(registry.GetProductionPath(name), ExperimentLayout.ModelFileName)
-                : null;
+            // Production answers from its own copy: a threshold set on the experiment in production is set there too - under the
+            // slot's lock and only while the slot still serves it, so it never lands beside the next promotion's model.
+            var inProduction = production?.ExperimentId.Equals(id, StringComparison.OrdinalIgnoreCase) == true;
+            var productionDirectory = registry.GetProductionPath(name);
 
             if (clear)
             {
-                foreach (var path in new[] { modelPath, productionModel }.OfType<string>())
-                    if (File.Exists(DecisionThreshold.PathBeside(path)))
-                        File.Delete(DecisionThreshold.PathBeside(path));
-                return Emit(name, id, null, "cleared", productionModel is not null, jsonOutput, vocabulary);
+                ClearBeside(modelPath);
+                inProduction = await ProductionSlot.UpdateIfServingAsync(productionDirectory, id,
+                    slot => ClearBeside(Path.Combine(slot, ExperimentLayout.ModelFileName)), CancellationToken.None);
+                return Emit(name, id, null, "cleared", inProduction, jsonOutput, vocabulary);
             }
 
             if (precision is not { } target)
-                return Emit(name, id, DecisionThreshold.ReadBeside(modelPath), "current", productionModel is not null, jsonOutput, vocabulary);
+                return Emit(name, id, DecisionThreshold.ReadBeside(modelPath), "current", inProduction, jsonOutput, vocabulary);
 
             var dataPath = ProjectPaths.Resolve(data!, projectRoot);
             if (!TabularDataFile.Exists(dataPath))
@@ -180,9 +180,10 @@ public static class ThresholdCommand
                         $"({evidence.ClassRows:N0} of that class in the file): at 95 % confidence it is at least {evidence.LowerBound:0.000}, {target - evidence.LowerBound:0.000} below the target {target:0.###}. ") +
                     "The threshold is the lowest one that reached the target on this very file, so new data usually does worse than this reading — " +
                     "choose it on a larger file, or read the target as not yet certified."));
-            foreach (var path in new[] { modelPath, productionModel }.OfType<string>())
-                threshold.WriteBeside(path);
-            return Emit(name, id, threshold, "chosen", productionModel is not null, jsonOutput, vocabulary);
+            threshold.WriteBeside(modelPath);
+            inProduction = await ProductionSlot.UpdateIfServingAsync(productionDirectory, id,
+                slot => threshold.WriteBeside(Path.Combine(slot, ExperimentLayout.ModelFileName)), CancellationToken.None);
+            return Emit(name, id, threshold, "chosen", inProduction, jsonOutput, vocabulary);
         }
         catch (Exception ex)
         {
@@ -240,6 +241,12 @@ public static class ThresholdCommand
         if (status == "chosen" && !inProduction)
             AnsiConsole.MarkupLineInterpolated($"[grey]It goes to production with the model: mloop promote {experimentId}[/]");
         return 0;
+    }
+
+    private static void ClearBeside(string modelPath)
+    {
+        if (File.Exists(DecisionThreshold.PathBeside(modelPath)))
+            File.Delete(DecisionThreshold.PathBeside(modelPath));
     }
 
     private static int Fail(string message)
