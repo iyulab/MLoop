@@ -195,6 +195,71 @@ public class CategoricalMapper
         }
     }
 
+    /// <summary>
+    /// The file at <paramref name="path"/> with every value of a column the model knows as categories — a categorical feature,
+    /// or the label when its classes were recorded — written in the spelling the model was trained on, when the file writes the
+    /// same text in another Unicode form (see <see cref="CanonicalText"/>). Returns <paramref name="path"/> itself when no value
+    /// needs it, and otherwise a new UTF-8 file that changes only those values: a value training never saw, a blank line and every
+    /// other field stay as written.
+    /// </summary>
+    /// <remarks>
+    /// A model matches a category by its bytes, so a composed file scored by a model trained on decomposed text (or the
+    /// reverse) reads every category as unseen — and a metric falls with nothing said. This is the step every reader that scores
+    /// a file takes (<see cref="InferenceDataPreprocessor.Prepare"/>); it does not decide what an unseen value becomes.
+    /// </remarks>
+    public static string SpelledAsTrained(string path, InputSchemaInfo trainedSchema)
+    {
+        var lines = File.ReadAllLines(path, System.Text.Encoding.UTF8);
+        if (lines.Length < 2)
+            return path;
+
+        var header = CsvFieldParser.ParseFields(lines[0]);
+        var columns = new Dictionary<int, TrainedValues>();
+        foreach (var schemaCol in trainedSchema.Columns)
+        {
+            if (schemaCol.CategoricalValues is not { Count: > 0 } values
+                || schemaCol.Purpose is not ("Feature" or "Label")
+                || (schemaCol.Purpose == "Feature" && schemaCol.DataType != SchemaDataTypes.Categorical))
+                continue;
+            var index = Array.IndexOf(header, schemaCol.Name);
+            if (index >= 0)
+                columns[index] = new TrainedValues(values);
+        }
+        if (columns.Count == 0)
+            return path;
+
+        var changed = false;
+        for (var i = 1; i < lines.Length; i++)
+        {
+            if (lines[i].Length == 0)
+                continue;
+            var fields = CsvFieldParser.ParseFields(lines[i]);
+            var lineChanged = false;
+            foreach (var (index, trained) in columns)
+            {
+                if (index >= fields.Length)
+                    continue;
+                var value = fields[index].Trim();
+                if (value.Length > 0 && trained.Resolve(value) is { } spelled && spelled != value)
+                {
+                    fields[index] = spelled;
+                    lineChanged = true;
+                }
+            }
+            if (lineChanged)
+            {
+                lines[i] = CsvFieldParser.FormatLine(fields);
+                changed = true;
+            }
+        }
+        if (!changed)
+            return path;
+
+        var respelled = ScratchFiles.New("mloop_spelled_", ".csv");
+        File.WriteAllLines(respelled, lines, new System.Text.UTF8Encoding(true));
+        return respelled;
+    }
+
     /// <summary>What each categorical column was trained on, ready to match a value as text (see <see cref="CanonicalText"/>).</summary>
     private static Dictionary<ColumnSchema, TrainedValues> TrainedForms(IEnumerable<ColumnSchema> columns)
         => columns.ToDictionary(c => c, c => new TrainedValues(c.CategoricalValues!));

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`evaluate` reads a file's categories in the spelling the model was trained on.** Hangul written as syllables (NFC) and as letters (NFD, the form files saved on macOS often take) is the same text in different bytes, and a model matches its categories by their bytes. `predict` already read a category written in the other form as the trained one; `evaluate` — and `threshold`, `calibrate`, `explain`, `evaluate --against` and `POST /evaluate`, which load a labeled file the same way — scored it as a category the model had never seen, so a model whose categories carried the signal fell from R² 0.995 to 0.002 on the same table in the other form, with no warning. Every reader that scores a file now writes its categorical values (and a label whose classes were recorded) in the model's spelling before scoring; a value the model never saw is left as it is. This covers a model trained on decomposed text by an earlier version as well.
+
 ## [0.54.1] - 2026-12-02
 
 ### Security
