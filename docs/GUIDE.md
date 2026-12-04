@@ -774,7 +774,10 @@ with one of `predicted`. A refused model stays in staging with the rule that hel
 promotes it anyway, and the history records the promotion as `forced` with that rule. A rule that
 cannot be judged — no `data`, a missing file, a class limit on a regressor, a production model
 trained for another label — refuses: a policy that passed whenever its data went missing would be
-no policy. `mloop validate` checks the policy and its file.
+no policy. `mloop validate` checks the policy and its file. Class limits apply to every model that
+answers with a class — binary, multiclass, text and image classification. An image classifier's `data`
+is a folder of pictures laid out like its training folder (a subfolder per class); a folder has no column,
+so `weight` and `slice_by` cannot be judged on it and refuse.
 
 Every change of the production slot — `promote`, a training run promoting its own result,
 `rollback`, and the same through the REST API — is recorded in `models/<name>/promotion-history.json`,
@@ -1459,9 +1462,10 @@ says that most of its rows were in the training partition, so the test metrics o
 does on rows it has not seen. Only the same bytes are recognised: a reordered or re-saved copy is not.
 Warnings are in `--json`'s `warnings` too (`POST /evaluate` answers the same list).
 
-A classifier's evaluation also shows its **confusion matrix** — rows are the actual classes, columns
-the predicted ones, in the label's own words (the binary class names the model was trained on, the
-multiclass label's values). Each cell is a weighted sum under `--weight`. Above 10 classes it stays in
+A classifier's evaluation — binary, multiclass, text or image classification — also shows its **confusion
+matrix**: rows are the actual classes, columns the predicted ones, in the label's own words (the binary class
+names the model was trained on, the label's values otherwise; an image classifier's are its class folders).
+A folder of pictures has no column, so `--slice-by` refuses there. Each cell is a weighted sum under `--weight`. Above 10 classes it stays in
 `--json`, which always carries it as `confusion` (`classes`, `counts[actual][predicted]`, `total`) —
 for each slice too. Any class-set measure is read from it: of the rows labeled with one of a set of
 classes, the share answered with one of another set — the rate at which a class that must be caught
