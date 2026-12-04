@@ -104,7 +104,7 @@ public static class RetrainingDefaults
 
     public static RetrainingCondition Feedback(int count = FeedbackVolume) =>
         new(ConditionType.FeedbackVolume, FeedbackVolumeName, count,
-            $"Trigger retraining when {count}+ new feedback entries are available");
+            $"Trigger retraining when {count}+ feedback entries are recorded for the production model's answers");
 
     public static RetrainingCondition Interval(int days = IntervalDays) =>
         new(ConditionType.TimeBased, IntervalName, days,

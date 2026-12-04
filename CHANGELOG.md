@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`mloop trigger check` describes `feedback_count` as what it counts** — every feedback entry recorded for the production model's answers, not only those since the last training as "new feedback entries" said (`GET /trigger` alike). The `MLoop.DataStore` and `MLoop.Ops` READMEs no longer show an installation command and examples for packages that are not published; they name the commands and endpoints that reach them.
+
 ## [0.54.1] - 2026-12-02
 
 ### Security
