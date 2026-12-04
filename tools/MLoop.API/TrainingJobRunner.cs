@@ -18,6 +18,8 @@ public class TrainingJobRunner : BackgroundService
     private readonly TrainingJobStore _jobStore;
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<TrainingJobRunner> _logger;
+    // The running jobs' own cancellation, each linked to the server's: DELETE /jobs/{id} stops one job, a shutdown all.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _running = new();
 
     public TrainingJobRunner(
         TrainingJobStore jobStore,
@@ -45,6 +47,22 @@ public class TrainingJobRunner : BackgroundService
         _jobChannel.Writer.TryWrite(jobId);
     }
 
+    /// <summary>
+    /// <c>DELETE /jobs/{id}</c>: a queued job is cancelled at once; a running one is stopped at its next safe point — a
+    /// trainer search inside the fit it is running, a deep-learning fit where ML.NET's training loop checks — and ends
+    /// <see cref="JobStatus.Cancelled"/>, production unchanged.
+    /// </summary>
+    public CancelOutcome Cancel(string jobId)
+    {
+        var outcome = _jobStore.RequestCancel(jobId);
+        if (outcome == CancelOutcome.Requested && _running.TryGetValue(jobId, out var cts))
+        {
+            try { cts.Cancel(); }
+            catch (ObjectDisposedException) { }   // the job ended between the two lines; its end is recorded
+        }
+        return outcome;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _logger.LogInformation("Training job runner started");
@@ -57,6 +75,9 @@ public class TrainingJobRunner : BackgroundService
                 _logger.LogWarning("Job '{JobId}' not found in store, skipping", jobId);
                 continue;
             }
+            // Cancelled while it waited: nothing to run.
+            if (!_jobStore.TryStart(job.JobId, "Training started"))
+                continue;
 
             await ProcessJobAsync(job, stoppingToken);
         }
@@ -80,9 +101,15 @@ public class TrainingJobRunner : BackgroundService
 
     private async Task ProcessJobAsync(TrainingJob job, CancellationToken stoppingToken)
     {
+        using var jobCancel = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        _running[job.JobId] = jobCancel;
+        // Asked between leaving the queue and this line: honored now.
+        if (job.CancelRequestedAt is not null)
+            jobCancel.Cancel();
+        var cancelToken = jobCancel.Token;
+        string? experimentId = null;
         try
         {
-            _jobStore.UpdateStatus(job.JobId, JobStatus.Running, "Training started");
             _logger.LogInformation("Training job '{JobId}' started for model '{ModelName}'",
                 job.JobId, job.ModelName);
 
@@ -103,7 +130,7 @@ public class TrainingJobRunner : BackgroundService
                 new TrainingDefinition.Request(
                     ModelName: job.ModelName, Task: job.Task, Label: job.LabelColumn, TimeLimitSeconds: job.TimeLimitSeconds, Metric: job.Metric,
                     TestSplit: job.TestSplit, Weight: job.Weight, MaxTrials: job.MaxTrials, Epochs: job.Epochs, Ensemble: job.Ensemble, Portable: job.Portable),
-                stoppingToken);
+                cancelToken);
             if (definition is null)
                 throw new InvalidOperationException(refusal);
             var projectRoot = scope.ServiceProvider.GetRequiredService<ProjectRootPath>().Value;
@@ -189,12 +216,19 @@ public class TrainingJobRunner : BackgroundService
             if (DataLoaderFactory.IsDirectoryBased(config.Task) && ClassBalance.Requested(job.Balance))
                 config = config with { Balance = job.Balance };
 
-            var result = await trainingEngine.TrainAsync(config, cancellationToken: stoppingToken);
+            cancelToken.ThrowIfCancellationRequested();
+            var result = await trainingEngine.TrainAsync(config, cancellationToken: cancelToken);
+            experimentId = result.ExperimentId;
 
             var diagnostics = new MLoop.Core.Diagnostics.PerformanceDiagnostics().Analyze(
                 config.Task, result.Metrics, rowCount: (int)Math.Min(result.RowCount, int.MaxValue));
             _jobStore.SetResult(job.JobId, result.ExperimentId, result.Metrics, result.BestTrainer,
                 [.. warnings.Warnings.Concat(diagnostics.Warnings).Distinct(StringComparer.Ordinal)], result.Validated);
+
+            // The last point a cancellation stops the job: past it the job decides its promotion and finishes. A promotion
+            // is not interrupted half way — it runs on the server's token, not the job's.
+            if (!_jobStore.TryBeginFinishing(job.JobId))
+                throw new OperationCanceledException(cancelToken);
 
             // Decided before the job reads Completed, so a client that polls to completion and then reads
             // production sees the outcome — and the job says which it was.
@@ -218,7 +252,15 @@ public class TrainingJobRunner : BackgroundService
             _logger.LogInformation("Training job '{JobId}' completed: {BestTrainer}, exp={ExperimentId}",
                 job.JobId, result.BestTrainer, result.ExperimentId);
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        // Judged by the request and the tokens, not the exception's type: a cancelled training surfaces wrapped (the engine
+        // records the failed experiment and rethrows its own exception). A job asked to stop reads Cancelled even when the
+        // server's shutdown is what stopped it first.
+        catch (Exception) when (job.CancelRequestedAt is not null)
+        {
+            _jobStore.UpdateStatus(job.JobId, JobStatus.Cancelled, TrainingJobStore.CancelledMessage(experimentId));
+            _logger.LogInformation("Training job '{JobId}' cancelled on request", job.JobId);
+        }
+        catch (Exception) when (stoppingToken.IsCancellationRequested)
         {
             _jobStore.UpdateStatus(job.JobId, JobStatus.Failed, "Training cancelled: server shutting down");
             _logger.LogWarning("Training job '{JobId}' cancelled due to server shutdown", job.JobId);
@@ -227,6 +269,10 @@ public class TrainingJobRunner : BackgroundService
         {
             _jobStore.UpdateStatus(job.JobId, JobStatus.Failed, ex.Message);
             _logger.LogError(ex, "Training job '{JobId}' failed", job.JobId);
+        }
+        finally
+        {
+            _running.TryRemove(job.JobId, out _);
         }
     }
 }

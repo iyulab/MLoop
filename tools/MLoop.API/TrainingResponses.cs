@@ -52,4 +52,5 @@ public sealed record JobDetailResponse(
     string? BestTrainer,
     bool? Promoted,
     string? KeptInStagingReason,
-    IReadOnlyList<string>? Warnings);
+    IReadOnlyList<string>? Warnings,
+    DateTime? CancelRequestedAt = null);
