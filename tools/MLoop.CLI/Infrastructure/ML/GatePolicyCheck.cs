@@ -31,14 +31,22 @@ public static class GatePolicyCheck
         if (string.IsNullOrWhiteSpace(policy.Data))
             return "the gate policy has rules but no evaluation set (gate.data)";
         var data = ProjectPaths.Resolve(policy.Data, projectRoot);
-        if (!TabularDataFile.Exists(data))
-            return $"the gate policy's evaluation set was not found: {policy.Data}";
-        data = await TabularDataFile.AsCsvAsync(data);
+        // An image classifier is judged on a folder laid out like its training data, as `mloop evaluate` reads it.
+        var folder = DataLoaderFactory.IsDirectoryBased(candidate.Task);
+        if (folder ? !Directory.Exists(data) : !TabularDataFile.Exists(data))
+            return folder
+                ? $"the gate policy's evaluation set was not found: {policy.Data} (a model for {candidate.Task} is judged on a folder of pictures)"
+                : $"the gate policy's evaluation set was not found: {policy.Data}";
+        if (!folder)
+            data = await TabularDataFile.AsCsvAsync(data);
 
         var modelPath = Path.Combine(store.GetExperimentPath(modelName, experimentId), Core.Storage.ExperimentLayout.ModelFileName);
-        var (weight, _) = ModelComparison.ResolveWeight(policy.Weight, candidate, data);
+        var (weight, _) = folder ? (null, null) : ModelComparison.ResolveWeight(policy.Weight, candidate, data);
         var engine = new EvaluationEngine();
         var reasons = new List<string>();
+        // A rule it cannot judge refuses: a folder of pictures has no column to weigh or slice by.
+        if (folder && !string.IsNullOrWhiteSpace(policy.Weight))
+            reasons.Add($"gate.weight names a column ({policy.Weight}), and a folder of pictures has none");
 
         if (policy.Limits is { Count: > 0 } limits)
         {
@@ -49,7 +57,9 @@ public static class GatePolicyCheck
             else
             {
                 reasons.AddRange(Exceeded(limits, overall, scope: null));
-                if (!string.IsNullOrWhiteSpace(policy.SliceBy))
+                if (!string.IsNullOrWhiteSpace(policy.SliceBy) && folder)
+                    reasons.Add($"gate.slice_by names a column ({policy.SliceBy}), and a folder of pictures has none");
+                else if (!string.IsNullOrWhiteSpace(policy.SliceBy))
                     reasons.AddRange(await SliceReasonsAsync(policy.SliceBy.Trim(), limits, data, modelPath, candidate, weight, engine, cancellationToken));
             }
         }
