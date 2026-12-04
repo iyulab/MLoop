@@ -138,7 +138,7 @@ public sealed class ProductionSlotTests : IDisposable
         var written = new List<string>();
 
         Assert.False(await ProductionSlot.UpdateIfServingAsync(_production, "exp-001", written.Add));
-        Assert.True(await ProductionSlot.UpdateIfServingAsync(_production, "EXP-002", written.Add));
+        Assert.True(await ProductionSlot.UpdateIfServingAsync(_production, "Exp-002", written.Add));
         Assert.Equal([_production], written);
     }
 
