@@ -1,5 +1,5 @@
 using System.Globalization;
-using FluentAssertions;
+using AwesomeAssertions;
 using MLoop.Core.Monitoring;
 using MLoop.Ops.Services;
 
