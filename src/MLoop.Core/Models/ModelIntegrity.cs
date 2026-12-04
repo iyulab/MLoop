@@ -35,20 +35,58 @@ public static class ModelIntegrity
                 || !File.Exists(full))
                 return null;
 
-            var recorded = ProductionMetadata.ReadAsync(directory).GetAwaiter().GetResult()?.ModelSha256;
-            if (string.IsNullOrWhiteSpace(recorded))
+            var metadata = ProductionMetadata.ReadAsync(directory).GetAwaiter().GetResult();
+            if (metadata is null)
                 return null;
 
-            var actual = ModelFingerprint.Sha256(full);
-            return string.Equals(recorded, actual, StringComparison.OrdinalIgnoreCase)
-                ? null
-                : $"The production model '{full}' is not the file its promotion recorded (sha256 {Short(recorded)} then, {Short(actual)} now): it was changed after it was promoted. "
-                  + "'mloop promote <experiment-id>' puts a staged model there again and 'mloop rollback' returns to the previous one.";
+            // model.zip against its own record, then the file that decides the answers against the fingerprint when that is
+            // another file (an image-anomaly model's patch bank). A slot promoted before either was recorded has nothing to compare.
+            if (Changed(full, metadata.ModelSha256) is { } changed)
+                return changed;
+            if (metadata.Fingerprint is { } fingerprint
+                && !string.Equals(fingerprint.FileName, ExperimentLayout.ModelFileName, StringComparison.Ordinal)
+                && IsBareFileName(fingerprint.FileName))
+            {
+                var defining = Path.Combine(directory, fingerprint.FileName);
+                if (File.Exists(defining))
+                    return Changed(defining, fingerprint.Sha256);
+            }
+            return null;
         }
         catch (Exception)
         {
             return null;
         }
+    }
+
+    private static string? Changed(string path, string? recorded)
+    {
+        if (string.IsNullOrWhiteSpace(recorded))
+            return null;
+        var actual = ModelFingerprint.Sha256(path);
+        return string.Equals(recorded, actual, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : $"The production model's file '{path}' is not the file its promotion recorded (sha256 {Short(recorded)} then, {Short(actual)} now): it was changed after it was promoted. "
+              + "'mloop promote <experiment-id>' puts a staged model there again and 'mloop rollback' returns to the previous one.";
+    }
+
+    // The record names a file beside model.zip; anything else (a path, '..') is not followed.
+    private static bool IsBareFileName(string name)
+        => !string.IsNullOrWhiteSpace(name) && name == Path.GetFileName(name) && name is not ("." or "..");
+
+    /// <summary>
+    /// What every load of a model does before reading it, in this order: refuses a production model that changed after its promotion
+    /// when the project asks for that (<see cref="Enforce"/>), and otherwise says it through <paramref name="warn"/>, once. The one place
+    /// both are done, so a load that scores (<see cref="ScoringModel"/>) and one that opens an image-anomaly bank keep the same order and
+    /// words; nothing to say — a matching file, a slot without a record, a model outside the production slot — calls nothing.
+    /// </summary>
+    /// <exception cref="ChangedModelException">The model changed after it was promoted and the project refuses that.</exception>
+    public static void Check(string modelPath, Action<string> warn)
+    {
+        ArgumentNullException.ThrowIfNull(warn);
+        Enforce(modelPath);
+        if (Warning(modelPath) is { } changed)
+            warn(changed);
     }
 
     /// <summary>

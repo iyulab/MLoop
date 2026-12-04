@@ -49,10 +49,11 @@ public class ScoringModelLoadContractTests
     // A changed production model is said by the load itself (ScoringModel.Load's required sink): a caller that said it on its own
     // was how two paths warned and the rest scored the changed model in silence.
     private static readonly Regex OwnIntegrityWarning = new(@"ModelIntegrity\.Warning\(", RegexOptions.Compiled);
+    private static readonly Regex IntegrityCheck = new(@"ModelIntegrity\.Check\(", RegexOptions.Compiled);
 
     private static IEnumerable<string> IntegrityOffenders(IEnumerable<(string File, string[] Lines)> sources) =>
         from source in sources
-        where Path.GetFileName(source.File) is not ("ScoringModel.cs" or "ModelIntegrity.cs")
+        where Path.GetFileName(source.File) is not "ModelIntegrity.cs"
         from line in source.Lines.Select((Text, Number) => (Text, Number))
         where !IsDocumentation(line.Text) && OwnIntegrityWarning.IsMatch(line.Text)
         select $"{source.File}:{line.Number + 1}";
@@ -62,11 +63,13 @@ public class ScoringModelLoadContractTests
     {
         var sources = RepoSourceTree.ProductionSourceFiles("src", "tools")
             .Select(f => (File: RepoSourceTree.RelativeToRoot(f), Lines: File.ReadAllLines(f))).ToList();
-        Assert.Contains(sources, s => Path.GetFileName(s.File) == "ScoringModel.cs" && s.Lines.Any(OwnIntegrityWarning.IsMatch));
+        // The scan reads the loads it polices: both say a changed model through the one check.
+        foreach (var load in new[] { "ScoringModel.cs", "ImageAnomalyScorer.cs" })
+            Assert.Contains(sources, s => Path.GetFileName(s.File) == load && s.Lines.Any(IntegrityCheck.IsMatch));
         var offenders = IntegrityOffenders(sources).ToList();
 
         Assert.True(offenders.Count == 0,
-            "Pass a warning sink to ScoringModel.Load instead of calling ModelIntegrity.Warning:" + Environment.NewLine
+            "Pass a warning sink to ScoringModel.Load (or ModelIntegrity.Check) instead of calling ModelIntegrity.Warning:" + Environment.NewLine
             + string.Join(Environment.NewLine, offenders));
     }
 
@@ -75,9 +78,11 @@ public class ScoringModelLoadContractTests
     {
         var forbidden = ("tools/X.cs", new[] { "        if (ModelIntegrity.Warning(modelPath) is { } changed)" });
         var qualified = ("tools/Z.cs", new[] { "        if (MLoop.Core.Models.ModelIntegrity.Warning(path) is { } c) Log(c);" });
-        var authority = ("src/MLoop.Core/Models/ScoringModel.cs", new[] { "        if (ModelIntegrity.Warning(modelPath) is { } changed)" });
+        var authority = ("src/MLoop.Core/Models/ModelIntegrity.cs", new[] { "        if (ModelIntegrity.Warning(modelPath) is { } changed)" });
+        var load = ("src/MLoop.Core/Models/ScoringModel.cs", new[] { "        if (ModelIntegrity.Warning(modelPath) is { } changed)" });
         var comment = ("tools/Y.cs", new[] { "        // not ModelIntegrity.Warning(path) here" });
 
-        Assert.Equal(["tools/X.cs:1", "tools/Z.cs:1"], IntegrityOffenders([forbidden, qualified, authority, comment]));
+        Assert.Equal(["tools/X.cs:1", "tools/Z.cs:1", "src/MLoop.Core/Models/ScoringModel.cs:1"],
+            IntegrityOffenders([forbidden, qualified, authority, comment, load]));
     }
 }

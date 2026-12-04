@@ -65,7 +65,7 @@ internal static class ImageAnomalyCli
         if (!PictureCopies.TryResolve(saveImages, projectRoot, path, images, out var copies))
             return 1;
 
-        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath);
+        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath, WarningConsole.WarnText);
         if (scorer is null)
         {
             ErrorConsole.Error(Markup.Escape(refusal!));
@@ -91,6 +91,7 @@ internal static class ImageAnomalyCli
         {
             Model = modelName,
             ExperimentId = experimentId,
+            ModelSha256 = MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256,
             Encoder = new { scorer.Model.Encoder.Id, scorer.Model.Encoder.Sha256, scorer.Model.Encoder.Preprocessor },
             Grid = new { grid.Rows, grid.Columns, grid.PatchSize, grid.CropSize },
             Baseline = scorer.Model.Baseline,
@@ -174,7 +175,7 @@ internal static class ImageAnomalyCli
             return 1;
         }
 
-        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath);
+        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath, WarningConsole.WarnText);
         if (scorer is null)
         {
             ErrorConsole.Error(Markup.Escape(refusal!));

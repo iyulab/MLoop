@@ -49,9 +49,7 @@ public static class ScoringModel
         ArgumentNullException.ThrowIfNull(warn);
         // Before anything is read: a production model the project refuses to trust (see ModelIntegrity) answers nothing, and one it
         // does not refuse is said to have changed - once, here, for every path that scores with it.
-        ModelIntegrity.Enforce(modelPath);
-        if (ModelIntegrity.Warning(modelPath) is { } changed)
-            warn(changed);
+        ModelIntegrity.Check(modelPath, warn);
         if (!string.IsNullOrWhiteSpace(task))
             RuntimeManager.EnsureRuntimeForTask(task);
         // A classifier that scores with logits answers in probabilities first, whatever the layers: they are what the

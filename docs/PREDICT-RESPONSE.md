@@ -25,7 +25,7 @@ envelope around the rows.
 for with `--experiment <exp-id>` (a shadow prediction: a staging candidate answers, production stays
 where it is), and absent for a `--model <path>` file outside the project's experiments. Comparing a
 candidate with production is two calls on the same file, keyed by it. `modelSha256` is the answering model file's
-SHA-256: an experiment id is unique only inside one project's models folder, so a caller that records answers from
+SHA-256 (an image-anomaly model's patch bank, the file that answers): an experiment id is unique only inside one project's models folder, so a caller that records answers from
 several projects or machines keys them by the content, as it keys an encoder's answers by its `sha256`.
 
 `POST /predict` returns the same rows with more about where they came from:

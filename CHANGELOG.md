@@ -6,12 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **An image-anomaly answer names its model, and the server logs it.** `modelSha256` is the patch bank's SHA-256 (in `mloop predict --json` and `POST /predict`) — an image-anomaly model's `model.zip` is a header every such model shares, so its hash named no model. In `mloop serve` each picture is answered with its `imageSha256` and the `predictionId` it was logged under (score as the output), as image-classification and object-detection answers are; a logging failure is a warning, never a failed answer.
+- **`production/metadata.json` records `fingerprint`** (`fileName`, `sha256`): the file that decides the model's answers as the promotion left it — `model.zip` for most models, `patch-bank.bin` for an image-anomaly one. `modelSha256` keeps meaning `model.zip`, so an earlier MLoop reading a new slot judges it as before; `GET /info` shows the new field. `MLoop.Core`: `ModelFingerprint.Of(modelPath)` returns that file and its hash, and `ModelIntegrity.Check(modelPath, warn)` is what every load does first — refuses a changed production model when the project asks, otherwise says so through `warn`.
+
 ### Changed
+
+- **`MLoop.Core`: `ImageAnomalyScorer.Open` takes a warning sink** (`Action<string> warn`, after the model path), as `ScoringModel.Load` does. Migration: pass where your host reports warnings; `_ => { }` keeps the old silence.
 
 - **`MLoop.Core`: `ScoringModel.Load` takes a warning sink** (`Action<string> warn`, after the model path), and `ForecastReplayService.ComputeForecastAsync` takes one after the experiment id. The load says through it what must be said beside the answers — today, a production model that changed after its promotion. Migration: pass where your host reports warnings (a logger, a console); `_ => { }` keeps the old silence.
 
 ### Fixed
 
+- **An image-anomaly production model whose bank changed after its promotion is warned about, or refused under `integrity: refuse_changed_model`.** Opening the bank did not pass the integrity check, and the check compared only `model.zip`, which an image-anomaly model does not answer with. Slots promoted before `fingerprint` was recorded are judged as before.
 - **A production model that changed after its promotion is warned about on every path that scores with it** (when `integrity: refuse_changed_model` is off, as by default). Before, only `mloop predict` on a file and the server's model cache said so; `mloop predict --json` (its `warnings`), `mloop evaluate` of the production model, a forecasting model's predictions (on the command line and from the server) and an in-process `PredictionService` scoring a model file used the changed model without a word. The warning now comes from the load itself, as the refusal already did.
 
 ## [0.54.1] - 2026-12-02

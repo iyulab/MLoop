@@ -783,9 +783,11 @@ token, and a `POST /train` job records the `sub` of the token that started it. A
 the login name of the machine is never written on its own, because the project folder goes into git. Entries written before
 this was recorded have neither field.
 
-Each promotion also records the SHA-256 of the model it put in the slot (`modelSha256` in `production/metadata.json`).
-`mloop predict` and `mloop serve` compare `production/model.zip` with it when they load it and say, once per load, that the
-file was changed after it was promoted (disk damage, a file written over by hand, another tool). By default that is a
+Each promotion also records the SHA-256 of the model it put in the slot (`modelSha256` in `production/metadata.json`), and of
+the file that decides the model's answers (`fingerprint`: its `fileName` and `sha256` — `model.zip` for most models, the
+patch bank for an image-anomaly one, whose `model.zip` is only a header). Every command that scores with the production model
+compares the files with them when it loads it and says, once per load, that a file was changed after it was promoted (disk
+damage, a file written over by hand, another tool). By default that is a
 warning — the model still answers; `mloop promote <experiment-id>` puts a staged model there again and `mloop rollback`
 returns to the previous one. A slot promoted before the hash was recorded has nothing to compare.
 
@@ -1308,10 +1310,14 @@ holds normal pictures, every other subfolder anomalous ones. It reports the AURO
 when 5 % and 10 % of the normal pictures are allowed to raise a false alarm.
 
 A model scores only with the encoder it was built with: another id, other weights or a changed preprocessing revision is
-refused with what differs (train again, or install that encoder). `export onnx`, `threshold`, `calibrate` and the
-drift and feedback commands do not apply. In `mloop serve`, `POST /predict` takes `{"images": ["<base64>", …]}` or image
-files as multipart form data (at most 64) and answers each with `score`, `crop` and `distances`; an encoder that is not
-installed or not the bank's is a 409.
+refused with what differs (train again, or install that encoder). `export onnx`, `threshold`, `calibrate` and `drift`
+do not apply. Answers name the model by its bank: `modelSha256` is `patch-bank.bin`'s SHA-256 (the header is the same file in
+every image-anomaly model), and a bank changed after its promotion is warned about or refused like any production model. In
+`mloop serve`, `POST /predict` takes `{"images": ["<base64>", …]}` or image files as multipart form data (at most 64) and
+answers each with `score`, `crop`, `distances` and `imageSha256`; the server logs each picture by that hash with its score and
+answers with the `predictionId` it was logged under, as it does an image classifier's. Feedback can name that id, but the
+model makes no normal-or-anomalous decision for it to be checked against, so `feedback metrics` has nothing meaningful to
+report for it yet. An encoder that is not installed or not the bank's is a 409.
 
 ### `mloop detect`
 
