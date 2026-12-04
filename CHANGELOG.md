@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`DELETE /jobs/{id}` cancels a training job** (admin). A queued job is cancelled at once; a running one answers `202` and stops inside the fit it is running — a trainer search or a deep-learning fit — then reads the new status `Cancelled`, with production unchanged and any experiment it had begun kept in staging as a failed one. A job already deciding its promotion answers `409` and completes. Before, a job could only be stopped by stopping the server; each job now trains in its own ML.NET context, which a cancellation takes down without touching the next job.
+
 ### Changed
 
 - **The GUIDE's public-corpus scores name where each corpus's data is distributed.** The source line under the text-task scores now gives the data address of Few-NERD, SQuAD 1.1, KLUE and NSMC, the author of NSMC, and that the distributors' pages carry the licence statement and no other copyright or disclaimer notice.
