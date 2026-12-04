@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`docs/CONSTITUTION.md` states what MLoop is and is not**: its identity and scope, the order in which it trades qualities off (no silently wrong answer first), which changes are made and reported and which are discussed first, and where it is not going. The README and `docs/ARCHITECTURE.md` mission sentences now point to it.
+
 ## [0.54.1] - 2026-12-02
 
 ### Security

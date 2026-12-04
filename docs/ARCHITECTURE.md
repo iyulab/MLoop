@@ -28,7 +28,7 @@ MLoop is a lightweight MLOps platform built on ML.NET, designed with a **filesys
 
 **"Excellent MLOps with Minimum Cost"**
 
-MLoop enables anyone to achieve production-quality ML models with minimal coding and ML expertise, while maintaining flexibility for advanced customization. This is accomplished through:
+MLoop's identity, scope, quality trade-offs and change protocol are set in the [Constitution](CONSTITUTION.md); this document describes the architecture that carries them out. The mission is to let one person with their own data, using only the tools they installed, serve a model and close the loop in which its mistakes in the field are noticed from evidence and learned from again. This is accomplished through:
 
 1. **Minimal Development Cost**: 3-command workflow (`init` → `train` → `predict`) vs traditional multi-week ML projects
 2. **Minimal Knowledge Cost**: AutoML eliminates need for ML expertise (AI assistance via mloop-mcp)
