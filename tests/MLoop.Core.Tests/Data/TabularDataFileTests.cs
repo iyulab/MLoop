@@ -297,6 +297,24 @@ public class TabularDataFileTests : IDisposable
         return path;
     }
 
+    // A file in another format is converted by FilePrepper, whose readers give the text composed; delimited text was composed here
+    // and a decomposed JSON or workbook table reached ML.NET as written (evaluate: R² 0.9997 on the composed file, -1.09 on the same
+    // table decomposed).
+    [Theory]
+    [InlineData("rows.json")]
+    [InlineData("rows.jsonl")]
+    public async Task A_decomposed_file_in_another_format_becomes_a_csv_with_the_text_composed(string name)
+    {
+        var path = WriteText(name, Nfd("{\"지역\": \"서울\", \"면적\": 1}\n"), new System.Text.UTF8Encoding(false));
+
+        var csv = await TabularDataFile.AsCsvAsync(path);
+
+        var text = (await File.ReadAllTextAsync(csv)).TrimStart('\uFEFF');
+        Assert.True(text.IsNormalized(System.Text.NormalizationForm.FormC), text);
+        Assert.StartsWith("지역,면적", text, StringComparison.Ordinal);
+        Assert.Contains("서울", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_file_already_composed_is_returned_as_it_is()
     {
