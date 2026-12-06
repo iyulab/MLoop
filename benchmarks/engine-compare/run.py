@@ -26,7 +26,8 @@ Each (dataset, split seed) gets one stratified 80/20 split; every system receive
                 optimizing the reported metric; the runner is automl-legacy/ (build it first)
 
 Metrics: binary ROC AUC, multiclass log-loss, regression RMSE. Datasets are fetched from OpenML by id
-(see datasets.json) and cached; no data is stored in this repository.
+(see datasets.json) and cached; no data is stored in this repository. A table whose ARFF file OpenML no longer serves (404)
+is read from the same data id's parquet file, typed as the ARFF reader types it.
 
   python run.py run --mloop "dotnet ../../tools/MLoop.CLI/bin/Release/net10.0/mloop.dll" --seeds 0,1,2 --budget 60
   python run.py summarize results-*.jsonl
@@ -61,6 +62,8 @@ OPTIMIZE = {'binary': 'auc', 'multiclass': 'log_loss', 'regression': 'rmse'}
 
 
 def load_table(entry, cache, attempts=8):
+    """The table as a typed frame. OpenML serves the ARFF file for older tables; for the curated suites it now answers 404 and
+    keeps only the same data id's parquet file, so a 404 on the ARFF falls through to the parquet, typed as the ARFF reader types it."""
     from sklearn.datasets import fetch_openml
     # The default (pandas) ARFF parser fails on tables whose categories are numbers; liac-arff reads all 16.
     # OpenML answers "database connection error" under load (and says a table is not found) — a sweep of many jobs
@@ -69,11 +72,79 @@ def load_table(entry, cache, attempts=8):
         try:
             return fetch_openml(data_id=entry['id'], as_frame=True, parser='liac-arff', data_home=cache).frame
         except Exception as error:
+            if getattr(error, 'code', None) == 404:
+                return load_parquet(entry, cache, attempts)
             if attempt == attempts - 1:
                 raise
             wait = min(30 * 2 ** attempt, 300)
             print(f"OpenML fetch of {entry['name']} failed ({type(error).__name__}); retrying in {wait}s", flush=True)
             time.sleep(wait)
+
+
+def fetch_bytes(url, path, attempts):
+    import urllib.request
+    if os.path.exists(path):
+        return open(path, 'rb').read()
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=180) as response:
+                data = response.read()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + '.part', 'wb') as f:
+                f.write(data)
+            os.replace(path + '.part', path)
+            return data
+        except Exception as error:
+            if attempt == attempts - 1:
+                raise
+            wait = min(30 * 2 ** attempt, 300)
+            print(f"OpenML fetch of {url} failed ({type(error).__name__}); retrying in {wait}s", flush=True)
+            time.sleep(wait)
+
+
+def load_parquet(entry, cache, attempts=8):
+    """The data id's parquet file, typed from OpenML's feature list as fetch_openml types an ARFF: numeric -> float64 (int64 when every
+    value is a whole number), nominal ->
+    a categorical of the declared values (a value written as a float of a declared integer, e.g. 1.0 for 1, is read as that value);
+    ignored and row-id attributes dropped."""
+    import io
+    import pandas as pd
+    i = entry['id']
+    base = os.path.join(cache, 'parquet', str(i))
+    description = json.loads(fetch_bytes(f'https://api.openml.org/api/v1/json/data/{i}', base + '.json', attempts))['data_set_description']
+    features = json.loads(fetch_bytes(f'https://api.openml.org/api/v1/json/data/features/{i}', base + '.features.json', attempts))
+    raw = pd.read_parquet(io.BytesIO(fetch_bytes(description['parquet_url'], base + '.pq', attempts)))
+    print(f"OpenML ARFF of {entry['name']} is gone (404); read the parquet file of data id {i}", flush=True)
+    df = raw.astype(object).where(raw.notna(), None).map(lambda v: None if v is None else str(v))
+    drop = []
+    for feature in features['data_features']['feature']:
+        name = feature['name']
+        if name not in df.columns:
+            continue
+        if feature.get('is_ignore') == 'true' or feature.get('is_row_identifier') == 'true':
+            drop.append(name)
+        elif feature['data_type'] == 'numeric':
+            values = pd.to_numeric(raw[name], errors='coerce').astype('float64')
+            # the ARFF reader gives a whole-number column with no gap as int64 (the train file then says 18, not 18.0)
+            df[name] = values.astype('int64') if values.notna().all() and (values % 1 == 0).all() else values
+        elif feature['data_type'] == 'nominal':
+            declared = feature.get('nominal_value') or []
+            declared = [declared] if isinstance(declared, str) else list(declared)
+            known = set(declared)
+
+            def spelled(v, known=known):
+                if v is None or v == '' or v in known:
+                    return v or None
+                try:
+                    f = float(v)
+                    if f.is_integer() and str(int(f)) in known:
+                        return str(int(f))
+                except ValueError:
+                    pass
+                return v
+
+            df[name] = pd.Categorical(df[name].map(spelled), categories=declared or None)
+    return df.drop(columns=drop)
 
 
 def split(entry, df, seed, work):

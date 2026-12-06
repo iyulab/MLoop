@@ -25,6 +25,8 @@ nvidia-nccl-cu13==2.32.6
     # via xgboost
 pandas==3.1.1
     # via -r requirements.in
+pyarrow==26.0.1
+    # via -r requirements.in
 python-dateutil==4.0.0
     # via pandas
 scikit-learn==1.9.1
