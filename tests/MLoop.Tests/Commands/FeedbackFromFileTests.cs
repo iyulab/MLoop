@@ -130,6 +130,31 @@ public sealed class FeedbackFromFileTests : IClassFixture<EveryCommandRunsContra
         Assert.DoesNotContain("Exception", text.Out + text.Err);
     }
 
+    /// <summary>
+    /// Along the retraining loop each screen names the command after it: recording feedback → <c>feedback metrics</c> →
+    /// <c>trigger check</c> → building a retraining set (<c>sample create</c>, which names the <c>mloop train</c> line).
+    /// </summary>
+    [Fact]
+    public async Task EachScreenOfTheFeedbackLoopNamesTheNextCommand()
+    {
+        var file = Write("fb-next.csv", Table("prediction_id,actual", LoggedIds(40, 5).Select(id => $"{id},yes")));
+
+        var added = await _project.RunAsync("feedback", "add", "--from-file", file);
+        Assert.True(added.Exit == 0, added.Out + added.Err);
+        Assert.Contains("Next: mloop feedback metrics", Plain(added.Out), StringComparison.Ordinal);
+
+        var metrics = await _project.RunAsync("feedback", "metrics");
+        Assert.True(metrics.Exit == 0, metrics.Out + metrics.Err);
+        Assert.Contains("Next: mloop trigger check --name default", Plain(metrics.Out), StringComparison.Ordinal);
+
+        var trigger = await _project.RunAsync("trigger", "check");
+        Assert.True(trigger.Exit == 0, trigger.Out + trigger.Err);
+        Assert.Contains("mloop sample create --name default", Plain(trigger.Out), StringComparison.Ordinal);
+    }
+
+    /// <summary>The screen's words without the terminal's colour codes.</summary>
+    private static string Plain(string screen) => System.Text.RegularExpressions.Regex.Replace(screen, "\u001b\\[[0-9;]*m", "");
+
     [Fact]
     public async Task TheColumnsAreNamedNotGuessed()
     {

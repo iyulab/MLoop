@@ -18,9 +18,12 @@ public static class TorchFit
     public const int Seed = 42;
 
     /// <summary>Seeds libtorch, then runs <paramref name="fit"/> under the pretrained-weights guard.</summary>
-    public static T Run<T>(Func<T> fit)
+    public static T Run<T>(Func<T> fit, Action<string>? log = null)
     {
-        TorchSharp.torch.random.manual_seed(Seed);
-        return PretrainedWeights.Guard(fit);
+        return PretrainedWeights.Guard(() =>
+        {
+            TorchSharp.torch.random.manual_seed(Seed);
+            return fit();
+        }, log);
     }
 }

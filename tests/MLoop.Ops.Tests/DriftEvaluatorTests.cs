@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using MLoop.Core.Monitoring;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Services;

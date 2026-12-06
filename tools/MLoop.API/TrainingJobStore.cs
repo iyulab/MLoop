@@ -58,6 +58,7 @@ public class TrainingJobStore
             Epochs = request.Epochs,
             Ensemble = request.Ensemble,
             Portable = request.Portable,
+            AllowUnreadText = request.AllowUnreadText,
             Metric = request.Metric,
             TestSplit = request.TestSplit,
             MaxRows = request.MaxRows,
@@ -86,20 +87,99 @@ public class TrainingJobStore
     public IReadOnlyList<TrainingJob> GetQueuedJobs() =>
         _jobs.Values.Where(j => j.Status == JobStatus.Queued).OrderBy(j => j.CreatedAt).ToList();
 
+    /// <summary>
+    /// A cancelled job keeps that status: a later update — the runner's own end of the job — does not overwrite it.
+    /// </summary>
     public void UpdateStatus(string jobId, JobStatus status, string? message = null)
     {
         if (_jobs.TryGetValue(jobId, out var job))
         {
             lock (job.SyncRoot)
             {
+                if (job.Status == JobStatus.Cancelled)
+                    return;
                 job.Status = status;
                 if (message != null) job.StatusMessage = message;
-                if (status is JobStatus.Completed or JobStatus.Failed)
+                if (status is JobStatus.Completed or JobStatus.Failed or JobStatus.Cancelled)
                     job.CompletedAt = DateTime.UtcNow;
                 Save(job);
             }
         }
     }
+
+    /// <summary>The queued job moves to running; <c>false</c> when it is no longer queued (cancelled while it waited).</summary>
+    public bool TryStart(string jobId, string message)
+    {
+        if (!_jobs.TryGetValue(jobId, out var job))
+            return false;
+        lock (job.SyncRoot)
+        {
+            if (job.Status != JobStatus.Queued)
+                return false;
+            job.Status = JobStatus.Running;
+            job.StatusMessage = message;
+            Save(job);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// A running job enters the step that may change production; <c>false</c> when its cancellation was asked first —
+    /// past this point a cancellation is refused, since a promotion half done would be worse than one finished.
+    /// </summary>
+    public bool TryBeginFinishing(string jobId)
+    {
+        if (!_jobs.TryGetValue(jobId, out var job))
+            return false;
+        lock (job.SyncRoot)
+        {
+            if (job.CancelRequestedAt is not null)
+                return false;
+            job.Finishing = true;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Asks for <paramref name="jobId"/> to be cancelled: a queued job is cancelled at once, a running one is marked and
+    /// left for the runner to stop; a job that ended, or that is deciding its promotion, is left as it is.
+    /// </summary>
+    public CancelOutcome RequestCancel(string jobId)
+    {
+        if (!_jobs.TryGetValue(jobId, out var job))
+            return CancelOutcome.NotFound;
+        lock (job.SyncRoot)
+        {
+            switch (job.Status)
+            {
+                case JobStatus.Queued:
+                    job.Status = JobStatus.Cancelled;
+                    job.CancelRequestedAt = DateTime.UtcNow;
+                    job.CompletedAt = job.CancelRequestedAt;
+                    job.StatusMessage = CancelledBeforeStartMessage;
+                    Save(job);
+                    return CancelOutcome.Cancelled;
+                case JobStatus.Running when job.Finishing:
+                    return CancelOutcome.TooLate;
+                case JobStatus.Running:
+                    job.CancelRequestedAt ??= DateTime.UtcNow;
+                    Save(job);
+                    return CancelOutcome.Requested;
+                default:
+                    return CancelOutcome.AlreadyEnded;
+            }
+        }
+    }
+
+    /// <summary>The status message of a running job that stopped on request; names the experiment it kept, when it made one.</summary>
+    public static string CancelledMessage(string? experimentId) =>
+        "Cancelled on request (DELETE /jobs/{id}); production unchanged"
+        + (experimentId is null
+            ? " — an experiment it had begun is kept as a failed one."
+            : $" — {experimentId} is kept in staging and was not promoted.");
+
+    /// <summary>The status message of a job cancelled before it started.</summary>
+    public const string CancelledBeforeStartMessage = "Cancelled before it started (DELETE /jobs/{id}).";
 
     /// <summary>Records what became of the job's experiment: promoted to production, or kept in staging and why.</summary>
     public void SetPromotion(string jobId, bool promoted, string? keptInStagingReason)
@@ -178,8 +258,9 @@ public class TrainingJobStore
 
             if (job.Status == JobStatus.Running)
             {
-                job.Status = JobStatus.Failed;
-                job.StatusMessage = InterruptedMessage;
+                // A job asked to stop was stopped, if by the server's end rather than its own safe point.
+                job.Status = job.CancelRequestedAt is null ? JobStatus.Failed : JobStatus.Cancelled;
+                job.StatusMessage = job.CancelRequestedAt is null ? InterruptedMessage : CancelledMessage(null);
                 job.CompletedAt = DateTime.UtcNow;
                 Save(job);
             }
@@ -204,6 +285,7 @@ public class TrainingJob
     public int? Epochs { get; set; }
     public bool Ensemble { get; set; }
     public bool Portable { get; set; }
+    public bool AllowUnreadText { get; set; }
     public string Metric { get; set; } = "auto";
     public double? TestSplit { get; set; }
     public int? MaxRows { get; set; }
@@ -216,6 +298,11 @@ public class TrainingJob
 
     public JobStatus Status { get; set; }
     public string? StatusMessage { get; set; }
+    /// <summary>When a cancellation was asked for (<c>DELETE /jobs/{id}</c>); a running job stops at its next safe point.</summary>
+    public DateTime? CancelRequestedAt { get; set; }
+    /// <summary>The job is deciding its promotion, past the point a cancellation can stop it.</summary>
+    [JsonIgnore]
+    internal bool Finishing { get; set; }
     public DateTime CreatedAt { get; init; }
     public DateTime? CompletedAt { get; set; }
 
@@ -265,6 +352,10 @@ public class TrainingJob
 /// promotion itself (its own gate, a review) and then calls <c>POST /promote</c>. Absent or <c>true</c>: promoted when it
 /// beats production and passes the gates, as <c>mloop train</c> does.
 /// </param>
+/// <param name="AllowUnreadText">
+/// <c>true</c> trains a text task on text its model cannot read (mostly letters above Latin-1, such as Korean), as
+/// <c>mloop train --allow-unread-text</c>; absent or <c>false</c>: the job fails before an experiment is made, saying what reads it instead.
+/// </param>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public record TrainingJobRequest(
     string? DataFile,
@@ -282,7 +373,8 @@ public record TrainingJobRequest(
     int? MaxTrials = null,
     int? Epochs = null,
     bool Ensemble = false,
-    bool Portable = false)
+    bool Portable = false,
+    bool AllowUnreadText = false)
 {
     /// <summary>The model the job trains into — a method, not a property: a property would be a field of the request body
     /// (the schema listed <c>modelName</c> as an input the binder then ignored): the name through the model-name gate - it becomes a directory, and a name with
@@ -298,5 +390,21 @@ public enum JobStatus
     Queued,
     Running,
     Completed,
-    Failed
+    Failed,
+    /// <summary>Stopped by a <c>DELETE /jobs/{id}</c>: production unchanged; an experiment it began is kept as a failed one.</summary>
+    Cancelled
+}
+
+/// <summary>What <see cref="TrainingJobStore.RequestCancel"/> did.</summary>
+public enum CancelOutcome
+{
+    NotFound,
+    /// <summary>The job was queued and is now cancelled.</summary>
+    Cancelled,
+    /// <summary>The job is running and will stop at its next safe point.</summary>
+    Requested,
+    /// <summary>The job is deciding its promotion and finishes.</summary>
+    TooLate,
+    /// <summary>The job had already ended; nothing changed.</summary>
+    AlreadyEnded
 }

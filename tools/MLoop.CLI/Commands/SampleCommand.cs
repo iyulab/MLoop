@@ -265,6 +265,17 @@ public static class SampleCommand
                     created = result;
                 });
 
+            // The sample is half of a retraining set: the other half is the file the model was trained on. `mloop train`
+            // alone reads only that file again and reports the same model, so the line that reads both is said here.
+            if (created is not null)
+            {
+                var trainFile = ProjectDataFiles.Resolve(
+                    DatasetRole.Train, await new ConfigLoader(fileSystem, new ProjectDiscovery(fileSystem)).LoadUserConfigAsync(),
+                    projectRoot, new DatasetDiscovery(fileSystem)).Path;
+                AnsiConsole.MarkupLine("[grey]To retrain on it together with the training file:[/]");
+                ValueLine.Write("  ", RetrainCommandLine(projectRoot, trainFile, created.OutputPath, created.WeightColumn, modelName));
+            }
+
             if (jsonOutput && created is not null)
                 EmitJson(new
                 {
@@ -354,6 +365,26 @@ public static class SampleCommand
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
         }));
+
+    /// <summary>
+    /// The <c>mloop train</c> line that reads the training file and the sample together. Paths inside the project are
+    /// written relative to it, as the command is run there; a project with no training file found gets a placeholder.
+    /// </summary>
+    internal static string RetrainCommandLine(string projectRoot, string? trainFile, string samplePath, string? weightColumn, string modelName)
+    {
+        string Shown(string path)
+        {
+            var shown = ProjectPaths.IsWithin(path, projectRoot) ? Path.GetRelativePath(projectRoot, path).Replace('\\', '/') : path;
+            return shown.Contains(' ') ? $"\"{shown}\"" : shown;
+        }
+
+        var line = $"mloop train --data {(trainFile is null ? "<training-file>" : Shown(trainFile))} {Shown(samplePath)}";
+        if (weightColumn is not null)
+            line += $" --weight {(weightColumn.Contains(' ') ? $"\"{weightColumn}\"" : weightColumn)}";
+        if (!string.Equals(modelName, MLoop.Core.Storage.ModelName.Default, StringComparison.Ordinal))
+            line += $" --name {modelName}";
+        return line;
+    }
 
     private static void OutputCsvResult(CsvSamplingResult result)
     {

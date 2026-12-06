@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The first thirty minutes of someone who installs the tool on Windows: the Windows counterpart of published-walk.sh.
 
-A Windows x64 machine that has the .NET SDK, the generated tables and pictures standing in for "the user's own files", and the README and
+A Windows x64 machine that has the .NET SDK, the generated tables, pictures and text standing in for "the user's own files", and the README and
 guides of the version under test. A reader who knows only the README follows it on that machine. Nothing is published and nothing is
 pushed; the machine gets one work folder and the tool, and `down` removes both.
 
@@ -10,7 +10,8 @@ pushed; the machine gets one work folder and the tool, and `down` removes both.
     published-walk-windows.py fetch --machine <name> <path under the work folder> <local directory>
     published-walk-windows.py down --machine <name>
 
-`up` generates the tables (walk-tables.py, with the Windows set) and the pictures (walk-pictures.py), takes the README and guides from
+`up` generates the tables (walk-tables.py, with the Windows set), the pictures (walk-pictures.py) and the text (walk-texts.py, its Korean
+tables in CP949), takes the README and guides from
 the tag v<version> - or, with --packed, packs the tool from this tree into a feed and takes them from the tree - copies them to
 `%USERPROFILE%\\mloop-walk` and stops. The tool is NOT installed: the reader does that. What the generators know (the noise-free series,
 the spike rows, the pictures' classes, boxes and defects) stays on this machine under the work directory and is never copied over: the
@@ -28,7 +29,7 @@ script file, so Korean paths and quotes arrive as typed.
 The reader's own folders, all under `%USERPROFILE%\\mloop-walk`: `data` (the tables), `docs` (the README and guides), `feed` (the packed
 tool, with --packed), `work` (where a project is made), `with space`, with `--ko-folder` a folder with a Korean name that holds the CP949
 spreadsheet tables, and a folder whose Korean name has a space in it, holding `pictures` and a `work` folder of its own for the picture
-projects. The reader installs with `--tool-path <that folder>\\tools` so that a global tool the machine already has stays as it was;
+projects, and another such folder holding `texts` (its Korean tables in CP949) and a `work` folder for the text projects. The reader installs with `--tool-path <that folder>\\tools` so that a global tool the machine already has stays as it was;
 `down` removes the folder and nothing else on the machine is changed.
 """
 import argparse
@@ -48,6 +49,7 @@ WORK = os.path.join(os.path.expanduser("~"), ".cache", "mloop-published-walk-win
 KO_FOLDER = "자료"
 KO_RENAMES = {"regression-ko-train.csv": "주택가격-학습.csv", "regression-ko-new.csv": "주택가격-예측.csv"}
 PICTURE_FOLDER = "사진 자료"  # a space and Korean letters, as a reader's own picture folder may well have
+TEXT_FOLDER = "글 자료"  # the same for the text tables, whose Korean files are written in CP949
 ROOT = "%USERPROFILE%\\mloop-walk"
 sys.path.insert(0, HERE)
 from walk_remote import download, execute, home, must, powershell, show, unpack, upload  # noqa: E402
@@ -63,6 +65,8 @@ def up(args):
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "walk-tables.py"), data, truth, "windows"], check=True)
     pictures = os.path.join(WORK, "pictures")
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "walk-pictures.py"), pictures, truth], check=True)
+    texts = os.path.join(WORK, "texts")
+    subprocess.run([sys.executable, "-I", os.path.join(HERE, "walk-texts.py"), texts, truth, "windows"], check=True)
     for ko, ascii_name in ((v, k) for k, v in KO_RENAMES.items()):  # the archive carries ASCII names; the machine renames them
         os.replace(os.path.join(data, ko), os.path.join(data, ascii_name))
 
@@ -97,13 +101,15 @@ def up(args):
     with tempfile.TemporaryDirectory() as scratch:
         bundle = os.path.join(scratch, "walk.tar.gz")
         with tarfile.open(bundle, "w:gz") as tar:  # tar keeps the empty folders some of the wrong picture sets consist of
-            for folder, name in ((data, "data"), (docs, "docs"), (feed, "feed"), (pictures, "pictures")):
+            for folder, name in ((data, "data"), (docs, "docs"), (feed, "feed"), (pictures, "pictures"), (texts, "texts")):
                 tar.add(folder, arcname=name)
         upload(m, bundle, root + "\\walk.tar.gz")
     # tar ships with Windows; Expand-Archive of Windows PowerShell 5.1 fails on some current builds
     must(m, 'tar -xzf "%s\\walk.tar.gz" -C "%s" && del /q "%s\\walk.tar.gz"' % (root, root, root), "unpacking", 300)
     place = "$r = Join-Path $env:USERPROFILE 'mloop-walk'; $p = Join-Path $r '%s'; New-Item -ItemType Directory (Join-Path $p 'work') -Force | Out-Null; " \
-            "Move-Item (Join-Path $r 'pictures') (Join-Path $p 'pictures')" % PICTURE_FOLDER
+            "Move-Item (Join-Path $r 'pictures') (Join-Path $p 'pictures'); " \
+            "$t = Join-Path $r '%s'; New-Item -ItemType Directory (Join-Path $t 'work') -Force | Out-Null; " \
+            "Move-Item (Join-Path $r 'texts') (Join-Path $t 'texts')" % (PICTURE_FOLDER, TEXT_FOLDER)
     if args.ko_folder:
         moves = "; ".join("Move-Item (Join-Path $r 'data\\%s') (Join-Path $r '%s\\%s')" % (src, KO_FOLDER, dst) for src, dst in KO_RENAMES.items())
         place += "; New-Item -ItemType Directory (Join-Path $r '%s') | Out-Null; %s" % (KO_FOLDER, moves)
@@ -116,8 +122,8 @@ def up(args):
         # The marker says `down` has a profile to give back, also when the account had no .mloop of its own.
         must(m, 'if exist "%s\\.mloop" (move "%s\\.mloop" "%s\\%s" >nul) else (mkdir "%s\\%s")'
              % (profile, profile, profile, SAVED_PROFILE, profile, SAVED_PROFILE), "moving the account's mloop folder aside")
-    print("ready: %s holds data, docs of %s%s and '%s' (pictures, work); no mloop is installed there%s"
-          % (root, version, ", feed" if args.packed else "", PICTURE_FOLDER,
+    print("ready: %s holds data, docs of %s%s, '%s' (pictures, work) and '%s' (texts, work); no mloop is installed there%s"
+          % (root, version, ", feed" if args.packed else "", PICTURE_FOLDER, TEXT_FOLDER,
              "; the account's .mloop is moved aside" if args.fresh_profile else ""))
 
 

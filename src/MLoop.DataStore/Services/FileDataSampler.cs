@@ -63,13 +63,18 @@ public sealed class FileDataSampler : IDataSampler
         var weightColumn = columns.Weight
             ?? (sampled.Any(s => s.Feedback?.Weight is not null) ? DefaultWeightColumn(sampled, columns.Label) : null);
 
-        // Logged inputs carry the client's spelling; the file is written in the model's.
+        // Logged inputs carry the client's spelling; the file is written in the model's. When the model's columns are known,
+        // a field a client sent that the model was not trained on is left out: the file is merged with the training data,
+        // and one stray field in one logged request gave the sample a column the training file lacks (the merge refused it).
         var spelling = columns.Inputs.Distinct(StringComparer.OrdinalIgnoreCase)
             .ToDictionary(c => c, c => c, StringComparer.OrdinalIgnoreCase);
         sampled = sampled
             .Select(s => s with
             {
                 Input = s.Input
+                    .Where(kv => spelling.Count == 0 || spelling.ContainsKey(kv.Key)
+                                 || string.Equals(kv.Key, columns.Weight, StringComparison.OrdinalIgnoreCase)
+                                 || string.Equals(kv.Key, columns.Label, StringComparison.OrdinalIgnoreCase))
                     .GroupBy(kv => spelling.GetValueOrDefault(kv.Key, kv.Key))
                     .ToDictionary(g => g.Key, g => g.First().Value)
             })

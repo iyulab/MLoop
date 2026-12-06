@@ -71,6 +71,10 @@ public class TrainingEngine : ITrainingEngine
         var modelName = config.ModelName;
         // What this run warns about is kept with its experiment (metadata.json, report.md), not only shown.
         using var warnings = WarningConsole.Collect();
+        // A cancelled run stops inside the fit it is running, where ML.NET's training loop checks — not only between
+        // steps. The switch is permanent for the context, and the context is this engine's: one per process for
+        // `mloop train`, one per job for the server.
+        using var stopFits = MLoop.Search.Validation.FitCancellation.Register(_mlContext, cancellationToken);
 
         // Generate experiment ID for this model
         var experimentId = await _experimentStore.GenerateIdAsync(modelName, cancellationToken);
@@ -381,7 +385,8 @@ public class TrainingEngine : ITrainingEngine
                 Warnings = warnings.Warnings
             };
 
-            await _experimentStore.SaveAsync(modelName, experimentData, cancellationToken);
+            // Recorded even when the run was cancelled — that is when the record says what became of the experiment.
+            await _experimentStore.SaveAsync(modelName, experimentData, CancellationToken.None);
 
             throw new InvalidOperationException(
                 $"Training failed for experiment {modelName}/{experimentId}: {MLoop.CLI.Infrastructure.Diagnostics.FailureCause.Describe(ex)}",

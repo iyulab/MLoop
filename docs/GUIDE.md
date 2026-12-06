@@ -166,6 +166,8 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               works (binary, multiclass, regression). Same as `portable: true`
 #   --ensemble                  Answer with a weighted blend of the search's best trials when it
 #                               scores better out of fold (binary, regression). Same as `ensemble: true`
+#   --allow-unread-text         Train a text task on text its model cannot read (more than half of a
+#                               column above Latin-1, such as Korean) — refused without it
 
 # Before and after training:
 #   --analyze-data              Analyze data quality and print preprocessing recommendations
@@ -398,7 +400,8 @@ models:
 ```
 
 **A text column can also be read through a text encoder.** With `encoder:` (an installed text encoder — `mloop
-encoder install multilingual-minilm`), a `type: text` column keeps its word and character n-grams and gains its
+encoder install multilingual-minilm` — which runs on ONNX Runtime, `mloop runtime install onnxruntime`; training refuses
+to start, naming what is missing, until both are there), a `type: text` column keeps its word and character n-grams and gains its
 sentence vector beside them (`<column>.embedding` — 384 numbers for `multilingual-minilm`): training embeds every
 text once, and the trainers read both. The vector carries meaning across paraphrases and languages (Korean,
 Japanese, Chinese, …) that n-grams do not; the n-grams carry the endings and style a sentence vector drops. On
@@ -487,7 +490,10 @@ models (NAS-BERT, RoBERTa), which read text through an English tokenizer that **
 U+00FF on the way in** ([dotnet/machinelearning#7858](https://github.com/dotnet/machinelearning/issues/7858)). Latin-1 text is read whole; Korean, Chinese, Japanese, Cyrillic and similar text
 reaches the model as nothing — `음악을 들으면서` is read as one space — and the model learns from the digits,
 Latin letters and punctuation left over. On Korean news, dialogue and sentence sets that was 82–89% of the
-characters. Training warns, per text column, when more than 5% of its characters are dropped, with the share.
+characters. Training warns, per text column, when more than 5% of its characters are dropped, with the share, and when
+more than half are, it **refuses to start** — no experiment is made — and names what reads the text instead: for text
+classification and sentence similarity the encoder route below, for NER and question answering that this version has no
+model that reads it. `--allow-unread-text` (`"allowUnreadText": true` for `POST /train`) trains anyway, with the warning.
 
 For classification, a tabular model reads such text: `--task multiclass-classification` (or
 `binary-classification`) featurizes a text column by word and character n-grams over every character. On a
@@ -519,7 +525,7 @@ What the four text tasks scored on public corpora, so a reader can weigh the war
 
 The rows say what the warnings above say: a Korean text reaches a transformer path as almost nothing, so NSMC at chance and KLUE-NER near the all-`O` baseline are what that path does, and the encoder or tabular routes are the supported ones for Korean classification and similarity. NER and question answering have no encoder route.
 
-Corpora, as their distributors state them: [Few-NERD](https://aclanthology.org/2021.acl-long.248/) (Ding et al., ACL 2021; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) · [SQuAD 1.1](https://arxiv.org/abs/1606.05250) (Rajpurkar et al., EMNLP 2016; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) · [KLUE](https://arxiv.org/abs/2105.09680) — STS, YNAT and NER (Park et al., 2021; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) · [NSMC](https://github.com/e9t/nsmc), the Naver sentiment movie corpus, which its repository releases under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) while a mirror's dataset card says [cc-by-2.0](https://creativecommons.org/licenses/by/2.0/) (credit is given on the stricter terms). Only the scores above are published here — no text, example or model trained on the corpora is.
+Corpora, as their distributors state them (the data's address and the notices read on each distributor's own page on 2 December 2026): [Few-NERD](https://aclanthology.org/2021.acl-long.248/) (Ding et al., ACL 2021; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); data at <https://github.com/thunlp/Few-NERD>) · [SQuAD 1.1](https://arxiv.org/abs/1606.05250) (Rajpurkar et al., EMNLP 2016; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); data at <https://rajpurkar.github.io/SQuAD-explorer/>, files `train-v1.1.json` and `dev-v1.1.json` under `dataset/`) · [KLUE](https://arxiv.org/abs/2105.09680) — STS, YNAT and NER (Park et al., 2021; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); data at <https://github.com/KLUE-benchmark/KLUE>) · the Naver Sentiment Movie Corpus (NSMC) by Lucy Park, 2016, at <https://github.com/e9t/nsmc>, which its repository releases under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) while a mirror's dataset card says [cc-by-2.0](https://creativecommons.org/licenses/by/2.0/) (credit is given on the stricter terms). The four distributors' pages state the licence and carry no other copyright or warranty-disclaimer notice, so there is none to reproduce here. Only the scores above are published here — no text, example or model trained on the corpora is.
 
 ### Named Entity Recognition (NER)
 
@@ -539,7 +545,8 @@ mloop predict datasets/predict.csv      # a Sentence column; the answer is a Lab
 mloop evaluate exp-001 datasets/test.csv
 ```
 
-A sentence and its tags must have the same number of words. The model's answer is written the same
+A sentence and its tags must have the same number of words — training refuses a table where a row does not, naming the
+row, its words and its tags. The model's answer is written the same
 way the label is read — `O B-DATE B-TIME I-TIME O` — so a prediction file can be compared with, or
 fed back as, a training file. `macro_accuracy` — the primary metric — averages the share of words
 tagged correctly over the tags that occur, so tagging everything `O` scores 1/N; `micro_accuracy` is
@@ -565,7 +572,7 @@ context,question,answer,answer_start
 - The passage and the question are the two text columns besides it; the longer one is the passage.
 - The start position is found by what it holds, not by its name: the numeric column where the passage,
   read from that character position, gives the answer on at least nine in ten rows. Without one,
-  training stops and says so — an extractive model learns *where* the answer is, and the position is
+  training refuses to start and says so — an extractive model learns *where* the answer is, and the position is
   that lesson.
 - A SQuAD-format JSON file is read as published: `mloop train squad.json --label text --records
   data.paragraphs.qas.answers` gives one row per answer with its `paragraphs.context` and
@@ -767,7 +774,10 @@ with one of `predicted`. A refused model stays in staging with the rule that hel
 promotes it anyway, and the history records the promotion as `forced` with that rule. A rule that
 cannot be judged — no `data`, a missing file, a class limit on a regressor, a production model
 trained for another label — refuses: a policy that passed whenever its data went missing would be
-no policy. `mloop validate` checks the policy and its file.
+no policy. `mloop validate` checks the policy and its file. Class limits apply to every model that
+answers with a class — binary, multiclass, text and image classification. An image classifier's `data`
+is a folder of pictures laid out like its training folder (a subfolder per class); a folder has no column,
+so `weight` and `slice_by` cannot be judged on it and refuse.
 
 Every change of the production slot — `promote`, a training run promoting its own result,
 `rollback`, and the same through the REST API — is recorded in `models/<name>/promotion-history.json`,
@@ -782,6 +792,13 @@ The history also says **who** changed the slot (`by`) and **through which door**
 token, and a `POST /train` job records the `sub` of the token that started it. A change nobody was named for has no `by`:
 the login name of the machine is never written on its own, because the project folder goes into git. Entries written before
 this was recorded have neither field.
+
+A promotion replaces the slot whole: it writes the new one beside it (`production.incoming/`, the pointer `metadata.json` last)
+and swaps the two folders with two renames. A promotion stopped while it writes — Ctrl-C, a killed process — leaves production
+as it was; one stopped between the two renames is finished by the next promotion, rollback or backup, or by the next read that
+finds no slot. A file you put in `production/` by hand does not survive a promotion: the slot holds what the experiment has.
+`mloop threshold` and `mloop calibrate` write the production copy of their file under the same lock, and only while production
+still serves that experiment.
 
 Each promotion also records the SHA-256 of the model it put in the slot (`modelSha256` in `production/metadata.json`).
 `mloop predict` and `mloop serve` compare `production/model.zip` with it when they load it and say, once per load, that the
@@ -1445,9 +1462,10 @@ says that most of its rows were in the training partition, so the test metrics o
 does on rows it has not seen. Only the same bytes are recognised: a reordered or re-saved copy is not.
 Warnings are in `--json`'s `warnings` too (`POST /evaluate` answers the same list).
 
-A classifier's evaluation also shows its **confusion matrix** — rows are the actual classes, columns
-the predicted ones, in the label's own words (the binary class names the model was trained on, the
-multiclass label's values). Each cell is a weighted sum under `--weight`. Above 10 classes it stays in
+A classifier's evaluation — binary, multiclass, text or image classification — also shows its **confusion
+matrix**: rows are the actual classes, columns the predicted ones, in the label's own words (the binary class
+names the model was trained on, the label's values otherwise; an image classifier's are its class folders).
+A folder of pictures has no column, so `--slice-by` refuses there. Each cell is a weighted sum under `--weight`. Above 10 classes it stays in
 `--json`, which always carries it as `confusion` (`classes`, `counts[actual][predicted]`, `total`) —
 for each slice too. Any class-set measure is read from it: of the rows labeled with one of a set of
 classes, the share answered with one of another set — the rate at which a class that must be caught
@@ -1489,6 +1507,15 @@ against the experiment's schema (a file missing the model's columns is a `400` n
 rows weighed the same way (the experiment's training weight by default, and a `warnings` entry when the file lacks
 it). It returns `weightColumn`, `metrics`, `confusion`, `comparison`, and with `sliceBy` the per-value `slices`. A
 relative `testDataPath` is the project's.
+
+A picture model is evaluated on a folder, as `mloop evaluate <exp-id> <folder>` is — a folder dataset uploaded with
+`POST /datasets`, its `dataFile` given as `testDataPath`. Image classification reads class subfolders and answers its
+metrics and `confusion` (the classes are the folder names); object detection reads a COCO folder and answers mAP; image
+anomaly reads one subfolder of normal pictures (`normal`, `good` or `ok`, or the one `normalClass` names — the body's
+`--normal-class`) and the rest as anomalous, and answers its metrics with `normalClasses` and `anomalyClasses`. What a
+folder cannot answer is a `400`: `weight` and `sliceBy` (a folder has no columns), and `against` for image anomaly (its
+model is scored on the folder as a whole). `mloop evaluate` refuses `--weight`, `--slice-by` and, for image anomaly,
+`--against` the same way.
 
 ### `mloop validate`
 
@@ -1575,7 +1602,9 @@ curl -X POST http://localhost:5000/predict \
 ```
 
 **Features**:
-- One server serves one project — the directory it starts in (or `MLOOP_PROJECT_ROOT`); several models in it by `?name=`
+- One server serves one project — the directory it starts in (or `MLOOP_PROJECT_ROOT`); several models in it by `?name=`.
+  A second server started on the same project refuses to start and names the one that serves it (process, address, since
+  when): its training jobs belong to the first
 - Auto-loads production model from registry
 - Training jobs (`POST /train` → `GET /jobs/{id}`) run one at a time in the background while predictions keep
   answering. Each job is recorded in `.mloop/jobs/`, so a restarted server still knows it: a job that was running when
@@ -1585,6 +1614,13 @@ curl -X POST http://localhost:5000/predict \
   `POST /promote`. The completed job says which: `promoted`, and `keptInStagingReason` when it stayed in staging (the
   quality gate, the gate policy, production as good or better, a post-train hook, or `"promote": false`). The job
   reads `Completed` only after that decision, so production is in place by the time a poller sees it
+- `DELETE /jobs/{id}` (admin) cancels a job. A queued job is cancelled at once (`200`, status `Cancelled`); a running
+  one answers `202` with `cancelRequestedAt` and stops at its next safe point — inside the fit it is running, for a
+  trainer search and for a deep-learning fit alike — then reads `Cancelled`. Production is not changed; an experiment the
+  job had begun stays in staging as a failed one. A job that has finished training and is deciding its promotion
+  answers `409` and completes; a job that already ended is answered as it stands. The data a cancelled job read stays
+  protected from `DELETE /datasets/{id}` until the job has actually stopped. A job asked to stop when the server
+  stopped reads `Cancelled` after a restart
 - The completed job's `warnings` are the warnings `mloop train` prints and reports as `--json` warning events:
   about the data and the run (a row-number column, a column that alone nearly is the label, text the model cannot read, a class too small), then the
   performance diagnostics — a held-out score near-perfect on 500 rows or more (check for a leaked column), an
@@ -2041,7 +2077,7 @@ mloop trigger check --json                  # shouldRetrain, recommendedAction, 
 
 `error_rise` is the condition for the answers `accuracy_threshold` cannot judge: a number is never "the same value" as the actual one, so a value answer has distance, not accuracy. It is judged like the other two, on evidence — the feedback RMSE's 95% lower end, with weighted feedback counted by its effective rows — and a held-out error is read as optimistic: on fresh rows of the same distribution public regression models measured 0.87 to 1.18 times their held-out error, which is why the ratio is 1.25 and not 1 (one run, 27 table × seed cells; a model whose error doubled was caught on 100 rows every time, one whose error rose by half about half the time). Recommendation models on generated ratings measured 0.99 to 1.02 (three runs, no false alarm), and a Korean sentence-similarity regression (KLUE-STS, credited above; the encoder route, 2,000 training pairs, two runs) 0.87 and 0.95 on other pairs of its own split — and 1.23 and 1.29 on the corpus's validation split, whose pairs are harder (R² 0.49 against 0.77): the shift a feedback sample from another source brings, which is what the condition is there to notice. It does not apply to a class or a text answer, to a ranking model (its score is not on the scale of its labels, so it records no RMSE), nor to a forecasting model — and says so instead of reading as "no problem". A feedback sample drawn with unequal probabilities needs its weights (`mloop feedback add --weight-column`): weighted, the mean squared error of a sample that favours large answers stayed within 3.3% of the whole pool in all 27 cells; unweighted, the median of 12 of those cells read 17% too high.
 
-A condition about something the model does not do — accuracy of a model that answers a value, interval coverage or error of one that answers a class — shows `– n/a` in the status column and `applies: false` in `--json` and `GET /trigger`, not `✗ NOT MET`: nothing is wrong, nothing is being checked. A model with no feedback yet still applies; it is waiting for data. A forecasting model is the exception that proves it: a forecast is the horizon after the training series, it is not logged and carries no prediction id, so no feedback can name one (a trained forecasting model, checked: the prediction log stays empty and `feedback add` finds nothing to attach to) — all four feedback conditions show `– n/a` for it, and a forecast is judged with `mloop evaluate` on the series that followed.
+A condition about something the model does not do — accuracy of a model that answers a value, interval coverage or error of one that answers a class — shows `– n/a` in the status column and `applies: false` in `--json` and `GET /trigger`, not `✗ NOT MET`: nothing is wrong, nothing is being checked. A model with no feedback yet still applies; it is waiting for data. A forecasting model is the exception that proves it: a forecast is the horizon after the training series, it is not logged and carries no prediction id, so no feedback can name one (a trained forecasting model, checked: the prediction log stays empty and `feedback add` finds nothing to attach to) — all four feedback conditions show `– n/a` for it, and a forecast is judged with `mloop evaluate` on the series that followed. Giving forecasts ids would not by itself make `error_rise` fit them. It was read, as it reads feedback, on generated series of 2,000 points whose continuation came from the same generator, so that nothing had changed: on random walks forecast 30 or 100 points ahead it fired on 19% to 35% of the series (100 series at each horizon), whether the training-time error it compared with was the held-out one or one pooled over refits at earlier origins; on series with a season, a trend or a constant level it fired on 2% or fewer. And one version of a forecaster is answered by only `horizon` actual values, so with a horizon under 30 — the 10 that `mloop init` writes included — it never has the 30 rows the condition needs.
 
 An accuracy drop is judged on evidence, not on the point estimate: with weighted feedback the count is the
 effective number of rows (`effectiveSampleSize` in `mloop feedback metrics --json`), and the details say which

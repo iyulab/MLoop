@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
 using MLoop.Ops.Interfaces;
@@ -82,6 +82,7 @@ public class FeedbackBasedTriggerTests : IDisposable
         result.ShouldRetrain.Should().BeFalse();
         result.ConditionResults.Single().CurrentValue.Should().BeApproximately(0.8, 1e-9);
         result.ConditionResults.Single().Details.Should().Contain("not established");
+        result.ConditionResults.Single().PastThresholdButNotEstablished.Should().BeTrue("the screen shows the sentence for exactly these rows");
     }
 
     [Fact]

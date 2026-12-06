@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using MLoop.Core.Evaluation;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
