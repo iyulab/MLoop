@@ -67,6 +67,9 @@ public sealed record ProductionMetadata
         CancellationToken cancellationToken = default)
     {
         var path = Path.Combine(productionDirectory, ExperimentLayout.MetadataFileName);
+        // A change of the slot stopped between its two renames leaves no slot and a whole one beside it (ProductionSlot).
+        if (!File.Exists(path) && !Directory.Exists(productionDirectory))
+            await ProductionSlot.RecoverForReaderAsync(productionDirectory, cancellationToken).ConfigureAwait(false);
         if (!File.Exists(path))
         {
             return (null, null);
