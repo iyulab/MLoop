@@ -50,6 +50,9 @@ public static class ParseFailureReport
             Error = Console.Error
         });
 
+        if (SeveralDataFilesHint(parseResult) is { } hint)
+            Console.Error.WriteLine(hint);
+
         if (JsonError.WasRequested(args))
             JsonError.Emit(Describe(parseResult));
 
@@ -63,5 +66,24 @@ public static class ParseFailureReport
     /// reporting only the first would name a cause the caller cannot act on alone.
     /// </summary>
     internal static string Describe(ParseResult parseResult) =>
-        string.Join(" ", parseResult.Errors.Select(e => e.Message));
+        string.Join(" ", parseResult.Errors.Select(e => e.Message).Concat(
+            SeveralDataFilesHint(parseResult) is { } hint ? [hint] : Array.Empty<string>()));
+
+    /// <summary>
+    /// <c>mloop train a.csv b.csv</c> — a second file given as an argument. The parser only says the second is
+    /// unrecognized; training on several files is what <c>--data</c> is for, and a retraining set is exactly that case.
+    /// </summary>
+    internal static string? SeveralDataFilesHint(ParseResult parseResult)
+    {
+        if (parseResult.CommandResult.Command.Name != "train")
+            return null;
+        var extra = parseResult.UnmatchedTokens.Where(token => !token.StartsWith('-')).ToList();
+        if (extra.Count == 0)
+            return null;
+        // The file the parser did take, so the line can be run as printed.
+        var first = parseResult.CommandResult.Children.OfType<System.CommandLine.Parsing.ArgumentResult>()
+            .SelectMany(argument => argument.Tokens).Select(token => token.Value).FirstOrDefault() ?? "<file>";
+        return "mloop train takes one data file as an argument. To train on several files together, name them all "
+            + $"with --data: mloop train --data {first} " + string.Join(" ", extra);
+    }
 }

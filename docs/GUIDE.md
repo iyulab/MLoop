@@ -166,6 +166,8 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               works (binary, multiclass, regression). Same as `portable: true`
 #   --ensemble                  Answer with a weighted blend of the search's best trials when it
 #                               scores better out of fold (binary, regression). Same as `ensemble: true`
+#   --allow-unread-text         Train a text task on text its model cannot read (more than half of a
+#                               column above Latin-1, such as Korean) — refused without it
 
 # Before and after training:
 #   --analyze-data              Analyze data quality and print preprocessing recommendations
@@ -398,7 +400,8 @@ models:
 ```
 
 **A text column can also be read through a text encoder.** With `encoder:` (an installed text encoder — `mloop
-encoder install multilingual-minilm`), a `type: text` column keeps its word and character n-grams and gains its
+encoder install multilingual-minilm` — which runs on ONNX Runtime, `mloop runtime install onnxruntime`; training refuses
+to start, naming what is missing, until both are there), a `type: text` column keeps its word and character n-grams and gains its
 sentence vector beside them (`<column>.embedding` — 384 numbers for `multilingual-minilm`): training embeds every
 text once, and the trainers read both. The vector carries meaning across paraphrases and languages (Korean,
 Japanese, Chinese, …) that n-grams do not; the n-grams carry the endings and style a sentence vector drops. On
@@ -487,7 +490,10 @@ models (NAS-BERT, RoBERTa), which read text through an English tokenizer that **
 U+00FF on the way in** ([dotnet/machinelearning#7858](https://github.com/dotnet/machinelearning/issues/7858)). Latin-1 text is read whole; Korean, Chinese, Japanese, Cyrillic and similar text
 reaches the model as nothing — `음악을 들으면서` is read as one space — and the model learns from the digits,
 Latin letters and punctuation left over. On Korean news, dialogue and sentence sets that was 82–89% of the
-characters. Training warns, per text column, when more than 5% of its characters are dropped, with the share.
+characters. Training warns, per text column, when more than 5% of its characters are dropped, with the share, and when
+more than half are, it **refuses to start** — no experiment is made — and names what reads the text instead: for text
+classification and sentence similarity the encoder route below, for NER and question answering that this version has no
+model that reads it. `--allow-unread-text` (`"allowUnreadText": true` for `POST /train`) trains anyway, with the warning.
 
 For classification, a tabular model reads such text: `--task multiclass-classification` (or
 `binary-classification`) featurizes a text column by word and character n-grams over every character. On a
@@ -539,7 +545,8 @@ mloop predict datasets/predict.csv      # a Sentence column; the answer is a Lab
 mloop evaluate exp-001 datasets/test.csv
 ```
 
-A sentence and its tags must have the same number of words. The model's answer is written the same
+A sentence and its tags must have the same number of words — training refuses a table where a row does not, naming the
+row, its words and its tags. The model's answer is written the same
 way the label is read — `O B-DATE B-TIME I-TIME O` — so a prediction file can be compared with, or
 fed back as, a training file. `macro_accuracy` — the primary metric — averages the share of words
 tagged correctly over the tags that occur, so tagging everything `O` scores 1/N; `micro_accuracy` is
@@ -565,7 +572,7 @@ context,question,answer,answer_start
 - The passage and the question are the two text columns besides it; the longer one is the passage.
 - The start position is found by what it holds, not by its name: the numeric column where the passage,
   read from that character position, gives the answer on at least nine in ten rows. Without one,
-  training stops and says so — an extractive model learns *where* the answer is, and the position is
+  training refuses to start and says so — an extractive model learns *where* the answer is, and the position is
   that lesson.
 - A SQuAD-format JSON file is read as published: `mloop train squad.json --label text --records
   data.paragraphs.qas.answers` gives one row per answer with its `paragraphs.context` and

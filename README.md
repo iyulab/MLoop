@@ -93,9 +93,11 @@ from the ML.NET trainers underneath, so they are stated here rather than discove
   RoBERTa) and read text through an English tokenizer that drops every character above U+00FF on the
   way in ([dotnet/machinelearning#7858](https://github.com/dotnet/machinelearning/issues/7858)): Korean, Chinese, Japanese or Cyrillic text reaches the model as nothing, and it learns from
   the digits, Latin letters and punctuation left over — on Korean news, dialogue and sentence sets,
-  82–89% of the characters. Training warns when a text column loses more than 5% this way. For
+  82–89% of the characters. Training warns when a text column loses more than 5% this way, and **refuses to
+  start** when it loses more than half — naming what reads the text instead (`--allow-unread-text` trains
+  anyway). For
   classification, a tabular model (`--task multiclass-classification`) reads every character; a text
-  encoder (`mloop encoder install multilingual-minilm`) declared on a column (`encoder:`) adds its
+  encoder (`mloop encoder install multilingual-minilm`, run by `mloop runtime install onnxruntime`) declared on a column (`encoder:`) adds its
   sentence vector, and on two columns their cosine — a regression over two sentence columns reads
   Korean sentence pairs.
 - **NER tags whole words** — one label per space-separated word. Where words carry attached particles,
@@ -109,8 +111,9 @@ from the ML.NET trainers underneath, so they are stated here rather than discove
   1920×1080 (ten epochs by default). It trains on one thread, as a guard against an intermittent native
   crash in TorchSharp; that guard is part of the cost.
 - **The pretrained weights download on first use** and ML.NET's downloader can fail on large files
-  ([dotnet/machinelearning#6980](https://github.com/dotnet/machinelearning/issues/6980)); training then
-  prints the file, the folder it is looked for in, and the command that fetches it.
+  ([dotnet/machinelearning#6980](https://github.com/dotnet/machinelearning/issues/6980)); MLoop then fetches
+  the file itself and trains again. Only when that fails too does training stop, printing the file, the
+  folder it is looked for in, and the command that fetches it.
 
 ## Quick Start
 

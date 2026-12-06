@@ -101,4 +101,12 @@ public record ConditionResult(
     /// wrong, nothing is being checked. True otherwise, including «no feedback yet» (that is waiting for data, not inapplicable).
     /// </summary>
     public bool Applies { get; init; } = true;
+
+    /// <summary>
+    /// True when the measured value is past the threshold and the condition is still not met, because the value's interval
+    /// reaches back over it: «69.8 % against a 70 % floor — not met» reads as a contradiction until <see cref="Details"/> is
+    /// shown. A presentation hint; the document a machine reads carries <see cref="Details"/> itself.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool PastThresholdButNotEstablished { get; init; }
 }

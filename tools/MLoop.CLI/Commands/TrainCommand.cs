@@ -141,6 +141,10 @@ public static partial class TrainCommand
         {
             Description = "Train only with steps ONNX can express, so 'mloop export onnx' can export the model (text columns use character n-grams). Binary, multiclass and regression"
         };
+        var allowUnreadTextOption = new Option<bool>(MLoop.Core.DeepLearning.TextTaskInput.AllowOption)
+        {
+            Description = "Train a text task (text-classification, sentence-similarity, ner, question-answering) on text the model cannot read — mostly letters above Latin-1, such as Korean. Refused without it: the model would learn from the digits and punctuation left over"
+        };
         var ensembleOption = new Option<bool>("--ensemble")
         {
             Description = "Answer with a weighted blend of the best trials when it scores better out of fold (binary classification and regression). Slower to fit and to score, and cannot be exported to ONNX; the search is given 70 % of the time limit and the rest fits the blend"
@@ -197,6 +201,7 @@ public static partial class TrainCommand
         command.Options.Add(metricOption);
         command.Options.Add(testSplitOption);
         command.Options.Add(noPromoteOption);
+        command.Options.Add(allowUnreadTextOption);
         command.Options.Add(analyzeDataOption);
         command.Options.Add(generateScriptOption);
         command.Options.Add(autoMergeOption);
@@ -251,7 +256,7 @@ public static partial class TrainCommand
             {
                 balance = "auto";
             }
-            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn);
+            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption));
         });
 
         return command;
@@ -288,7 +293,8 @@ public static partial class TrainCommand
         int? epochs = null,
         bool ensemble = false,
         string? userColumn = null,
-        string? itemColumn = null)
+        string? itemColumn = null,
+        bool allowUnreadText = false)
     {
         // --json reserves stdout for the event stream: every renderer and narrator in the training
         // path is silenced for the duration, and the real stdout is handed to the emitter. Disposed
@@ -352,6 +358,11 @@ public static partial class TrainCommand
                 ErrorConsole.Error(Markup.Escape(notRunnable.Message), Markup.Escape(notRunnable.Hint ?? ""));
                 return 1;
             }
+            if (!analyzeData && TrainingInput.EncoderColumnsRefusal(effectiveDefinition) is { } encoderMissing)
+            {
+                ErrorConsole.Error(Markup.Escape(encoderMissing.Message), Markup.Escape(encoderMissing.Hint ?? ""));
+                return 1;
+            }
 
             var mergedSources = new List<string>();
             var resolvedDataFile = await ResolveDataFileAsync(
@@ -376,7 +387,7 @@ public static partial class TrainCommand
             {
                 var prepared = await PrepareTabularDataAsync(
                     resolvedDataFile, effectiveDefinition, projectRoot, records, maxRows, samplingStrategy, seed,
-                    dropMissingLabels, analyzeData, generateScript, balance, events);
+                    dropMissingLabels, analyzeData, generateScript, balance, events, allowUnreadText);
                 if (prepared.ExitCode is { } exitCode)
                     return exitCode;
                 resolvedDataFile = prepared.DataFile;

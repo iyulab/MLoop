@@ -214,6 +214,10 @@ public static class TriggerCommand
         // answer with an interval, too few rows), which the --json document carries as `details`.
         foreach (var unmeasured in result.ConditionResults.Where(r => r.CurrentValue is null && r.Condition.Type != ConditionType.DataDrift && r.Details is not null))
             AnsiConsole.MarkupLine($"[grey]{Markup.Escape(unmeasured.Condition.Name)}:[/] {Markup.Escape(unmeasured.Details!)}");
+        // A value past its threshold beside «NOT MET» reads as a mistake in the table. It is not one: the value's interval
+        // still reaches the other side, and the sentence that says so was only in the --json document.
+        foreach (var unsettled in result.ConditionResults.Where(r => r.PastThresholdButNotEstablished && r.Details is not null))
+            AnsiConsole.MarkupLine($"[grey]{Markup.Escape(unsettled.Condition.Name)}:[/] {Markup.Escape(unsettled.Details!)}");
         AnsiConsole.WriteLine();
 
         // Recommendation
@@ -230,6 +234,15 @@ public static class TriggerCommand
         {
             AnsiConsole.MarkupLine("[grey]Run [blue]mloop sample create --name {0}[/] to create retraining dataset.[/]",
                 modelName);
+            AnsiConsole.MarkupLine("[grey]It ends with the [blue]mloop train[/] line that retrains on that dataset together with your training file.[/]");
+        }
+        else
+        {
+            // Nothing calls for retraining yet: what moves the conditions is more answers and more feedback. A retraining set can
+            // still be built now, by choice.
+            AnsiConsole.MarkupLine("[grey]Next: keep logging answers ([blue]mloop serve[/], [blue]mloop predict --log[/]) and recording what was right ([blue]mloop feedback add[/]), then check again.[/]");
+            AnsiConsole.MarkupLine("[grey]To retrain now anyway: [blue]mloop sample create --name {0}[/] builds a set from the answers with feedback and ends with the [blue]mloop train[/] line.[/]",
+                Markup.Escape(modelName));
         }
     }
 

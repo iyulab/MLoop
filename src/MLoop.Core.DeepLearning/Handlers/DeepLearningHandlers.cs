@@ -130,7 +130,7 @@ internal static class DeepLearningHandlers
 
             ITransformer model;
             using (EpochProgress.Attach(mlContext, progress, "Text classification (NAS-BERT)", EpochProgress.Of(config), log))
-                model = TorchFit.Run(() => pipeline.Fit(trainSet));
+                model = TorchFit.Run(() => pipeline.Fit(trainSet), log);
             // Scored as every prediction path scores it: the classifier's logits as probabilities (ClassScores) — the
             // evaluator's log loss reads them as probabilities.
             var predictions = MLoop.Core.Models.ClassScores.AsProbabilities(mlContext, model).Transform(testSet);
@@ -183,7 +183,7 @@ internal static class DeepLearningHandlers
 
             ITransformer model;
             using (EpochProgress.Attach(mlContext, progress, "Sentence similarity (NAS-BERT)", EpochProgress.Of(config), log))
-                model = TorchFit.Run(() => pipeline.Fit(trainSet));
+                model = TorchFit.Run(() => pipeline.Fit(trainSet), log);
             var predictions = model.Transform(testSet);
             var metrics = mlContext.Regression.Evaluate(predictions, labelColumnName: config.LabelColumn);
 
@@ -241,7 +241,7 @@ internal static class DeepLearningHandlers
 
             ITransformer model;
             using (EpochProgress.Attach(mlContext, progress, "NER (NAS-BERT)", EpochProgress.Of(config), log))
-                model = TorchFit.Run(() => pipeline.Fit(preparedTrain));
+                model = TorchFit.Run(() => pipeline.Fit(preparedTrain), log);
 
             // The transformer's tags are one word to the right of their words (NerAlignment): scored as they come, a model
             // that tagged every word right would read as one that learned nothing.
@@ -317,7 +317,7 @@ internal static class DeepLearningHandlers
             // partition, and the progress channel carries a metric value by construction.
             ITransformer model;
             using (EpochProgress.Attach(mlContext, progress, "Object detection (AutoFormerV2)", EpochProgress.Of(config), log))
-                model = TorchFit.Run(() => pipeline.Fit(trainSet));
+                model = TorchFit.Run(() => pipeline.Fit(trainSet), log);
             // mAP on the held-out images, as `mloop evaluate` scores them — what the quality gate and
             // promotion judge. A value the evaluator could not define (no test image) is left out.
             var metrics = ObjectDetectionEvaluator.Evaluate(mlContext, model.Transform(testSet), MLoop.Core.Prediction.DetectionScoreThreshold.Default)
@@ -352,7 +352,7 @@ internal static class DeepLearningHandlers
 
             // The passage is the longer of the two: which column is declared or reads more like language
             // does not say which one holds the answer, and a question used as the passage trains nothing.
-            var (contextCol, questionCol) = MeanLength(trainSet, textCols[0]) >= MeanLength(trainSet, textCols[1])
+            var (contextCol, questionCol) = TextTaskInput.MeanLength(trainSet, textCols[0]) >= TextTaskInput.MeanLength(trainSet, textCols[1])
                 ? (textCols[0], textCols[1])
                 : (textCols[1], textCols[0]);
             var startCol = AnswerStartColumn.Find(trainSet, contextCol, answerCol, [contextCol, questionCol, answerCol])
@@ -385,7 +385,7 @@ internal static class DeepLearningHandlers
 
             ITransformer model;
             using (EpochProgress.Attach(mlContext, progress, "Question answering", EpochProgress.Of(config), log))
-                model = TorchFit.Run(() => pipeline.Fit(prepared));
+                model = TorchFit.Run(() => pipeline.Fit(prepared), log);
 
             var (exact, f1) = AnswerOverlap.Measure(AnswerAlignment.Apply(mlContext, model, contextCol).Transform(testSet), answerCol);
             var metricsDict = new Dictionary<string, double>
@@ -415,22 +415,6 @@ internal static class DeepLearningHandlers
         foreach (var column in columns)
             if (PretrainedTextAlphabet.ReadingWarning(task, column, PretrainedTextAlphabet.DroppedShare(data, column), instead) is { } warning)
                 log(warning);
-    }
-
-    private static double MeanLength(IDataView data, string column)
-    {
-        var col = data.Schema[column];
-        using var cursor = data.GetRowCursor([col]);
-        var getter = cursor.GetGetter<ReadOnlyMemory<char>>(col);
-        ReadOnlyMemory<char> value = default;
-        long total = 0, rows = 0;
-        while (rows < 500 && cursor.MoveNext())
-        {
-            getter(ref value);
-            total += value.Length;
-            rows++;
-        }
-        return rows == 0 ? 0 : (double)total / rows;
     }
 
     private sealed class QuestionAnswerRow

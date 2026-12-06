@@ -17,9 +17,12 @@ namespace MLoop.Core.DeepLearning;
 /// 496MB RoBERTa encoder), and a changed TEMP hits it again because the cache follows TEMP.
 /// </para>
 /// <para>
-/// ML.NET's own message names the URL but not where the file is expected, and MLoop's generic advice
-/// after it suggested commands unrelated to the failure. Fetching the file into that folder by hand is
-/// enough — the trainer finds it and skips the download.
+/// Fetching the file into that folder is enough — the trainer finds it and skips the download. So when
+/// ML.NET's download fails, MLoop fetches the file itself from the URL ML.NET named (an ordinary HTTP
+/// download, to a partial file moved into place when complete) and fits once more. Before this the run
+/// ended there and told the user to fetch it by hand — a question-answering training on a clean machine
+/// failed that way even run alone. When MLoop's own download fails too, the message says what to fetch,
+/// where to put it, and why both failed.
 /// </para>
 /// </remarks>
 public static partial class PretrainedWeights
@@ -30,12 +33,37 @@ public static partial class PretrainedWeights
     public static string CacheDirectory => Path.Combine(Path.GetTempPath(), "mlnet");
 
     /// <summary>
-    /// Runs <paramref name="fit"/>, rethrowing a failed weights download as a
-    /// <see cref="PretrainedWeightsUnavailableException"/> that says what to fetch and where to put it.
+    /// Runs <paramref name="fit"/>. When ML.NET fails to download the weights, fetches the file it named with
+    /// <paramref name="fetch"/> (by default an HTTP download into <see cref="CacheDirectory"/>) and runs it once more; when
+    /// that fails too, throws a <see cref="PretrainedWeightsUnavailableException"/> that says what to fetch and where to put it.
     /// Any other failure passes through untouched.
     /// </summary>
-    public static T Guard<T>(Func<T> fit)
+    public static T Guard<T>(Func<T> fit, Action<string>? log = null, Action<string, string>? fetch = null)
     {
+        try
+        {
+            return fit();
+        }
+        catch (Exception ex) when (FindDownloadFailure(ex) is { } failure)
+        {
+            if (UrlPattern().Match(failure.Message) is not { Success: true } match)
+                throw new PretrainedWeightsUnavailableException(Explain(failure.Message), ex);
+
+            var url = match.Groups[1].Value;
+            var file = Path.Combine(CacheDirectory, url.Split('/').Last());
+            log?.Invoke($"ML.NET's download of {Path.GetFileName(file)} failed (dotnet/machinelearning#6980); fetching it from {url} ...");
+            try
+            {
+                (fetch ?? Download)(url, file);
+            }
+            catch (Exception fetchFailure) when (fetchFailure is not OperationCanceledException)
+            {
+                throw new PretrainedWeightsUnavailableException(
+                    $"{Explain(failure.Message)}\nMLoop's own download failed too: {fetchFailure.Message}", ex);
+            }
+            log?.Invoke($"Fetched {Path.GetFileName(file)}; training again.");
+        }
+
         try
         {
             return fit();
@@ -44,6 +72,22 @@ public static partial class PretrainedWeights
         {
             throw new PretrainedWeightsUnavailableException(Explain(failure.Message), ex);
         }
+    }
+
+    /// <summary>Downloads <paramref name="url"/> to <paramref name="file"/>: to a partial file first, moved into place when complete.</summary>
+    private static void Download(string url, string file)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var partial = file + ".part";
+        using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) })
+        using (var response = http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
+        {
+            response.EnsureSuccessStatusCode();
+            using var source = response.Content.ReadAsStream();
+            using var target = File.Create(partial);
+            source.CopyTo(target);
+        }
+        File.Move(partial, file, overwrite: true);
     }
 
     private static Exception? FindDownloadFailure(Exception? ex)

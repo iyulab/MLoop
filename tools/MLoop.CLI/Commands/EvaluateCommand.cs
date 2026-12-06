@@ -296,7 +296,9 @@ public static partial class EvaluateCommand
                 }
                 comparison = await ModelComparison.CompareAsync(new EvaluationEngine(), resolvedExperimentId, resolvedModelPath, experimentData!,
                     baseline, resolvedTestDataFile, weightColumn);
-                ShowComparison(comparison, testMetrics!);
+                var production = await modelRegistry.GetProductionAsync(resolvedModelName);
+                var isProduction = string.Equals(production?.ExperimentId, resolvedExperimentId, StringComparison.Ordinal);
+                ShowComparison(comparison, testMetrics!, resolvedExperimentId, resolvedModelName, isProduction);
             }
 
             // post-evaluate hooks see the metrics this run measured (name → value) and may refuse them: the command fails.
@@ -355,7 +357,7 @@ public static partial class EvaluateCommand
         AnsiConsole.WriteLine();
     }
 
-    private static void ShowComparison(Comparison comparison, Dictionary<string, double> candidateMetrics)
+    private static void ShowComparison(Comparison comparison, Dictionary<string, double> candidateMetrics, string experimentId, string modelName, bool isProduction)
     {
         AnsiConsole.Write(new Rule($"[green]Against {Markup.Escape(comparison.Against)}[/]").LeftJustified());
         var table = new Table().Border(TableBorder.Rounded)
@@ -383,12 +385,38 @@ public static partial class EvaluateCommand
             AnsiConsole.MarkupLine(
                 $"Paired over {p.Rows:N0} rows, by {measure}: {p.Candidate:F4} vs {p.Baseline:F4} — difference {p.Difference:+0.0000;-0.0000;0.0000} " +
                 $"(95% interval {p.Low:+0.0000;-0.0000;0.0000} to {p.High:+0.0000;-0.0000;0.0000}) — {verdict}.");
+            if (NextAfterComparison(p.Verdict, experimentId, comparison.Against, modelName, isProduction) is { } next)
+                AnsiConsole.MarkupLine($"[grey]{next}[/]");
         }
         else
         {
             AnsiConsole.MarkupLine($"[grey]Not paired: {Markup.Escape(comparison.NotPaired ?? "no row both models answered with a label.")}[/]");
         }
         AnsiConsole.WriteLine();
+    }
+
+    /// <summary>
+    /// What to do after a paired comparison: promote the candidate when it is better on the rows (the quality gate still judges),
+    /// keep the other when it is better, and look at more rows when the two cannot be told apart.
+    /// </summary>
+    internal static string? NextAfterComparison(PairedVerdict verdict, string experimentId, string against, string modelName, bool isProduction)
+    {
+        if (isProduction)
+            return verdict == PairedVerdict.BaselineBetter
+                ? $"Next: [blue]mloop rollback --to {Markup.Escape(against)}[/] puts {Markup.Escape(against)} back in production."
+                : null;
+        var name = string.Equals(modelName, "default", StringComparison.Ordinal) ? "" : $" --name {modelName}";
+        return verdict switch
+        {
+            PairedVerdict.CandidateBetter =>
+                $"Next: [blue]mloop promote {Markup.Escape(experimentId + name)}[/] makes {Markup.Escape(experimentId)} production " +
+                "(the quality gate still applies).",
+            PairedVerdict.BaselineBetter =>
+                $"Next: keep {Markup.Escape(against)}; {Markup.Escape(experimentId)} stays in staging.",
+            _ =>
+                $"Next: compare on more labelled rows ([blue]mloop evaluate {Markup.Escape(experimentId)} <labeled-file> --against {Markup.Escape(against + name)}[/]) " +
+                "before choosing.",
+        };
     }
 
     private static void ShowSlices(string sliceBy, IReadOnlyList<EvaluationSlices.Slice> slices, IReadOnlyList<string> metricNames)

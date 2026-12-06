@@ -105,6 +105,7 @@ public class ErrorRiseTests : IDisposable
         r.CurrentValue.Should().BeGreaterThan(1.5);
         r.IsMet.Should().BeFalse();
         r.Details.Should().Contain("not established");
+        r.PastThresholdButNotEstablished.Should().BeTrue();
     }
 
     [Fact]

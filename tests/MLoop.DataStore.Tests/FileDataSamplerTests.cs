@@ -279,6 +279,24 @@ public class FileDataSamplerTests : IDisposable
     }
 
     [Fact]
+    public async Task SampleAsync_LeavesOutAFieldTheModelWasNotTrainedOn()
+    {
+        // A client sent a stray field beside the model's column; the sample is merged with the training file, which has no
+        // such column — written, it made the merge refuse the sample the tool had just told the user to train on.
+        await _logger.LogPredictionAsync("test-model", "exp-001",
+            new Dictionary<string, object> { ["Feature"] = "v", ["Wrong"] = "x" }, "a", 0.9);
+        var logFile = Directory.GetFiles(Path.Combine(_testDir, ".mloop", "logs", "test-model"), "*.jsonl")[0];
+        using var doc = JsonDocument.Parse((await File.ReadAllLinesAsync(logFile)).Last());
+        await _feedbackCollector.RecordFeedbackAsync(doc.RootElement.GetProperty("id").GetString()!, "y");
+
+        var outputPath = Path.Combine(_testDir, "output.csv");
+        await _sampler.SampleAsync("test-model", 10, SamplingStrategy.Random, outputPath,
+            Columns with { Inputs = ["Feature", "label"] });
+
+        (await File.ReadAllLinesAsync(outputPath)).Should().Equal("Feature,label", "v,y");
+    }
+
+    [Fact]
     public async Task SampleAsync_LoggedLabelColumn_IsReplacedByFeedback_NotDuplicated()
     {
         await _logger.LogPredictionAsync("test-model", "exp-001",
