@@ -56,6 +56,47 @@ public class ConfusionCountsTests
         public float[] Score { get; set; } = [];
     }
 
+    /// <summary>
+    /// Text and image classifiers key their label under «Label» whatever the project's label column is called, and
+    /// before this their evaluation carried no counts at all — `--json` said `confusion: null` and a gate's class limits
+    /// refused them as «no classes».
+    /// </summary>
+    [Theory]
+    [InlineData("text-classification")]
+    [InlineData("image-classification")]
+    public void TextAndImageClassifiers_AreCounted_OnTheKeyTheirPipelineCallsLabel(string task)
+    {
+        var ml = new MLContext(seed: 1);
+        var raw = ml.Data.LoadFromEnumerable(new[]
+        {
+            new MulticlassRow { Label = "ok", Score = [0.9f, 0.1f, 0.0f] },
+            new MulticlassRow { Label = "defect", Score = [0.8f, 0.2f, 0.0f] },   // a defect answered ok
+            new MulticlassRow { Label = "defect", Score = [0.1f, 0.9f, 0.0f] },
+            new MulticlassRow { Label = "scratch", Score = [0.0f, 0.1f, 0.9f] },
+        });
+        var scored = ml.Transforms.Conversion.MapValueToKey("Label").Fit(raw).Transform(raw);
+
+        var matrix = ConfusionCounts.Of(scored, task, labelColumn: "verdict")!;   // the project's own name for the label
+
+        Assert.Equal(["ok", "defect", "scratch"], matrix.Classes);
+        Assert.Equal([1.0, 0.0, 0.0], matrix.Counts[0]);
+        Assert.Equal([1.0, 1.0, 0.0], matrix.Counts[1]);
+        Assert.Equal(0.5, matrix.ShareOf(["defect"], ["ok"]));
+    }
+
+    [Theory]
+    [InlineData("binary-classification", true)]
+    [InlineData("multiclass-classification", true)]
+    [InlineData("text-classification", true)]
+    [InlineData("image-classification", true)]
+    [InlineData("regression", false)]
+    [InlineData("sentence-similarity", false)]
+    [InlineData("ner", false)]
+    [InlineData("object-detection", false)]
+    [InlineData("image-anomaly", false)]
+    public void Applies_ToEveryTaskThatAnswersWithAClass(string task, bool applies)
+        => Assert.Equal(applies, ConfusionCounts.Applies(task));
+
     [Fact]
     public void AMulticlassMatrix_ReadsTheClassNamesFromTheLabelKey()
     {

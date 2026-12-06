@@ -16,10 +16,11 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
     private readonly string _feedbackDirectory;
     private readonly string _logsDirectory;
     private readonly JsonSerializerOptions _jsonOptions;
-    private readonly object _writeLock = new();
+    private readonly string _projectRoot;
 
     public FileFeedbackCollector(string baseDirectory)
     {
+        _projectRoot = baseDirectory;
         _feedbackDirectory = Path.Combine(baseDirectory, ".mloop", "feedback");
         _logsDirectory = Path.Combine(baseDirectory, ".mloop", "logs");
         _jsonOptions = new JsonSerializerOptions
@@ -48,7 +49,6 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
         var prediction = await FindPredictionByIdAsync(predictionId, cancellationToken).ConfigureAwait(false);
         if (prediction == null)
             throw new PredictionNotFoundException(predictionId);
-
 
         var entry = new SerializableFeedbackEntry
         {
@@ -141,14 +141,8 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
             recordedRows.Add((id, row.Row));
         }
 
-        lock (_writeLock)
-        {
-            foreach (var (path, lines) in byFile)
-            {
-                EnsureDirectoryExists(Path.GetDirectoryName(path)!);
-                File.AppendAllText(path, lines.ToString());
-            }
-        }
+        await LineAppend.AppendAsync(_projectRoot, LineAppend.Feedback, byFile.Select(kv => (kv.Key, kv.Value.ToString())), cancellationToken)
+            .ConfigureAwait(false);
 
         var repeats = recordedRows
             .GroupBy(r => r.Id, StringComparer.Ordinal)
@@ -335,20 +329,13 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
             : null;
     }
 
-
     private async Task WriteEntryAsync(SerializableFeedbackEntry entry, CancellationToken cancellationToken)
     {
         var json = JsonSerializer.Serialize(entry, _jsonOptions);
         var filePath = GetFeedbackFilePath(entry.ModelName!, entry.Timestamp);
 
-        EnsureDirectoryExists(Path.GetDirectoryName(filePath)!);
-
-        lock (_writeLock)
-        {
-            File.AppendAllText(filePath, json + Environment.NewLine);
-        }
-
-        await Task.CompletedTask;
+        await LineAppend.AppendAsync(_projectRoot, LineAppend.Feedback, filePath, json + Environment.NewLine, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -587,7 +574,6 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
         return Path.Combine(_feedbackDirectory, safeModelName, $"{TimestampKeys.Day(timestamp)}.jsonl");
     }
 
-
     private static string SanitizeFileName(string name)
     {
         var invalidChars = Path.GetInvalidFileNameChars();
@@ -597,14 +583,6 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
             sb.Append(invalidChars.Contains(c) ? '_' : c);
         }
         return sb.ToString();
-    }
-
-    private static void EnsureDirectoryExists(string path)
-    {
-        if (!Directory.Exists(path))
-        {
-            Directory.CreateDirectory(path);
-        }
     }
 
     private static object GetObjectFromJsonElement(JsonElement element)
