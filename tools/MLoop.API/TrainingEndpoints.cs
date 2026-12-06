@@ -172,12 +172,45 @@ public static class TrainingEndpoints
             if (job == null)
                 return TypedResults.NotFound(new ErrorResponse($"Job '{id}' not found."));
 
-            return TypedResults.Ok(new JobDetailResponse(
+            return TypedResults.Ok(Detail(job, projectRootPath.Value));
+        })
+        .WithName("GetJobStatus")
+        .WithTags("Training")
+        .RequireAuthorization();
+
+        // Cancel a job: a queued one at once, a running one at its next safe point. Production is not changed.
+        app.MapDelete("/jobs/{id}", Results<Ok<JobDetailResponse>, Accepted<JobDetailResponse>, NotFound<ErrorResponse>, Conflict<ErrorResponse>> (
+            string id,
+            TrainingJobRunner runner,
+            TrainingJobStore jobStore,
+            ProjectRootPath projectRootPath) =>
+        {
+            var outcome = runner.Cancel(id);
+            var job = jobStore.GetJob(id);
+            if (outcome == CancelOutcome.NotFound || job is null)
+                return TypedResults.NotFound(new ErrorResponse($"Job '{id}' not found."));
+            return outcome switch
+            {
+                // Running: the job stops at its next safe point; GET /jobs/{id} reads Cancelled when it has.
+                CancelOutcome.Requested => TypedResults.Accepted($"/jobs/{id}", Detail(job, projectRootPath.Value)),
+                CancelOutcome.TooLate => TypedResults.Conflict(new ErrorResponse(
+                    $"Job '{id}' has finished training and is deciding its promotion; it completes (GET /jobs/{id}).")),
+                // Cancelled while queued, or already ended: the job as it stands.
+                _ => TypedResults.Ok(Detail(job, projectRootPath.Value)),
+            };
+        })
+        .WithName("CancelJob")
+        .WithTags("Training")
+        .RequireAuthorization("Admin");
+    }
+
+    /// <summary>A job as <c>GET /jobs/{id}</c> answers it — the project's paths, as the request wrote them, not the host's layout.</summary>
+    private static JobDetailResponse Detail(TrainingJob job, string projectRoot) =>
+        new JobDetailResponse(
                 job.JobId,
                 job.ModelName,
-                // The project's paths, as the request wrote them — not the host's directory layout.
-                ProjectRelativeText.In(job.DataFile, projectRootPath.Value),
-                ProjectRelativeText.In(job.AdditionalDataFiles, projectRootPath.Value),
+                ProjectRelativeText.In(job.DataFile, projectRoot),
+                ProjectRelativeText.In(job.AdditionalDataFiles, projectRoot),
                 job.LabelColumn,
                 job.Task,
                 job.TimeLimitSeconds,
@@ -192,7 +225,7 @@ public static class TrainingEndpoints
                 job.Balance,
                 job.Promote,
                 job.Status.ToString(),
-                ProjectRelativeText.In(job.StatusMessage, projectRootPath.Value),
+                ProjectRelativeText.In(job.StatusMessage, projectRoot),
                 job.CreatedAt,
                 job.CompletedAt,
                 job.ExperimentId,
@@ -200,11 +233,7 @@ public static class TrainingEndpoints
                 job.Validated,
                 job.BestTrainer,
                 job.Promoted,
-                ProjectRelativeText.In(job.KeptInStagingReason, projectRootPath.Value),
-                ProjectRelativeText.In(job.Warnings, projectRootPath.Value)));
-        })
-        .WithName("GetJobStatus")
-        .WithTags("Training")
-        .RequireAuthorization();
-    }
+                ProjectRelativeText.In(job.KeptInStagingReason, projectRoot),
+                ProjectRelativeText.In(job.Warnings, projectRoot),
+                job.CancelRequestedAt);
 }

@@ -1614,6 +1614,13 @@ curl -X POST http://localhost:5000/predict \
   `POST /promote`. The completed job says which: `promoted`, and `keptInStagingReason` when it stayed in staging (the
   quality gate, the gate policy, production as good or better, a post-train hook, or `"promote": false`). The job
   reads `Completed` only after that decision, so production is in place by the time a poller sees it
+- `DELETE /jobs/{id}` (admin) cancels a job. A queued job is cancelled at once (`200`, status `Cancelled`); a running
+  one answers `202` with `cancelRequestedAt` and stops at its next safe point — inside the fit it is running, for a
+  trainer search and for a deep-learning fit alike — then reads `Cancelled`. Production is not changed; an experiment the
+  job had begun stays in staging as a failed one. A job that has finished training and is deciding its promotion
+  answers `409` and completes; a job that already ended is answered as it stands. The data a cancelled job read stays
+  protected from `DELETE /datasets/{id}` until the job has actually stopped. A job asked to stop when the server
+  stopped reads `Cancelled` after a restart
 - The completed job's `warnings` are the warnings `mloop train` prints and reports as `--json` warning events:
   about the data and the run (a row-number column, a column that alone nearly is the label, text the model cannot read, a class too small), then the
   performance diagnostics — a held-out score near-perfect on 500 rows or more (check for a leaked column), an

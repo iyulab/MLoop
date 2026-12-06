@@ -254,7 +254,9 @@ try
     builder.Services.AddSingleton(MLoop.Core.Embedding.EmbedderPool.Shared);
     builder.Services.AddSingleton<TrainingJobStore>();
     builder.Services.AddSingleton<MLoop.CLI.Infrastructure.ML.TrainingPrerequisites>(MLoop.CLI.Infrastructure.ML.TrainingInput.RuntimeRefusal);
-    builder.Services.AddSingleton<MLoop.CLI.Infrastructure.ML.ITrainingEngine>(sp =>
+    // One engine per job (the runner opens a scope per job): each training gets its own MLContext, as each `mloop train`
+    // process does — the same seed state as the command line, and a context a cancelled job can take down with it.
+    builder.Services.AddScoped<MLoop.CLI.Infrastructure.ML.ITrainingEngine>(sp =>
     {
         var fileSystem = sp.GetRequiredService<IFileSystemManager>();
         var experimentStore = sp.GetRequiredService<IExperimentStore>();
