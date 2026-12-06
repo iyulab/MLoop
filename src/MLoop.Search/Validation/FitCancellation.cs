@@ -26,16 +26,16 @@ namespace MLoop.Search.Validation;
 /// Cancellation is permanent for the context: register only a context the caller is willing to discard.
 /// </para>
 /// </remarks>
-internal static class FitCancellation
+public static class FitCancellation
 {
     private static readonly MethodInfo? CancelExecution = typeof(MLContext).GetMethod(
         "CancelExecution", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes);
 
     /// <summary>Whether this ML.NET exposes the switch — without it, fits stop only between folds.</summary>
-    internal static bool IsSupported => CancelExecution is not null;
+    public static bool IsSupported => CancelExecution is not null;
 
     /// <summary>Cancels every fit running in <paramref name="mlContext"/> once <paramref name="cancellationToken"/> is cancelled.</summary>
-    internal static CancellationTokenRegistration Register(MLContext mlContext, CancellationToken cancellationToken) =>
+    public static CancellationTokenRegistration Register(MLContext mlContext, CancellationToken cancellationToken) =>
         CancelExecution is { } cancel && cancellationToken.CanBeCanceled
             ? cancellationToken.Register(() => cancel.Invoke(mlContext, null))
             : default;

@@ -92,6 +92,11 @@ public class WireShapeContractTests : IClassFixture<TestWebApplicationFactory>
         new("jobs", "GET", "/jobs", "/jobs"),
         new("job", "GET", "/jobs/{id}", "/jobs/{job}"),
         new("job-missing", "GET", "/jobs/{id}", "/jobs/no-such-job"),
+        // A job that ended is answered as it stands; a running one (202) is driven by TrainingJobCancelApiTests.
+        new("job-cancelled", "GET", "/jobs/{id}", "/jobs/{cancelled}"),
+        new("job-cancel-ended", "DELETE", "/jobs/{id}", "/jobs/{job}"),
+        new("job-cancel-too-late", "DELETE", "/jobs/{id}", "/jobs/{finishing}"),
+        new("job-cancel-missing", "DELETE", "/jobs/{id}", "/jobs/no-such-job"),
         new("datasets", "GET", "/datasets", "/datasets"),
         new("dataset-delete-missing", "DELETE", "/datasets/{id}", "/datasets/ds-20260101-000000-00000000"),
         new("rollback", "POST", "/rollback", "/rollback", new { name = "shape" }),
@@ -119,11 +124,17 @@ public class WireShapeContractTests : IClassFixture<TestWebApplicationFactory>
         job.Promoted = false;
         job.KeptInStagingReason = "kept";
         job.Warnings = ["a warning"];
+        // And a job stopped on request, which also says when it was asked.
+        var cancelledId = jobs.CreateJob(new TrainingJobRequest("datasets/train.csv", "y", "binary-classification", Name: "shape"));
+        Assert.Equal(CancelOutcome.Cancelled, jobs.RequestCancel(cancelledId));
+        // And one past the point a cancellation can stop it.
+        var finishingId = jobs.CreateJob(new TrainingJobRequest("datasets/train.csv", "y", "binary-classification", Name: "shape"));
+        Assert.True(jobs.TryStart(finishingId, "Training started") && jobs.TryBeginFinishing(finishingId));
 
         var observed = new List<(string Id, string Header, SortedDictionary<string, string> Shape)>();
         foreach (var scenario in Scenarios())
         {
-            using var request = new HttpRequestMessage(new HttpMethod(scenario.Method), scenario.Url.Replace("{job}", jobId));
+            using var request = new HttpRequestMessage(new HttpMethod(scenario.Method), scenario.Url.Replace("{job}", jobId).Replace("{cancelled}", cancelledId).Replace("{finishing}", finishingId));
             if (scenario.Body is not null)
             {
                 var json = JsonSerializer.Serialize(scenario.Body).Replace("{prediction}", predictionId);

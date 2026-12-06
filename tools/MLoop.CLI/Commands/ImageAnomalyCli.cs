@@ -155,62 +155,13 @@ internal static class ImageAnomalyCli
         string projectRoot, string modelPath, string modelName, string? experimentId, string? testData, string? normalClass, bool json)
     {
         var folder = testData is null ? Path.Combine(projectRoot, ProjectLayout.DatasetsDirectory, "test") : ProjectPaths.Resolve(testData, projectRoot);
-        if (!Directory.Exists(folder))
+        var (result, refusal) = await Task.Run(() => ImageAnomalyFolderEvaluation.Evaluate(modelPath, folder, normalClass));
+        if (result is null)
         {
-            ErrorConsole.Error($"Test folder not found: {folder}",
-                "Give a folder with one subfolder of normal images (normal, good or ok) and one or more of anomalous ones: mloop evaluate <exp-id> <folder>");
+            ErrorConsole.Error(Markup.Escape(refusal!), "mloop evaluate <exp-id> <folder> [--normal-class <subfolder>]");
             return 1;
         }
-
-        var normalNames = normalClass is { Length: > 0 } ? [normalClass.Trim()] : ImageAnomalyEvaluator.NormalFolderNames;
-        var classes = Directory.GetDirectories(folder).OrderBy(d => d, StringComparer.Ordinal).ToList();
-        var normalDirs = classes.Where(d => normalNames.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)).ToList();
-        var anomalyDirs = classes.Except(normalDirs).ToList();
-        if (normalDirs.Count == 0 || anomalyDirs.Count == 0)
-        {
-            ErrorConsole.Error(Markup.Escape(
-                    $"{Path.GetFileName(folder)} has {classes.Count} subfolder(s): {string.Join(", ", classes.Select(Path.GetFileName))}."),
-                $"Evaluation tells normal images from anomalous ones: one subfolder named {string.Join(" / ", normalNames)} (normal) and at least one other (anomalous). --normal-class names the normal one.");
-            return 1;
-        }
-
-        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath);
-        if (scorer is null)
-        {
-            ErrorConsole.Error(Markup.Escape(refusal!));
-            return 1;
-        }
-
-        double[] ScoreAll(IEnumerable<string> dirs)
-        {
-            var files = dirs.SelectMany(ImageAnomalyTrainer.ListImages).ToList();
-            try
-            {
-                return [.. scorer.Score([.. files.Select(File.ReadAllBytes)]).Select(s => s.Score)];
-            }
-            catch (UnreadableImageException ex)
-            {
-                throw new InvalidOperationException($"'{files[ex.Index]}' could not be read as an image: {ex.Reason}. {MLoop.Core.Data.PictureFiles.UnreadableHint}", ex);
-            }
-        }
-
-        AnomalyQuality quality;
-        try
-        {
-            var normal = await Task.Run(() => ScoreAll(normalDirs));
-            var anomalous = await Task.Run(() => ScoreAll(anomalyDirs));
-            quality = ImageAnomalyEvaluator.Evaluate(normal, anomalous);
-        }
-        catch (ArgumentException ex)
-        {
-            ErrorConsole.Error(Markup.Escape($"{ex.Message} ({Path.GetRelativePath(projectRoot, folder)})"));
-            return 1;
-        }
-        catch (InvalidOperationException ex)
-        {
-            ErrorConsole.Error(Markup.Escape(ex.Message));
-            return 1;
-        }
+        var (normalClasses, anomalyClasses, quality) = result;
 
         if (json)
         {
@@ -219,8 +170,8 @@ internal static class ImageAnomalyCli
                 Model = modelName,
                 ExperimentId = experimentId,
                 TestDataFile = Path.GetRelativePath(projectRoot, folder),
-                NormalClass = normalDirs.Select(Path.GetFileName),
-                AnomalyClasses = anomalyDirs.Select(Path.GetFileName),
+                NormalClass = normalClasses,
+                AnomalyClasses = anomalyClasses,
                 TestMetrics = quality.AsMetrics(),
                 Warnings = JsonOutputScope.Warnings is { Count: > 0 } w ? w : null,
             }, JsonOptions));
@@ -235,7 +186,7 @@ internal static class ImageAnomalyCli
         table.AddRow("anomalous images missed at 10 % false alarms", $"{quality.MissedAt10} of {quality.Anomalies}");
         table.AddRow("normal images", quality.Normals.ToString(CultureInfo.InvariantCulture));
         AnsiConsole.Write(table);
-        AnsiConsole.MarkupLine($"[grey]normal: {Markup.Escape(string.Join(", ", normalDirs.Select(Path.GetFileName)))} · anomalous: {Markup.Escape(string.Join(", ", anomalyDirs.Select(Path.GetFileName)))}[/]");
+        AnsiConsole.MarkupLine($"[grey]normal: {Markup.Escape(string.Join(", ", normalClasses))} · anomalous: {Markup.Escape(string.Join(", ", anomalyClasses))}[/]");
         return 0;
     }
 }

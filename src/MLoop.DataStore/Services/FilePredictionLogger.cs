@@ -15,10 +15,11 @@ public sealed class FilePredictionLogger : IPredictionLogger
 {
     private readonly string _baseDirectory;
     private readonly JsonSerializerOptions _jsonOptions;
-    private readonly object _writeLock = new();
+    private readonly string _projectRoot;
 
     public FilePredictionLogger(string baseDirectory)
     {
+        _projectRoot = baseDirectory;
         _baseDirectory = Path.Combine(baseDirectory, ".mloop", "logs");
         _jsonOptions = new JsonSerializerOptions
         {
@@ -67,14 +68,7 @@ public sealed class FilePredictionLogger : IPredictionLogger
         }
 
         var filePath = GetLogFilePath(modelName, DateTimeOffset.UtcNow);
-        EnsureDirectoryExists(Path.GetDirectoryName(filePath)!);
-
-        lock (_writeLock)
-        {
-            File.AppendAllText(filePath, sb.ToString());
-        }
-
-        await Task.CompletedTask;
+        await LineAppend.AppendAsync(_projectRoot, LineAppend.PredictionLogs, filePath, sb.ToString(), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -130,14 +124,8 @@ public sealed class FilePredictionLogger : IPredictionLogger
         var json = JsonSerializer.Serialize(serializable, _jsonOptions);
         var filePath = GetLogFilePath(entry.ModelName, entry.Timestamp);
 
-        EnsureDirectoryExists(Path.GetDirectoryName(filePath)!);
-
-        lock (_writeLock)
-        {
-            File.AppendAllText(filePath, json + Environment.NewLine);
-        }
-
-        await Task.CompletedTask;
+        await LineAppend.AppendAsync(_projectRoot, LineAppend.PredictionLogs, filePath, json + Environment.NewLine, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private async IAsyncEnumerable<PredictionLogEntry> ReadEntriesFromFileAsync(
@@ -187,7 +175,6 @@ public sealed class FilePredictionLogger : IPredictionLogger
         return Directory.GetDirectories(_baseDirectory);
     }
 
-
     private static string SanitizeFileName(string name)
     {
         var invalidChars = Path.GetInvalidFileNameChars();
@@ -197,14 +184,6 @@ public sealed class FilePredictionLogger : IPredictionLogger
             sb.Append(invalidChars.Contains(c) ? '_' : c);
         }
         return sb.ToString();
-    }
-
-    private static void EnsureDirectoryExists(string path)
-    {
-        if (!Directory.Exists(path))
-        {
-            Directory.CreateDirectory(path);
-        }
     }
 
     private static SerializablePredictionLog ToSerializable(PredictionLogEntry entry)

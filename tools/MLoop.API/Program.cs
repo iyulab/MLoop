@@ -234,6 +234,9 @@ try
     // so it is resolved once — and so a deployment that cannot find its project fails at startup.
     builder.Services.AddSingleton(sp =>
         new ProjectRootPath(sp.GetRequiredService<IProjectDiscovery>().FindRoot()));
+    // A project has one server (ServeInstance): claimed at startup, below, before anything reads the job store.
+    builder.Services.AddSingleton(sp =>
+        ServeInstance.Claim(sp.GetRequiredService<ProjectRootPath>().Value, sp.GetRequiredService<IConfiguration>()["urls"]));
     builder.Services.AddSingleton<ConfigLoader>();
     builder.Services.AddSingleton<IModelNameResolver, ModelNameResolver>();
     builder.Services.AddSingleton<IExperimentStore, ExperimentStore>();
@@ -251,7 +254,9 @@ try
     builder.Services.AddSingleton(MLoop.Core.Embedding.EmbedderPool.Shared);
     builder.Services.AddSingleton<TrainingJobStore>();
     builder.Services.AddSingleton<MLoop.CLI.Infrastructure.ML.TrainingPrerequisites>(MLoop.CLI.Infrastructure.ML.TrainingInput.RuntimeRefusal);
-    builder.Services.AddSingleton<MLoop.CLI.Infrastructure.ML.ITrainingEngine>(sp =>
+    // One engine per job (the runner opens a scope per job): each training gets its own MLContext, as each `mloop train`
+    // process does — the same seed state as the command line, and a context a cancelled job can take down with it.
+    builder.Services.AddScoped<MLoop.CLI.Infrastructure.ML.ITrainingEngine>(sp =>
     {
         var fileSystem = sp.GetRequiredService<IFileSystemManager>();
         var experimentStore = sp.GetRequiredService<IExperimentStore>();
@@ -292,6 +297,7 @@ try
     });
 
     var app = builder.Build();
+    app.Services.GetRequiredService<ServeInstance>();
     if (app.Configuration.GetSection(CallerRateLimit.RetiredSection).Exists())
         Log.Warning("{Retired} is no longer read: the limit is per caller, {Key} (now {Permits}; 0 = no limit).",
             CallerRateLimit.RetiredSection, CallerRateLimit.PermitsKey, CallerRateLimit.PermitsPerMinute(app.Configuration));
