@@ -56,9 +56,15 @@ public class ModelRegistry : IModelRegistry
         CancellationToken cancellationToken = default)
     {
         var resolvedName = ResolveModelName(modelName);
+        // One change of the slot at a time, across processes: the previous experiment is read, the files replaced and the
+        // history recorded under the same lock, so a second promotion sees the first one's result as its "previous".
+        using var slotLock = await ProductionSlotLock.AcquireAsync(_projectRoot, resolvedName, cancellationToken);
         // Promoting is what rewrites a pointer that cannot be read, so a damaged one is reported and not an obstacle:
         // there is no previous experiment to record, and the files it pointed at are replaced below.
-        var (previousPointer, damagedPointer) = await ProductionMetadata.TryReadAsync(GetProductionPath(resolvedName), cancellationToken);
+        var productionPath = GetProductionPath(resolvedName);
+        // A change of the slot stopped part way is finished (or undone) before this one reads what it replaces.
+        ProductionSlot.Recover(productionPath);
+        var (previousPointer, damagedPointer) = await ProductionMetadata.TryReadAsync(productionPath, cancellationToken);
         if (damagedPointer is not null)
             Console.Error.WriteLine($"Warning: {damagedPointer.Path} cannot be read ({damagedPointer.Reason}); promoting without a previous experiment on record.");
         var previous = previousPointer?.ExperimentId;
@@ -79,75 +85,78 @@ public class ModelRegistry : IModelRegistry
                 $"Expected: {sourceModelPath}");
         }
 
-        // Create target directory
-        var targetPath = GetProductionPath(resolvedName);
-        await _fileSystem.CreateDirectoryAsync(targetPath, cancellationToken);
-
-        // Copy model
-        var targetModelPath = _fileSystem.CombinePath(targetPath, ModelFileName);
-        await _fileSystem.CopyFileAsync(sourceModelPath, targetModelPath, overwrite: true, cancellationToken);
-
-        // ② regression wave (heteroscedastic): promote the σ(x) model alongside when present, so the
-        // production predict path can widen the conformal band per row. Non-regression / homoscedastic
-        // experiments have no such file — the production model then serves the constant-width band.
-        var sourceResidualPath = _fileSystem.CombinePath(experimentPath, ExperimentLayout.ResidualModelFileName);
-        if (_fileSystem.FileExists(sourceResidualPath))
-        {
-            var targetResidualPath = _fileSystem.CombinePath(targetPath, ExperimentLayout.ResidualModelFileName);
-            await _fileSystem.CopyFileAsync(sourceResidualPath, targetResidualPath, overwrite: true, cancellationToken);
-        }
-
-        // The drift reference travels with the model it describes. A production slot promoted from an
-        // experiment without one must not keep the previous model's.
-        var sourceDriftPath = _fileSystem.CombinePath(experimentPath, ExperimentLayout.DriftProfileFileName);
-        var targetDriftPath = _fileSystem.CombinePath(targetPath, ExperimentLayout.DriftProfileFileName);
-        if (_fileSystem.FileExists(sourceDriftPath))
-            await _fileSystem.CopyFileAsync(sourceDriftPath, targetDriftPath, overwrite: true, cancellationToken);
-        else if (_fileSystem.FileExists(targetDriftPath))
-            File.Delete(targetDriftPath);
-
-        // So does the decision threshold: production answers at the threshold chosen for this model, or at
-        // the trainer's own — never at the previous model's.
-        // The calibration too, for the same reason.
-        // An image-anomaly model is its bank and the record that names its vector space: they move together.
-        foreach (var layer in new[]
-        {
-            ExperimentLayout.DecisionThresholdFileName, ExperimentLayout.CalibrationFileName, ExperimentLayout.TextEncodersFileName,
-            ExperimentLayout.ImageAnomalyFileName, ExperimentLayout.PatchBankFileName, ExperimentLayout.SeriesFileName,
-            ExperimentLayout.ForecastBandFileName, ExperimentLayout.AnomalyScoringFileName,
-        })
-        {
-            var sourceLayerPath = _fileSystem.CombinePath(experimentPath, layer);
-            var targetLayerPath = _fileSystem.CombinePath(targetPath, layer);
-            if (_fileSystem.FileExists(sourceLayerPath))
-                await _fileSystem.CopyFileAsync(sourceLayerPath, targetLayerPath, overwrite: true, cancellationToken);
-            else if (_fileSystem.FileExists(targetLayerPath))
-                File.Delete(targetLayerPath);
-        }
-
-        // Load experiment metadata
         var experiment = await _experimentStore.LoadAsync(resolvedName, experimentId, cancellationToken);
 
-        // Save production metadata — the single authority for the production pointer + its snapshot
-        // (experimentId/metrics/task/trainer/label), read back via ProductionMetadata. This is the only
-        // production-state artifact written; the parallel registry.json 'production' entry that used to
-        // duplicate it was removed (ProductionMetadata remarks).
-        var metadataPath = _fileSystem.CombinePath(targetPath, MetadataFileName);
-        await _fileSystem.WriteJsonAsync(metadataPath, new
+        // The new slot is written whole beside the one in place and swapped in at the end (ProductionSlot): a promotion stopped
+        // while it writes - Ctrl-C, a killed process - leaves production as it was, never this model under the previous pointer.
+        var targetPath = ProductionSlot.BeginIncoming(productionPath);
+        try
         {
-            ModelName = resolvedName,
-            experiment.ExperimentId,
-            PromotedAt = DateTime.UtcNow,
-            experiment.Metrics,
-            experiment.Task,
-            BestTrainer = experiment.Result?.BestTrainer,
-            LabelColumn = experiment.Config.LabelColumn,
-            // What the slot holds, as the promotion left it: a later load compares the file with this (ModelIntegrity).
-            ModelSha256 = MLoop.Core.Models.ModelFingerprint.Sha256(targetModelPath),
-        }, cancellationToken);
+            // Copy model
+            var targetModelPath = _fileSystem.CombinePath(targetPath, ModelFileName);
+            await _fileSystem.CopyFileAsync(sourceModelPath, targetModelPath, overwrite: true, cancellationToken);
+
+            // ② regression wave (heteroscedastic): promote the σ(x) model alongside when present, so the
+            // production predict path can widen the conformal band per row. Non-regression / homoscedastic
+            // experiments have no such file — the production model then serves the constant-width band.
+            var sourceResidualPath = _fileSystem.CombinePath(experimentPath, ExperimentLayout.ResidualModelFileName);
+            if (_fileSystem.FileExists(sourceResidualPath))
+            {
+                var targetResidualPath = _fileSystem.CombinePath(targetPath, ExperimentLayout.ResidualModelFileName);
+                await _fileSystem.CopyFileAsync(sourceResidualPath, targetResidualPath, overwrite: true, cancellationToken);
+            }
+
+            // The drift reference travels with the model it describes; the slot is new, so one promoted from an experiment
+            // without one does not keep the previous model's.
+            var sourceDriftPath = _fileSystem.CombinePath(experimentPath, ExperimentLayout.DriftProfileFileName);
+            var targetDriftPath = _fileSystem.CombinePath(targetPath, ExperimentLayout.DriftProfileFileName);
+            if (_fileSystem.FileExists(sourceDriftPath))
+                await _fileSystem.CopyFileAsync(sourceDriftPath, targetDriftPath, overwrite: true, cancellationToken);
+
+            // So does the decision threshold: production answers at the threshold chosen for this model, or at
+            // the trainer's own — never at the previous model's.
+            // The calibration too, for the same reason.
+            // An image-anomaly model is its bank and the record that names its vector space: they move together.
+            foreach (var layer in new[]
+            {
+                ExperimentLayout.DecisionThresholdFileName, ExperimentLayout.CalibrationFileName, ExperimentLayout.TextEncodersFileName,
+                ExperimentLayout.ImageAnomalyFileName, ExperimentLayout.PatchBankFileName, ExperimentLayout.SeriesFileName,
+                ExperimentLayout.ForecastBandFileName, ExperimentLayout.AnomalyScoringFileName,
+            })
+            {
+                var sourceLayerPath = _fileSystem.CombinePath(experimentPath, layer);
+                var targetLayerPath = _fileSystem.CombinePath(targetPath, layer);
+                if (_fileSystem.FileExists(sourceLayerPath))
+                    await _fileSystem.CopyFileAsync(sourceLayerPath, targetLayerPath, overwrite: true, cancellationToken);
+            }
+
+            // Save production metadata — the single authority for the production pointer + its snapshot
+            // (experimentId/metrics/task/trainer/label), read back via ProductionMetadata. This is the only
+            // production-state artifact written; the parallel registry.json 'production' entry that used to
+            // duplicate it was removed (ProductionMetadata remarks).
+            var metadataPath = _fileSystem.CombinePath(targetPath, MetadataFileName);
+            await _fileSystem.WriteJsonAsync(metadataPath, new
+            {
+                ModelName = resolvedName,
+                experiment.ExperimentId,
+                PromotedAt = DateTime.UtcNow,
+                experiment.Metrics,
+                experiment.Task,
+                BestTrainer = experiment.Result?.BestTrainer,
+                LabelColumn = experiment.Config.LabelColumn,
+                // What the slot holds, as the promotion left it: a later load compares the file with this (ModelIntegrity).
+                ModelSha256 = MLoop.Core.Models.ModelFingerprint.Sha256(targetModelPath),
+            }, cancellationToken);
+        }
+        catch
+        {
+            ProductionSlot.Abandon(productionPath);
+            throw;
+        }
+        ProductionSlot.Commit(productionPath);
 
         await new MLoop.Ops.Services.FilePromotionManager(_projectRoot)
-            .RecordAsync(HistoryRecord(resolvedName, experiment, previous, action, gatePolicyRefusal, origin), cancellationToken);
+            .RecordAsync(HistoryRecord(resolvedName, experiment, previous, action, gatePolicyRefusal, origin), CancellationToken.None);
     }
 
     /// <summary>

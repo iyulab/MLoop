@@ -525,7 +525,7 @@ What the four text tasks scored on public corpora, so a reader can weigh the war
 
 The rows say what the warnings above say: a Korean text reaches a transformer path as almost nothing, so NSMC at chance and KLUE-NER near the all-`O` baseline are what that path does, and the encoder or tabular routes are the supported ones for Korean classification and similarity. NER and question answering have no encoder route.
 
-Corpora, as their distributors state them: [Few-NERD](https://aclanthology.org/2021.acl-long.248/) (Ding et al., ACL 2021; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) · [SQuAD 1.1](https://arxiv.org/abs/1606.05250) (Rajpurkar et al., EMNLP 2016; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) · [KLUE](https://arxiv.org/abs/2105.09680) — STS, YNAT and NER (Park et al., 2021; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) · [NSMC](https://github.com/e9t/nsmc), the Naver sentiment movie corpus, which its repository releases under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) while a mirror's dataset card says [cc-by-2.0](https://creativecommons.org/licenses/by/2.0/) (credit is given on the stricter terms). Only the scores above are published here — no text, example or model trained on the corpora is.
+Corpora, as their distributors state them (the data's address and the notices read on each distributor's own page on 2 December 2026): [Few-NERD](https://aclanthology.org/2021.acl-long.248/) (Ding et al., ACL 2021; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); data at <https://github.com/thunlp/Few-NERD>) · [SQuAD 1.1](https://arxiv.org/abs/1606.05250) (Rajpurkar et al., EMNLP 2016; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); data at <https://rajpurkar.github.io/SQuAD-explorer/>, files `train-v1.1.json` and `dev-v1.1.json` under `dataset/`) · [KLUE](https://arxiv.org/abs/2105.09680) — STS, YNAT and NER (Park et al., 2021; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); data at <https://github.com/KLUE-benchmark/KLUE>) · the Naver Sentiment Movie Corpus (NSMC) by Lucy Park, 2016, at <https://github.com/e9t/nsmc>, which its repository releases under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) while a mirror's dataset card says [cc-by-2.0](https://creativecommons.org/licenses/by/2.0/) (credit is given on the stricter terms). The four distributors' pages state the licence and carry no other copyright or warranty-disclaimer notice, so there is none to reproduce here. Only the scores above are published here — no text, example or model trained on the corpora is.
 
 ### Named Entity Recognition (NER)
 
@@ -789,6 +789,13 @@ The history also says **who** changed the slot (`by`) and **through which door**
 token, and a `POST /train` job records the `sub` of the token that started it. A change nobody was named for has no `by`:
 the login name of the machine is never written on its own, because the project folder goes into git. Entries written before
 this was recorded have neither field.
+
+A promotion replaces the slot whole: it writes the new one beside it (`production.incoming/`, the pointer `metadata.json` last)
+and swaps the two folders with two renames. A promotion stopped while it writes — Ctrl-C, a killed process — leaves production
+as it was; one stopped between the two renames is finished by the next promotion, rollback or backup, or by the next read that
+finds no slot. A file you put in `production/` by hand does not survive a promotion: the slot holds what the experiment has.
+`mloop threshold` and `mloop calibrate` write the production copy of their file under the same lock, and only while production
+still serves that experiment.
 
 Each promotion also records the SHA-256 of the model it put in the slot (`modelSha256` in `production/metadata.json`).
 `mloop predict` and `mloop serve` compare `production/model.zip` with it when they load it and say, once per load, that the
@@ -1582,7 +1589,9 @@ curl -X POST http://localhost:5000/predict \
 ```
 
 **Features**:
-- One server serves one project — the directory it starts in (or `MLOOP_PROJECT_ROOT`); several models in it by `?name=`
+- One server serves one project — the directory it starts in (or `MLOOP_PROJECT_ROOT`); several models in it by `?name=`.
+  A second server started on the same project refuses to start and names the one that serves it (process, address, since
+  when): its training jobs belong to the first
 - Auto-loads production model from registry
 - Training jobs (`POST /train` → `GET /jobs/{id}`) run one at a time in the background while predictions keep
   answering. Each job is recorded in `.mloop/jobs/`, so a restarted server still knows it: a job that was running when
