@@ -292,4 +292,79 @@ public sealed class GatePolicyTests : IDisposable
         Assert.Contains("mloop evaluate exp-002 <data> --against production", reason);
         Assert.Contains("gate.no_worse_than_production", reason);
     }
+
+    // ---- which tasks class limits apply to ----
+
+    /// <summary>
+    /// Text and image classifiers answer with a class, so a class limit is judged on them like on a table classifier
+    /// (`ConfusionCounts.Applies`); validate refused them before, and the gate refused them as «no classes».
+    /// </summary>
+    [Theory]
+    [InlineData("text-classification", true)]
+    [InlineData("image-classification", true)]
+    [InlineData("multiclass-classification", true)]
+    [InlineData("regression", false)]
+    [InlineData("sentence-similarity", false)]
+    public async Task ClassLimits_AreValidFor_EveryTaskThatAnswersWithAClass(string task, bool valid)
+    {
+        Directory.CreateDirectory(".mloop");
+        // An image classifier is judged on a folder of pictures, a table model on a table.
+        var data = task == "image-classification" ? "datasets/recheck" : "datasets/recheck.csv";
+        Directory.CreateDirectory("datasets/recheck");
+        await File.WriteAllTextAsync("datasets/recheck.csv", "text,y\nfine,ok\n");
+        await File.WriteAllTextAsync("mloop.yaml", $"""
+            project: p
+            models:
+              default:
+                task: {task}
+                label: y
+                gate:
+                  data: {data}
+                  limits:
+                    - actual: [defect]
+                      predicted: [ok]
+                      max: 0.05
+
+            """.Replace("\r", ""));
+
+        var (_, stdout, stderr) = await CliRunner.RunAsync("validate", "--json");
+
+        Assert.Equal(!valid, (stdout + stderr).Contains("gate.limits", StringComparison.Ordinal));
+        Assert.DoesNotContain("gate.data", stdout + stderr, StringComparison.Ordinal);   // the set was found, folder or file
+    }
+
+    /// <summary>An image classifier's gate set is a folder of pictures; a file there cannot be judged and says what is expected.</summary>
+    [Fact]
+    public async Task AnImageClassifiersGate_WantsAFolderOfPictures()
+    {
+        Directory.CreateDirectory(".mloop");
+        Directory.CreateDirectory("datasets");
+        await File.WriteAllTextAsync("datasets/recheck.csv", "path,y\n");
+        var candidate = new ExperimentData
+        {
+            ModelName = "default",
+            ExperimentId = "exp-001",
+            Timestamp = DateTime.UtcNow,
+            Status = "Completed",
+            Task = "image-classification",
+            Config = new ExperimentConfig
+            {
+                DataFile = "datasets/train",
+                LabelColumn = "Label",
+                TimeLimitSeconds = 60,
+                Metric = "macro_accuracy",
+                TestSplit = 0.2,
+            },
+        };
+        var policy = new MLoop.CLI.Infrastructure.Configuration.GatePolicy
+        {
+            Data = "datasets/recheck.csv",
+            Limits = [new MLoop.CLI.Infrastructure.Configuration.GateLimit { Actual = ["defect"], Predicted = ["ok"], Max = 0.05 }],
+        };
+
+        var refusal = await MLoop.CLI.Infrastructure.ML.GatePolicyCheck.RefusalAsync(
+            policy, _workspace, "default", "exp-001", candidate, null!, null!);
+
+        Assert.Equal("the gate policy's evaluation set was not found: datasets/recheck.csv (a model for image-classification is judged on a folder of pictures)", refusal);
+    }
 }

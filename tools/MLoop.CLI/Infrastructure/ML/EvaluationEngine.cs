@@ -77,7 +77,12 @@ public class EvaluationEngine
                     if (taskType.Equals("object-detection", StringComparison.OrdinalIgnoreCase))
                         return new Evaluation(MetricSanitizer.SanitizeAndReturn(MLoop.Core.Evaluation.ObjectDetectionEvaluator.Evaluate(_mlContext, dirScored, MLoop.Core.Prediction.DetectionScoreThreshold.Default)), null);
 
-                    return new Evaluation(MetricSanitizer.SanitizeAndReturn(EvaluateMulticlassClassification(dirScored, "Label")), null);
+                    // Read twice — metrics, then how the answers fell — so the answers are kept rather than the images scored
+                    // again; only the answer columns, not every picture's bytes.
+                    var answers = new[] { "Label", "Score", "PredictedLabel" }.Where(c => dirScored.Schema.GetColumnOrNull(c) is not null).ToArray();
+                    dirScored = MLoop.Search.RowCache.Of(_mlContext, _mlContext.Transforms.SelectColumns(answers).Fit(dirScored).Transform(dirScored));
+                    return new Evaluation(MetricSanitizer.SanitizeAndReturn(EvaluateMulticlassClassification(dirScored, "Label")),
+                        ConfusionCounts.Of(dirScored, taskType, labelColumn));
                 }
 
                 // ranking/recommendation models reference the group/user/item columns
@@ -119,7 +124,7 @@ public class EvaluationEngine
 
                 // A classifier's rows are read twice — metrics, then confusion — so the scored rows are kept in
                 // memory rather than read from the file and scored a second time.
-                var classifier = MLoop.Core.Models.TaskTypes.Canonical(taskType) is "binary-classification" or "multiclass-classification";
+                var classifier = ConfusionCounts.Applies(taskType);
                 if (classifier)
                     predictions = MLoop.Search.RowCache.Of(_mlContext, predictions);
 
@@ -293,8 +298,9 @@ public class EvaluationEngine
 
     /// <summary>
     /// How this classifier's answers fell against the test labels (<see cref="ConfusionCounts"/>), each row
-    /// counting by <paramref name="weightColumn"/> when given; <c>null</c> for a task that is not binary or
-    /// multiclass classification. For the metrics too, <see cref="EvaluateAsync"/> gives both from one scoring.
+    /// counting by <paramref name="weightColumn"/> when given; <c>null</c> for a task that does not answer with a
+    /// class (<see cref="ConfusionCounts.Applies"/>). <paramref name="testDataPath"/> is a picture folder for image
+    /// classification. For the metrics too, <see cref="EvaluateAsync"/> gives both from one scoring.
     /// </summary>
     public async Task<ConfusionCounts?> ConfusionAsync(
         string modelPath,
@@ -305,7 +311,7 @@ public class EvaluationEngine
         string? weightColumn = null,
         CancellationToken cancellationToken = default)
     {
-        if (MLoop.Core.Models.TaskTypes.Canonical(taskType) is not ("binary-classification" or "multiclass-classification"))
+        if (!ConfusionCounts.Applies(taskType))
             return null;
         return await ScoreAsync(modelPath, testDataPath, labelColumn, taskType, trainedSchema, weightColumn,
             (scored, weights) => ConfusionCounts.Of(scored, taskType, labelColumn, weights, trainedSchema),
@@ -354,6 +360,10 @@ public class EvaluationEngine
             try
             {
                 var model = ScoringModel.Load(_mlContext, modelPath, taskType, layers);
+                // A picture folder is read by its task's directory loader, as EvaluateAsync reads it; it has no column to weigh by.
+                if (MLoop.Core.Data.DataLoaderFactory.IsDirectoryBased(taskType))
+                    return read(model.Transform(MLoop.Core.Data.DataLoaderFactory.Create(taskType, _mlContext, CoreNarration.Sink)
+                        .LoadData(testDataPath, labelColumn, taskType)), null);
                 var keep = string.IsNullOrEmpty(weightColumn) ? null : new[] { weightColumn };
                 var testData = LoadTestData(testDataPath, labelColumn, taskType, trainedSchema, keep, out tempFiles, keepColumns: keep);
                 var scored = model.Transform(testData);

@@ -127,8 +127,11 @@ public static class ValidateCommand
                 {
                     ValidateModel(modelName, modelDef, errors, warnings);
                     // The gate policy's evaluation set is a path: a promotion would refuse every model without it.
+                    // An image classifier's set is a folder of pictures, as the gate reads it.
                     if (modelDef.Gate is { HasRules: true, Data: { Length: > 0 } gateData }
-                        && !MLoop.Core.Data.TabularDataFile.Exists(ProjectPaths.Resolve(gateData, ctx.ProjectRoot)))
+                        && !(MLoop.Core.Data.DataLoaderFactory.IsDirectoryBased(modelDef.Task)
+                            ? Directory.Exists(ProjectPaths.Resolve(gateData, ctx.ProjectRoot))
+                            : MLoop.Core.Data.TabularDataFile.Exists(ProjectPaths.Resolve(gateData, ctx.ProjectRoot))))
                         errors.Add(new ValidationError($"models.{modelName}.gate.data",
                             $"The gate policy's evaluation set was not found: {gateData} — every promotion of this model would be refused"));
                 }
@@ -683,8 +686,8 @@ public static class ValidateCommand
             errors.Add(new ValidationError($"{prefix}.data", "The gate policy has rules but no evaluation set to judge them on"));
         if (gate.Limits is { Count: > 0 } limits)
         {
-            if (TaskTypes.Canonical(task) is not ("binary-classification" or "multiclass-classification"))
-                errors.Add(new ValidationError($"{prefix}.limits", $"Class limits apply to binary and multiclass classification, not '{task}'"));
+            if (!MLoop.Core.Evaluation.ConfusionCounts.Applies(task))
+                errors.Add(new ValidationError($"{prefix}.limits", $"Class limits apply to a model that answers with a class (binary, multiclass, text or image classification), not '{task}'"));
             for (var i = 0; i < limits.Count; i++)
             {
                 var l = limits[i];
