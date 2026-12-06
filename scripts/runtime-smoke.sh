@@ -195,6 +195,12 @@ if [[ " ${RUNTIMES[*]} " == *" tf "* ]]; then
   flat=\$(echo "\$ev" | tr -d ' \n')
   echo "\$flat" | grep -q '"confusion":{"classes":\[[^]]*"red"' && echo "\$flat" | grep -q '"confusion":{"classes":\[[^]]*"blue"' \
     || fail "evaluate (image classification) carries no confusion counts by class folder: \$ev"
+  # ... and the server evaluates the same folder the same way (POST /evaluate takes a folder for a picture model)
+  A=\$(mloop token -q -r admin)
+  hev=\$(curl -s -X POST localhost:5099/evaluate -H "Authorization: Bearer \$A" -H "Content-Type: application/json" -d '{"experimentId":"exp-001","testDataPath":"datasets/images"}')
+  hflat=\$(echo "\$hev" | tr -d ' \n')
+  echo "\$hflat" | grep -q '"micro_accuracy"' && echo "\$hflat" | grep -q '"confusion":{"classes":\[[^]]*"red"' \
+    && echo "\$hflat" | grep -q '"confusion":{"classes":\[[^]]*"blue"' || fail "POST /evaluate (image folder): \$hev"
   echo "tf: ok"
 fi
 
