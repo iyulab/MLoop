@@ -123,7 +123,9 @@ public sealed record EvaluateResponse(
     string? SliceBy,
     IReadOnlyList<EvaluationSlices.Slice>? Slices,
     IReadOnlyList<string>? Warnings,
-    MLoop.Core.Evaluation.MetricBootstrapResult? Uncertainty = null);
+    MLoop.Core.Evaluation.MetricBootstrapResult? Uncertainty = null,
+    IReadOnlyList<string>? NormalClasses = null,
+    IReadOnlyList<string>? AnomalyClasses = null);
 
 /// <summary><c>POST /evaluate</c> for a file that does not match the schema the experiment was trained on.</summary>
 public sealed record SchemaRefusalResponse(string Error, IReadOnlyList<string> MissingColumns, IReadOnlyList<string> Suggestions);

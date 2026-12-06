@@ -154,7 +154,9 @@ is one number for the whole horizon, so a series whose error grows faster or slo
 shape says is covered on average and not at every step, and a series whose behaviour changes after its end is covered by
 nothing. Over 180 generated series that have a level, a season or a trend, forecast 10 points ahead, the bands held 0.97 of the
 points that followed (0.96 to 0.98 at lengths of 500, 2,000 and 5,000); a random walk, whose future is as wide as the walk,
-held 0.87 to 0.92, and any one such series can miss entirely. A model trained before this, and a model whose series was too short to score twenty forecasts, keep the native
+held 0.87 to 0.92, and any one such series can miss entirely. A larger run on generated random walks of 2,000 points
+held, on average, 0.94 of the points 10 ahead (1,448 series) and 0.89 of the points 100 ahead (1,460 series), where the band
+states 0.95; the share differs widely from one series to another (standard deviation 0.19 and 0.23). A model trained before this, and a model whose series was too short to score twenty forecasts, keep the native
 band — the one that holds less than it says; retrain to have the calibrated one. The bands of a regression model (above)
 are calibrated on held-out rows.
 

@@ -45,13 +45,28 @@ public sealed record ConfusionCounts(IReadOnlyList<string> Classes, IReadOnlyLis
     }
 
     /// <summary>
+    /// Whether <paramref name="task"/> answers with a class, so its answers can be counted against the labels:
+    /// binary, multiclass, text and image classification. The one list every reader of class counts asks —
+    /// evaluation, the gate's class limits and their validation.
+    /// </summary>
+    public static bool Applies(string? task)
+        => TaskTypes.Canonical(task) is "binary-classification" or "multiclass-classification" or "text-classification" or "image-classification";
+
+    /// <summary>
+    /// The scored column that holds the label as a class key: <paramref name="labelColumn"/> for a table classifier,
+    /// <c>Label</c> for text and image classification, whose pipelines key the label under that name.
+    /// </summary>
+    public static string ScoredLabelColumn(string? task, string labelColumn)
+        => TaskTypes.Canonical(task) is "text-classification" or "image-classification" ? "Label" : labelColumn;
+
+    /// <summary>
     /// The matrix of <paramref name="scored"/> (a classifier's output over labeled rows), or <c>null</c>
-    /// for a task that is not binary or multiclass classification, or when the columns it reads are
+    /// for a task that does not answer with a class (<see cref="Applies"/>), or when the columns it reads are
     /// missing. Rows without a label, or with a weight that is not positive, are not counted.
     /// </summary>
     /// <param name="scored">The model's output over the test rows.</param>
     /// <param name="task">The task the model was trained for.</param>
-    /// <param name="labelColumn">The label column, as the model's pipeline left it (binary: boolean or number; multiclass: a key).</param>
+    /// <param name="labelColumn">The label column the project names (binary: boolean or number after the pipeline; multiclass: a key); text and image classification read <see cref="ScoredLabelColumn"/>.</param>
     /// <param name="weights">Each row's weight, in row order; <c>null</c> counts every row once.</param>
     /// <param name="schema">The saved schema — a binary model's class names come from it (<see cref="BinaryLabelVocabulary"/>).</param>
     public static ConfusionCounts? Of(IDataView scored, string? task, string labelColumn, IReadOnlyList<double>? weights = null, InputSchemaInfo? schema = null)
@@ -60,7 +75,8 @@ public sealed record ConfusionCounts(IReadOnlyList<string> Classes, IReadOnlyLis
         return TaskTypes.Canonical(task) switch
         {
             "binary-classification" => Binary(scored, labelColumn, weights, BinaryLabelVocabulary.Of(schema)),
-            "multiclass-classification" => Multiclass(scored, labelColumn, weights),
+            "multiclass-classification" or "text-classification" or "image-classification"
+                => Multiclass(scored, ScoredLabelColumn(task, labelColumn), weights),
             _ => null,
         };
     }
