@@ -2939,6 +2939,7 @@ output to learn whether something worked.
 |------|---------|
 | `0` | The command did what was asked. |
 | `1` | The command failed. A cause is on **stderr**. |
+| `130` | `mloop train` was stopped with Ctrl-C; the experiment is kept as a failed one, with the trials it finished. |
 | other | Only from `mloop serve` and `mloop update`, which pass through the exit code of the process they launched (the API server, `dotnet tool update`). |
 
 Two rules hold across every command:
