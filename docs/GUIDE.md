@@ -1786,6 +1786,7 @@ mloop compare --metrics-file candidates.json --json     # → {"metric": "macro_
 
 With `--json`, what could not be ranked is in `excluded` with its `reason`, and the exit code stays 0: an experiment that does not
 exist (`not-found`) or one that has no value for the metric (`metric-missing`). When nothing could be ranked, `best` is `null`.
+`GET /compare` compares exactly two, so it has no answer without one of them: an experiment that does not exist is a 404.
 
 ---
 
