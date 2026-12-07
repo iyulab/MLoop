@@ -9,7 +9,7 @@ namespace MLoop.CLI.Infrastructure.FileSystem;
 /// <summary>
 /// Model registry implementation for multi-model production deployment.
 /// Each model has its own production slot at models/{modelName}/production/.
-/// Registry stored per model at models/{modelName}/registry.json.
+/// The production state is the slot's own metadata (ProductionMetadata); no separate registry file is written.
 /// </summary>
 public class ModelRegistry : IModelRegistry
 {

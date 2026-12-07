@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The confusion table of a multiclass model with a numeric label names its classes** (`mloop evaluate`, `POST /evaluate`, `gate:` `limits`): they were `class_0`, `class_1`, …, in the trainer's order, which said nothing about which class was which.
 - **A labeled file that holds only one of a binary model's classes is read by the model's own label values** (`mloop evaluate`, `threshold`, `calibrate`, `explain`), not by a rule that needed both classes in the file. `evaluate` refused such a file for a label like `on`/`off`; and for `+1`/`-1` one empty label cell was enough to score every row against the other class.
 - **The ONNX manifest says what `PredictedLabel` holds for a numeric multiclass label**: the class itself, as a number. It said a position in `classes`, which is in the trainer's order — read that way, the graph's answer was another class.
+- **`mloop trigger check` describes `feedback_count` as what it counts** — every feedback entry recorded for the production model's answers, not only those since the last training as "new feedback entries" said (`GET /trigger` alike). The `MLoop.DataStore` and `MLoop.Ops` READMEs no longer show an installation command and examples for packages that are not published; they name the commands and endpoints that reach them.
 
 ## [0.55.0] - 2026-12-07
 

@@ -9,43 +9,17 @@ Prediction logging, feedback collection, and data sampling for MLOps.
 - **Data Sampling**: Create retraining datasets from predictions + feedback
 - **Metrics Calculation**: Accuracy metrics from feedback data
 
-## Installation
+## Use
 
-```bash
-dotnet add package MLoop.DataStore
-```
+This library is not published as a package. MLoop's public surfaces are process boundaries — the `mloop` CLI, its HTTP server and the MCP bridge — and what this library does is reached through them:
 
-## Usage
+| What | CLI | HTTP (`mloop serve`) |
+|---|---|---|
+| Prediction logging | `mloop predict --log` · `mloop logs` · `mloop logs prune` | `POST /predict` (logs each row unless `Serve:LogPredictions` is `false`) · `GET /logs` |
+| Feedback | `mloop feedback add` (one prediction, or a table with `--from-file`) · `feedback list` · `feedback metrics` | `POST /feedback` · `GET /feedback` |
+| Retraining samples | `mloop sample create --name <model>` · `sample stats` | `POST /samples` |
 
-```csharp
-using MLoop.DataStore;
-
-// Prediction Logging
-var logger = new FilePredictionLogger(projectRoot);
-await logger.LogAsync(new PredictionLogEntry
-{
-    ModelName = "churn-model",
-    Input = inputData,
-    Prediction = "Churned",
-    Confidence = 0.87
-});
-
-// Feedback Collection
-var collector = new FileFeedbackCollector(projectRoot);
-await collector.RecordFeedbackAsync(new FeedbackEntry
-{
-    PredictionId = predictionId,
-    ActualValue = "NotChurned"
-});
-
-// Data Sampling
-var sampler = new FileDataSampler(projectRoot, collector, logger);
-var samples = await sampler.CreateSampleAsync("churn-model", new SamplingConfig
-{
-    MaxSize = 1000,
-    Strategy = SamplingStrategy.FeedbackPriority
-});
-```
+See the [User Guide](../../docs/GUIDE.md) for each command.
 
 ## Requirements
 

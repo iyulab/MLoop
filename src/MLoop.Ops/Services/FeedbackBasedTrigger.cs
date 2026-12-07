@@ -5,8 +5,8 @@ using MLoop.Ops.Interfaces;
 namespace MLoop.Ops.Services;
 
 /// <summary>
-/// Feedback-based retraining trigger that evaluates accuracy and feedback volume.
-/// Supports AccuracyDrop and FeedbackVolume conditions only.
+/// Feedback-based retraining trigger: the conditions judged from feedback on the model's answers —
+/// AccuracyDrop, FeedbackVolume, IntervalCoverage and ErrorRise. Other condition types are reported as unsupported.
 /// </summary>
 public sealed class FeedbackBasedTrigger : IRetrainingTrigger
 {

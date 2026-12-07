@@ -48,7 +48,7 @@ public enum ConditionType
     /// <summary>Time since last training exceeded threshold (days).</summary>
     TimeBased,
 
-    /// <summary>New feedback count exceeded threshold.</summary>
+    /// <summary>Feedback recorded for the production model's answers reached the threshold (every entry counts, not only those since the last training).</summary>
     FeedbackVolume,
 
     /// <summary>Model performance degraded on recent data.</summary>
