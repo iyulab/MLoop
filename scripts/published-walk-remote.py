@@ -57,7 +57,8 @@ def up(args):
          "starting the container", 300)
     for part in ("feed", "data", "docs", "extra"):
         must(m, 'docker cp "%s\\%s" %s:%s' % (root, part, name, "/" + part), "copying /%s into the container" % part, 300)
-    answer = must(m, 'docker exec %s sh -c "mkdir -p /root/work /tmp/walk && if [ -d /extra/node ]; then cp -a /extra/node/. /usr/local/; fi && uname -m && dotnet --version && ls /feed /data /docs | head -40"' % name,
+    # The links npm and npx are lose their separators on the way through a Windows folder: made again here.
+    answer = must(m, 'docker exec %s sh -c "mkdir -p /root/work /tmp/walk && if [ -d /extra/node ]; then cp -a /extra/node/. /usr/local/ && ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx; fi && uname -m && dotnet --version && ls /feed /data /docs | head -40"' % name,
                   "checking the container", 120)
     print(answer.get("stdout", ""))
 
