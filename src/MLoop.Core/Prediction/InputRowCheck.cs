@@ -14,19 +14,21 @@ public static class InputRowCheck
         new(StringComparer.OrdinalIgnoreCase) { "text-classification", "sentence-similarity", "ner", "question-answering" };
 
     /// <summary>The check for rows as a file spells their columns; reads them once, keeping none.</summary>
+    /// <returns>How many rows there are.</returns>
     /// <exception cref="ArgumentException">As <see cref="Require"/>.</exception>
-    public static void RequireOfFile(IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema, string taskType)
+    public static int RequireOfFile(IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema, string taskType)
     {
         var names = PredictionService.SchemaNamesByText(schema);
-        Require(rows.Select(row => PredictionService.ByColumnName(row, names)), schema, taskType);
+        return Require(rows.Select(row => PredictionService.ByColumnName(row, names)), schema, taskType);
     }
 
     /// <param name="rows">Rows whose fields are found by column name ignoring case.</param>
     /// <param name="schema">The schema the model was trained on.</param>
     /// <param name="taskType">The model's task.</param>
+    /// <returns>How many rows there are.</returns>
     /// <exception cref="EmptyInputRowException">A row has no value in any column the model reads.</exception>
     /// <exception cref="ArgumentException">No row has a column of the model, or a text model's row has no text.</exception>
-    internal static void Require(IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema, string taskType)
+    internal static int Require(IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema, string taskType)
     {
         // The columns the model reads: not the label, and not the ones training left out (a timestamp, an identifier) —
         // listing those as "expected" sends the caller to supply what the model would drop.
@@ -56,7 +58,7 @@ public static class InputRowCheck
             }
         }
         if (count == 0)
-            return;
+            return 0;
 
         if (inputColumns.Count > 0 && !anyColumn)
         {
@@ -80,6 +82,7 @@ public static class InputRowCheck
                     $"Send every row with its '{textColumns[t]}' text, or leave the row out.");
             }
         }
+        return count;
     }
 
     private static bool IsBlank(object? value) => value is null || (value is string text && string.IsNullOrWhiteSpace(text));

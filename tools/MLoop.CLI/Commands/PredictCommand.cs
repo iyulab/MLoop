@@ -338,11 +338,15 @@ public static partial class PredictCommand
                     : await PredictAsJsonAsync(resolvedDataFile, model, logPredictions, projectRoot, resolvedModelName, strategy);
 
             // A row with nothing to answer from is refused here as it is for --json and the server, before anything is written.
-            if (trainedSchema != null && taskType != null)
-            {
-                MLoop.Core.Prediction.InputRowCheck.RequireOfFile(
+            if (trainedSchema != null && taskType != null
+                && MLoop.Core.Prediction.InputRowCheck.RequireOfFile(
                     PredictionEngine.ReadCsvRows(resolvedDataFile, trainedSchema, LabelColumnToExcludeFromRows(taskType, configLabelColumn)),
-                    trainedSchema, taskType);
+                    trainedSchema, taskType) == 0)
+            {
+                // No rows have no answers, as for --json. The file is written all the same: an earlier one in its place would be read as them.
+                await File.WriteAllTextAsync(resolvedOutputPath, "");
+                WarningConsole.Warn($"The file has no rows to predict: {Path.GetRelativePath(projectRoot, resolvedOutputPath)} is empty.");
+                return 0;
             }
 
             // Make predictions with progress

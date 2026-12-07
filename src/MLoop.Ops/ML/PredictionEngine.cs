@@ -54,10 +54,15 @@ public class PredictionEngine
 
         if (trainedSchema != null)
         {
+            var spelled = HeaderSpelling.AsTrained(inputDataPath, trainedSchema);
             var mappingResult = _categoricalMapper.PreprocessPredictionData(
-                inputDataPath,
+                spelled,
                 trainedSchema,
                 strategy);
+
+            // With nothing to map the mapper hands the same file back, and it is the one to read (and deleted as the mapper's own is).
+            if (spelled != inputDataPath && spelled != mappingResult.TempFilePath)
+                ScratchFiles.Release(spelled);
 
             if (!mappingResult.Success)
             {
