@@ -7,7 +7,7 @@ execution (walk_remote.py). `published-walk.sh ... --machine <name>` calls this;
     published-walk-remote.py fetch --machine <name> --container <name> <container path> <local directory>
     published-walk-remote.py down  --machine <name> --container <name>
 
-`up` copies <dir>/feed, <dir>/data and <dir>/docs into a new container as /feed, /data and /docs. Docker Desktop is started when it is
+`up` copies <dir>/feed, data, docs and extra into a new container as /feed, /data, /docs and /extra. Docker Desktop is started when it is
 not running, and `down` stops it again only in that case; no container but the walk's own is touched. `exec` runs a command in a login
 shell from /root/work and waits for it, however long it takes (up to --timeout): the transport allows 300 s a call, so the command runs
 detached in the container and its output is read back when it ends. A server the command leaves in the background keeps running.
@@ -48,16 +48,16 @@ def up(args):
     with tempfile.TemporaryDirectory() as scratch:
         bundle = os.path.join(scratch, "walk.tar.gz")
         with tarfile.open(bundle, "w:gz") as tar:  # tar keeps the empty folders some of the wrong picture sets consist of
-            for part in ("feed", "data", "docs"):
+            for part in ("feed", "data", "docs", "extra"):
                 tar.add(os.path.join(args.work, part), arcname=part)
         upload(m, bundle, root + "\\walk.tar.gz")
     must(m, 'tar -xzf "%s\\walk.tar.gz" -C "%s" && del /q "%s\\walk.tar.gz"' % (root, root, root), "unpacking", 300)
     execute(m, "docker rm -f %s >nul 2>&1" % name, 120)
     must(m, "docker run -d --name %s -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 %s sleep infinity" % (name, args.image),
          "starting the container", 300)
-    for part in ("feed", "data", "docs"):
+    for part in ("feed", "data", "docs", "extra"):
         must(m, 'docker cp "%s\\%s" %s:%s' % (root, part, name, "/" + part), "copying /%s into the container" % part, 300)
-    answer = must(m, 'docker exec %s sh -c "mkdir -p /root/work /tmp/walk && uname -m && dotnet --version && ls /feed /data /docs | head -40"' % name,
+    answer = must(m, 'docker exec %s sh -c "mkdir -p /root/work /tmp/walk && if [ -d /extra/node ]; then cp -a /extra/node/. /usr/local/; fi && uname -m && dotnet --version && ls /feed /data /docs | head -40"' % name,
                   "checking the container", 120)
     print(answer.get("stdout", ""))
 
