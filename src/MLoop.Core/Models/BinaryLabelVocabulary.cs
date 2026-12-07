@@ -1,3 +1,4 @@
+using System.Globalization;
 using MLoop.Core.Data;
 
 namespace MLoop.Core.Models;
@@ -69,22 +70,69 @@ public static class BinaryLabelVocabulary
 
     /// <summary>
     /// What each of <paramref name="values"/> — a labeled file's label values — means to a model, or null when they cannot be read as
-    /// its two classes: by the model's own vocabulary (<paramref name="trainedValues"/>) when it has every value, so that a
-    /// file holding one class only is read as training read it; else by the rule training applies to the values themselves.
+    /// its two classes: by the model's own classes (<paramref name="trainedValues"/>, <see cref="ClassOf"/>) when they are known, so that
+    /// a file holding one class only is read as training read it; else by the rule training applies to the values themselves.
     /// </summary>
     public static IReadOnlyDictionary<string, bool>? Meanings(IEnumerable<string> values, IEnumerable<string>? trainedValues = null)
     {
         ArgumentNullException.ThrowIfNull(values);
         var present = Distinct(values);
         var trained = Distinct(trainedValues ?? []);
-        if (!AreYesNoWords(trained) && present.All(v => trained.Contains(v, StringComparer.Ordinal)) && Order(trained) is { } vocabulary)
-            return new Dictionary<string, bool>(StringComparer.Ordinal) { [vocabulary.Negative] = false, [vocabulary.Positive] = true };
+        if (Order(trained) is not null)
+        {
+            var read = new Dictionary<string, bool>(StringComparer.Ordinal);
+            foreach (var value in present)
+            {
+                if (ClassOf(value, trained) is not { } meaning)
+                    return null;
+                read[value] = meaning;
+            }
+            return read;
+        }
         if (AreYesNoWords(present))
             return present.ToDictionary(v => v, Reads, StringComparer.Ordinal);
         return Order(present) is { } own
             ? new Dictionary<string, bool>(StringComparer.Ordinal) { [own.Negative] = false, [own.Positive] = true }
             : null;
     }
+
+    /// <summary>
+    /// Which class of a model trained on <paramref name="trainedValues"/> a label value is, or null when it is neither: the class written
+    /// the same; else in another letter case or Unicode form; else as the same number (<c>1.0</c> for <c>1</c>); else, for classes that are
+    /// yes/no words (0 and 1 too), another such word. Nothing is guessed from the order of the values: two that the model never saw may stand either way round.
+    /// </summary>
+    public static bool? ClassOf(string value, IReadOnlyCollection<string> trainedValues)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(trainedValues);
+        if (Order(trainedValues) is not { } classes)
+            return null;
+        var text = CanonicalText.Nfc(value.Trim());
+        var words = AreYesNoWords(trainedValues);
+        bool Positive(string trained) => words ? Reads(trained.Trim()) : trained.Trim() == classes.Positive;
+        bool? Only(Func<string, bool> same)
+        {
+            var found = trainedValues.Where(t => !string.IsNullOrWhiteSpace(t) && same(CanonicalText.Nfc(t.Trim()))).Select(Positive).Distinct().ToArray();
+            return found.Length == 1 ? found[0] : null;
+        }
+
+        if (Only(t => t == text) is { } exact)
+            return exact;
+        if (Only(t => t.Equals(text, StringComparison.OrdinalIgnoreCase)) is { } inAnotherCase)
+            return inAnotherCase;
+        if (TryReadNumber(text, out var number) && Only(t => TryReadNumber(t, out var trained) && trained == number) is { } sameNumber)
+            return sameNumber;
+        return YesNo(text) is { } word && trainedValues.All(t => string.IsNullOrWhiteSpace(t) || YesNo(t.Trim()) is not null) ? Only(t => YesNo(t) == word) : null;
+    }
+
+    /// <summary>What a yes/no word says, the numbers 1, 0 and -1 included however they are written (<c>1.0</c>); null for anything else.</summary>
+    private static bool? YesNo(string text)
+        => ColumnLayoutValues.TryReadBoolean(text, out var word) ? word
+            : TryReadNumber(text, out var number) && (number is 1 or 0 or -1) ? number == 1
+            : null;
+
+    private static bool TryReadNumber(string text, out double number)
+        => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number) && double.IsFinite(number);
 
     /// <summary>
     /// The most common spelling of each class among yes/no words written several ways (<paramref name="counts"/>: a label's values and how

@@ -25,6 +25,8 @@ public static class BinaryLabelConversion
         ArgumentNullException.ThrowIfNull(mlContext);
         ArgumentNullException.ThrowIfNull(data);
 
+        // As written, spaces around a value included: the mapping below finds a cell by exactly that.
+        var written = new HashSet<string>(StringComparer.Ordinal);
         var values = new HashSet<string>(StringComparer.Ordinal);
         var column = data.Schema[labelColumn];
         using (var cursor = data.GetRowCursor([column]))
@@ -34,9 +36,12 @@ public static class BinaryLabelConversion
             while (cursor.MoveNext())
             {
                 getter(ref value);
-                var text = value.ToString().Trim();
-                // Three values are two classes only when all of them are yes/no words.
-                if (text.Length > 0 && values.Add(text) && values.Count > 2 && !BinaryLabelVocabulary.AreYesNoWords(values))
+                var raw = value.ToString();
+                var text = raw.Trim();
+                if (text.Length == 0 || !written.Add(raw))
+                    continue;
+                // Three values are two classes only when all of them are yes/no words, or a model's own classes written several ways.
+                if (values.Add(text) && values.Count > 2 && trainedValues is null && !BinaryLabelVocabulary.AreYesNoWords(values))
                     return (data, null);
             }
         }
@@ -47,7 +52,7 @@ public static class BinaryLabelConversion
         if (trainedValues is null && meanings.Values.Distinct().Count() < 2)
             return (data, null);
 
-        var lookup = mlContext.Data.LoadFromEnumerable(meanings.Select(m => new Meaning { Key = m.Key, Value = m.Value }).ToArray());
+        var lookup = mlContext.Data.LoadFromEnumerable(written.Select(raw => new Meaning { Key = raw, Value = meanings[raw.Trim()] }).ToArray());
         var converted = mlContext.Transforms.Conversion
             .MapValue(labelColumn, lookup, lookup.Schema[nameof(Meaning.Key)], lookup.Schema[nameof(Meaning.Value)], labelColumn)
             .Fit(data).Transform(data);

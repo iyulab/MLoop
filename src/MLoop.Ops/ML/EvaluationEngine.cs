@@ -406,6 +406,12 @@ public class EvaluationEngine
             throw new ColumnLayoutException(
                 $"The file lacks column(s) the model reads: {string.Join(", ", missing)}. Add them, spelled as in the training data.");
 
+        if (!string.IsNullOrEmpty(labelColumn) && SchemaValidator.HeaderOf(loadPath) is { } named
+            && !named.Any(c => c.Trim().Equals(labelColumn, StringComparison.OrdinalIgnoreCase)))
+            throw new MissingLabelsException(
+                $"The file has no label column '{labelColumn}': there is no answer to score the model against. Columns: {string.Join(", ", named)}. " +
+                "Give the rows their known answers in that column.");
+
         // A row without an answer is not scored. The commands say how many (LabeledRows.NoteAsync); one that scores a file many
         // times would say it as often here.
         loadPath = LabeledRows.Only(loadPath, labelColumn, taskType, tempFiles);
@@ -502,18 +508,12 @@ public class EvaluationEngine
     internal IDataView ConvertStringLabelToBoolean(IDataView dataView, string labelColumn, IReadOnlyCollection<string>? trainedValues = null)
         => BinaryLabelConversion.ToBoolean(_mlContext, dataView, labelColumn, trainedValues).Data;
 
-    /// <summary>
-    /// Why a text label cannot be read as the model's two classes, or <c>null</c> when it can: values the model has no class for, beside
-    /// ones it has or more than two. Two values that are both new to it are read by the rule training applies.
-    /// </summary>
+    /// <summary>Why a text label cannot be read as the model's two classes (<see cref="BinaryLabelVocabulary.ClassOf"/>), or <c>null</c> when it can.</summary>
     private static string? UnknownClasses(IDataView data, string labelColumn, IReadOnlyCollection<string>? trainedValues)
     {
-        if (BinaryLabelVocabulary.Order(trainedValues) is not { } classes)
+        if (trainedValues is null || BinaryLabelVocabulary.Order(trainedValues) is not { } classes)
             return null;
-        var yesNo = BinaryLabelVocabulary.AreYesNoWords([.. trainedValues!]);
-        var known = trainedValues!.Select(v => CanonicalText.Nfc(v.Trim())).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var unknown = new Dictionary<string, int>(StringComparer.Ordinal);
-        var anyKnown = false;
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         var column = data.Schema[labelColumn];
         using (var cursor = data.GetRowCursor([column]))
         {
@@ -522,19 +522,15 @@ public class EvaluationEngine
             while (cursor.MoveNext())
             {
                 getter(ref value);
-                var text = value.ToString().Trim();
-                if (text.Length == 0)
-                    continue;
-                if (known.Contains(CanonicalText.Nfc(text)) || (yesNo && BinaryLabelVocabulary.AreYesNoWords([text])))
-                    anyKnown = true;
-                else
-                    unknown[text] = unknown.GetValueOrDefault(text) + 1;
+                if (value.ToString().Trim() is { Length: > 0 } text)
+                    counts[text] = counts.GetValueOrDefault(text) + 1;
             }
         }
-        if (unknown.Count == 0 || (!anyKnown && (unknown.Count <= 2 || BinaryLabelVocabulary.AreYesNoWords(unknown.Keys))))
+        var unknown = counts.Where(c => BinaryLabelVocabulary.ClassOf(c.Key, trainedValues) is null).ToList();
+        if (unknown.Count == 0)
             return null;
         var named = string.Join(", ", unknown.Take(3).Select(u => $"'{u.Key}'")) + (unknown.Count > 3 ? ", …" : "");
-        return $"The label column '{labelColumn}' has {unknown.Values.Sum()} row(s) with a value that is neither of the model's classes " +
+        return $"The label column '{labelColumn}' has {unknown.Sum(u => u.Value)} row(s) with a value that is neither of the model's classes " +
                $"({classes.Negative}, {classes.Positive}): {named}. Write the class in those rows, or leave the cell empty where the answer is not known.";
     }
 

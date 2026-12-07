@@ -161,4 +161,35 @@ public class BinaryLabelVocabularyTests
         Assert.Equal(("NG", "OK"), BinaryLabelVocabulary.Of(schema));
         Assert.Equal("OK", BinaryLabelVocabulary.Render(true, BinaryLabelVocabulary.Of(schema)));
     }
+
+    /// <summary>A label value is the class it is written as, in another case, form or as the same number — never by the order of the values.</summary>
+    [Theory]
+    [InlineData("0,1", "1.0", true)]
+    [InlineData("0,1", "0.00", false)]
+    [InlineData("0,1", "1e0", true)]
+    [InlineData("0,1", "yes", true)]
+    [InlineData("0,1", "2", null)]
+    [InlineData("1,2", "2.0", true)]
+    [InlineData("1,2", "1.0", false)]
+    [InlineData("1.0,2.0", "1", false)]
+    [InlineData("0.0,1.0", "1", true)]
+    [InlineData("1,2", "yes", null)]
+    [InlineData("no,yes", "1.0", true)]
+    [InlineData("no,yes", "0.0", false)]
+    [InlineData("0.0,1.0", "yes", true)]
+    [InlineData("0.0,1.0", "F", false)]
+    [InlineData("+1,-1", "-1.0", false)]
+    [InlineData("no,yes", "NA", null)]
+    [InlineData("bad,good", "GOOD", true)]
+    [InlineData("bad,good", " good ", true)]
+    [InlineData("bad,good", "active", null)]
+    public void ClassOf_ReadsTheSameClass_AndGuessesNothing(string trained, string value, bool? expected)
+    {
+        Assert.Equal(expected, BinaryLabelVocabulary.ClassOf(value, trained.Split(',')));
+    }
+
+    /// <summary>Classes that differ only in case are told apart by how they are written.</summary>
+    [Fact]
+    public void ClassOf_PrefersTheClassWrittenTheSame() =>
+        Assert.NotEqual(BinaryLabelVocabulary.ClassOf("a", ["a", "A"]), BinaryLabelVocabulary.ClassOf("A", ["a", "A"]));
 }
