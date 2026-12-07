@@ -228,7 +228,7 @@ public class MultiModelWorkflowTests : IDisposable
         var promoted = await _modelRegistry.AutoPromoteAsync("churn", "exp-002", "accuracy", null, CancellationToken.None);
 
         // Assert
-        Assert.True(promoted);
+        Assert.True(promoted.Promote);
 
         var churnProd = await _modelRegistry.GetProductionAsync("churn", CancellationToken.None);
         var revenueProd = await _modelRegistry.GetProductionAsync("revenue", CancellationToken.None);

@@ -55,13 +55,15 @@ public class TrainingJobPromotionTests
         public string? ExperimentId { get; private set; }
         public PromotionOrigin? Origin { get; private set; }
 
-        public Task<bool> AutoPromoteAsync(string modelName, string experimentId, string primaryMetric, PromotionOrigin? origin = null, CancellationToken cancellationToken = default)
+        public Task<PromotionDecision> AutoPromoteAsync(string modelName, string experimentId, string primaryMetric, PromotionOrigin? origin = null, CancellationToken cancellationToken = default)
         {
             ExperimentId = experimentId;
             Origin = origin;
             PrimaryMetric = primaryMetric;
-            return Task.FromResult(true);
+            return Task.FromResult(new PromotionDecision(true, null));
         }
+
+        public Task<PromotionDecision> DecideAsync(string modelName, string experimentId, string primaryMetric, CancellationToken cancellationToken = default) => Task.FromResult(new PromotionDecision(true, null));
 
         public Task PromoteAsync(string modelName, string experimentId, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task PromoteAsync(string modelName, string experimentId, string action, string? gatePolicyRefusal = null, PromotionOrigin? origin = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
