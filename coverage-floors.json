@@ -1,6 +1,7 @@
 {
   "basis": "line coverage, union of the test projects' reports; an assembly below its floor fails the Linux CI leg. Raise a floor by editing this file, never lower it to pass.",
   "initial": "First Linux numbers (the CI job summary of the first run with this step, 2026-11-08) minus 1 point: API 86.2, Core 91.5, DeepLearning 47.7, DataStore 92.7, Extensibility 27.5, Ops 96.6, Search 95.1, mloop 83.7. A local macOS run reads lower on Core (no MKL or LightGBM there), so these floors are judged on the Linux leg only.",
+  "rebased": "MLoop.Ops 95.5 to 91.2 (2026-12-08): the model lifecycle moved in from mloop, seven times the code the assembly had. On the run that set it the files it had before are at 96.9 and the moved ones at 90.9; 92.2 together, minus 1 point.",
   "tolerance": 0.2,
   "floors": {
     "MLoop.API": 85.1,
@@ -8,7 +9,7 @@
     "MLoop.Core.DeepLearning": 46.6,
     "MLoop.DataStore": 91.6,
     "MLoop.Extensibility": 26.4,
-    "MLoop.Ops": 95.5,
+    "MLoop.Ops": 91.2,
     "MLoop.Search": 94.0,
     "mloop": 82.6
   }
