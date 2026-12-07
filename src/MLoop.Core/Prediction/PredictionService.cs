@@ -364,9 +364,11 @@ public class PredictionService
         var byName = new Dictionary<string, object>(row.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var (name, value) in row)
         {
-            var trained = schemaNames.TryGetValue(CanonicalText.Nfc(name), out var schemaName) ? schemaName : name;
+            // White space around a name or a value is no part of it, as in a file (PlainCells); a model trained before that was so may have it in a name.
+            var trained = schemaNames.TryGetValue(CanonicalText.Nfc(name), out var schemaName)
+                || schemaNames.TryGetValue(CanonicalText.Nfc(name.Trim()), out schemaName) ? schemaName : name;
             if (name == trained || !row.Keys.Contains(trained, StringComparer.Ordinal))
-                byName[trained] = value;
+                byName[trained] = value is string text ? text.Trim() : value;
         }
         return byName;
     }

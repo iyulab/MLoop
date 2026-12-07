@@ -213,7 +213,10 @@ public static class ExperimentEndpoints
                         kvp.Value.Training?.TimeLimitSeconds,
                         kvp.Value.Training?.Metric ?? ConfigDefaults.DefaultMetric)).ToList();
                 }
-                catch { /* Config not available */ }
+                catch (Exception ex)
+                {
+                    logger.LogWarning("The status is answered without the configured models: {Reason}", ex.Message);
+                }
 
                 logger.LogInformation("Project status retrieved in {ElapsedMs}ms", stopwatch.ElapsedMilliseconds);
 
@@ -405,7 +408,16 @@ public static class ExperimentEndpoints
                 if (!pictures)
                 {
                     var trainingDataWarning = await ModelComparison.TrainingDataWarningAsync(experiment, resolvedTestPath, ct);
-                    resolvedTestPath = await TabularDataFile.AsCsvAsync(resolvedTestPath);
+                    try
+                    {
+                        resolvedTestPath = await ScoringTable.OpenAsync(resolvedTestPath, experiment.Task, warnings.Add);
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or FormatException)
+                    {
+                        // No table can be read from what the request named (a folder of unlike files, a damaged workbook): the caller's to change.
+                        logger.LogInformation("Evaluation refused the test data: {Reason}", ex.Message);
+                        return TypedResults.BadRequest(new ErrorResponse($"{testDataPath} cannot be read as a table: {ex.Message}"));
+                    }
                     var validation = await new SchemaValidator(fileSystem, projectDiscovery).ValidateAsync(resolvedTestPath, modelName, experimentId);
                     if (!validation.IsValid)
                         return TypedResults.BadRequest(new SchemaRefusalResponse(

@@ -55,7 +55,7 @@ public static class GatePolicyCheck
                 ? $"the gate policy's evaluation set was not found: {policy.Data} (a model for {candidate.Task} is judged on a folder of pictures)"
                 : $"the gate policy's evaluation set was not found: {policy.Data}";
         if (!folder)
-            data = await TabularDataFile.AsCsvAsync(data);
+            data = await ScoringTable.OpenAsync(data, candidate.Task, Notices.Warn);
 
         var modelPath = Path.Combine(store.GetExperimentPath(modelName, experimentId), Core.Storage.ExperimentLayout.ModelFileName);
         var (weight, _) = folder ? (null, null) : ModelComparison.ResolveWeight(policy.Weight, candidate, data);

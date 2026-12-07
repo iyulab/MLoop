@@ -665,6 +665,11 @@ public class TrainingEngine : ITrainingEngine
             // Flatten multi-line quoted headers (ML.NET doesn't support them)
             dataFilePath = CsvDataLoader.FlattenMultiLineHeaders(dataFilePath, Notices.Narrate);
 
+            // Values and column names without the white space around them, as a prediction reads them
+            dataFilePath = PlainCells.Trimmed(dataFilePath, config.Task);
+            if (!string.IsNullOrEmpty(config.TestDataFile))
+                config = config with { TestDataFile = PlainCells.Trimmed(config.TestDataFile, config.Task) };
+
             // Update config DataFile so TrainingRunner uses the processed file
             if (dataFilePath != config.DataFile)
             {

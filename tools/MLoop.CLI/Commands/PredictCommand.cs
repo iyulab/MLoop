@@ -293,7 +293,7 @@ public static partial class PredictCommand
 
             // Any format as a table, UTF-8, flattened, validated against the training schema, preprocessed.
             var preparedRows = await PrepareRowsAsync(
-                resolvedDataFile, records, resolvedModelName, experimentId, fileSystem, projectDiscovery);
+                resolvedDataFile, records, resolvedModelName, experimentId, taskType, fileSystem, projectDiscovery);
             if (preparedRows is null)
                 return 1;
             resolvedDataFile = preparedRows;

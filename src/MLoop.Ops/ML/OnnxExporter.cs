@@ -169,7 +169,7 @@ public sealed class OnnxExporter
         var tempFiles = new List<string>();
         try
         {
-            dataPath = await TabularDataFile.AsCsvAsync(dataPath);
+            dataPath = await ScoringTable.OpenAsync(dataPath, experiment.Task, Notices.Warn);
 
             var labelColumn = string.IsNullOrEmpty(experiment.Config?.LabelColumn) ? null : experiment.Config.LabelColumn;
             var engine = new PredictionEngine();

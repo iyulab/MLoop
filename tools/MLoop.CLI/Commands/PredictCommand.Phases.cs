@@ -293,7 +293,7 @@ public static partial class PredictCommand
     /// the training data, and the project's preprocessing steps applied. Null after an error was shown.
     /// </summary>
     private static async Task<string?> PrepareRowsAsync(
-        string resolvedDataFile, string? records, string resolvedModelName, string? experimentId,
+        string resolvedDataFile, string? records, string resolvedModelName, string? experimentId, string? taskType,
         FileSystemManager fileSystem, ProjectDiscovery projectDiscovery)
     {
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
@@ -312,6 +312,11 @@ public static partial class PredictCommand
 
         // Flatten multi-line quoted headers (same as training)
         resolvedDataFile = CsvDataLoader.FlattenMultiLineHeaders(resolvedDataFile, CoreNarration.Sink);
+
+        // Cells without the white space around them, and as many in a row as the header names, as every command that scores a file reads it
+        resolvedDataFile = PlainCells.Fitted(resolvedDataFile, taskType, out var uneven);
+        if (uneven is not null)
+            WarningConsole.WarnText(uneven);
 
         AnsiConsole.WriteLine();
 
@@ -335,12 +340,11 @@ public static partial class PredictCommand
         AnsiConsole.MarkupLine("[green]>[/] Schema validation passed");
         AnsiConsole.WriteLine();
 
-        // Apply YAML-defined preprocessing pipeline (same as training)
+        // Apply YAML-defined preprocessing pipeline (same as training). A file that cannot be read is an error: it says how the rows are
+        // prepared, and whether a production model that changed is refused.
+        var config = await new ConfigLoader(fileSystem, projectDiscovery).LoadUserConfigAsync();
         try
         {
-            var configLoader = new ConfigLoader(fileSystem, projectDiscovery);
-            var config = await configLoader.LoadUserConfigAsync();
-
             if (config.Models.TryGetValue(resolvedModelName, out var modelDef) &&
                 modelDef.Prep is { Count: > 0 })
             {
@@ -359,9 +363,9 @@ public static partial class PredictCommand
                 AnsiConsole.WriteLine();
             }
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
-            // Not in a project or no config — skip preprocessing
+            WarningConsole.WarnText($"The preprocessing steps of mloop.yaml were not applied, and the rows are answered as they are: {ex.Message.TrimEnd('.')}. 'mloop validate' names what a step lacks.");
         }
 
         return resolvedDataFile;

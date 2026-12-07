@@ -120,9 +120,11 @@ public static class ExplainCommand
             {
                 dataPath = ProjectPaths.Resolve(data, projectRoot);
                 if (!TabularDataFile.Exists(dataPath))
-                    return Fail($"Data not found: {data}");
+                {
+                    ErrorConsole.Error(Markup.Escape($"Data not found: {data}"), ErrorConsole.PathNotFoundTip(projectRoot));
+                    return 1;
+                }
                 reportedDataPath = dataPath;
-                dataPath = await TabularDataFile.AsCsvAsync(dataPath, records);
             }
             else if (ProjectDataFiles.Resolve(
                          DatasetRole.Test, await new ConfigLoader(fileSystem, discovery).LoadUserConfigAsync(), projectRoot, new DatasetDiscovery(fileSystem)).Path is { } discovered)
@@ -131,6 +133,7 @@ public static class ExplainCommand
             }
             if (dataPath is null)
                 return Fail("Give the labeled file to score the model on with --data (or keep one as datasets/test.csv, or name it as data.test in mloop.yaml).");
+            dataPath = await ScoringTable.OpenAsync(dataPath, experiment.Task, WarningConsole.WarnText, string.IsNullOrWhiteSpace(data) ? null : records);
 
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experiment, dataPath);
             if (weightWarning is not null)

@@ -182,7 +182,7 @@ public static partial class EvaluateCommand
         // under datasets/).
         var shownAs = ShownFromProjectRoot(resolvedTestDataFile, projectDiscovery.FindRoot());
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
-        resolvedTestDataFile = await TabularDataFile.AsCsvAsync(resolvedTestDataFile, records);
+        resolvedTestDataFile = await ScoringTable.OpenAsync(resolvedTestDataFile, experimentData.Task, WarningConsole.WarnText, records);
 
         var validator = new SchemaValidator(fileSystem, projectDiscovery);
         var validationResult = await validator.ValidateAsync(resolvedTestDataFile, resolvedModelName, resolvedExperimentId);

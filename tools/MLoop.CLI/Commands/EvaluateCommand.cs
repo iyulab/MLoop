@@ -209,7 +209,7 @@ public static partial class EvaluateCommand
                     : null;
                 if (refusal is not null)
                 {
-                    ErrorConsole.Error(refusal, anomaly
+                    ErrorConsole.Error(Markup.Escape(refusal), anomaly
                         ? "Evaluate each experiment on the same folder and compare their auroc."
                         : "Evaluate without it; the confusion counts say how each class's pictures were answered.");
                     return 1;
@@ -314,7 +314,7 @@ public static partial class EvaluateCommand
                     experimentStore, modelRegistry);
                 if (baseline.Error is { } error)
                 {
-                    ErrorConsole.Error(error);
+                    ErrorConsole.Error(Markup.Escape(error));
                     return 1;
                 }
                 comparison = await ModelComparison.CompareAsync(new EvaluationEngine(), resolvedExperimentId, resolvedModelPath, experimentData!,

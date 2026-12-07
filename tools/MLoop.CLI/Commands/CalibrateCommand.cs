@@ -127,8 +127,11 @@ public static class CalibrateCommand
 
             var dataPath = ProjectPaths.Resolve(data, projectRoot);
             if (!TabularDataFile.Exists(dataPath))
-                return Fail($"Data not found: {data}");
-            dataPath = await TabularDataFile.AsCsvAsync(dataPath, records);
+            {
+                ErrorConsole.Error(Markup.Escape($"Data not found: {data}"), ErrorConsole.PathNotFoundTip(projectRoot));
+                return 1;
+            }
+            dataPath = await ScoringTable.OpenAsync(dataPath, experiment.Task, WarningConsole.WarnText, records);
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experiment, dataPath);
             if (weightWarning is not null)
                 WarningConsole.Warn(Markup.Escape(weightWarning));

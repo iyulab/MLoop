@@ -117,7 +117,7 @@ public static class PromotionComparison
         var declared = ProjectPaths.Resolve(config.Data.Test, projectRoot);
         if (!TabularDataFile.Exists(declared))
             return null;
-        var csv = await TabularDataFile.AsCsvAsync(declared);
+        var csv = await ScoringTable.OpenAsync(declared, candidate.Task, Notices.Warn);
         // data.test is the project's, not one model's: a file without this model's label is another model's test set.
         if (TrainingInput.HeaderRecord(csv) is not { } header || !header.Contains(candidate.Config.LabelColumn, StringComparer.OrdinalIgnoreCase))
             return null;
@@ -160,7 +160,7 @@ public static class PromotionComparison
                 rows.Add(row);
         foreach (var file in trainedOn)
         {
-            var trainingCsv = await TabularDataFile.AsCsvAsync(file);
+            var trainingCsv = await ScoringTable.OpenAsync(file, candidate.Task, _ => { });
             var trainingHeader = await helper.ReadHeadersAsync(trainingCsv, cancellationToken: cancellationToken);
             var inputs = InputColumns(candidate).Select(c => (Here: IndexOf(header, c), There: IndexOf(trainingHeader, c)))
                 .Where(c => c.Here >= 0 && c.There >= 0).ToList();
