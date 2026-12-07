@@ -20,9 +20,16 @@ public sealed class UpdateNetworkTests : IDisposable
     private readonly HttpMessageHandler _handler0 = UpdateChecker.Handler;
     private readonly string _cache0 = UpdateChecker.CacheDirectory;
     private readonly string? _exe0 = UpdateChecker.ExecutablePath;
-    private readonly Func<InstallMethod> _detect0 = UpdateCommand.DetectInstall;
-    private readonly (string, string) _tool0 = UpdateCommand.ToolUpdateCommand;
+    private readonly Func<Installation> _detect0 = UpdateCommand.DetectInstall;
+    private readonly Func<Installation, (string, IReadOnlyList<string>)> _tool0 = UpdateCommand.ToolUpdateCommand;
     private readonly List<string> _requests = [];
+
+    private static readonly Installation Binary = new(InstallMethod.StandaloneBinary);
+    private static readonly Installation GlobalTool = new(InstallMethod.DotnetTool, "/nowhere", IsGlobal: true);
+    private const string RegistrationUrl = "https://api.nuget.org/v3/registration5-gz-semver2/mloop/index.json";
+
+    private static string Entry(string version, bool listed = true)
+        => $"{{\"catalogEntry\":{{\"version\":\"{version}\",\"listed\":{(listed ? "true" : "false")}}}}}";
 
     public UpdateNetworkTests()
     {
@@ -73,7 +80,7 @@ public sealed class UpdateNetworkTests : IDisposable
     {
         ServeReleases(Releases(("v9.9.9", [Asset])));
 
-        var info = await UpdateChecker.CheckForUpdateAsync(forceCheck: true);
+        var info = (await UpdateChecker.AskForLatestAsync(Binary)).Info;
 
         Assert.NotNull(info);
         Assert.Equal("9.9.9", info.LatestVersion);
@@ -86,7 +93,7 @@ public sealed class UpdateNetworkTests : IDisposable
     {
         ServeReleases(Releases(("v99.0.0", ["mloop-some-other-platform"]), ("v9.0.0", [Asset]), ("v8.0.0", [Asset])));
 
-        var info = await UpdateChecker.CheckForUpdateAsync(forceCheck: true);
+        var info = (await UpdateChecker.AskForLatestAsync(Binary)).Info;
 
         Assert.Equal("9.0.0", info!.LatestVersion);
     }
@@ -96,7 +103,7 @@ public sealed class UpdateNetworkTests : IDisposable
     {
         ServeReleases(Releases(("v9.0.0", ["mloop-some-other-platform"])));
 
-        Assert.Null(await UpdateChecker.CheckForUpdateAsync(forceCheck: true));
+        Assert.Null((await UpdateChecker.AskForLatestAsync(Binary)).Info);
     }
 
     [Fact]
@@ -104,7 +111,7 @@ public sealed class UpdateNetworkTests : IDisposable
     {
         ServeReleases(Releases(("v0.0.1", [Asset])));
 
-        var info = await UpdateChecker.CheckForUpdateAsync(forceCheck: true);
+        var info = (await UpdateChecker.AskForLatestAsync(Binary)).Info;
 
         Assert.False(info!.UpdateAvailable);
     }
@@ -116,7 +123,7 @@ public sealed class UpdateNetworkTests : IDisposable
     {
         Serve(_ => Json(body));
 
-        Assert.Null(await UpdateChecker.CheckForUpdateAsync(forceCheck: true));
+        Assert.Null((await UpdateChecker.AskForLatestAsync(Binary)).Info);
     }
 
     [Fact]
@@ -124,23 +131,23 @@ public sealed class UpdateNetworkTests : IDisposable
     {
         UpdateChecker.Handler = new Stub(_ => throw new HttpRequestException("no route to host"));
 
-        Assert.Null(await UpdateChecker.CheckForUpdateAsync(forceCheck: true));
+        Assert.Null((await UpdateChecker.AskForLatestAsync(Binary)).Info);
     }
 
     [Fact]
     public async Task AFreshCachedAnswer_IsUsedWithoutAskingTheNetwork_AStaleOne_IsNot()
     {
         ServeReleases(Releases(("v9.9.9", [Asset])));
-        await UpdateChecker.CheckForUpdateAsync(forceCheck: true);
+        await UpdateChecker.AskForLatestAsync(Binary);
         _requests.Clear();
 
-        var cached = await UpdateChecker.CheckForUpdateAsync();
+        var cached = await UpdateChecker.CheckForUpdateAsync(Binary);
         Assert.Equal("9.9.9", cached!.LatestVersion);
         Assert.Empty(_requests);
 
         var cacheFile = Path.Combine(UpdateChecker.CacheDirectory, "update-check.json");
-        File.WriteAllText(cacheFile, $"{{\"latestVersion\":\"1.0.0\",\"checkedAt\":\"{DateTime.UtcNow.AddHours(-25):O}\"}}");
-        var refreshed = await UpdateChecker.CheckForUpdateAsync();
+        File.WriteAllText(cacheFile, $"{{\"latestVersion\":\"1.0.0\",\"source\":\"github\",\"checkedAt\":\"{DateTime.UtcNow.AddHours(-25):O}\"}}");
+        var refreshed = await UpdateChecker.CheckForUpdateAsync(Binary);
         Assert.Equal("9.9.9", refreshed!.LatestVersion);
         Assert.Single(_requests);
     }
@@ -152,7 +159,7 @@ public sealed class UpdateNetworkTests : IDisposable
         File.WriteAllText(Path.Combine(UpdateChecker.CacheDirectory, "update-check.json"), "{ not json");
         ServeReleases(Releases(("v9.9.9", [Asset])));
 
-        Assert.Equal("9.9.9", (await UpdateChecker.CheckForUpdateAsync())!.LatestVersion);
+        Assert.Equal("9.9.9", (await UpdateChecker.CheckForUpdateAsync(Binary))!.LatestVersion);
     }
 
     // --- DownloadLatestBinaryAsync ---
@@ -235,7 +242,7 @@ public sealed class UpdateNetworkTests : IDisposable
     public async Task Update_WhenAlreadyCurrent_ExitsZero_AndInstallsNothing()
     {
         ServeReleases(Releases(("v0.0.1", [Asset])));
-        UpdateCommand.DetectInstall = () => throw new InvalidOperationException("nothing to install, so nothing to detect");
+        UpdateCommand.DetectInstall = () => Binary;
 
         Assert.Equal(0, await UpdateCommand.ExecuteAsync(checkOnly: false));
     }
@@ -244,33 +251,167 @@ public sealed class UpdateNetworkTests : IDisposable
     public async Task UpdateCheck_WithANewerVersion_ExitsZero_WithoutDownloading()
     {
         ServeReleases(Releases(("v9.9.9", [Asset])), binary: [1, 2, 3]);
-        UpdateCommand.DetectInstall = () => throw new InvalidOperationException("--check installs nothing");
+        UpdateCommand.DetectInstall = () => Binary;
 
         Assert.Equal(0, await UpdateCommand.ExecuteAsync(checkOnly: true));
         Assert.DoesNotContain(_requests, r => r.Contains("/download/", StringComparison.Ordinal));
     }
 
+    private void ServePackage(string index) => Serve(request => request.RequestUri!.ToString() == RegistrationUrl ? Json(index) : new HttpResponseMessage(HttpStatusCode.NotFound));
+
+    /// <summary>A tool folder that holds <paramref name="version"/>, as dotnet lays one out.</summary>
+    private Installation ToolFolder(string version)
+    {
+        var folder = Path.Combine(_scratch, "tools");
+        Directory.CreateDirectory(Path.Combine(folder, ".store", "mloop", version));
+        return new Installation(InstallMethod.DotnetTool, folder);
+    }
+
+    [Fact]
+    public async Task ADotnetTool_ReadsItsLatestVersionFromNuGet_WithoutWithdrawnOrPrereleaseOnes()
+    {
+        ServePackage($"{{\"items\":[{{\"items\":[{Entry("9.8.0")},{Entry("9.9.0")},{Entry("9.10.0-beta")},{Entry("99.0.0", listed: false)}]}}]}}");
+
+        var info = (await UpdateChecker.AskForLatestAsync(GlobalTool)).Info;
+
+        Assert.Equal("9.9.0", info!.LatestVersion);
+        Assert.All(_requests, r => Assert.DoesNotContain("github", r));
+    }
+
+    [Fact]
+    public async Task APageOfVersionsThatIsALink_IsFollowed()
+    {
+        Serve(request => Json(request.RequestUri!.ToString() == RegistrationUrl
+            ? "{\"items\":[{\"@id\":\"https://api.nuget.org/page1.json\"}]}"
+            : $"{{\"items\":[{Entry("9.9.0")}]}}"));
+
+        Assert.Equal("9.9.0", (await UpdateChecker.AskForLatestAsync(GlobalTool)).Info!.LatestVersion);
+    }
+
+    [Fact]
+    public async Task AnAnswerCachedForOneSource_IsNotTheOthers()
+    {
+        ServeReleases(Releases(("v9.9.9", [Asset])));
+        await UpdateChecker.AskForLatestAsync(Binary);
+        ServePackage($"{{\"items\":[{{\"items\":[{Entry("9.8.0")}]}}]}}");
+
+        Assert.Equal("9.8.0", (await UpdateChecker.CheckForUpdateAsync(GlobalTool))!.LatestVersion);
+    }
+
+    [Fact]
+    public async Task NoBinaryForThisPlatform_AndNoNetwork_AreDifferentFailures()
+    {
+        ServeReleases(Releases(("v9.0.0", ["mloop-some-other-platform"])));
+        var noBinary = await UpdateChecker.AskForLatestAsync(Binary);
+        UpdateChecker.Handler = new Stub(_ => throw new HttpRequestException("offline"));
+        var offline = await UpdateChecker.AskForLatestAsync(GlobalTool);
+
+        Assert.Contains($"binary for {Rid}", noBinary.Failure, StringComparison.Ordinal);
+        Assert.DoesNotContain("network", noBinary.Tip, StringComparison.Ordinal);
+        Assert.Contains("Could not reach https://www.nuget.org", offline.Failure, StringComparison.Ordinal);
+        Assert.Contains("network", offline.Tip, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Update_OfADotnetToolInstall_ExitsWithTheToolsOwnExitCode()
     {
-        ServeReleases(Releases(("v9.9.9", [Asset])));
-        UpdateCommand.DetectInstall = () => InstallMethod.DotnetTool;
+        ServePackage($"{{\"items\":[{{\"items\":[{Entry("9.9.9")}]}}]}}");
+        var tool = ToolFolder("9.9.9");
+        UpdateCommand.DetectInstall = () => tool;
 
-        UpdateCommand.ToolUpdateCommand = ("dotnet", "--version");
+        UpdateCommand.ToolUpdateCommand = _ => ("dotnet", ["--version"]);
         Assert.Equal(0, await UpdateCommand.ExecuteAsync(checkOnly: false));
 
-        UpdateCommand.ToolUpdateCommand = ("dotnet", "a-command-dotnet-does-not-have");
+        UpdateCommand.ToolUpdateCommand = _ => ("dotnet", ["a-command-dotnet-does-not-have"]);
         Assert.NotEqual(0, await UpdateCommand.ExecuteAsync(checkOnly: false));
+    }
+
+    [Fact]
+    public async Task Update_ThatLeavesTheOldVersionInPlace_IsNotASuccess()
+    {
+        ServePackage($"{{\"items\":[{{\"items\":[{Entry("9.9.9")}]}}]}}");
+        var tool = ToolFolder("0.0.1");
+        UpdateCommand.DetectInstall = () => tool;
+        UpdateCommand.ToolUpdateCommand = _ => ("dotnet", ["--version"]);
+
+        Assert.Equal(1, await UpdateCommand.ExecuteAsync(checkOnly: false));
     }
 
     [Fact]
     public async Task Update_WhenTheToolCannotBeStarted_ExitsNonZero_NotWithAStackTrace()
     {
-        ServeReleases(Releases(("v9.9.9", [Asset])));
-        UpdateCommand.DetectInstall = () => InstallMethod.DotnetTool;
-        UpdateCommand.ToolUpdateCommand = (Path.Combine(_scratch, "no-such-program"), "update");
+        ServePackage($"{{\"items\":[{{\"items\":[{Entry("9.9.9")}]}}]}}");
+        var tool = ToolFolder("0.0.1");
+        UpdateCommand.DetectInstall = () => tool;
+        UpdateCommand.ToolUpdateCommand = _ => (Path.Combine(_scratch, "no-such-program"), ["update"]);
 
         Assert.Equal(1, await UpdateCommand.ExecuteAsync(checkOnly: false));
+    }
+
+    [Theory]
+    [InlineData(InstallMethod.LocalTool)]
+    [InlineData(InstallMethod.SourceBuild)]
+    public async Task Update_OfACopyItCannotReplace_SaysSo_AndRunsNothing(InstallMethod method)
+    {
+        ServePackage($"{{\"items\":[{{\"items\":[{Entry("9.9.9")}]}}]}}");
+        UpdateCommand.DetectInstall = () => new Installation(method);
+        UpdateCommand.ToolUpdateCommand = _ => throw new InvalidOperationException("nothing may run");
+
+        Assert.Equal(1, await UpdateCommand.ExecuteAsync(checkOnly: false));
+    }
+
+    [Fact]
+    public void AToolsFilesInUse_AreMovedAside_AndTheInstallationStaysWhole()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows refuses to replace files in use");
+        var tool = ToolFolder("0.0.1");
+        var dll = Path.Combine(tool.ToolFolder!, ".store", "mloop", "0.0.1", "in-use.dll");
+        File.WriteAllText(dll, "program");
+        using (new FileStream(dll, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        {
+            UpdateChecker.ReleaseRunningFiles(tool.ToolFolder!);
+
+            Assert.Equal("program", File.ReadAllText(dll));
+            Directory.Delete(Path.Combine(tool.ToolFolder!, ".store"), recursive: true);   // what dotnet could not do before
+        }
+    }
+
+    [Theory]
+    [InlineData(true, "9.9.9", true, null)]
+    [InlineData(false, "0.0.1", false, false)]
+    public async Task TheJsonAnswer_NamesTheVersions_TheInstallation_AndItsCommand(bool checkOnly, string latest, bool available, bool? updated)
+    {
+        ServePackage($"{{\"items\":[{{\"items\":[{Entry(latest)}]}}]}}");
+        UpdateCommand.DetectInstall = () => GlobalTool;
+
+        var (exitCode, document) = await RunJsonAsync(checkOnly);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(UpdateChecker.GetCurrentVersion(), document.GetProperty("currentVersion").GetString());
+        Assert.Equal(latest, document.GetProperty("latestVersion").GetString());
+        Assert.Equal(available, document.GetProperty("updateAvailable").GetBoolean());
+        Assert.Equal("dotnet-tool", document.GetProperty("install").GetString());
+        Assert.Equal("dotnet tool update --global mloop", document.GetProperty("command").GetString());
+        Assert.Equal(updated, document.TryGetProperty("updated", out var u) ? u.GetBoolean() : null);
+    }
+
+    [Fact]
+    public async Task TheJsonAnswer_OfACheckThatFailed_IsAnError()
+    {
+        UpdateChecker.Handler = new Stub(_ => throw new HttpRequestException("offline"));
+        UpdateCommand.DetectInstall = () => GlobalTool;
+
+        var (exitCode, document) = await RunJsonAsync(checkOnly: true);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Could not reach", document.GetProperty("error").GetString(), StringComparison.Ordinal);
+    }
+
+    private static async Task<(int ExitCode, System.Text.Json.JsonElement Document)> RunJsonAsync(bool checkOnly)
+    {
+        string[] line = checkOnly ? ["update", "--check", "--json"] : ["update", "--json"];
+        var (exitCode, stdout, _) = await CliRunner.RunAsync(line);
+        return (exitCode, System.Text.Json.JsonDocument.Parse(stdout).RootElement);
     }
 
     [Fact]
@@ -280,7 +421,7 @@ public sealed class UpdateNetworkTests : IDisposable
         File.WriteAllText(current, "old");
         UpdateChecker.ExecutablePath = current;
         ServeReleases(Releases(("v9.9.9", [Asset])), binary: Encoding.UTF8.GetBytes("new build"));
-        UpdateCommand.DetectInstall = () => InstallMethod.StandaloneBinary;
+        UpdateCommand.DetectInstall = () => Binary;
         Assert.SkipWhen(OperatingSystem.IsWindows(), "the Windows replacement is covered by its own test");
 
         Assert.Equal(0, await UpdateCommand.ExecuteAsync(checkOnly: false));
@@ -295,7 +436,7 @@ public sealed class UpdateNetworkTests : IDisposable
         File.WriteAllText(current, "old");
         UpdateChecker.ExecutablePath = current;
         ServeReleases(Releases(("v9.9.9", [Asset])), binary: null);   // the asset answers 404
-        UpdateCommand.DetectInstall = () => InstallMethod.StandaloneBinary;
+        UpdateCommand.DetectInstall = () => Binary;
 
         Assert.Equal(1, await UpdateCommand.ExecuteAsync(checkOnly: false));
 

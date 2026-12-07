@@ -27,7 +27,7 @@ internal class Program
         // get DL support; tabular-only consumers never pull it in.
         MLoop.Core.Training.DeepLearningRegistry.Register(new MLoop.Core.DeepLearning.DeepLearningModule());
 
-        // Cleanup .old binary from previous standalone update (Windows only)
+        // Remove what an earlier update had to leave behind because it was running (Windows only)
         UpdateChecker.CleanupOldBinary();
 
         // Load .env file from the project root, when one is present.
@@ -61,7 +61,7 @@ internal class Program
         {
             try
             {
-                var checkTask = Task.Run(() => UpdateChecker.CheckForUpdateAsync(forceCheck: false));
+                var checkTask = Task.Run(() => UpdateChecker.CheckForUpdateAsync());
                 if (checkTask.Wait(TimeSpan.FromSeconds(2)))
                 {
                     var info = checkTask.Result;

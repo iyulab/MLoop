@@ -2421,8 +2421,23 @@ mount of the host's encoders. The image carries neither the runtime nor any enco
 
 ```bash
 mloop update --check   # is a newer version published?
-mloop update           # install it (runs `dotnet tool update --global mloop`; its exit code is passed through)
+mloop update           # install it
 ```
+
+The update keeps the kind of installation you have:
+
+| Installed with | The latest version is read from | `mloop update` |
+|---|---|---|
+| `dotnet tool install --global mloop` | nuget.org | runs `dotnet tool update --global mloop` |
+| `dotnet tool install --tool-path <folder> mloop` | nuget.org | runs `dotnet tool update --tool-path <folder> mloop` |
+| the single-file binary of a release | the GitHub releases | downloads this platform's binary and puts it in place of the running one |
+| a tool manifest (`dotnet tool install mloop`) | nuget.org | changes nothing and names the command to run beside the manifest |
+
+It ends with a non-zero exit code when the version could not be asked for or the new one is not in place afterwards; a failed
+`dotnet tool update` passes its own exit code through.
+
+With `--json` both forms answer one document — `currentVersion`, `latestVersion`, `updateAvailable`, `install` (`dotnet-tool`,
+`dotnet-tool-path`, `dotnet-local-tool` or `binary`), `command` (what updates this copy) and, without `--check`, `updated`.
 
 ---
 
