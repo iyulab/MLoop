@@ -1346,6 +1346,9 @@ public class TrainingEngine : ITrainingEngine
             // For ordered data, the sample may miss categorical values that appear later.
             CollectCompleteCategoricalValues(dataFile, columns, columnNames);
 
+            // Class numbers, and yes/no words written several ways, are loaded as values: what the data wrote is kept here.
+            RecordClassSpellings(dataFile, columns, columnNames, taskType);
+
             // A NER label cell is a sentence's worth of tags; its classes are the tags, not the cells.
             if (TaskTypes.Canonical(taskType) == "ner")
                 CountLabelTags(dataFile, columns, columnNames, labelColumn);
@@ -1632,6 +1635,47 @@ public class TrainingEngine : ITrainingEngine
                 };
             }
         }
+    }
+
+    /// <summary>
+    /// Records how the data wrote each class of a label the model holds as a value (<see cref="ColumnSchema.ClassSpellings"/>), from the
+    /// whole file. Nothing to record for a label read as text, or for a task that does not answer with a class.
+    /// </summary>
+    internal static void RecordClassSpellings(string dataFile, List<ColumnSchema> columns, string[] columnNames, string? taskType)
+    {
+        var listIndex = columns.FindIndex(c => c.Purpose == "Label");
+        if (listIndex < 0)
+            return;
+        var label = columns[listIndex];
+        var task = TaskTypes.Canonical(taskType);
+        var numbers = task is not null && LabelKinds.AppliesAtTraining(task) && label.DataType == SchemaDataTypes.Numeric;
+        var words = task == "binary-classification" && label.CategoricalValues is { Count: > 2 } values
+            && BinaryLabelVocabulary.AreYesNoWords(values);
+        var labelIndex = Array.IndexOf(columnNames, label.Name);
+        if (labelIndex < 0 || !(numbers || words))
+            return;
+
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        using var reader = new StreamReader(dataFile, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        reader.ReadLine(); // header
+        while (reader.ReadLine() is { } line)
+        {
+            var fields = CsvFieldParser.ParseFields(line);
+            if (labelIndex < fields.Length && fields[labelIndex].Trim() is { Length: > 0 } value)
+                counts[value] = counts.GetValueOrDefault(value) + 1;
+        }
+
+        columns[listIndex] = new ColumnSchema
+        {
+            Name = label.Name,
+            DataType = label.DataType,
+            Purpose = label.Purpose,
+            CategoricalValues = label.CategoricalValues,
+            UniqueValueCount = label.UniqueValueCount,
+            MajorityClassRatio = label.MajorityClassRatio,
+            ReadByName = label.ReadByName,
+            ClassSpellings = numbers ? NumericClassSpellings.MostCommon(counts) : BinaryLabelVocabulary.MostCommon(counts),
+        };
     }
 
     /// <summary>

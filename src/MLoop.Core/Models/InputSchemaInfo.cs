@@ -28,6 +28,7 @@ public class InputSchemaInfo
                     CategoricalValues = c.CategoricalValues,
                     UniqueValueCount = c.UniqueValueCount,
                     MajorityClassRatio = c.MajorityClassRatio,
+                    ClassSpellings = c.ClassSpellings,
                     ReadByName = c.ReadByName,
                 }
                 : c)
@@ -52,6 +53,7 @@ public class InputSchemaInfo
                     CategoricalValues = c.CategoricalValues,
                     UniqueValueCount = c.UniqueValueCount,
                     MajorityClassRatio = c.MajorityClassRatio,
+                    ClassSpellings = c.ClassSpellings,
                     ReadByName = true,
                 }
                 : c)
@@ -98,6 +100,16 @@ public class ColumnSchema
     /// </para>
     /// </summary>
     public double? MajorityClassRatio { get; init; }
+
+    /// <summary>
+    /// For a classification <b>label</b> the loader reads as a value rather than as text — class numbers
+    /// (<c>1.0</c>, <c>2.0</c>), or yes/no words written several ways (<c>yes</c>, <c>YES</c>): each class as the
+    /// data wrote it, by its most common spelling. The model keeps only the value, so this is what an answer is
+    /// written back from. Null for a label read as text (its classes are its spellings) and for a schema written
+    /// before this field existed.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ClassSpellings { get; init; }
 
     /// <summary>
     /// The model's pipeline reads this column by its own name — a prep step's featurizer (normalize, fill-missing
