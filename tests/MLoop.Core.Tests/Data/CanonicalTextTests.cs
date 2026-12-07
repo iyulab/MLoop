@@ -125,4 +125,41 @@ public class CanonicalTextTests : IDisposable
         Assert.True(written.Contains("서울", StringComparison.Ordinal));
         Assert.False(written.Contains(Nfd("서울"), StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void A_file_to_score_is_written_in_the_spelling_the_model_was_trained_on()
+    {
+        var schema = new InputSchemaInfo
+        {
+            CapturedAt = DateTime.UtcNow,
+            Columns =
+            [
+                new ColumnSchema { Name = "지역", DataType = "Categorical", Purpose = "Feature", CategoricalValues = [Nfd("부산"), Nfd("서울")], UniqueValueCount = 2 },
+                new ColumnSchema { Name = "메모", DataType = "Text", Purpose = "Feature" },
+                new ColumnSchema { Name = "등급", DataType = "Categorical", Purpose = "Label", CategoricalValues = [Nfd("상"), Nfd("하")], UniqueValueCount = 2 },
+            ]
+        };
+        var file = Path.Combine(_dir, "score.csv");
+        File.WriteAllText(file, "지역,메모,등급\n서울,서울,상\n\n광주,\"a, b\",하\n", new UTF8Encoding(false));
+        var written = File.ReadAllText(file);
+
+        var spelled = CategoricalMapper.SpelledAsTrained(file, schema);
+
+        Assert.NotEqual(file, spelled);
+        var lines = File.ReadAllLines(spelled);
+        // Assert.Equal compares strings ordinally (Contains would not).
+        Assert.Equal(string.Join(",", Nfd("서울"), "서울", Nfd("상")), lines[1]);   // the category and the label, not the text column
+        Assert.Equal("", lines[2]);                                                  // a blank line stays
+        Assert.Equal(string.Join(",", "광주", "\"a, b\"", Nfd("하")), lines[3]);       // an unseen value is left as written
+        Assert.Equal(written, File.ReadAllText(file));                                // the given file is not touched
+    }
+
+    [Fact]
+    public void A_file_already_in_the_trained_spelling_is_scored_as_it_is()
+    {
+        var file = Path.Combine(_dir, "same.csv");
+        File.WriteAllText(file, "지역,면적\n서울,1\n광주,2\n", new UTF8Encoding(false));
+
+        Assert.Same(file, CategoricalMapper.SpelledAsTrained(file, Schema()));
+    }
 }
