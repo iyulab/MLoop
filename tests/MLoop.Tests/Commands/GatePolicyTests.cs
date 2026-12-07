@@ -99,6 +99,16 @@ public sealed class GatePolicyTests : IDisposable
     }
 
     [Fact]
+    public void ALimitWithoutRowsOfItsClass_IsNotAPass_ButASliceWithoutThemIs()
+    {
+        var confusion = new MLoop.Core.Evaluation.ConfusionCounts(["no", "yes"], [[0, 0], [2, 40]]);
+        MLoop.Ops.Configuration.GateLimit[] limits = [new() { Actual = ["no"], Predicted = ["yes"], Max = 0.001 }];
+
+        Assert.Contains("rows labeled no cannot be judged", Assert.Single(MLoop.Ops.ML.GatePolicyCheck.Exceeded(limits, confusion, scope: null)));
+        Assert.Empty(MLoop.Ops.ML.GatePolicyCheck.Exceeded(limits, confusion, "site=a"));
+    }
+
+    [Fact]
     public async Task APolicyWhoseEvaluationSetIsMissing_Refuses_AndValidateSaysSo()
     {
         Assert.Equal(0, (await CliRunner.RunAsync("init", "p", "--task", "binary-classification")).ExitCode);

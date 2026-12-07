@@ -20,7 +20,7 @@ public static class GatePolicyCheck
     /// <summary>
     /// Why <paramref name="experimentId"/> does not pass <paramref name="policy"/>, or <c>null</c> when it
     /// does or the policy has no rule. A rule that cannot be judged — no evaluation set, a missing file, a
-    /// class limit on a task without classes, a production model trained for another question — refuses.
+    /// class limit on a task without classes or on a class the data has no row of, a production model trained for another question — refuses.
     /// </summary>
     public static async Task<string?> RefusalAsync(
         GatePolicy? policy, string projectRoot, string modelName, string experimentId, ExperimentData candidate,
@@ -98,7 +98,14 @@ public static class GatePolicyCheck
                 yield return $"the limit on rows labeled {string.Join("|", limit.Actual)} answered {string.Join("|", limit.Predicted)}{where} has no 'max'";
                 continue;
             }
-            if (confusion.ShareOf(limit.Actual, limit.Predicted) is not { } share || share <= max)
+            if (confusion.ShareOf(limit.Actual, limit.Predicted) is not { } share)
+            {
+                // Nothing to judge it on is not a pass. A slice without such rows is: the whole set is what must have them.
+                if (scope is null)
+                    yield return $"the limit on rows labeled {string.Join("|", limit.Actual)} cannot be judged: the gate data has no row with that label (a row with an empty label is not counted)";
+                continue;
+            }
+            if (share <= max)
                 continue;
             // Shares in the output culture, as every other percentage the CLI prints.
             yield return $"of the rows labeled {string.Join("|", limit.Actual)}{where}, {share:P1} were answered {string.Join("|", limit.Predicted)} (limit {max:P1})";

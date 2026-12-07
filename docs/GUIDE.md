@@ -794,8 +794,8 @@ production` to compare the two on the same rows.
 A limit reads the confusion matrix — of the rows labeled with one of `actual`, the share answered
 with one of `predicted`. A refused model stays in staging with the rule that held it, `--force`
 promotes it anyway, and the history records the promotion as `forced` with that rule. A rule that
-cannot be judged — no `data`, a missing file, a class limit on a regressor, a production model
-trained for another label — refuses: a policy that passed whenever its data went missing would be
+cannot be judged — no `data`, a missing file, a class limit on a regressor or on a class the data has
+no labeled row of, a production model trained for another label — refuses: a policy that passed whenever its data went missing would be
 no policy. `mloop validate` checks the policy and its file. Class limits apply to every model that
 answers with a class — binary, multiclass, text and image classification. An image classifier's `data`
 is a folder of pictures laid out like its training folder (a subfolder per class); a folder has no column,
