@@ -91,7 +91,7 @@ public class TrainingJobRunner : BackgroundService
     /// metric dictionary, which for binary classification is always <c>accuracy</c>, so a job
     /// trained for AUC was promoted (or not) on accuracy.
     /// </summary>
-    public static Task<bool> PromoteIfBetterAsync(
+    public static Task<PromotionDecision> PromoteIfBetterAsync(
         IModelRegistry registry,
         TrainingConfig config,
         TrainingResult result,
@@ -241,11 +241,8 @@ public class TrainingJobRunner : BackgroundService
                 // A post-train hook that refused the model keeps it from being promoted, as in `mloop train`.
                 keptReason = $"a post-train hook refused it ({hookRefusal})";
             else
-                keptReason = await PromoteIfBetterAsync(registry, config, result,
-                    new MLoop.Ops.Interfaces.PromotionOrigin(MLoop.Ops.Interfaces.PromotionVia.Http, job.RequestedBy), stoppingToken)
-                    ? null
-                    : await registry.KeptInStagingReasonAsync(config.ModelName, result.ExperimentId, config.CanonicalMetric, stoppingToken)
-                      ?? "it does not beat production";
+                keptReason = (await PromoteIfBetterAsync(registry, config, result,
+                    new MLoop.Ops.Interfaces.PromotionOrigin(MLoop.Ops.Interfaces.PromotionVia.Http, job.RequestedBy), stoppingToken)).KeptReason;
             _jobStore.SetPromotion(job.JobId, keptReason is null, keptReason);
             _jobStore.UpdateStatus(job.JobId, JobStatus.Completed,
                 $"Training completed: {result.BestTrainer} ({result.TrainingTimeSeconds:F1}s)"

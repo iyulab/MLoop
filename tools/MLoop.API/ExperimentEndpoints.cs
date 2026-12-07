@@ -287,7 +287,7 @@ public static class ExperimentEndpoints
                     result.CandidateExpId,
                     result.BaselineExpId,
                     result.CandidateIsBetter,
-                    // The one metric the verdict and the scores are on — the run's optimized metric, as promotion judges.
+                    // The one metric the verdict and the scores are on — the run's optimized metric, as recorded (promotion may judge on the same rows instead).
                     result.Metric,
                     result.CandidateScore,
                     result.BaselineScore,

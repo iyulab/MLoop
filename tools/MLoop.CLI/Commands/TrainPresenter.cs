@@ -411,7 +411,8 @@ internal static class TrainPresenter
         double? majorityClassRatio = null,
         string? gateRefusal = null,
         string? incomparable = null,
-        string? policyRefusal = null)
+        string? policyRefusal = null,
+        string? sameRows = null)
     {
         if (promoted)
         {
@@ -432,6 +433,8 @@ internal static class TrainPresenter
 
             if (production is null)
                 AnsiConsole.WriteLine("   First model for this project — nothing to compare against yet");
+            else if (sameRows is not null)
+                AnsiConsole.WriteLine($"   {char.ToUpperInvariant(sameRows[0])}{sameRows[1..]}");
             else if (previous.HasValue && current.HasValue)
                 AnsiConsole.WriteLine(
                     $"   Better {primaryMetric} than {production.ExperimentId}: "
@@ -483,6 +486,11 @@ internal static class TrainPresenter
                 WarningConsole.Warn(
                     $"Not promoted — the gate policy refuses it: {policyRefusal}. Saved to staging; " +
                     $"`mloop promote {result.ExperimentId} --force` promotes it anyway.");
+            }
+            else if (sameRows is not null)
+            {
+                AnsiConsole.WriteLine($"   {char.ToUpperInvariant(sameRows[0])}{sameRows[1..]}");
+                AnsiConsole.WriteLine($"   Production is unchanged; mloop promote {result.ExperimentId} puts this one in anyway.");
             }
             else if (incomparable is not null && production is not null)
             {

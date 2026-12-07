@@ -328,7 +328,8 @@ weights and the out-of-fold score of the blend and of the best trial.
 - A run you stop (Ctrl-C) or that fails keeps its experiment as a failed one, with the trials it had finished in the same files
   and no model; a stopped `mloop train` exits with 130
 - First successful model auto-promoted to production. After that, a new model replaces production
-  only when it passes the quality gate and beats production on the task's primary metric; a task
+  only when it passes the quality gate and beats production — on the same rows when the project has any
+  ([how the two are compared](#how-a-new-model-is-compared-with-production)), else on the task's primary metric; a task
   that reports no primary metric is saved to staging and left for `mloop promote`
 
 #### Which columns training drops, and how to change that
@@ -735,7 +736,25 @@ when it passes) and `qualityWarning` (`null` unless the gate passed it with the 
 
 Promoting the experiment that is already in production changes nothing — `mloop promote` says so (`--json` reports `status: "unchanged"`), `POST /promote` answers 200 with `"unchanged": true`, and neither writes a backup or a history record; `--force` / `"force": true` promotes it again.
 
-An explicit promote of a model that does not beat the one it replaces — on the project's metric, compared as training compares them — still happens, because an explicit promote is the operator's act; but it says so. `mloop promote` prints `Note: automatic promotion would have left it in staging — it does not beat production (exp-001) on accuracy: 0.575 vs 0.8 …`, `promote --json` returns the reason as `notBetterThanProduction` (`null` when there is none), and `POST /promote` includes `notBetterThanProduction` in its answer (omitted when there is none).
+An explicit promote of a model that does not beat the one it replaces — compared as training compares them — still happens, because an explicit promote is the operator's act; but it says so. `mloop promote` prints `Note: automatic promotion would have left it in staging — it does not beat production (exp-001) on accuracy: 0.575 vs 0.8 …`, `promote --json` returns the reason as `notBetterThanProduction` (`null` when there is none), and `POST /promote` includes `notBetterThanProduction` in its answer (omitted when there is none).
+
+#### How a new model is compared with production
+
+Each model's recorded score is its score on the held-out part of the data *it* was trained on. Once the data has moved, the two
+scores describe different data, and the model that stopped fitting keeps the better-looking number. So when the project has labeled
+rows both models can answer, automatic promotion (`mloop train`, `POST /train`) scores both on them and promotes the new model only
+when the 95% interval of the difference says it is clearly better; otherwise production stays, and the run says why with the numbers.
+The rows are the first of these that has at least 30 effective rows:
+
+1. **Production's own answers whose feedback recorded a weight** (`mloop feedback add --weight`, or a weight column with
+   `--from-file`). Feedback without a weight is not used here: nothing says how those answers were chosen for review, and a sample
+   that favours wrong answers favours the new model. Record a weight of 1 when every answer had the same chance of being reviewed.
+2. **The test file `mloop.yaml` declares as `data.test`**, when it has the model's label.
+
+Rows the new model was trained on are left out, recognised by their input values — a retraining set made with `mloop sample create`
+holds this very feedback, so it is the answers labeled since that judge. When the new model's training file can no longer be
+read, or neither source has enough rows, the recorded scores decide. They also decide for forecasting and for tasks `mloop evaluate --against`
+cannot pair. Rows that exist but cannot be scored keep production in place.
 
 #### A project's own gate policy
 
@@ -769,8 +788,8 @@ With it on, that comparison — not the recorded scores — decides whether a tr
 recorded score is a model's score on the held-out part of the data *it* was trained on, so after the data
 has moved a model retrained on the new data can record a lower number than the one it should replace.
 Point `data` at labeled rows of what the service sees now (for instance rows you reviewed from the
-prediction log) and the retrained model is promoted when it is not worse there. Without it the recorded
-scores decide, and a model kept in staging says so and names `mloop evaluate <exp> <data> --against
+prediction log) and the retrained model is promoted when it is not worse there. Without it, promotion compares the two
+[as above](#how-a-new-model-is-compared-with-production); a model the recorded scores kept in staging says so and names `mloop evaluate <exp> <data> --against
 production` to compare the two on the same rows.
 A limit reads the confusion matrix — of the rows labeled with one of `actual`, the share answered
 with one of `predicted`. A refused model stays in staging with the rule that held it, `--force`

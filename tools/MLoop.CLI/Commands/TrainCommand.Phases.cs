@@ -824,19 +824,19 @@ public static partial class TrainCommand
                 TrainPresenter.EvaluateAgainstProductionLine(result.ExperimentId, testFile is not null, resolvedModelName));
         }
 
-        var promoted = await modelRegistry.AutoPromoteAsync(
+        var decision = await modelRegistry.AutoPromoteAsync(
             resolvedModelName,
             result.ExperimentId,
             primaryMetric,
             new MLoop.Ops.Interfaces.PromotionOrigin(MLoop.Ops.Interfaces.PromotionVia.Cli),
             CancellationToken.None);
+        var promoted = decision.Promote;
 
         // Resolve class count for quality gate threshold
         int? classCount = null;
         double? majorityClassRatio = null;
         string? gateRefusal = null;
         string? incomparable = null;
-        string? policyRefusal = null;
         // The label's shape (class count, majority share) is read for every run: the floor the gate applied is made of it, and
         // a promoted model's score is judged against that floor too (a few points above it on a few hundred rows is noise).
         try
@@ -854,10 +854,6 @@ public static partial class TrainCommand
             {
                 gateRefusal = ModelRegistry.QualityGateRefusal(expData, primaryMetric);
                 incomparable = await modelRegistry.IncomparableWithProductionAsync(resolvedModelName, expData, production);
-                // When the metrics alone would have promoted it, the gate policy is what held it back —
-                // asked again so the staging line names the rule (an evaluation, only when one is configured).
-                if (await modelRegistry.ShouldPromoteOnMetricsAsync(resolvedModelName, result.ExperimentId, primaryMetric))
-                    policyRefusal = await modelRegistry.GatePolicyRefusalAsync(resolvedModelName, result.ExperimentId);
             }
         }
         catch (Exception) { /* schema unavailable, use default threshold */ }
@@ -875,14 +871,9 @@ public static partial class TrainCommand
         // in its messages and looks it up in result.Metrics. An unresolved sentinel made
         // every TryGetValue miss, so the staging *reason* silently vanished instead of
         // being shown.
-        TrainPresenter.DisplayPromotionResult(promoted, displayMetricKey ?? primaryMetric, result, production, minThreshold, majorityClassRatio, gateRefusal, incomparable, policyRefusal);
+        TrainPresenter.DisplayPromotionResult(promoted, displayMetricKey ?? primaryMetric, result, production, minThreshold, majorityClassRatio, gateRefusal, incomparable, decision.PolicyRefusal, decision.SameRows);
 
-        // Asked only of a stream consumer: the reason can run the gate policy's evaluation again.
-        if (events != null)
-            events.Promotion(result.ExperimentId, promoted, promoted
-                ? null
-                : await modelRegistry.KeptInStagingReasonAsync(resolvedModelName, result.ExperimentId, primaryMetric, CancellationToken.None)
-                  ?? "it does not beat production");
+        events?.Promotion(result.ExperimentId, promoted, decision.KeptReason);
 
         // Promoted or not, a model that ranks but answers one class at its threshold is told so.
         if (result.Metrics != null && MetricPolicy.SingleClassAtThreshold(result.Metrics) is { } gateWarning)

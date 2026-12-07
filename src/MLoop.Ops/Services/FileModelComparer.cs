@@ -41,8 +41,8 @@ public sealed class FileModelComparer : IModelComparer
         return CompareMetrics(candidateExpId, baselineExpId, candidateMetrics, baselineMetrics, task, metric);
     }
 
-    // The candidate's task and the metric its run optimized, from its metadata.json — what the comparison is judged on,
-    // as promotion judges it. Absent fields leave the task's primary metric.
+    // The candidate's task and the metric its run optimized, from its metadata.json — what the comparison of recorded
+    // scores is judged on. Absent fields leave the task's primary metric.
     private async Task<(string? Task, string? Metric)> LoadObjectiveAsync(string modelName, string experimentId, CancellationToken cancellationToken)
     {
         var path = Path.Combine(GetExperimentPath(modelName, experimentId), ExperimentLayout.MetadataFileName);
