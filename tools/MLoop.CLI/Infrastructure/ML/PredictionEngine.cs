@@ -256,6 +256,14 @@ public class PredictionEngine
                 outputData = RenderBooleanLabel(outputData, BinaryLabelVocabulary.Of(trainedSchema));
             }
 
+            // A class the model holds as a number is written as the data wrote it, for the same reason and at the same point.
+            var classSpellings = NumericClassSpellings.Of(trainedSchema);
+            if (classSpellings.Any && outputData.Schema.GetColumnOrNull("PredictedLabel") is { } numbered
+                && numbered.Type == NumberDataViewType.Single)
+            {
+                outputData = RenderNumericLabel(outputData, classSpellings);
+            }
+
             // A binary classifier's trainer score is a raw margin; the structured paths' `score` is the
             // positive-class probability. One name for two values sent callers to the wrong one, so the
             // raw column is named for what it is and `Probability` stays the answer.
@@ -286,7 +294,7 @@ public class PredictionEngine
 
             // Fix empty headers for vector columns (e.g., multiclass Score)
             // SaveAsText outputs empty column names for VBuffer columns
-            FixVectorColumnHeaders(outputPath, outputData.Schema);
+            FixVectorColumnHeaders(outputPath, outputData.Schema, classSpellings);
 
             // The rows a series detector had no window of earlier points for were not judged: the file says so with empty
             // cells, as the structured paths say it with null (TimeSeriesAnomalyWarmup).
@@ -517,6 +525,13 @@ public class PredictionEngine
             .Transform(predictions);
     }
 
+    private IDataView RenderNumericLabel(IDataView predictions, NumericClassSpellings spellings) =>
+        _mlContext.Transforms.CustomMapping(
+            (NumericLabel input, RenderedLabel output) => output.PredictedLabel = spellings.Render(input.PredictedLabel),
+            contractName: null)
+            .Fit(predictions)
+            .Transform(predictions);
+
     internal const string RawScoreColumn = "RawScore";
 
     private IDataView RenameRawScore(IDataView predictions)
@@ -602,6 +617,11 @@ public class PredictionEngine
     private sealed class BooleanLabel
     {
         public bool PredictedLabel { get; set; }
+    }
+
+    private sealed class NumericLabel
+    {
+        public float PredictedLabel { get; set; }
     }
 
     private sealed class RenderedLabel
@@ -691,7 +711,7 @@ public class PredictionEngine
         return count;
     }
 
-    internal static void FixVectorColumnHeaders(string filePath, DataViewSchema schema)
+    internal static void FixVectorColumnHeaders(string filePath, DataViewSchema schema, NumericClassSpellings? classSpellings = null)
     {
         // Build expected header names from schema
         var expectedHeaders = new List<string>();
@@ -704,7 +724,7 @@ public class PredictionEngine
             if (col.Type is VectorDataViewType vectorType)
             {
                 hasVectorColumns = true;
-                var classes = col.Name == "Score" ? MulticlassScoreVocabulary.Of(col, vectorType.Size) : null;
+                var classes = col.Name == "Score" ? MulticlassScoreVocabulary.Of(col, vectorType.Size, classSpellings) : null;
                 for (int i = 0; i < vectorType.Size; i++)
                 {
                     var slot = classes is null ? i.ToString(CultureInfo.InvariantCulture) : classes[i];

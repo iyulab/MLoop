@@ -173,7 +173,7 @@ public class PredictionService
         predictions = RestoreOriginalLabels(predictions);
 
         var result = ExtractResults(predictions, taskType, interval, perRowSigma,
-            BinaryLabelVocabulary.Of(schema));
+            BinaryLabelVocabulary.Of(schema), NumericClassSpellings.Of(schema));
 
         // the rows a series detector had no window for are not "normal" rows; they say they were not judged
         if (Models.TaskTypes.Canonical(taskType) == "time-series-anomaly")
@@ -474,9 +474,9 @@ public class PredictionService
     /// <summary>
     /// Eagerly materializes all prediction rows from the IDataView using cursor iteration.
     /// </summary>
-    internal static PredictionResult ExtractResults(IDataView predictions, string taskType, RegressionInterval? interval = null, IReadOnlyList<double>? perRowSigma = null, (string Negative, string Positive)? labelVocabulary = null)
+    internal static PredictionResult ExtractResults(IDataView predictions, string taskType, RegressionInterval? interval = null, IReadOnlyList<double>? perRowSigma = null, (string Negative, string Positive)? labelVocabulary = null, NumericClassSpellings? classSpellings = null)
     {
-        var rows = ExtractRows(predictions, taskType, interval, perRowSigma, labelVocabulary);
+        var rows = ExtractRows(predictions, taskType, interval, perRowSigma, labelVocabulary, classSpellings);
 
         RequireNonDegenerateOutput(rows, taskType);
 
@@ -537,7 +537,7 @@ public class PredictionService
     /// materialization shared by <see cref="ExtractResults"/> (full result + degeneracy guard) and
     /// <see cref="ComputeRowConfidences"/> (confidence-only enrichment). No guard, no confidence here.
     /// </summary>
-    private static List<PredictionRow> ExtractRows(IDataView predictions, string taskType, RegressionInterval? interval, IReadOnlyList<double>? perRowSigma = null, (string Negative, string Positive)? labelVocabulary = null)
+    private static List<PredictionRow> ExtractRows(IDataView predictions, string taskType, RegressionInterval? interval, IReadOnlyList<double>? perRowSigma = null, (string Negative, string Positive)? labelVocabulary = null, NumericClassSpellings? classSpellings = null)
     {
         var schema = predictions.Schema;
 
@@ -548,7 +548,7 @@ public class PredictionService
         using var cursor = predictions.GetRowCursor(schema);
 
         if (IsClassificationTask(taskType))
-            return ExtractClassificationRows(cursor, predictedLabelCol, scoreCol, probabilityCol, labelVocabulary);
+            return ExtractClassificationRows(cursor, predictedLabelCol, scoreCol, probabilityCol, labelVocabulary, classSpellings);
         var task = Models.TaskTypes.Canonical(taskType);
         if (task is "regression" or "forecasting")
             return ExtractRegressionRows(cursor, scoreCol, interval, perRowSigma,
@@ -612,7 +612,7 @@ public class PredictionService
         DataViewSchema.Column? predictedLabelCol,
         DataViewSchema.Column? scoreCol,
         DataViewSchema.Column? probabilityCol,
-        (string Negative, string Positive)? labelVocabulary = null)
+        (string Negative, string Positive)? labelVocabulary = null, NumericClassSpellings? classSpellings = null)
     {
         var rows = new List<PredictionRow>();
 
@@ -647,7 +647,7 @@ public class PredictionService
         // here rather than per row. Null when the model carries no usable annotation, which is what
         // keeps older models on the positional keys they have always produced.
         var scoreSlotNames = scoreCol is { Type: VectorDataViewType scoreVector } && scoreVector.Size > 0
-            ? MulticlassScoreVocabulary.Of(scoreCol, scoreVector.Size)
+            ? MulticlassScoreVocabulary.Of(scoreCol, scoreVector.Size, classSpellings)
             : null;
 
         while (cursor.MoveNext())
@@ -672,7 +672,7 @@ public class PredictionService
             {
                 float singleValue = 0f;
                 singleLabelGetter(ref singleValue);
-                label = singleValue.ToString(CultureInfo.InvariantCulture);
+                label = (classSpellings ?? NumericClassSpellings.None).Render(singleValue);
             }
 
             if (scoreGetter != null)

@@ -824,7 +824,8 @@ the page that explains the stages.
 
 ### `mloop threshold`
 
-A binary classifier answers its positive class from a probability of 0.5 unless told otherwise. When
+A binary classifier has a positive class: of two yes/no words (`yes`/`no`, `true`/`false`, `1`/`0`, `+1`/`-1`, `+`/`-`) the one that
+means yes, and of any other two values the second in alphabetical order (`OK` of `NG`/`OK`). It answers that class from a probability of 0.5 unless told otherwise. When
 a wrong positive costs more than a missed one, choose the threshold on labeled rows for the precision
 you need: the lowest threshold that reaches it, which keeps the most recall.
 

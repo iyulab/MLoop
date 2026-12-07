@@ -1,3 +1,5 @@
+using Microsoft.ML;
+using Microsoft.ML.Data;
 using MLoop.Core.Models;
 
 namespace MLoop.Core.Tests.Models;
@@ -31,6 +33,77 @@ public class BinaryLabelVocabularyTests
         Assert.Equal(("a", "B"), BinaryLabelVocabulary.Order(values));
         Assert.Equal(["B", "a"], values.OrderBy(v => v, StringComparer.Ordinal));
     }
+
+    private static readonly string[] YesNoWords =
+        ["0", "1", "-1", "+1", "-", "+", "f", "t", "F", "T", "n", "y", "N", "Y", "no", "yes", "NO", "YES", "No", "Yes", "false", "true", "False", "True"];
+
+    /// <summary>
+    /// A label of yes/no words reaches the trainer as the Boolean the text loader reads, so the loader is what each
+    /// pair is checked against — every pair, because where the alphabet agrees with it (no/yes) proves nothing about +1/-1.
+    /// </summary>
+    [Fact]
+    public void YesNoWordsAreNamedByWhatTheLoaderReadsThemAs()
+    {
+        var reads = YesNoWords.Zip(LoadedAsBoolean(YesNoWords)).ToDictionary(p => p.First, p => p.Second);
+        Assert.Contains(true, reads.Values);
+        Assert.Contains(false, reads.Values);
+
+        foreach (var a in YesNoWords)
+            foreach (var b in YesNoWords)
+            {
+                if (reads[a] == reads[b])
+                    continue;
+                var expected = reads[a] ? (b, a) : (a, b);
+                Assert.True(expected == BinaryLabelVocabulary.Order([a, b]), $"{a} / {b}: the loader reads '{expected.Item2}' as true");
+            }
+    }
+
+    private static bool[] LoadedAsBoolean(string[] values)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"mloop-yesno-{Guid.NewGuid():N}.csv");
+        try
+        {
+            File.WriteAllLines(path, values.Select(v => $"{v},x"));
+            var ml = new MLContext(1);
+            var view = ml.Data.LoadFromTextFile(path, [new TextLoader.Column("v", DataKind.Boolean, 0)], separatorChar: ',');
+            return [.. view.GetColumn<bool>("v")];
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void AClassWrittenSeveralWaysIsNamedByItsUsualSpelling()
+    {
+        var counts = new Dictionary<string, int> { ["YES"] = 1, ["no"] = 157, ["yes"] = 142 };
+
+        Assert.Equal(["no", "yes"], BinaryLabelVocabulary.MostCommon(counts));
+        Assert.Equal(("no", "yes"), BinaryLabelVocabulary.Of(Label(["YES", "no", "yes"], usual: ["no", "yes"])));
+        // A schema written before the usual spelling was recorded still answers with a value of the data
+        Assert.Equal(("no", "YES"), BinaryLabelVocabulary.Of(Label(["YES", "no", "yes"], usual: null)));
+        Assert.Null(BinaryLabelVocabulary.MostCommon(new Dictionary<string, int> { ["low"] = 1, ["mid"] = 1, ["high"] = 1 }));
+    }
+
+    [Fact]
+    public void ALabeledFileIsReadByTheModelsOwnValues()
+    {
+        // One class only: read from the file alone it is not two classes
+        Assert.Null(BinaryLabelVocabulary.Meanings(["OK"]));
+        Assert.True(BinaryLabelVocabulary.Meanings(["OK"], ["NG", "OK"])!["OK"]);
+        // 't' is the first of t / x to this model, whatever it reads as on its own
+        Assert.False(BinaryLabelVocabulary.Meanings(["t"], ["t", "x"])!["t"]);
+        Assert.True(BinaryLabelVocabulary.Meanings(["+1"], ["+1", "-1"])!["+1"]);
+        // Values the model never saw are read by the rule itself, as before
+        Assert.True(BinaryLabelVocabulary.Meanings(["ng", "ok"], ["NG", "OK"])!["ok"]);
+    }
+
+    private static InputSchemaInfo Label(List<string> values, List<string>? usual) => new()
+    {
+        CapturedAt = DateTime.UtcNow,
+        Columns = [new ColumnSchema { Name = "y", DataType = SchemaDataTypes.Categorical, Purpose = "Label", CategoricalValues = values, ClassSpellings = usual }],
+    };
 
     public static TheoryData<string[]> NonBinaryVocabularies => new()
     {

@@ -318,7 +318,7 @@ public sealed class OnnxExporter
                     {
                         var scored = input.Model.GetOutputSchema(input.Data.Schema);
                         if (scored.GetColumnOrNull("Score") is { } score && score.Type is Microsoft.ML.Data.VectorDataViewType vector)
-                            classes = MulticlassScoreVocabulary.Of(score, vector.Size);
+                            classes = MulticlassScoreVocabulary.Of(score, vector.Size, NumericClassSpellings.Of(experiment.Config?.InputSchema));
                     }
                     catch (Exception)
                     {
@@ -326,9 +326,7 @@ public sealed class OnnxExporter
                     }
                     // The pipeline usually maps the key back to the class name; say what the graph gives.
                     var predicted = result.Outputs.FirstOrDefault(o => o.Column == "PredictedLabel");
-                    var predictedReads = predicted?.ElementType == "string"
-                        ? "PredictedLabel is the name of the highest-scoring class"
-                        : "PredictedLabel is the 1-based index of the highest-scoring class in Classes (0 = none)";
+                    var predictedReads = PredictedClassReads(predicted?.ElementType);
                     return new OnnxLabelInfo
                     {
                         Column = labelColumn,
@@ -340,6 +338,17 @@ public sealed class OnnxExporter
                 return new OnnxLabelInfo { Column = labelColumn, Decision = recipe.Describe() };
         }
     }
+
+    /// <summary>
+    /// What a multiclass graph's <c>PredictedLabel</c> output holds, by its element type: the class name, the class itself as a number
+    /// (a label of class numbers — not a position in Classes, whose order is the trainer's), or a key.
+    /// </summary>
+    internal static string PredictedClassReads(string? elementType) => elementType switch
+    {
+        "string" => "PredictedLabel is the name of the highest-scoring class",
+        "float32" => "PredictedLabel is the highest-scoring class itself, as a number (its value, not its position in Classes)",
+        _ => "PredictedLabel is the 1-based index of the highest-scoring class in Classes (0 = none)",
+    };
 
     /// <summary>The comparison of a graph with its model, in a line.</summary>
     public static string Describe(OnnxVerificationResult verification)

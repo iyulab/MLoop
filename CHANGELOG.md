@@ -10,6 +10,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **`error_rise` says what judges a classifier instead** (`mloop trigger check`, `GET /trigger`): `accuracy_threshold`, and `mloop evaluate --against` on labeled rows. The condition still does not apply to a class answer; the GUIDE now gives the measurement behind that. No decision changes.
 
+### Fixed
+
+- **A binary model whose label is written `+1`/`-1` or `+`/`-` answered every row with the other class's name** (`mloop predict`, `--json`, `POST /predict`, the prediction log, `evaluate`'s confusion table, the ONNX manifest's `classes`; since 0.31.0). The model itself was right, and so were `evaluate`'s metrics, which do not read names — so nothing showed it. Such a label is read as a Boolean, in which `+1` is true, while the names were given in alphabetical order, in which it comes first and was taken for false; the same held for any pair of yes/no words on which the two disagree. The names now follow what the loader reads. **Models already trained answer correctly with this version, without retraining.** What was recorded under the swapped names stays as it was: predictions logged before the update (and the feedback accuracy computed from them), a threshold set with `--precision-of` naming one of the classes, a `gate:` class limit, and exported ONNX manifests — set or export those again.
+- **A multiclass answer is written as the training data wrote the class** (`PredictedLabel`, the `Score.<class>` columns, the keys of `probabilities`, the confusion table, the ONNX manifest). A label of `1.0`/`2.0`/`3.0` was answered `1`/`2`/`3`, so an answer confirmed and added to the training data was a value the data did not hold. `1` and `1.0` are still one class, named by the spelling the data uses most. The spelling is recorded at training (`classSpellings` in the experiment's schema): a model trained before answers as it did until it is retrained.
+- **A yes/no label written several ways (`yes`, `no` and a `YES`) is answered in the data's own words** — the usual spelling of the class — not `True`/`False`, which a retraining on confirmed answers then refused as extra classes.
+- **The confusion table of a multiclass model with a numeric label names its classes** (`mloop evaluate`, `POST /evaluate`, `gate:` `limits`): they were `class_0`, `class_1`, …, in the trainer's order, which said nothing about which class was which.
+- **A labeled file that holds only one of a binary model's classes is read by the model's own label values** (`mloop evaluate`, `threshold`, `calibrate`, `explain`), not by a rule that needed both classes in the file. `evaluate` refused such a file for a label like `on`/`off`; and for `+1`/`-1` one empty label cell was enough to score every row against the other class.
+- **The ONNX manifest says what `PredictedLabel` holds for a numeric multiclass label**: the class itself, as a number. It said a position in `classes`, which is in the trainer's order — read that way, the graph's answer was another class.
+
 ## [0.55.0] - 2026-12-07
 
 ### Added

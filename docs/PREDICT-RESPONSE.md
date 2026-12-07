@@ -89,7 +89,9 @@ it:
 - **A row's `predictedLabel` is always one of its own `probabilities` keys** — and it is the key with
   the largest value. You can join the two without knowing anything else about the model.
 - **A label written as class ids behaves identically.** Training on `0`/`1`/`2` gives
-  `{"predictedLabel": "0", "probabilities": {"2": …, "0": …, "1": …}}` — the ids are the class names.
+  `{"predictedLabel": "0", "probabilities": {"2": …, "0": …, "1": …}}` — the ids are the class names,
+  written as the training data wrote them: a label of `1.0`/`2.0` answers `1.0`, not `1`. Two spellings
+  of one number are one class, named by the one the data uses most.
 
 Key **order** is the trainer's, not sorted, and carries no meaning. Do not index into the object.
 

@@ -68,7 +68,7 @@ public sealed record ConfusionCounts(IReadOnlyList<string> Classes, IReadOnlyLis
     /// <param name="task">The task the model was trained for.</param>
     /// <param name="labelColumn">The label column the project names (binary: boolean or number after the pipeline; multiclass: a key); text and image classification read <see cref="ScoredLabelColumn"/>.</param>
     /// <param name="weights">Each row's weight, in row order; <c>null</c> counts every row once.</param>
-    /// <param name="schema">The saved schema — a binary model's class names come from it (<see cref="BinaryLabelVocabulary"/>).</param>
+    /// <param name="schema">The saved schema — a binary model's class names (<see cref="BinaryLabelVocabulary"/>) and the spelling of class numbers (<see cref="NumericClassSpellings"/>) come from it.</param>
     public static ConfusionCounts? Of(IDataView scored, string? task, string labelColumn, IReadOnlyList<double>? weights = null, InputSchemaInfo? schema = null)
     {
         ArgumentNullException.ThrowIfNull(scored);
@@ -76,7 +76,7 @@ public sealed record ConfusionCounts(IReadOnlyList<string> Classes, IReadOnlyLis
         {
             "binary-classification" => Binary(scored, labelColumn, weights, BinaryLabelVocabulary.Of(schema)),
             "multiclass-classification" or "text-classification" or "image-classification"
-                => Multiclass(scored, ScoredLabelColumn(task, labelColumn), weights),
+                => Multiclass(scored, ScoredLabelColumn(task, labelColumn), weights, NumericClassSpellings.Of(schema)),
             _ => null,
         };
     }
@@ -121,7 +121,7 @@ public sealed record ConfusionCounts(IReadOnlyList<string> Classes, IReadOnlyLis
             [[counts[0, 0], counts[0, 1]], [counts[1, 0], counts[1, 1]]]);
     }
 
-    private static ConfusionCounts? Multiclass(IDataView scored, string labelColumn, IReadOnlyList<double>? weights)
+    private static ConfusionCounts? Multiclass(IDataView scored, string labelColumn, IReadOnlyList<double>? weights, NumericClassSpellings spellings)
     {
         var label = scored.Schema.GetColumnOrNull(labelColumn);
         var score = scored.Schema.GetColumnOrNull("Score");
@@ -131,15 +131,8 @@ public sealed record ConfusionCounts(IReadOnlyList<string> Classes, IReadOnlyLis
             return null;
 
         // The label key's own values name the classes, and the trainer's score slots follow the key.
-        var classes = Enumerable.Range(1, vector.Size).Select(k => $"class_{k - 1}").ToArray();
-        if (label.Value.Annotations.Schema.GetColumnOrNull("KeyValues") is { Type: VectorDataViewType { ItemType: TextDataViewType } })
-        {
-            VBuffer<ReadOnlyMemory<char>> names = default;
-            label.Value.GetKeyValues(ref names);
-            var values = names.DenseValues().Select(v => v.ToString()).ToArray();
-            if (values.Length == classes.Length)
-                classes = values;
-        }
+        var names = MulticlassScoreVocabulary.OfKey(label.Value, vector.Size, spellings);
+        var classes = Enumerable.Range(0, vector.Size).Select(k => MulticlassScoreVocabulary.KeyFor(names, k)).ToArray();
 
         var counts = new double[classes.Length, classes.Length];
         using (var cursor = scored.GetRowCursor([label.Value, score.Value]))

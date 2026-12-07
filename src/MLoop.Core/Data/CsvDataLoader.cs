@@ -1435,58 +1435,15 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     /// </summary>
     private IDataView ConvertStringLabelToBoolean(IDataView dataView, string labelColumn)
     {
-        // Collect unique label values (stop at 3 to detect non-binary)
-        var uniqueValues = new HashSet<string>();
-        var labelCol = dataView.Schema[labelColumn];
-
-        using (var cursor = dataView.GetRowCursor(new[] { labelCol }))
-        {
-            var getter = cursor.GetGetter<ReadOnlyMemory<char>>(labelCol);
-            while (cursor.MoveNext() && uniqueValues.Count <= 3)
-            {
-                ReadOnlyMemory<char> val = default;
-                getter(ref val);
-                var str = val.ToString().Trim();
-                if (!string.IsNullOrEmpty(str))
-                {
-                    uniqueValues.Add(str);
-                }
-            }
-        }
-
-        // Which value becomes the positive class is read from the one place that decides it, so
-        // that predict can undo the conversion by asking the same question rather than by
-        // re-deriving the answer.
-        if (BinaryLabelVocabulary.Order(uniqueValues) is not { } vocabulary)
-        {
+        var (converted, meanings) = BinaryLabelConversion.ToBoolean(_mlContext, dataView, labelColumn);
+        if (meanings is null)
             return dataView; // Not binary, return as-is
-        }
 
         // One loader reads both partitions of a run: the statement is about the file's label, so it is made once.
-        if (_announcedOnce.Add($"label|{vocabulary.Negative}|{vocabulary.Positive}"))
-            _log($"[Info] Converting label: '{vocabulary.Negative}' → False, '{vocabulary.Positive}' → True");
-
-        // Build lookup IDataView for MapValue transform
-        var lookupData = _mlContext.Data.LoadFromEnumerable(new[]
-        {
-            new LabelMapping { Key = vocabulary.Negative, Value = false },
-            new LabelMapping { Key = vocabulary.Positive, Value = true }
-        });
-
-        var pipeline = _mlContext.Transforms.Conversion.MapValue(
-            labelColumn,
-            lookupData,
-            lookupData.Schema["Key"],
-            lookupData.Schema["Value"],
-            labelColumn);
-
-        return pipeline.Fit(dataView).Transform(dataView);
-    }
-
-    private sealed class LabelMapping
-    {
-        public string Key { get; set; } = "";
-        public bool Value { get; set; }
+        var said = string.Join(", ", meanings.OrderBy(m => m.Value).Select(m => $"'{m.Key}' → {m.Value}"));
+        if (_announcedOnce.Add($"label|{said}"))
+            _log($"[Info] Converting label: {said}");
+        return converted;
     }
 
     /// <summary>
