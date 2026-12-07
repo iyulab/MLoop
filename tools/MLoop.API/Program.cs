@@ -55,6 +55,7 @@ try
     builder.Host.UseSerilog();
 
     // Configure JSON serialization
+    builder.Services.AddRequestBodyGuard();
     builder.Services.ConfigureHttpJsonOptions(options =>
     {
         options.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals;
@@ -325,6 +326,10 @@ try
             diagnosticContext.Set("ClientIP", httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
         };
     });
+
+    // A refusal the framework makes itself (no such path, a content type not taken) has a JSON body like every other.
+    app.UseRefusalBodies();
+    app.UseFailureBodies();
 
     // Configure Swagger UI
     app.UseSwagger();

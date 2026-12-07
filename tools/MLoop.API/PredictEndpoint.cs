@@ -68,7 +68,7 @@ public static class PredictEndpoint
                     }
                     catch (JsonException ex)
                     {
-                        return Results.BadRequest(new ErrorResponse($"The body is not JSON: {ex.Message}"));
+                        return Results.BadRequest(new ErrorResponse(RequestBodyGuard.Describe(ex)));
                     }
                     if (ImageInputs.TryGetImages(input, out var encoded))
                     {

@@ -94,7 +94,7 @@ public static class EmbedEndpoint
         }
         catch (JsonException ex)
         {
-            return (null, null, $"The body is not JSON of the form {{\"images\": [\"<base64>\", …]}} or {{\"texts\": [\"…\", …]}}: {ex.Message}");
+            return (null, null, $"{RequestBodyGuard.Describe(ex)} Send {{\"images\": [\"<base64>\", …]}} or {{\"texts\": [\"…\", …]}}.");
         }
     }
 
