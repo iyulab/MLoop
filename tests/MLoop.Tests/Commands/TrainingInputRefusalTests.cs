@@ -37,7 +37,7 @@ public sealed class TrainingInputRefusalTests : IDisposable
     [InlineData("'1', '1.0'", "0", "1", "1.0")]
     [InlineData("'good', 'Good'", "bad", "good", "Good")]
     public void AClassWrittenInTwoWays_IsNamed(string says, params string[] values)
-        => Assert.Contains($"in more than one way: {says}.", TrainingInput.BinaryLabelRefusal("binary-classification", "y", values), StringComparison.Ordinal);
+        => Assert.Contains($"in more than one way: {says}.", TrainingInput.BinaryLabelRefusal("binary-classification", "y", values)!.Message, StringComparison.Ordinal);
 
     [Fact]
     public void YesNoWordsWrittenSeveralWays_AreTwoClasses()

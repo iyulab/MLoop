@@ -654,7 +654,7 @@ public static class TrainingInput
     /// whole first round of trials had failed. Values are compared the way the binary label is read: ignoring case, and as
     /// the same text however it is composed.
     /// </summary>
-    public static string? BinaryLabelRefusal(string? task, string label, IEnumerable<string> classNames)
+    public static Refusal? BinaryLabelRefusal(string? task, string label, IEnumerable<string> classNames, string setHere = "`--task`")
     {
         ArgumentNullException.ThrowIfNull(classNames);
         if (!string.Equals(MLoop.Core.Models.TaskTypes.Canonical(task), "binary-classification", StringComparison.Ordinal))
@@ -668,12 +668,12 @@ public static class TrainingInput
                 ? number.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
                 : name.ToUpperInvariant(), StringComparer.Ordinal).ToList();
         if (classes.Count <= 2)
-            return $"The label '{label}' writes a class in more than one way: "
+            return new Refusal($"The label '{label}' writes a class in more than one way: "
                 + string.Join("; ", classes.Where(c => c.Count() > 1).Select(c => string.Join(", ", c.Select(name => $"'{name}'"))))
-                + ". Write each class in one way.";
+                + ".", "Write each class in one way.");
         var values = written.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var examples = string.Join(", ", values.Take(3).Select(v => $"'{v}'"));
-        return $"A binary-classification model chooses between two classes, but the label '{label}' holds {values.Count} different values ({examples}{(values.Count > 3 ? ", …" : "")}).";
+        return new Refusal($"A binary-classification model chooses between two classes, but the label '{label}' holds {values.Count} different values ({examples}{(values.Count > 3 ? ", …" : "")}).", BinaryLabelGuidance(setHere));
     }
 
     /// <summary>
@@ -692,11 +692,11 @@ public static class TrainingInput
     }
 
     /// <summary>
-    /// What to do when <see cref="BinaryLabelRefusal"/> is the answer, naming first the way to set the task where the run was asked for -
+    /// What to do about a label of more than two classes, naming first the way to set the task where the run was asked for -
     /// <paramref name="setHere"/>: <c>--task</c> on the command line, the <c>task</c> field of a request. It said only
     /// <c>mloop init --task</c> or mloop.yaml, and the command just run takes <c>--task</c> itself.
     /// </summary>
-    public static string BinaryLabelGuidance(string setHere) =>
+    private static string BinaryLabelGuidance(string setHere) =>
         "Train it as multiclass-classification if each value is a class, as regression if the label is a number to estimate " +
         $"(set the task with {setHere}, or `task:` in mloop.yaml), or reduce the label to two values.";
 

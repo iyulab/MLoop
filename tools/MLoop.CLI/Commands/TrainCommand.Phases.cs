@@ -595,9 +595,9 @@ public static partial class TrainCommand
                     return PreparedData.Exit(1);
                 }
 
-                if (TrainingInput.BinaryLabelRefusal(effectiveDefinition.Task, effectiveDefinition.Label, TrainingInput.LabelValues(resolvedDataFile, effectiveDefinition.Label)) is { } binaryRefusal)
+                if (TrainingInput.BinaryLabelRefusal(effectiveDefinition.Task, effectiveDefinition.Label, TrainingInput.LabelValues(resolvedDataFile, effectiveDefinition.Label), "`--task regression` (or `--task multiclass-classification`) on this command") is { } binaryRefusal)
                 {
-                    ErrorConsole.Error(Markup.Escape(binaryRefusal), TrainingInput.BinaryLabelGuidance("`--task regression` (or `--task multiclass-classification`) on this command"));
+                    ShowRefusal(binaryRefusal);
                     return PreparedData.Exit(1);
                 }
             }

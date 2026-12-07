@@ -14,14 +14,14 @@ public class BinaryLabelRefusalTests
     [Fact]
     public void ThreeValues_AreRefused_WithTheLabelTheCountAndSomeOfTheValues()
     {
-        var refusal = TrainingInput.BinaryLabelRefusal("binary-classification", "grade", ["a", "b", "c"]);
+        var refusal = TrainingInput.BinaryLabelRefusal("binary-classification", "grade", ["a", "b", "c"])?.Message;
 
         Assert.NotNull(refusal);
         Assert.Contains("'grade'", refusal, StringComparison.Ordinal);
         Assert.Contains("3 different values", refusal, StringComparison.Ordinal);
         Assert.Contains("'a', 'b', 'c'", refusal, StringComparison.Ordinal);
         Assert.DoesNotContain("…", refusal, StringComparison.Ordinal);
-        Assert.Contains("…", TrainingInput.BinaryLabelRefusal("binary-classification", "g", ["a", "b", "c", "d"])!, StringComparison.Ordinal);
+        Assert.Contains("…", TrainingInput.BinaryLabelRefusal("binary-classification", "g", ["a", "b", "c", "d"])!.Message, StringComparison.Ordinal);
     }
 
     [Theory]
