@@ -61,7 +61,7 @@ public class EvaluationEngine
             {
                 // Runtime ensured, and scored at the model's decision threshold when one was chosen: the
                 // answers it gives in production.
-                var trainedModel = ScoringModel.Load(_mlContext, modelPath, out var modelSchema, taskType);
+                var trainedModel = ScoringModel.Load(_mlContext, modelPath, WarningConsole.WarnText, out var modelSchema, taskType);
 
                 // Directory-based tasks (image classification, object detection) consume an image
                 // directory, not a CSV — load via the matching directory loader and score before the
@@ -359,7 +359,7 @@ public class EvaluationEngine
             List<string> tempFiles = new();
             try
             {
-                var model = ScoringModel.Load(_mlContext, modelPath, taskType, layers);
+                var model = ScoringModel.Load(_mlContext, modelPath, WarningConsole.WarnText, taskType, layers);
                 // A picture folder is read by its task's directory loader, as EvaluateAsync reads it; it has no column to weigh by.
                 if (MLoop.Core.Data.DataLoaderFactory.IsDirectoryBased(taskType))
                     return read(model.Transform(MLoop.Core.Data.DataLoaderFactory.Create(taskType, _mlContext, CoreNarration.Sink)

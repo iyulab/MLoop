@@ -156,12 +156,9 @@ public sealed class ModelCache : IModelCache
         if (!File.Exists(modelPath))
             throw new FileNotFoundException($"Model file not found: {modelPath}", modelPath);
 
-        // A statement unless the project refuses a changed model (then the load below does, as a ChangedModelException): the model
-        // answers, and the server says once per load that it is not the file its promotion recorded.
-        if (MLoop.Core.Models.ModelIntegrity.Warning(modelPath) is { } changed)
-            _logger.LogWarning("{Integrity}", changed);
-
-        return MLoop.Core.Models.ScoringModel.Load(_loaderContext, modelPath);
+        // A changed production model is said once per load, in the server's log (refused instead, as a ChangedModelException, when the
+        // project asks for that).
+        return MLoop.Core.Models.ScoringModel.Load(_loaderContext, modelPath, changed => _logger.LogWarning("{Integrity}", changed));
     }
 
     private void EnsureCapacity()

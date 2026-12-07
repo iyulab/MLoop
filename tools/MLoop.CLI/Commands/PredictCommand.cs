@@ -843,7 +843,7 @@ public static partial class PredictCommand
     private static async Task<int> PredictForecastingJsonAsync(
         string modelPath, string modelName, string? experimentId)
     {
-        var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(new MLContext(), modelPath, experimentId);
+        var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(new MLContext(), modelPath, experimentId, WarningConsole.WarnText);
         if (forecast is null)
         {
             // AnsiConsole is rerouted to stderr in --json mode, keeping stdout pure.
@@ -872,7 +872,7 @@ public static partial class PredictCommand
             .Spinner(Spinner.Known.Dots)
             .StartAsync("[yellow]Generating forecast...[/]", async ctx =>
             {
-                var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(new MLContext(), modelPath, experimentId);
+                var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(new MLContext(), modelPath, experimentId, WarningConsole.WarnText);
                 if (forecast is null)
                 {
                     var cause = Markup.Escape(error ?? "Forecast failed.");
@@ -1030,7 +1030,7 @@ public static partial class PredictCommand
                 await Task.Run(() =>
                 {
                     var mlContext = new MLContext(seed: 42);
-                    var model = ScoringModel.Load(mlContext, modelPath, "object-detection");
+                    var model = ScoringModel.Load(mlContext, modelPath, WarningConsole.WarnText, "object-detection");
 
                     detections = ObjectDetectionPredictor.Detect(mlContext, model, images, labelColumn, scoreThreshold);
                 });

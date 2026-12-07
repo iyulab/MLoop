@@ -10,7 +10,7 @@ namespace MLoop.Core.Models;
 /// A classifier's probability calibration, fit on labeled rows without retraining the model: a map
 /// from the probability the model gives to one that matches how often it is right. It lives
 /// beside the model (<see cref="ExperimentLayout.CalibrationFileName"/>) and
-/// <see cref="ScoringModel.Load(MLContext, string, string?, ScoringLayers)"/> applies it, so predict,
+/// <see cref="ScoringModel.Load(MLContext, string, Action{string}, string?, ScoringLayers)"/> applies it, so predict,
 /// serve, evaluate (and its ECE) and a threshold chosen afterwards all read calibrated probabilities.
 /// </summary>
 /// <remarks>

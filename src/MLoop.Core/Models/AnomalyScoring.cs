@@ -11,7 +11,7 @@ namespace MLoop.Core.Models;
 /// the kept principal components rebuild, and "anomalous" when that distance is above the value that
 /// <see cref="Contamination"/> of the training rows exceed. It lives beside the model
 /// (<see cref="ExperimentLayout.AnomalyScoringFileName"/>) and every path that loads the model applies it through
-/// <see cref="ScoringModel.Load(MLContext, string, string?, ScoringLayers)"/>, so predict, serve, evaluate and the gate read the
+/// <see cref="ScoringModel.Load(MLContext, string, Action{string}, string?, ScoringLayers)"/>, so predict, serve, evaluate and the gate read the
 /// same answers; training evaluates through the same layer.
 /// </summary>
 /// <remarks>
