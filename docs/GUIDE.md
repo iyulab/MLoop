@@ -2441,6 +2441,9 @@ It ends with a non-zero exit code when the version could not be asked for or the
 With `--json` both forms answer one document — `currentVersion`, `latestVersion`, `updateAvailable`, `install` (`dotnet-tool`,
 `dotnet-tool-path`, `dotnet-local-tool` or `binary`), `command` (what updates this copy) and, without `--check`, `updated`.
 
+A project made by the earlier version needs no change. What a program that reads MLoop's answers can rely on across an update is in
+[AI-AGENTS.md](AI-AGENTS.md#what-a-program-can-rely-on).
+
 ---
 
 ## Data Preprocessing

@@ -132,6 +132,9 @@ CI signal anyone looked at belonged to an older commit.
   breaking changes, **patch** for fixes. No prerelease suffixes.
 - `CHANGELOG.md`: turn `## [Unreleased]` into `## [x.y.z] - YYYY-MM-DD` and open a fresh
   `[Unreleased]` above it. Every user-visible change in the diff has an entry.
+- A field or request that a program relied on and that is gone or different is under `### Breaking for readers`, named in
+  backticks, with what to read or send instead. `python3 -I scripts/reader-changes.py` compares the recorded answers with the last release (CI runs
+  it too); a change of meaning under an unchanged name and type, or a request refused by a new rule, is only found by you.
 - **Confirm the release heading's date is today's.** A version that is prepared and then published
   days later keeps whatever date it was first written with, and the date is a claim about when the
   release happened — not when its first entry was drafted.
