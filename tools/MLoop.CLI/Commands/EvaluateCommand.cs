@@ -196,8 +196,26 @@ public static partial class EvaluateCommand
                 return exitCode;
             var (resolvedModelPath, resolvedExperimentId, experimentData, _) = model;
 
+            // A folder of pictures has no columns to weight or slice by, and an image-anomaly model is scored on the folder
+            // as a whole, so there is no row-by-row comparison either — refused, never silently ignored.
+            var anomaly = MLoop.Core.Models.TaskTypes.Canonical(experimentData?.Task) == "image-anomaly";
+            if (anomaly || DataLoaderFactory.IsDirectoryBased(experimentData?.Task))
+            {
+                string? refusal = !string.IsNullOrWhiteSpace(weight) ? $"--weight names a column ({weight}), and a folder of pictures has none ({experimentData!.Task})."
+                    : !string.IsNullOrWhiteSpace(sliceBy) ? $"--slice-by reads a column of the test table, and a folder of pictures has none ({experimentData!.Task})."
+                    : anomaly && !string.IsNullOrWhiteSpace(against) ? "--against compares two models row by row, and an image-anomaly model is scored on the folder as a whole."
+                    : null;
+                if (refusal is not null)
+                {
+                    ErrorConsole.Error(refusal, anomaly
+                        ? "Evaluate each experiment on the same folder and compare their auroc."
+                        : "Evaluate without it; the confusion counts say how each class's pictures were answered.");
+                    return 1;
+                }
+            }
+
             // Image anomaly: normal and anomalous images in class subfolders, scored against the bank.
-            if (MLoop.Core.Models.TaskTypes.Canonical(experimentData?.Task) == "image-anomaly")
+            if (anomaly)
                 return await ImageAnomalyCli.EvaluateAsync(
                     projectRoot, resolvedModelPath, resolvedModelName, resolvedExperimentId, testDataFile, normalClass, jsonOutput);
 

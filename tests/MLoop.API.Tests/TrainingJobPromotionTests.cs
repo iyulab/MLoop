@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Models;
 using MLoop.Ops.Interfaces;

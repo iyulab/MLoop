@@ -18,7 +18,7 @@
   <ItemGroup>
     <!-- For the linked DeterministicTrainers helper every test assembly carries. -->
     <PackageReference Include="Microsoft.ML" />
-    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="xunit.v3.mtp-v2" />
   </ItemGroup>
 

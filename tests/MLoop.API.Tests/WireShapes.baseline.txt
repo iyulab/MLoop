@@ -437,6 +437,57 @@ $.weight: string
 ## job-missing | GET /jobs/{id} -> 404
 $: object
 $.error: string
+## job-cancelled | GET /jobs/{id} -> 200
+$: object
+$.additionalDataFiles: array
+$.cancelRequestedAt: string
+$.completedAt: string
+$.createdAt: string
+$.dataFile: string
+$.ensemble: boolean
+$.jobId: string
+$.labelColumn: string
+$.metric: string
+$.modelName: string
+$.portable: boolean
+$.promote: boolean
+$.status: string
+$.statusMessage: string
+$.task: string
+## job-cancel-ended | DELETE /jobs/{id} -> 200
+$: object
+$.additionalDataFiles: array
+$.additionalDataFiles[]: string
+$.balance: string
+$.bestTrainer: string
+$.completedAt: string
+$.createdAt: string
+$.dataFile: string
+$.ensemble: boolean
+$.experimentId: string
+$.jobId: string
+$.keptInStagingReason: string
+$.labelColumn: string
+$.maxTrials: number
+$.metric: string
+$.metrics: object
+$.metrics.accuracy: number
+$.modelName: string
+$.portable: boolean
+$.promote: boolean
+$.promoted: boolean
+$.status: string
+$.statusMessage: string
+$.task: string
+$.warnings: array
+$.warnings[]: string
+$.weight: string
+## job-cancel-too-late | DELETE /jobs/{id} -> 409
+$: object
+$.error: string
+## job-cancel-missing | DELETE /jobs/{id} -> 404
+$: object
+$.error: string
 ## datasets | GET /datasets -> 200
 $: object
 $.count: number
