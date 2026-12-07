@@ -1675,7 +1675,8 @@ curl -X POST http://localhost:5000/predict \
   its declared sizes are the sender's word), `MaxEntries` (100,000), and `MaxTotalBytes` (32 GiB — what the stored uploads add up to; an upload that would pass it is refused with the room that is left, and `DELETE /datasets/{id}` or the retention below frees some; it is a ceiling judged as each upload begins, not a quota between uploads in flight at once). `DELETE /datasets/{id}` refuses (`409`) while a queued or
   running job trains on the upload. Uploads are kept until deleted, unless `Serve:Datasets:RetentionDays` is set: then the server removes, once a day, the uploads older than that many days (by the time in their id; never one a queued or running job reads).
 - **Errors are JSON**: every refusal (`4xx`) and failure (`5xx`) has a JSON body, also for a path that does not exist (`404`), a
-  method (`405`) or content type (`415`) the endpoint does not take, and a body that is not JSON (`400`, with the line and position)
+  method (`405`) or content type (`415`) the endpoint does not take, a body that is not JSON (`400`, with the line and position), and
+  a field the endpoint does not have (`400`, naming it: a misspelt field is refused, not ignored). The reason is always in `error`
 - Swagger/OpenAPI documentation at `/swagger`
 - Single and batch predictions
 - JSON request/response format
@@ -1782,6 +1783,9 @@ reading `.mloop/` at all, which is why it pairs with `--json`. The file is an ar
 ```bash
 mloop compare --metrics-file candidates.json --json     # → {"metric": "macro_accuracy", "best": "b", "ranking": [...], ...}
 ```
+
+With `--json`, what could not be ranked is in `excluded` with its `reason`, and the exit code stays 0: an experiment that does not
+exist (`not-found`) or one that has no value for the metric (`metric-missing`). When nothing could be ranked, `best` is `null`.
 
 ---
 

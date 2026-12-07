@@ -198,8 +198,12 @@ is never empty in either case.
 `POST /predict` returns `400` for a caller error (for example, input rows sharing no column with the
 trained schema, a row that carries none of the model's columns even when other rows do, or a row with no text for a text model — text classification, sentence similarity, NER and
 question answering read their text columns and nothing else, so such a row is refused, naming the rows and the
-column, where another model reads a missing column as missing and says so in `warnings`) and `500` otherwise, both
-as a problem document.
+column, where another model reads a missing column as missing and says so in `warnings`; also a request with no body, or JSON
+that is not a row or an array of rows), `404` for a model or experiment that does not exist, `409` for a production model refused because it changed, and `500` for a
+failure of the server. `mloop predict` refuses the same rows with exit code 1, with and without `--json`.
+
+Every error body has the reason in `error`. Some are problem documents, which also have `title`, `status` and `detail`
+(the same text); read `error` and the HTTP status.
 
 One failure is deliberately *not* silent in either: if every row's defining output comes back null or
 non-finite — a model scored for a different task than declared, or a degenerate model — the request
