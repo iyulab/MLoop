@@ -2,6 +2,7 @@ using System.Globalization;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Storage;
+using MLoop.Core.Training;
 using MLoop.Ops.Configuration;
 using MLoop.Ops.FileSystem;
 
@@ -28,6 +29,22 @@ public static class GatePolicyCheck
     {
         if (policy is not { HasRules: true })
             return null;
+        try
+        {
+            return await ReasonsAsync(policy, projectRoot, modelName, experimentId, candidate, store, registry, cancellationToken);
+        }
+        catch (Exception ex) when (ex is UnreadableLabelException or MissingLabelsException or ColumnLayoutException or UnusableColumnException
+            or EmptyTableFileException or InvalidDataException)
+        {
+            // A rule it cannot judge refuses, and the caller may override that as any other refusal.
+            return $"the gate policy's evaluation set ({policy.Data}) cannot be scored: {ex.Message.TrimEnd('.')}";
+        }
+    }
+
+    private static async Task<string?> ReasonsAsync(
+        GatePolicy policy, string projectRoot, string modelName, string experimentId, ExperimentData candidate,
+        IExperimentStore store, IModelRegistry registry, CancellationToken cancellationToken)
+    {
         if (string.IsNullOrWhiteSpace(policy.Data))
             return "the gate policy has rules but no evaluation set (gate.data)";
         var data = ProjectPaths.Resolve(policy.Data, projectRoot);

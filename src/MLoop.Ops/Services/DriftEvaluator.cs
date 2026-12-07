@@ -93,10 +93,7 @@ public static class DriftEvaluator
                     ? $"The production model ({experimentId}) is {(IsVowel(task[0]) ? "an" : "a")} {task} model: it reads no feature columns, so there is no input to profile and drift is not measured for it."
                     : $"The production model ({experimentId}) has no drift profile — it was trained before profiles were recorded. "
                       + "Retrain and promote to start measuring drift.");
-        DriftProfile profile;
-        await using (var stream = File.OpenRead(profilePath))
-            profile = await JsonSerializer.DeserializeAsync<DriftProfile>(stream, Options, cancellationToken).ConfigureAwait(false)
-                      ?? throw new JsonException($"{profilePath} holds no profile.");
+        var profile = await JsonRecord.ReadAsync<DriftProfile>(profilePath, Options, cancellationToken).ConfigureAwait(false);
         // A text model's profile written before text tasks left their tables' other columns out still lists them — read it as the model does.
         profile = profile.ReadAs(metadata.Task);
 
@@ -118,6 +115,9 @@ public static class DriftEvaluator
         IReadOnlyList<SliceDrift>? slices = null;
         if (!string.IsNullOrWhiteSpace(sliceColumn))
         {
+            if (!trained.Contains(sliceColumn, StringComparer.OrdinalIgnoreCase) && !entries.Any(e => e.Input.ContainsKey(sliceColumn)))
+                throw new MLoop.Core.Data.UnusableColumnException(
+                    $"No logged prediction has a column '{sliceColumn}' to slice by. Columns: {string.Join(", ", entries.SelectMany(e => e.Input.Keys).Distinct(StringComparer.OrdinalIgnoreCase))}.");
             slices = entries
                 .GroupBy(r => r.Input.TryGetValue(sliceColumn, out var v) ? Text(v) : "(missing)", StringComparer.Ordinal)
                 .Where(g => g.Count() >= MinimumRows)

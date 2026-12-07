@@ -40,7 +40,7 @@ public static class RowWeights
                     double.TryParse(v.Span, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d)
                         ? d : double.NaN),
                 _ => throw new UnusableColumnException(
-                    $"Weight column '{weightColumn}' must be numeric; it was read as {column.Type}."),
+                    $"Weight column '{weightColumn}' must hold numbers; it does not in every row."),
             };
             var value = 0.0;
             while (cursor.MoveNext())

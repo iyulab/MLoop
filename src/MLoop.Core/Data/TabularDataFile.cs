@@ -100,6 +100,11 @@ public static class TabularDataFile
             // option. A document with no rows to point at gets no such advice.
             throw new InvalidDataException($"{ex.Message} Pass the path with --records.", ex);
         }
+        catch (Exception ex) when (!isFolder && DataFileFormats.FromPath(path) == DataFileFormat.Excel && ex is not (IOException or UnauthorizedAccessException or OutOfMemoryException))
+        {
+            throw new InvalidDataException(
+                $"{Path.GetFileName(path)} cannot be read as a workbook: it is damaged, protected by a password, or another kind of file. Save it again from the spreadsheet program, or export it as CSV.");
+        }
         await pipeline.ToCsvAsync(csv).ConfigureAwait(false);
         if (IsBlank(csv))
         {

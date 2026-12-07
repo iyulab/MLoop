@@ -96,7 +96,16 @@ public static class ModelExplanation
                 return evaluation.Metrics;
             }
 
-            var baselineMetrics = await ScoreAsync("baseline.csv", rows).ConfigureAwait(false);
+            Dictionary<string, double> baselineMetrics;
+            try
+            {
+                baselineMetrics = await ScoreAsync("baseline.csv", rows).ConfigureAwait(false);
+            }
+            catch (UnusableColumnException ex) when (scoringWeight != weightColumn)
+            {
+                // Said about the column the file has, not the copy of it made above.
+                throw new UnusableColumnException(ex.Message.Replace($"'{scoringWeight}'", $"'{weightColumn}'", StringComparison.Ordinal));
+            }
             var primary = TaskMetadata.ResolvePrimaryMetric(baselineMetrics, experiment.Config.Metric, experiment.Task)
                 ?? throw new InvalidOperationException("The evaluation reported no metric to score the shuffles by.");
             var higherIsBetter = !MetricDirection.IsLowerBetter(primary.Name);

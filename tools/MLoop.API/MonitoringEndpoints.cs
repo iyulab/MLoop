@@ -232,7 +232,15 @@ public static class MonitoringEndpoints
                     title: "Invalid window",
                     detail: $"rows must be at least {MLoop.Ops.Services.DriftEvaluator.MinimumRows}.",
                     statusCode: StatusCodes.Status400BadRequest);
-            var check = await MLoop.Ops.Services.DriftEvaluator.CheckAsync(root.Value, predictionLogs, modelName, window, sliceBy, ct);
+            MLoop.Ops.Services.DriftCheck check;
+            try
+            {
+                check = await MLoop.Ops.Services.DriftEvaluator.CheckAsync(root.Value, predictionLogs, modelName, window, sliceBy, ct);
+            }
+            catch (MLoop.Core.Data.UnusableColumnException ex)
+            {
+                return TypedResults.Problem(title: "Invalid sliceBy", detail: ex.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
             return TypedResults.Ok(new DriftResponse(
                 modelName,
                 check.Status.ToString(),

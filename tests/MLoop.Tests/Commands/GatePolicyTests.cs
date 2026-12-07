@@ -131,6 +131,22 @@ public sealed class GatePolicyTests : IDisposable
         Assert.Contains("gate.data", validateOut);
         Assert.Equal(1, promoteExit);
         Assert.Contains("evaluation set was not found", promoteOut);
+
+        // A set that cannot be scored is a refusal like the others, not a failure.
+        await File.WriteAllTextAsync("datasets/gone.csv", (await File.ReadAllTextAsync("datasets/train.csv")).Split('\n')[0] + "\n");
+        Assert.Equal(0, (await CliRunner.RunAsync("promote", "exp-001", "--force")).ExitCode);
+        Assert.Equal(0, (await CliRunner.RunAsync("train", "datasets/train.csv", "--label", "y", "--time", "60", "--max-trials", "3", "--no-promote")).ExitCode);
+        var (unscoredExit, unscoredOut, _) = await CliRunner.RunAsync("promote", "exp-002", "--json");
+        Assert.Equal(1, unscoredExit);
+        Assert.Contains("cannot be scored", unscoredOut);
+
+        // A history that cannot be read stops the promotion before production changes.
+        await File.WriteAllTextAsync("models/default/promotion-history.json", "{oops");
+        var (damagedExit, damagedOut, _) = await CliRunner.RunAsync("promote", "exp-002", "--force", "--json");
+        Assert.Equal(1, damagedExit);
+        Assert.Contains("promotion-history.json", damagedOut);
+        Assert.DoesNotContain("BytePosition", damagedOut);
+        Assert.Contains("exp-001", await File.ReadAllTextAsync("models/default/production/metadata.json"));
     }
 
     // ---- no_worse_than_production, on deterministic regression models ----

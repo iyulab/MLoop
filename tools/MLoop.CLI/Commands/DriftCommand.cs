@@ -67,7 +67,16 @@ public static class DriftCommand
         }
 
         var name = CommandContext.ResolveModelName(modelName);
-        var check = await DriftEvaluator.CheckAsync(projectRoot, new FilePredictionLogger(projectRoot), name, rows, sliceBy);
+        DriftCheck check;
+        try
+        {
+            check = await DriftEvaluator.CheckAsync(projectRoot, new FilePredictionLogger(projectRoot), name, rows, sliceBy);
+        }
+        catch (MLoop.Core.Data.UnusableColumnException ex)
+        {
+            ErrorConsole.Error(Markup.Escape(ex.Message));
+            return 1;
+        }
 
         if (jsonOutput)
         {
