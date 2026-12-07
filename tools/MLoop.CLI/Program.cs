@@ -124,6 +124,7 @@ internal class Program
 
         if (ReportIfUnrunnable(parseResult, args) is { } refused)
             return refused;
+        using var document = JsonDocumentFor(args);
         try
         {
             return parseResult.Invoke(InvocationFor(parseResult));
@@ -146,6 +147,7 @@ internal class Program
 
         if (ReportIfUnrunnable(parseResult, args) is { } refused)
             return refused;
+        using var document = JsonDocumentFor(args);
         try
         {
             return await parseResult.InvokeAsync(InvocationFor(parseResult));
@@ -155,6 +157,12 @@ internal class Program
             return ReportInvalidModelName(ex);
         }
     }
+
+    /// <summary>
+    /// With <c>--json</c>, every failure a command reports reaches stdout as a document, also one it reports before opening a scope
+    /// of its own (an unknown id, no data file). A command that wrote a document of its own is left as it is.
+    /// </summary>
+    private static JsonOutputScope? JsonDocumentFor(string[] args) => JsonError.WasRequested(args) ? new JsonOutputScope() : null;
 
     /// <summary>
     /// The exits decided before any command action starts: a line the parser rejected, and a line

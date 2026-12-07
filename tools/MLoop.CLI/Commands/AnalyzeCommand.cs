@@ -103,8 +103,9 @@ public static class AnalyzeCommand
                     "Pass a file, set data.train in mloop.yaml, or create datasets/train.csv");
             }
             else if (string.IsNullOrEmpty(dataFile))
-                AnsiConsole.MarkupLine(
-                    "[red]Error:[/] No data file specified and none found. Pass [blue]<data-file>[/] or set [blue]data.train[/] in mloop.yaml.");
+                ErrorConsole.Error(
+                    "No data file was given, and this folder is not in an MLoop project that could name one.",
+                    "Pass a file: mloop analyze <aspect> <data-file>");
             else
                 ErrorConsole.Error(
                     $"File not found: {resolved ?? dataFile}",
