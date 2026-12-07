@@ -31,12 +31,14 @@ public static partial class ErrorSuggestions
         // follows it on stderr. A --json consumer got the cause with none of what resolves it,
         // the exact defect class ErrorConsole.Error(cause, tip) exists to close, just at the
         // scale of every command's top-level catch rather than one call site.
-        var machineParts = new List<string> { ex.Message };
+        // Each part is markup, which the machine streams strip: an exception's text is escaped, or "[Text]" in it would be
+        // taken for a tag and the error would lose the name of the column.
+        var machineParts = new List<string> { Markup.Escape(ex.Message) };
 
         if (ex.InnerException != null && AddsInformation(ex.Message, ex.InnerException.Message))
         {
             err.MarkupLine($"[grey]  Inner: {Markup.Escape(ex.InnerException.Message)}[/]");
-            machineParts.Add($"Inner: {ex.InnerException.Message}");
+            machineParts.Add($"Inner: {Markup.Escape(ex.InnerException.Message)}");
         }
 
         // Get and display suggestions
@@ -454,7 +456,7 @@ public static partial class ErrorSuggestions
         // Same combine-then-report shape as DisplayError: nothing here reached the machine
         // channel at all until this fix, not even the cause — a --json train run that failed
         // through this path reported no error event whatsoever.
-        var machineParts = new List<string> { $"Training failed for model '{modelName}': {ex.Message}" };
+        var machineParts = new List<string> { Markup.Escape($"Training failed for model '{modelName}': {ex.Message}") };
 
         // The training engine wraps its failure with the inner message in it — repeating it says the
         // same sentence twice (the same rule DisplayError applies).
@@ -463,7 +465,7 @@ public static partial class ErrorSuggestions
             err.WriteLine();
             err.MarkupLine("[grey]Inner exception:[/]");
             err.WriteLine($"  {ex.InnerException.Message}");
-            machineParts.Add($"Inner: {ex.InnerException.Message}");
+            machineParts.Add($"Inner: {Markup.Escape(ex.InnerException.Message)}");
         }
 
         var suggestions = GetSuggestions(ex, "training", task);

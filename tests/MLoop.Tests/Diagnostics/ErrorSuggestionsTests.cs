@@ -442,4 +442,26 @@ public class ErrorSuggestionsTests
         Assert.Contains(ErrorSuggestions.GetSuggestions(ex, "training", "forecasting"),
             s => s.Contains("columns", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public void TheMachineError_KeepsANameInBrackets_AsThePersonsLineDoes()
+    {
+        var previous = Console.Out;
+        var stdout = new StringWriter();
+        Console.SetOut(stdout);
+        try
+        {
+            using (new JsonOutputScope())
+                ErrorSuggestions.DisplayError(new InvalidOperationException("Row 3 has no text in [Text].", new FormatException("column [Other] too")), "predict");
+        }
+        finally
+        {
+            Console.SetOut(previous);
+        }
+
+        var error = System.Text.Json.JsonDocument.Parse(stdout.ToString()).RootElement.GetProperty("error").GetString();
+        Assert.Contains("no text in [Text].", error, StringComparison.Ordinal);
+        Assert.Contains("column [Other] too", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("[cyan]", error, StringComparison.Ordinal);
+    }
 }
