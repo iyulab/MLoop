@@ -37,6 +37,14 @@ public static partial class RequestBodyGuard
             context.Response.StatusCode = ex.StatusCode;
             await context.Response.WriteAsJsonAsync(new ErrorResponse(Describe(ex, context.Request)));
         }
+        catch (UnreadableFormException) when (!context.Response.HasStarted)
+        {
+            context.Response.Clear();
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.WriteAsJsonAsync(new ErrorResponse(
+                $"{context.Request.Method} {context.Request.Path} got a form it cannot read: its parts are not separated by the boundary the Content-Type header names. "
+                + "Let the HTTP client build the form and set that header, or send JSON with the header 'Content-Type: application/json'."));
+        }
     });
 
     /// <summary>
@@ -52,10 +60,13 @@ public static partial class RequestBodyGuard
     /// <summary>
     /// A failure of the server's own: logged with its stack trace (by the framework) and answered without it — <c>mloop serve</c> runs in
     /// the development environment unless told otherwise, whose answer to a caller is the whole trace and the request's headers.
+    /// A failure MLoop has words for (a damaged record of the project, an mloop.yaml that cannot be read) is said in them, as the commands say it.
     /// </summary>
     public static IApplicationBuilder UseFailureBodies(this IApplicationBuilder app) => app.UseExceptionHandler(failed => failed.Run(
         context => context.Response.WriteAsJsonAsync(new ErrorResponse(
-            $"The server failed while answering {context.Request.Method} {context.Request.Path}. Its log has the cause."))));
+            context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error is { } error && MLoop.Ops.ErrorText.IsOwn(error)
+                ? ProjectRelativeText.In(error.Message, context.RequestServices.GetRequiredService<ProjectRootPath>().Value)!
+                : $"The server failed while answering {context.Request.Method} {context.Request.Path}. Its log has the cause."))));
 
     private static string Describe(BadHttpRequestException ex, HttpRequest request)
     {

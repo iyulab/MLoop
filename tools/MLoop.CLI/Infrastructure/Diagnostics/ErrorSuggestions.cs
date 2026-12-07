@@ -23,7 +23,7 @@ public static partial class ErrorSuggestions
         // cause" true CLI-wide. See ErrorConsole for the full rationale.
         var err = ErrorConsole.Out;
         var message = MLoop.Ops.ErrorText.Plain(ex.Message);
-        var inner = ex.InnerException is null ? null : MLoop.Ops.ErrorText.Plain(ex.InnerException.Message);
+        var inner = ex.InnerException is null || MLoop.Ops.ErrorText.IsOwn(ex) ? null : MLoop.Ops.ErrorText.Plain(ex.InnerException.Message);
 
         err.Markup("[red]Error:[/] ");
         err.WriteLine(message);
@@ -453,21 +453,23 @@ public static partial class ErrorSuggestions
         err.WriteLine();
 
         err.MarkupLine("[red]Error:[/]");
-        err.WriteLine($"  {ex.Message}");
+        var message = MLoop.Ops.ErrorText.Plain(ex.Message);
+        err.WriteLine($"  {message}");
 
         // Same combine-then-report shape as DisplayError: nothing here reached the machine
         // channel at all until this fix, not even the cause — a --json train run that failed
         // through this path reported no error event whatsoever.
-        var machineParts = new List<string> { Markup.Escape($"Training failed for model '{modelName}': {ex.Message}") };
+        var machineParts = new List<string> { Markup.Escape($"Training failed for model '{modelName}': {message}") };
 
         // The training engine wraps its failure with the inner message in it — repeating it says the
         // same sentence twice (the same rule DisplayError applies).
-        if (ex.InnerException != null && AddsInformation(ex.Message, ex.InnerException.Message))
+        if (ex.InnerException is { } cause && !MLoop.Ops.ErrorText.IsOwn(ex)
+            && MLoop.Ops.ErrorText.Plain(cause.Message) is var inner && AddsInformation(message, inner))
         {
             err.WriteLine();
             err.MarkupLine("[grey]Inner exception:[/]");
-            err.WriteLine($"  {ex.InnerException.Message}");
-            machineParts.Add($"Inner: {Markup.Escape(ex.InnerException.Message)}");
+            err.WriteLine($"  {inner}");
+            machineParts.Add($"Inner: {Markup.Escape(inner)}");
         }
 
         var suggestions = GetSuggestions(ex, "training", task);

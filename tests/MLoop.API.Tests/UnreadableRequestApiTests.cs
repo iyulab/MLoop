@@ -27,6 +27,8 @@ public class UnreadableRequestApiTests : IClassFixture<TestWebApplicationFactory
     [InlineData("POST", "/train", null, null, 400, "has none")]
     [InlineData("POST", "/predict", "text/plain", "{\"x\":1}", 415, "'Content-Type: application/json'")]
     [InlineData("POST", "/train", "text/plain", "{\"dataFile\":\"x\"}", 415, "'Content-Type: application/json'")]
+    [InlineData("POST", "/predict", "multipart/form-data", "abc", 400, "a form it cannot read")]
+    [InlineData("POST", "/embed", "multipart/form-data", "abc", 400, "a form it cannot read")]
     [InlineData("GET", "/logs?limit=abc", null, null, 400, "'abc' is not a value 'limit' takes")]
     [InlineData("GET", "/no-such-path", null, null, 404, "/no-such-path")]
     [InlineData("GET", "/predict", null, null, 405, "it takes POST")]
@@ -55,6 +57,24 @@ public class UnreadableRequestApiTests : IClassFixture<TestWebApplicationFactory
             error.Should().Contain(says, environment);
             error.Should().NotContainAny("System.", "BytePositionInLine", "parameter \"", "   at ");
         }
+    }
+
+    [Fact]
+    public async Task ADamagedRecordOfTheProject_IsNamedAsTheCommandsNameIt()
+    {
+        using var factory = new TestWebApplicationFactory();
+        var client = factory.CreateClient();
+        var history = Path.Combine(factory.TestProjectRoot, "models", "damaged", "promotion-history.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(history)!);
+        await File.WriteAllTextAsync(history, "{\"a\":", TestContext.Current.CancellationToken);
+
+        var response = await client.GetAsync("/promotions?name=damaged", TestContext.Current.CancellationToken);
+        var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        ((int)response.StatusCode).Should().Be(500, text);
+        var error = JsonDocument.Parse(text).RootElement.GetProperty("error").GetString();
+        error.Should().Contain("promotion-history.json").And.Contain("is damaged");
+        error.Should().NotContain(factory.TestProjectRoot);
     }
 
     [Fact]

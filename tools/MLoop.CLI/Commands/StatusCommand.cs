@@ -373,6 +373,10 @@ public static class StatusCommand
             AnsiConsole.Write(configTable);
             AnsiConsole.WriteLine();
         }
+        catch (UnreadableConfigException ex)
+        {
+            WarningConsole.WarnText(ex.Message);
+        }
         catch (Exception)
         {
             // Config not available — skip silently

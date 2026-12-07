@@ -6,7 +6,7 @@ namespace MLoop.Core.Storage;
 public static class JsonRecord
 {
     /// <summary>What <paramref name="path"/> holds.</summary>
-    /// <exception cref="JsonException">The file is damaged; the message names it and says what to do, without the JSON reader's own text.</exception>
+    /// <exception cref="DamagedRecordException">The file is damaged.</exception>
     public static T Read<T>(string path, JsonSerializerOptions options) => Parse<T>(File.ReadAllText(path), path, options);
 
     /// <inheritdoc cref="Read"/>
@@ -24,7 +24,10 @@ public static class JsonRecord
         {
             // Said below. The reader's text speaks of .NET types and byte positions, and is shown wherever an inner exception is.
         }
-        return read ?? throw new JsonException(
-            $"The file '{path}' is damaged: it does not hold what MLoop writes there. Restore it from version control or a backup.");
+        return read ?? throw new DamagedRecordException(path);
     }
 }
+
+/// <summary>A JSON file MLoop wrote no longer holds what was written. The message names it and says what to do.</summary>
+public sealed class DamagedRecordException(string path) : JsonException(
+    $"The file '{path}' is damaged: it does not hold what MLoop writes there. Restore it from version control or a backup.");

@@ -53,7 +53,7 @@ public static class PredictEndpoint
             List<byte[]>? images = null;
             if (request.HasFormContentType)
             {
-                images = await ImageInputs.FromFormAsync(await request.ReadFormAsync(ct), ct);
+                images = await ImageInputs.FromFormAsync(await ImageInputs.ReadFormAsync(request, ct), ct);
             }
             else
             {

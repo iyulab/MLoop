@@ -73,7 +73,7 @@ public static class EmbedEndpoint
     internal static async Task<(List<string>? Texts, List<byte[]>? Images, string? Error)> ReadInputsAsync(HttpRequest request, CancellationToken ct)
     {
         if (request.HasFormContentType)
-            return (null, await ImageInputs.FromFormAsync(await request.ReadFormAsync(ct), ct), null);
+            return (null, await ImageInputs.FromFormAsync(await ImageInputs.ReadFormAsync(request, ct), ct), null);
 
         try
         {
