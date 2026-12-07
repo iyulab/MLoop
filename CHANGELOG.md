@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - **`error_rise` says what judges a classifier instead** (`mloop trigger check`, `GET /trigger`): `accuracy_threshold`, and `mloop evaluate --against` on labeled rows. The condition still does not apply to a class answer; the GUIDE now gives the measurement behind that. No decision changes.
+- **The architecture guide describes the server and the locks as they are.** `docs/ARCHITECTURE.md` §3.3 · §3.4 said `mloop serve` only listens and that commands in one project need no locks; they now say what the server does (logs answered rows, reloads a promoted model, runs training jobs one at a time), that a project has one server, and which writes in a project are kept whole by a lock. Experiment paths in the guide read `models/<name>/staging/`.
 
 ### Fixed
 
