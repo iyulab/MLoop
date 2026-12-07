@@ -337,6 +337,14 @@ public static partial class PredictCommand
                     ? 1
                     : await PredictAsJsonAsync(resolvedDataFile, model, logPredictions, projectRoot, resolvedModelName, strategy);
 
+            // A row with nothing to answer from is refused here as it is for --json and the server, before anything is written.
+            if (trainedSchema != null && taskType != null)
+            {
+                MLoop.Core.Prediction.InputRowCheck.RequireOfFile(
+                    PredictionEngine.ReadCsvRows(resolvedDataFile, trainedSchema, LabelColumnToExcludeFromRows(taskType, configLabelColumn)),
+                    trainedSchema, taskType);
+            }
+
             // Make predictions with progress
             int predictedCount = 0;
 

@@ -113,16 +113,8 @@ public class PredictionService
         var schemaNames = SchemaNamesByText(schema);
         rows = Array.ConvertAll(rows, row => ByColumnName(row, schemaNames));
 
-        // Silent-GIGO guard: if the input rows share NO column with the trained schema (e.g. the
-        // caller wrapped rows in an envelope like {"rows":[...]} or posted an unrelated payload),
-        // every schema column is missing and the model scores a row of nothing — returned with 200
-        // and no warning. Fail fast instead: partial column overlap stays legitimate (a column a row
-        // leaves out is read as missing, MissingNumbers), but zero overlap is unambiguous caller error.
-        RequireSchemaColumnOverlap(rows, schema);
-
-        // A text model's text is not a feature it can do without: a row without it was answered as if it had one (a tag for
-        // a sentence of no words, an answer from a passage with no question). Refused, naming the rows and the column.
-        RequireTextOfTextModels(rows, schema, taskType);
+        // Rows of nothing are refused, not scored: no column of the model in any row, a row with none of them, a text model's row without its text.
+        InputRowCheck.Require(rows, schema, taskType);
 
         // A column a row leaves out, or a value that is not a number, is read as missing and the model answers anyway:
         // say so, so the answer is not mistaken for one made from a complete row.
@@ -358,7 +350,7 @@ public class PredictionService
     }
 
     // The last of two fields that differ only in case wins, as a JSON object's last duplicate key does.
-    private static Dictionary<string, string> SchemaNamesByText(InputSchemaInfo schema)
+    internal static Dictionary<string, string> SchemaNamesByText(InputSchemaInfo schema)
     {
         var byText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var column in schema.Columns)
@@ -366,80 +358,12 @@ public class PredictionService
         return byText;
     }
 
-    private static Dictionary<string, object> ByColumnName(Dictionary<string, object> row, IReadOnlyDictionary<string, string> schemaNames)
+    internal static Dictionary<string, object> ByColumnName(Dictionary<string, object> row, IReadOnlyDictionary<string, string> schemaNames)
     {
         var byName = new Dictionary<string, object>(row.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var (name, value) in row)
             byName[schemaNames.TryGetValue(CanonicalText.Nfc(name), out var schemaName) ? schemaName : name] = value;
         return byName;
-    }
-
-    /// <summary>The tasks whose model reads whole texts through a pretrained text model, and nothing else.</summary>
-    private static readonly HashSet<string> TextModelTasks =
-        new(StringComparer.OrdinalIgnoreCase) { "text-classification", "sentence-similarity", "ner", "question-answering" };
-
-    private static void RequireTextOfTextModels(Dictionary<string, object>[] rows, InputSchemaInfo schema, string taskType)
-    {
-        if (!TextModelTasks.Contains(taskType))
-            return;
-        foreach (var column in schema.Columns.Where(c =>
-                     string.Equals(c.Purpose, "Feature", StringComparison.OrdinalIgnoreCase)
-                     && string.Equals(c.DataType, "Text", StringComparison.OrdinalIgnoreCase)))
-        {
-            var without = new List<int>();
-            for (var i = 0; i < rows.Length; i++)
-            {
-                if (!rows[i].TryGetValue(column.Name, out var value) || string.IsNullOrWhiteSpace(value?.ToString()))
-                    without.Add(i + 1);
-            }
-            if (without.Count == 0)
-                continue;
-            var which = without.Count == 1
-                ? $"Row {without[0]} has"
-                : $"{without.Count} rows have ({string.Join(", ", without.Take(10))}{(without.Count > 10 ? ", …" : "")})";
-            throw new ArgumentException(
-                $"{which} no text in '{column.Name}': a {taskType} model reads that text and cannot answer without it. " +
-                $"Send every row with its '{column.Name}' text, or leave the row out.");
-        }
-    }
-
-    private static bool IsBlank(object? value) => value is null || (value is string text && string.IsNullOrWhiteSpace(text));
-
-    private static void RequireSchemaColumnOverlap(Dictionary<string, object>[] rows, InputSchemaInfo schema)
-    {
-        // The columns the model reads: not the label, and not the ones training left out (a timestamp, an identifier) —
-        // listing those as "expected" sends the caller to supply what the model would drop.
-        var inputColumns = schema.Columns
-            .Where(c => string.Equals(c.Purpose, "Feature", StringComparison.OrdinalIgnoreCase))
-            .Select(c => c.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (inputColumns.Count == 0)
-            return;
-
-        if (rows.Any(r => r.Keys.Any(inputColumns.Contains)))
-        {
-            // Some rows carry the model's columns; a row that carries none of them is still a row of nothing, scored as
-            // the model's answer to an empty input (a text classifier with an encoder answered one at confidence 1.0).
-            // Each row stands for itself: refused by number. A row that carries some of the columns is read as before.
-            var empty = Enumerable.Range(0, rows.Length)
-                .Where(i => !rows[i].Any(field => inputColumns.Contains(field.Key) && !IsBlank(field.Value)))
-                .Select(i => i + 1)
-                .ToList();
-            if (empty.Count == 0)
-                return;
-            var which = empty.Count == 1
-                ? $"Row {empty[0]} has"
-                : $"{empty.Count} rows ({string.Join(", ", empty.Take(10))}{(empty.Count > 10 ? ", …" : "")}) have";
-            throw new EmptyInputRowException(
-                $"{which} no value in the model's input columns [{string.Join(", ", inputColumns.Take(8))}], so there is nothing to answer from. " +
-                "Give every row a value there, or leave the row out.");
-        }
-
-        var provided = rows.SelectMany(r => r.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList();
-        throw new ArgumentException(
-            $"Input rows contain none of the model's input columns. " +
-            $"Expected columns like [{string.Join(", ", inputColumns.Take(8))}] but got [{string.Join(", ", provided)}]. " +
-            $"If calling the API, POST a bare JSON array of row objects (e.g. [{{\"col\":1}}]) — not an envelope like {{\"rows\":[...]}}.");
     }
 
     private static DataKind ResolveDataKind(ColumnSchema col, string taskType, string? labelColumn)

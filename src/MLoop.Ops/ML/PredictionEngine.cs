@@ -782,14 +782,17 @@ public class PredictionEngine
             throw new FileNotFoundException($"CSV file not found: {csvPath}");
         }
 
-        // Read all lines with encoding detection (handles CP949/EUC-KR)
-        var allLines = File.ReadAllLines(csvPath, System.Text.Encoding.UTF8);
-        if (allLines.Length < 2)
-        {
-            return Array.Empty<Dictionary<string, object>>();
-        }
+        return [.. ReadCsvRows(csvPath, trainedSchema, labelColumn)];
+    }
 
-        var headers = CsvFieldParser.ParseFields(allLines[0]);
+    /// <summary>The rows of <see cref="LoadCsvAsRows"/> one at a time, for a reader that keeps none of them.</summary>
+    public static IEnumerable<Dictionary<string, object>> ReadCsvRows(string csvPath, InputSchemaInfo? trainedSchema, string? labelColumn)
+    {
+        using var lines = File.ReadLines(csvPath, System.Text.Encoding.UTF8).GetEnumerator();
+        if (!lines.MoveNext())
+            yield break;
+
+        var headers = CsvFieldParser.ParseFields(lines.Current);
 
         // Determine which columns to exclude
         var excludedIndices = new HashSet<int>();
@@ -835,10 +838,9 @@ public class PredictionEngine
         }
 
         // Parse data rows
-        var rows = new List<Dictionary<string, object>>();
-        for (int lineIdx = 1; lineIdx < allLines.Length; lineIdx++)
+        while (lines.MoveNext())
         {
-            var line = allLines[lineIdx];
+            var line = lines.Current;
             if (string.IsNullOrWhiteSpace(line)) continue;
 
             var fields = CsvFieldParser.ParseFields(line);
@@ -865,10 +867,8 @@ public class PredictionEngine
                 }
             }
 
-            rows.Add(row);
+            yield return row;
         }
-
-        return rows.ToArray();
     }
 
     /// <summary>

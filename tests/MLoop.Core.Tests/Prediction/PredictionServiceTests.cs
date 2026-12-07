@@ -470,7 +470,7 @@ public class PredictionServiceTests : IDisposable
             new() { ["context"] = "Bob works at Hooli." },
         ];
 
-        var ex = Assert.Throws<ArgumentException>(() => new PredictionService(_mlContext).Predict(rows, schema, model, task, "answer"));
+        var ex = Assert.Throws<EmptyInputRowException>(() => new PredictionService(_mlContext).Predict(rows, schema, model, task, "answer"));
 
         Assert.Contains("Row 2 has no text in 'question'", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("answer_start", ex.Message, StringComparison.Ordinal);   // a number the model does not read at prediction
