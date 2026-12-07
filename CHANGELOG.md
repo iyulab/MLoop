@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-07
+
 ### Fixed
 
 - **A binary model whose label is written `+1`/`-1` or `+`/`-` answered every row with the other class's name** (`mloop predict`, `--json`, `POST /predict`, the prediction log, `evaluate`'s confusion table, the ONNX manifest's `classes`; since 0.31.0). The model itself was right, and so were `evaluate`'s metrics, which do not read names — so nothing showed it. Such a label is read as a Boolean, in which `+1` is true, while the names were given in alphabetical order, in which it comes first and was taken for false; the same held for any pair of yes/no words on which the two disagree. The names now follow what the loader reads. **Models already trained answer correctly with this version, without retraining.** What was recorded under the swapped names stays as it was: predictions logged before the update (and the feedback accuracy computed from them), a threshold set with `--precision-of` naming one of the classes, a `gate:` class limit, and exported ONNX manifests — set or export those again.
