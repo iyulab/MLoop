@@ -207,16 +207,11 @@ public static class ModelExplanation
     private static async Task WriteAsync(string path, IReadOnlyList<string> header, IReadOnlyList<string[]> rows, CancellationToken cancellationToken)
     {
         await using var writer = new StreamWriter(path, false, new System.Text.UTF8Encoding(false));
-        await using var output = CsvWriter.Create(writer, CsvDialect.Writer());
-        foreach (var h in header)
-            output.WriteField(h);
-        await output.EndRecordAsync().ConfigureAwait(false);
+        await writer.WriteLineAsync(MLoop.Core.Prediction.CsvFieldParser.FormatLine(header)).ConfigureAwait(false);
         foreach (var row in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var field in row)
-                output.WriteField(field);
-            await output.EndRecordAsync().ConfigureAwait(false);
+            await writer.WriteLineAsync(MLoop.Core.Prediction.CsvFieldParser.FormatLine(row)).ConfigureAwait(false);
         }
     }
 }

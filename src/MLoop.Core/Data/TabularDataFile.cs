@@ -31,6 +31,7 @@ public static class TabularDataFile
     // One process converts one input once, however many of its steps ask.
     private static readonly ConcurrentDictionary<(string Path, DateTime Written, long Length), string> Converted = new();
     private static readonly ConcurrentDictionary<(string Path, DateTime Written, long Length), string> Composed = new();
+    private static readonly ConcurrentDictionary<(string Path, DateTime Written, long Length), string> Started = new();
 
     /// <summary>Whether <paramref name="path"/> is a folder holding data files to read as one table.</summary>
     public static bool IsTableFolder(string path) =>
@@ -75,6 +76,9 @@ public static class TabularDataFile
 
         if (!Exists(path))
             return path;
+        // Lines above the header (a separator line, comments, blank lines) are no part of the table, whichever command reads it.
+        if (!isFolder && DataFileFormats.FromPath(path) is DataFileFormat.Csv or DataFileFormat.Tsv)
+            path = FromHeader(path);
         if (!NeedsConversion(path))
             return ComposedCopy(path);
         if (!isFolder && new FileInfo(path).Length == 0)
@@ -115,6 +119,15 @@ public static class TabularDataFile
 
         Converted[key] = csv;
         return csv;
+    }
+
+    private static string FromHeader(string path)
+    {
+        var info = new FileInfo(path);
+        var key = (info.FullName, info.LastWriteTimeUtc, info.Length);
+        return Started.TryGetValue(key, out var known) && (known == path || File.Exists(known))
+            ? known
+            : Started[key] = TableStart.FromHeader(path);
     }
 
     /// <summary>Whether <paramref name="path"/> holds nothing but white space (and a byte-order mark).</summary>

@@ -666,9 +666,11 @@ public class TrainingEngine : ITrainingEngine
             dataFilePath = CsvDataLoader.FlattenMultiLineHeaders(dataFilePath, Notices.Narrate);
 
             // Values and column names without the white space around them, as a prediction reads them
-            dataFilePath = PlainCells.Trimmed(dataFilePath, config.Task);
+            dataFilePath = PlainCells.Fitted(dataFilePath, config.Task, out var uneven);
+            if (uneven is not null)
+                Notices.Warn(uneven);
             if (!string.IsNullOrEmpty(config.TestDataFile))
-                config = config with { TestDataFile = PlainCells.Trimmed(config.TestDataFile, config.Task) };
+                config = config with { TestDataFile = PlainCells.Fitted(config.TestDataFile, config.Task, out _) };
 
             // Update config DataFile so TrainingRunner uses the processed file
             if (dataFilePath != config.DataFile)

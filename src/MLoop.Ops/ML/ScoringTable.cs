@@ -7,7 +7,7 @@ public static class ScoringTable
 {
     /// <summary>
     /// <paramref name="path"/> as comma-separated text (<see cref="TabularDataFile.AsCsvAsync"/>) with its cells as the model reads them
-    /// (<see cref="PlainCells.Fitted"/>); <paramref name="warn"/> is told of rows that do not have the header's cells.
+    /// (<see cref="PlainCells"/>); <paramref name="warn"/> is told of rows that do not have the header's cells.
     /// </summary>
     public static async Task<string> OpenAsync(string path, string? task, Action<string> warn, string? records = null)
     {

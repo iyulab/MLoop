@@ -54,12 +54,19 @@ public static class CsvFieldParser
 
     /// <summary>
     /// Formats fields into a RFC 4180 compliant CSV line.
-    /// Fields containing commas, quotes, or newlines are quoted.
+    /// Fields containing commas, quotes, or newlines are quoted, and a first field the loader would take for the start of a note (<see cref="ReadsAsNote"/>).
     /// </summary>
     public static string FormatLine(IEnumerable<string> fields)
     {
-        return string.Join(",", fields.Select(Quote));
+        var line = string.Join(",", fields.Select(Quote));
+        if (!ReadsAsNote(line))
+            return line;
+        var end = line.IndexOf(',') is >= 0 and var comma ? comma : line.Length;
+        return $"\"{line[..end]}\"{line[end..]}";
     }
+
+    /// <summary>Whether ML.NET's loader passes over <paramref name="line"/> as a note: the header <c>#,name,price</c> and the row <c>#12,pen,3</c> too, unless their first cell is in quotes.</summary>
+    public static bool ReadsAsNote(string line) => line is ['#', ..] or ['/', '/', ..];
 
     /// <summary>
     /// One field as RFC 4180 writes it: quoted, with its quotes doubled, when it holds a comma, a quote or a

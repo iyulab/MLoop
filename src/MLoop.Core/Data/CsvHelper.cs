@@ -67,7 +67,7 @@ public class CsvHelperImpl : ICsvHelper
             using var csv = CsvReader.Create(reader, CsvDialect.Reader(trim: true)); // short rows read empty, bad quotes recovered
 
             await csv.ReadHeaderAsync().ConfigureAwait(false);
-            var headers = csv.Headers.Count > 0 ? csv.Headers.ToArray() : throw new InvalidOperationException("No headers found in CSV");
+            var headers = csv.Headers.Count > 0 ? csv.Headers.ToArray() : throw new InvalidOperationException("The file is empty: it has no header row naming its columns, and no data.");
             onHeaders?.Invoke(headers);
 
             while (await csv.ReadAsync().ConfigureAwait(false))
@@ -241,7 +241,7 @@ public class CsvHelperImpl : ICsvHelper
 
             await csv.ReadHeaderAsync().ConfigureAwait(false);
 
-            return csv.Headers.Count > 0 ? csv.Headers.ToList() : throw new InvalidOperationException("No headers found in CSV");
+            return csv.Headers.Count > 0 ? csv.Headers.ToList() : throw new InvalidOperationException("The file is empty: it has no header row naming its columns, and no data.");
         }
         finally
         {

@@ -316,9 +316,8 @@ public static class ColumnLayoutInference
                 }
 
         throw new ColumnLayoutException(
-            "Unable to split the file provided into multiple, consistent columns. " +
-            "Readable formats include delimited files such as CSV/TSV. " +
-            "Check for a consistent number of columns and proper escaping and quoting.");
+            "The file cannot be read as a table: its lines do not have the same number of columns, or have only one. " +
+            "Separate the columns with commas, and put a value with a comma, a quote or a line break in it in double quotes.");
     }
 
     // The field count nearly every line has, or null when the lines disagree or have one field.
@@ -353,7 +352,7 @@ public static class ColumnLayoutInference
     private static TypedColumn[] InferTypes(MLContext mlContext, IMultiStreamSource sample, Split split, string? label)
     {
         if (split.ColumnCount >= MaxColumns)
-            throw new ColumnLayoutException("Unable to infer column types of the file provided.");
+            throw new ColumnLayoutException($"The file has {split.ColumnCount} columns, more than can be read as one table ({MaxColumns - 1}). Are its rows and columns the wrong way round?");
 
         var options = new TextLoader.Options
         {
@@ -396,7 +395,7 @@ public static class ColumnLayoutInference
 
         // The header line and at least one row.
         if (rows.Count < 2)
-            throw new ColumnLayoutException("Unable to infer column types of the file provided.");
+            throw new ColumnLayoutException("The file has a header row and no data rows. Put the rows under the header.");
 
         var used = new HashSet<string>();
         var columns = new TypedColumn[split.ColumnCount];

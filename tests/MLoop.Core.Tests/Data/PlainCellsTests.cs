@@ -27,7 +27,6 @@ public sealed class PlainCellsTests : IDisposable
     {
         var path = Write(text);
 
-        Assert.Equal(path, PlainCells.Trimmed(path));
         Assert.Equal(path, PlainCells.Fitted(path, null, out var uneven));
         Assert.Null(uneven);
     }
@@ -37,19 +36,21 @@ public sealed class PlainCellsTests : IDisposable
     [InlineData("a,b\n1, x \n", "a,b\n1,x\n")]
     [InlineData("a,b\n1,\" x \"\n", "a,b\n1,x\n")]
     [InlineData("a,b\n1, \"x, \"\"y\"\"\" \n", "a,b\n1,\"x, \"\"y\"\"\"\n")]
-    [InlineData("a,b\n1,x\t\n\n2,y\n", "a,b\n1,x\n\n2,y\n")]
+    [InlineData("a,b\n1,x\t\n\n2,y\n", "a,b\n1,x\n2,y\n")]
+    [InlineData("#,b\n#1,x\n", "\"#\",b\n\"#1\",x\n")]   // a line ML.NET's loader would take for a note
+    [InlineData("a,b\n1,x\n   \n2,y\n", "a,b\n1,x\n2,y\n")]
     public void WhiteSpaceAroundACellOrAName_IsNoPartOfIt(string text, string expected)
     {
-        var read = PlainCells.Trimmed(Write(text));
+        var read = PlainCells.Fitted(Write(text), null, out _);
 
         Assert.Equal(expected, File.ReadAllText(read).ReplaceLineEndings("\n"));
     }
 
     [Theory]
     [InlineData("a,b,c\n1\n1,2,3\n", "a,b,c\n1,,\n1,2,3\n", "line 2 has 1")]
-    [InlineData("a,b\n1,2\n\n1,2,3\n4,5,6\n", "a,b\n1,2\n\n1,2\n4,5\n", "line 4 has 3")]
+    [InlineData("a,b\n1,2\n\n1,2,3\n4,5\n", "a,b\n1,2\n1,2\n4,5\n", "line 4 has 3")]
     [InlineData("a,b\n1,2,\n3,4, \n", "a,b\n1,2\n3,4\n", null)]   // nothing stands in the cells after the last column
-    public void ForScoring_ARowHasTheCellsTheHeaderNames(string text, string expected, string? says)
+    public void ARowHasTheCellsTheHeaderNames(string text, string expected, string? says)
     {
         var read = PlainCells.Fitted(Write(text), "regression", out var uneven);
 
@@ -61,11 +62,19 @@ public sealed class PlainCellsTests : IDisposable
     }
 
     [Fact]
-    public void ForTraining_AnUnevenRowIsLeftForTheLoaderToJudge()
+    public void WhenMostRowsHaveMoreValuesThanTheHeaderHasNames_TheFileIsRefused()
     {
-        var path = Write("a,b\n1,2,3\n");
+        var refusal = Assert.Throws<InvalidDataException>(() => PlainCells.Fitted(Write("a,b\n0,1,2\n1,3,4\n"), null, out _));
 
-        Assert.Equal(path, PlainCells.Trimmed(path));
+        Assert.Contains("line 2 has 3, the header 2", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHeaderThatEndsInSeparators_MissesNoValue()
+    {
+        PlainCells.Fitted(Write("a,b,\n1,2\n3,4\n"), null, out var uneven);
+
+        Assert.Null(uneven);
     }
 
     [Fact]
@@ -73,7 +82,7 @@ public sealed class PlainCellsTests : IDisposable
     {
         var path = Write("context,answer_index\n  a text,2\n");
 
-        Assert.Equal(path, PlainCells.Trimmed(path, "question-answering"));
+        Assert.Equal(path, PlainCells.Fitted(path, "question-answering", out _));
     }
 
     [Fact]
@@ -82,6 +91,6 @@ public sealed class PlainCellsTests : IDisposable
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         var path = Write("도시,값\n 서울 ,1\n부산,2\n서울,3\n대구,4\n", Encoding.GetEncoding(949));
 
-        Assert.Contains("\n서울,1", File.ReadAllText(PlainCells.Trimmed(path)).ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("\n서울,1", File.ReadAllText(PlainCells.Fitted(path, null, out _)).ReplaceLineEndings("\n"), StringComparison.Ordinal);
     }
 }

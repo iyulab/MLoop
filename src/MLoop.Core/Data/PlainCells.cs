@@ -16,16 +16,13 @@ namespace MLoop.Core.Data;
 /// </remarks>
 public static class PlainCells
 {
-    /// <summary><paramref name="csvPath"/> without the white space around its cells: the same path when there is none, else a temporary UTF-8 copy.</summary>
-    public static string Trimmed(string csvPath, string? task = null) => Rewrite(csvPath, task, fit: false, out _);
-
     /// <summary>
-    /// <see cref="Trimmed"/>, and each row with the header's number of cells: a cell that is not there is an empty one, and what stands after
-    /// the last column is left out. <paramref name="uneven"/> says so when such a row lost or lacked a value; empty cells at the end of a row are nothing to say.
+    /// <paramref name="csvPath"/> without the white space around its cells and the lines of nothing else, each row with the header's number of cells: a cell that is not there is an
+    /// empty one, and what stands after the last column is left out. The same path when there is nothing to change, else a temporary UTF-8 copy.
+    /// <paramref name="uneven"/> says so when such a row lost or lacked a value; empty cells at the end of a row are nothing to say.
     /// </summary>
-    public static string Fitted(string csvPath, string? task, out string? uneven) => Rewrite(csvPath, task, fit: true, out uneven);
-
-    private static string Rewrite(string csvPath, string? task, bool fit, out string? uneven)
+    /// <exception cref="InvalidDataException">Most rows have more values than the header has names: which value is whose would be a guess.</exception>
+    public static string Fitted(string csvPath, string? task, out string? uneven)
     {
         uneven = null;
         if (TaskTypes.Canonical(task) == "question-answering" || !File.Exists(csvPath))
@@ -36,9 +33,9 @@ public static class PlainCells
         var flat = ScratchFiles.Advance(utf8, CsvDataLoader.FlattenMultiLineQuotedFields(utf8), csvPath);
         flat = ScratchFiles.Advance(flat, CsvDataLoader.FlattenMultiLineHeaders(flat), csvPath);
 
-        var width = 0;
+        var (width, named) = (0, 0);
         var changes = false;
-        var (unevenRows, firstLine, firstCells) = (0, 0, 0);
+        var (rows, longRows, unevenRows, firstLine, firstCells) = (0, 0, 0, 0, 0);
         var number = 0;
         foreach (var line in File.ReadLines(flat, Encoding.UTF8))
         {
@@ -50,17 +47,34 @@ public static class PlainCells
                 if (cells < 2)
                     break;
                 width = cells;
+                // A header may end in separators: there is no value to miss under a column without a name.
+                named = Array.FindLastIndex(CsvFieldParser.ParseFields(line), name => !string.IsNullOrWhiteSpace(name)) + 1;
             }
             else if (!TableRows.IsRow(line, width))
+            {
+                changes |= line.Length > 0;
                 continue;
-            changes |= padded;
-            if (!fit || cells == width)
+            }
+            else
+                rows++;
+            changes |= padded || CsvFieldParser.ReadsAsNote(line);
+            if (cells == width)
                 continue;
             changes = true;
-            if (cells > width && CsvFieldParser.ParseFields(line).Skip(width).All(string.IsNullOrWhiteSpace))
+            if (cells < width ? cells >= named : CsvFieldParser.ParseFields(line).Skip(width).All(string.IsNullOrWhiteSpace))
                 continue;
+            if (cells > width)
+                longRows++;
             if (unevenRows++ == 0)
                 (firstLine, firstCells) = (number, cells);
+        }
+
+        if (longRows * 2 > rows)
+        {
+            if (flat != csvPath)
+                ScratchFiles.Release(flat);
+            throw new InvalidDataException($"{longRows} of the {rows} rows have more values than the header has names (line {firstLine} has {firstCells}, the header {width}), " +
+                "so which value belongs to which column is not known. Name every column in the header, a column of row numbers too.");
         }
 
         var result = csvPath;
@@ -74,15 +88,12 @@ public static class PlainCells
                 var (cells, padded) = Inspect(line);
                 var isRow = first || TableRows.IsRow(line, width);
                 first = false;
-                if (!isRow || (!padded && (!fit || cells == width)))
-                {
-                    writer.WriteLine(line);
+                if (!isRow)
                     continue;
-                }
-                var fields = CsvFieldParser.ParseFields(line).Select(field => field.Trim());
-                writer.WriteLine(CsvFieldParser.FormatLine(fit
-                    ? fields.Take(width).Concat(Enumerable.Repeat("", Math.Max(0, width - cells)))
-                    : fields));
+                writer.WriteLine(!padded && cells == width && !CsvFieldParser.ReadsAsNote(line)
+                    ? line
+                    : CsvFieldParser.FormatLine(CsvFieldParser.ParseFields(line).Select(field => field.Trim())
+                        .Take(width).Concat(Enumerable.Repeat("", Math.Max(0, width - cells)))));
             }
         }
         if (flat != csvPath)

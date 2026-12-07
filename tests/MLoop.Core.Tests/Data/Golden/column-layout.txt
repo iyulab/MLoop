@@ -114,5 +114,5 @@ label: label
 numeric: Features
 
 ## header-only (label: label)
-throws: Unable to infer column types of the file provided.
+throws: The file has a header row and no data rows. Put the rows under the header.
 

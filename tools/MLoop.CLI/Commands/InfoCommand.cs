@@ -221,7 +221,7 @@ public static class InfoCommand
         var mlContext = new MLContext(seed: 42);
 
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
-        dataFile = await TabularDataFile.AsCsvAsync(dataFile, records);
+        dataFile = await ScoringTable.OpenAsync(dataFile, task: null, WarningConsole.WarnText, records);
 
         // Keep original path for DataLens (which requires .csv extension via CsvBridge)
         var originalDataFile = dataFile;
