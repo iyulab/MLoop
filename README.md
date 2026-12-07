@@ -8,7 +8,7 @@ MLoop fills the gap left by the discontinued ML.NET CLI, providing a simple yet 
 
 ## Philosophy: Excellent MLOps with Minimum Cost
 
-**Core Mission**: Enable anyone to achieve production-quality ML models with minimal coding and ML expertise, while maintaining the flexibility for advanced customization.
+**Core Mission**: one person with their own data, using only the tools they installed, serves a model — and closes the loop in which that model's mistakes in the field are noticed from evidence and learned from again. What MLoop is and is not, the order in which it trades qualities off, and which changes are discussed before they are made are set in the [Constitution](docs/CONSTITUTION.md); the principles below are how that plays out.
 
 ### Design Principles
 
@@ -16,7 +16,7 @@ MLoop fills the gap left by the discontinued ML.NET CLI, providing a simple yet 
 - **Filesystem-based contracts**: Just drop your CSV in `datasets/`, train, and predict
 - **Zero configuration required**: Intelligent defaults make it work immediately
 - **Git-friendly MLOps**: All experiment metadata tracked as files, not databases
-- **No daemon, no servers**: Each command runs independently and exits cleanly
+- **No daemon required**: Each command runs independently and exits cleanly; `mloop serve` is an optional server over the same files, one per project
 
 **2. AutoML-First, Minimal Coding**
 - **One command to train**: `mloop train datasets/train.csv --label price --time 60`
@@ -560,6 +560,7 @@ mloop promote -- --lastest     # '--lastest' is the experiment id
 
 ### Project Philosophy
 - **[Philosophy & Design](README.md#philosophy-excellent-mlops-with-minimum-cost)** - Core mission and design principles
+- **[Constitution](docs/CONSTITUTION.md)** - Identity, scope, quality trade-offs, how changes are made, and where MLoop is not going
 
 ### Technical Documentation
 - **[Architecture](docs/ARCHITECTURE.md)** - System design and technical decisions
