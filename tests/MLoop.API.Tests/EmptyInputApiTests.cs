@@ -40,18 +40,8 @@ public class EmptyInputApiTests : IClassFixture<TestWebApplicationFactory>
         started.StatusCode.Should().Be(HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync());
         var jobId = JsonDocument.Parse(await started.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
 
-        JsonElement job = default;
-        string text = "";
-        for (var i = 0; i < 120; i++)
-        {
-            job = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement.Clone();
-            var status = job.GetProperty("status");
-            text = status.ValueKind == JsonValueKind.String ? status.GetString()! : status.GetRawText();
-            if (text is "Failed" or "3" or "Completed" or "2") break;
-            await Task.Delay(250);
-        }
-
-        text.Should().BeOneOf("Failed", "3");
+        var job = await JobWait.UntilDoneAsync(_client, jobId);
+        job.GetProperty("status").GetString().Should().Be("Failed", job.GetRawText());
         var message = job.GetProperty("statusMessage").GetString()!;
         message.Should().Contain(fileName).And.Contain(expected);
         message.Should().NotContain("only one class").And.NotContain("No header record");

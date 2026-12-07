@@ -60,15 +60,7 @@ public class ExportApiTests : IClassFixture<TestWebApplicationFactory>
             response.StatusCode.Should().Be(HttpStatusCode.Accepted);
             var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
 
-            string? status = null;
-            JsonElement job = default;
-            for (var i = 0; i < 240 && status is not ("Completed" or "Failed"); i++)
-            {
-                await Task.Delay(500);
-                job = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement;
-                status = job.GetProperty("status").GetString();
-            }
-            status.Should().Be("Completed", job.ToString());
+            var job = await JobWait.UntilCompletedAsync(_client, jobId);
             _experimentId = job.GetProperty("experimentId").GetString()!;
             _trainedAt = _factory.TestProjectRoot;
             return (_experimentId, data);

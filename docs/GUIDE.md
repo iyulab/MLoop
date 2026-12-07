@@ -325,6 +325,8 @@ weights and the out-of-fold score of the blend and of the best trial.
 - `report.md` — the experiment as a page: result, metrics, ranked trials, and each column's role (with
   the reason for any exclusion). A rendering of the files above for reading and sharing; no command
   reads it back
+- A run you stop (Ctrl-C) or that fails keeps its experiment as a failed one, with the trials it had finished in the same files
+  and no model; a stopped `mloop train` exits with 130
 - First successful model auto-promoted to production. After that, a new model replaces production
   only when it passes the quality gate and beats production — on the same rows when the project has any
   ([how the two are compared](#how-a-new-model-is-compared-with-production)), else on the task's primary metric; a task
@@ -1645,7 +1647,7 @@ curl -X POST http://localhost:5000/predict \
 - `DELETE /jobs/{id}` (admin) cancels a job. A queued job is cancelled at once (`200`, status `Cancelled`); a running
   one answers `202` with `cancelRequestedAt` and stops at its next safe point — inside the fit it is running, for a
   trainer search and for a deep-learning fit alike — then reads `Cancelled`. Production is not changed; an experiment the
-  job had begun stays in staging as a failed one. A job that has finished training and is deciding its promotion
+  job had begun stays in staging as a failed one, with the trials it had finished. A job that has finished training and is deciding its promotion
   answers `409` and completes; a job that already ended is answered as it stands. The data a cancelled job read stays
   protected from `DELETE /datasets/{id}` until the job has actually stopped. A job asked to stop when the server
   stopped reads `Cancelled` after a restart

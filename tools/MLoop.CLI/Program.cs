@@ -101,6 +101,18 @@ internal class Program
     }
 
     /// <summary>
+    /// How the command is run: `train` is given time to record its experiment after Ctrl-C; every other command keeps the library's two
+    /// seconds, which a command that does not watch for the stop would otherwise only sit out.
+    /// </summary>
+    private static InvocationConfiguration InvocationFor(ParseResult parseResult)
+    {
+        var configuration = new InvocationConfiguration();
+        if (parseResult.CommandResult.Command.Name == "train")
+            configuration.ProcessTerminationTimeout = TrainCommand.StopGrace;
+        return configuration;
+    }
+
+    /// <summary>
     /// Parses and dispatches, factored out for the same reason <see cref="BuildRootCommand"/> is:
     /// a test that reached for <c>Parse(args).Invoke()</c> directly would be exercising a
     /// hand-rolled copy of this dispatch, and the exit that only exists here — a command line that
@@ -114,7 +126,7 @@ internal class Program
             return refused;
         try
         {
-            return parseResult.Invoke();
+            return parseResult.Invoke(InvocationFor(parseResult));
         }
         catch (MLoop.Core.Storage.InvalidModelNameException ex)
         {
@@ -136,7 +148,7 @@ internal class Program
             return refused;
         try
         {
-            return await parseResult.InvokeAsync();
+            return await parseResult.InvokeAsync(InvocationFor(parseResult));
         }
         catch (MLoop.Core.Storage.InvalidModelNameException ex)
         {

@@ -49,20 +49,6 @@ public class TrainingJobCancelApiTests : IClassFixture<TestWebApplicationFactory
         return JsonDocument.Parse(await started.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString()!;
     }
 
-    private async Task<JsonElement> JobAsync(string id) =>
-        JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{id}")).RootElement.Clone();
-
-    private async Task<JsonElement> WaitAsync(string id, Func<string, bool> until, int seconds = 180)
-    {
-        var job = await JobAsync(id);
-        for (var i = 0; i < seconds * 4 && !until(job.GetProperty("status").GetString()!); i++)
-        {
-            await Task.Delay(250);
-            job = await JobAsync(id);
-        }
-        return job;
-    }
-
     [Fact]
     public async Task A_running_job_is_cancelled_and_the_next_job_trains_and_serves()
     {
@@ -71,7 +57,7 @@ public class TrainingJobCancelApiTests : IClassFixture<TestWebApplicationFactory
         // A: a search with minutes of budget, stopped as soon as it is running (a search can end early once its candidates
         // are spent, so waiting longer would make the test depend on the machine).
         var a = await StartAsync("cancel-a", "cancel.csv", seconds: 300);
-        var running = await WaitAsync(a, s => s != "Queued");
+        var running = await JobWait.UntilAsync(_client, a, s => s != "Queued");
         Assert.Equal("Running", running.GetProperty("status").GetString());
 
         var cancel = await _client.DeleteAsync($"/jobs/{a}");
@@ -81,7 +67,7 @@ public class TrainingJobCancelApiTests : IClassFixture<TestWebApplicationFactory
         Assert.True(JsonDocument.Parse(cancelBody).RootElement.TryGetProperty("cancelRequestedAt", out var asked)
                     && asked.ValueKind == JsonValueKind.String, cancelBody);
 
-        var ended = await WaitAsync(a, s => s is not ("Queued" or "Running"));
+        var ended = await JobWait.UntilDoneAsync(_client, a);
         Assert.Equal("Cancelled", ended.GetProperty("status").GetString());
         Assert.Contains("production unchanged", ended.GetProperty("statusMessage").GetString());
         Assert.False(Directory.Exists(Path.Combine(_factory.TestProjectRoot, "models", "cancel-a", "production")),
@@ -94,7 +80,7 @@ public class TrainingJobCancelApiTests : IClassFixture<TestWebApplicationFactory
 
         // B: the server trains the next job and serves its model.
         var b = await StartAsync("cancel-b", "cancel.csv", seconds: 10, maxTrials: 3);
-        var done = await WaitAsync(b, s => s is not ("Queued" or "Running"));
+        var done = await JobWait.UntilDoneAsync(_client, b);
         Assert.True(done.GetProperty("status").GetString() == "Completed", done.GetRawText());
 
         var predict = await _client.PostAsJsonAsync("/predict?name=cancel-b", new { a = 0.9, b = 0.8, c = 0.1 });

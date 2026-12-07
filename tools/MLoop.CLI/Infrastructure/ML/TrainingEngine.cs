@@ -71,6 +71,9 @@ public class TrainingEngine : ITrainingEngine
         var modelName = config.ModelName;
         // What this run warns about is kept with its experiment (metadata.json, report.md), not only shown.
         using var warnings = WarningConsole.Collect();
+        // The trials as they finish: a run that fails or is cancelled has no result to read them from.
+        var finished = new FinishedTrials(progress);
+        progress = finished;
         // A cancelled run stops inside the fit it is running, where ML.NET's training loop checks — not only between
         // steps. The switch is permanent for the context, and the context is this engine's: one per process for
         // `mloop train`, one per job for the server.
@@ -160,7 +163,7 @@ public class TrainingEngine : ITrainingEngine
 
             if (autoTimed)
             {
-                trained = await RunAutoTimeTrainingAsync(config, dataFilePath, grantedSeconds, progress, cancellationToken);
+                trained = await RunAutoTimeTrainingAsync(config, dataFilePath, grantedSeconds, finished, cancellationToken);
             }
             else
             {
@@ -382,6 +385,8 @@ public class TrainingEngine : ITrainingEngine
                     BestTrainer = "none",
                     TrainingTimeSeconds = stopwatch.Elapsed.TotalSeconds
                 },
+                Trials = finished.Trials,
+                RankingMetric = finished.RankingMetric,
                 Warnings = warnings.Warnings
             };
 
@@ -517,7 +522,7 @@ public class TrainingEngine : ITrainingEngine
         TrainingConfig config,
         string dataFilePath,
         StrongBox<int> grantedSeconds,
-        IProgress<TrainingProgress>? progress,
+        FinishedTrials progress,
         CancellationToken cancellationToken)
     {
         // Collect data statistics for estimation
@@ -535,8 +540,7 @@ public class TrainingEngine : ITrainingEngine
         var probeConfig = config with { TimeLimitSeconds = probeTime, UseAutoTime = false };
         grantedSeconds.Value = probeTime;
 
-        var probeTrialCount = 0;
-        progress?.Report(new TrainingProgress
+        progress.Report(new TrainingProgress
         {
             TrialNumber = 0,
             TrainerName = "",
@@ -547,18 +551,8 @@ public class TrainingEngine : ITrainingEngine
             ProbeTimeSeconds = probeTime
         });
 
-        // Interlocked, not ++: AutoML reports trials from its own worker threads, so the callback
-        // is not serialized. (Before per-trial reporting was wired up this counter never moved at
-        // all on tabular tasks, which is why the race was invisible.)
-        var probeProgress = progress != null
-            ? new Progress<TrainingProgress>(p =>
-            {
-                Interlocked.Increment(ref probeTrialCount);
-                progress.Report(p);
-            })
-            : null;
-
-        var probeTrainedModel = await _trainingRunner.RunAsync(probeConfig, probeProgress, cancellationToken);
+        var probeTrainedModel = await _trainingRunner.RunAsync(probeConfig, progress, cancellationToken);
+        var probeTrialCount = progress.Trials.Count;
 
         // The probe's outcome as the search judged it — its validation score. The test partition is what the
         // run reports; reading it here (to stop early, or to pick the probe over the main model) let the reported
@@ -579,7 +573,7 @@ public class TrainingEngine : ITrainingEngine
         // Phase 2: Main Training (only if not already converged)
         if (higherIsBetter && bestMetric > 0.95)
         {
-            progress?.Report(new TrainingProgress
+            progress.Report(new TrainingProgress
             {
                 TrialNumber = probeTrialCount,
                 TrainerName = "",
@@ -592,7 +586,7 @@ public class TrainingEngine : ITrainingEngine
             return probeTrainedModel;
         }
 
-        progress?.Report(new TrainingProgress
+        progress.Report(new TrainingProgress
         {
             TrialNumber = probeTrialCount,
             TrainerName = "",
@@ -606,6 +600,7 @@ public class TrainingEngine : ITrainingEngine
 
         var mainConfig = config with { TimeLimitSeconds = finalTime, UseAutoTime = false };
         grantedSeconds.Value = probeTime + finalTime;
+        progress.NextSearch();
 
         var mainResult = await _trainingRunner.RunAsync(mainConfig, progress, cancellationToken);
 

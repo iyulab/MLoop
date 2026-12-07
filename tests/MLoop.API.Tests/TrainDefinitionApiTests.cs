@@ -167,15 +167,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
 
-        string? status = null;
-        JsonElement job = default;
-        for (var i = 0; i < 240 && status is not ("Completed" or "Failed"); i++)
-        {
-            await Task.Delay(500);
-            job = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement;
-            status = job.GetProperty("status").GetString();
-        }
-        status.Should().Be("Completed");
+        var job = await JobWait.UntilCompletedAsync(_client, jobId);
         job.GetProperty("ensemble").GetBoolean().Should().BeTrue("the job states what it was asked for");
 
         var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
@@ -198,13 +190,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
 
-        string? status = null;
-        for (var i = 0; i < 480 && status is not ("Completed" or "Failed"); i++)
-        {
-            await Task.Delay(500);
-            status = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement.GetProperty("status").GetString();
-        }
-        Assert.Equal("Completed", status);
+        await JobWait.UntilCompletedAsync(_client, jobId);
 
         var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
         var experiment = await store.LoadAsync("tauto", "exp-001", CancellationToken.None);
@@ -233,15 +219,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
 
-        string? status = null;
-        JsonElement job = default;
-        for (var i = 0; i < 240 && status is not ("Completed" or "Failed"); i++)
-        {
-            await Task.Delay(500);
-            job = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement;
-            status = job.GetProperty("status").GetString();
-        }
-        status.Should().Be("Completed");
+        var job = await JobWait.UntilCompletedAsync(_client, jobId);
         job.GetProperty("portable").GetBoolean().Should().BeTrue("the job states what it was asked for");
 
         // The runner resolves the definition again from the job: a request field that stops there trains an
@@ -274,14 +252,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
 
-        string? status = null;
-        for (var i = 0; i < 240 && status is not ("Completed" or "Failed"); i++)
-        {
-            await Task.Delay(500);
-            var job = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement;
-            status = job.GetProperty("status").GetString();
-        }
-        status.Should().Be("Completed");
+        await JobWait.UntilCompletedAsync(_client, jobId);
 
         var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
         var experiment = await store.LoadAsync("wbin", "exp-001", CancellationToken.None);
@@ -312,15 +283,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
 
-        JsonElement job = default;
-        string? status = null;
-        for (var i = 0; i < 240 && status is not ("Completed" or "Failed"); i++)
-        {
-            await Task.Delay(500);
-            job = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement;
-            status = job.GetProperty("status").GetString();
-        }
-        status.Should().Be("Completed", job.GetRawText());
+        var job = await JobWait.UntilCompletedAsync(_client, jobId);
         job.TryGetProperty("timeLimitSeconds", out var limit).Should().Be(false, "an absent budget is left to mloop.yaml");
         job.GetProperty("additionalDataFiles").EnumerateArray().Select(f => f.GetString())
             .Select(f => f!.Replace('\\', '/')).Should().Equal(["datasets/feedback.csv"]);   // the job answers in the project's paths; the file was found there, not under the server's working directory
@@ -356,13 +319,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
 
-        string? status = null;
-        for (var i = 0; i < 240 && status is not ("Completed" or "Failed"); i++)
-        {
-            await Task.Delay(500);
-            status = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement.GetProperty("status").GetString();
-        }
-        status.Should().Be("Completed");
+        await JobWait.UntilCompletedAsync(_client, jobId);
 
         var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
         (await store.LoadAsync("wreq", "exp-001", CancellationToken.None)).Config.WeightColumn.Should().Be("w");
@@ -444,15 +401,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
     {
         response.StatusCode.Should().Be(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
-        JsonElement job = default;
-        for (var i = 0; i < 240; i++)
-        {
-            await Task.Delay(500);
-            job = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement;
-            if (job.GetProperty("status").GetString() is "Completed" or "Failed")
-                break;
-        }
-        return job;
+        return await JobWait.UntilDoneAsync(_client, jobId);
     }
 
     [Theory]

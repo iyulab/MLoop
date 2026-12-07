@@ -126,6 +126,7 @@ public sealed class TrialProgressChannel : ITrialSink
     {
         var ordinal = Interlocked.Increment(ref _completedTrials);
         var elapsed = _clock.Elapsed;
+        TrialRecord recorded;
 
         lock (_gate)
         {
@@ -136,7 +137,8 @@ public sealed class TrialProgressChannel : ITrialSink
             var runtime = elapsed - _previousCompletion;
             _previousCompletion = elapsed;
             _rankingMetric = metricName;
-            _records.Add(record(ordinal, runtime.TotalSeconds));
+            recorded = record(ordinal, runtime.TotalSeconds);
+            _records.Add(recorded);
         }
 
         _sink?.Report(new TrainingProgress
@@ -146,6 +148,7 @@ public sealed class TrialProgressChannel : ITrialSink
             MetricName = metricName,
             Metric = metric,
             Error = error,
+            Record = recorded,
             ElapsedSeconds = elapsed.TotalSeconds
         });
     }

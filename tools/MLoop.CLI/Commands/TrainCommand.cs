@@ -226,7 +226,7 @@ public static partial class TrainCommand
         var recordsOption = DataFileOptions.Records();
         command.Options.Add(recordsOption);
 
-        command.SetAction((parseResult) =>
+        command.SetAction((parseResult, cancellationToken) =>
         {
             var dataFile = parseResult.GetValue(dataFileArg);
             var name = parseResult.GetValue(nameOption);
@@ -256,11 +256,17 @@ public static partial class TrainCommand
             {
                 balance = "auto";
             }
-            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption));
+            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), cancellationToken);
         });
 
         return command;
     }
+
+    /// <summary>The exit code of a command ended by Ctrl-C (128 + SIGINT), as shells report it.</summary>
+    internal const int StoppedByUserExitCode = 130;
+
+    /// <summary>How long a stopped training has to leave the fit it is in and record what it finished before the process ends anyway.</summary>
+    internal static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(15);
 
     private static async Task<int> ExecuteAsync(
         string? dataFile,
@@ -294,7 +300,8 @@ public static partial class TrainCommand
         bool ensemble = false,
         string? userColumn = null,
         string? itemColumn = null,
-        bool allowUnreadText = false)
+        bool allowUnreadText = false,
+        CancellationToken cancellationToken = default)
     {
         // --json reserves stdout for the event stream: every renderer and narrator in the training
         // path is silenced for the duration, and the real stdout is handed to the emitter. Disposed
@@ -464,7 +471,7 @@ public static partial class TrainCommand
             }
 
             // Train with progress display
-            var result = await RunTrainingAsync(trainingEngine, trainingConfig, resolvedModelName, events);
+            var result = await RunTrainingAsync(trainingEngine, trainingConfig, resolvedModelName, events, cancellationToken);
 
             if (result == null)
             {
@@ -553,6 +560,13 @@ public static partial class TrainCommand
             // A name that cannot be a directory is refused before anything is read or created.
             ErrorConsole.Error(ex.Message, "Choose a name of lowercase letters, digits and single hyphens, e.g. --name my-model.");
             return 1;
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            // Stopped by the user: not a failure to diagnose.
+            ErrorConsole.Error("Training was stopped before it finished; no model was saved.",
+                "mloop list --all shows the experiment it had begun, with the trials it finished.");
+            return StoppedByUserExitCode;
         }
         catch (Exception ex)
         {

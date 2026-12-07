@@ -170,16 +170,10 @@ public class TrainInputResolutionApiTests : IClassFixture<TestWebApplicationFact
         // The job runner takes one job at a time, and the tests of this class that train a picture set (a real TensorFlow
         // run, about half a minute on a Windows machine) queue ahead of this one in whatever order the test runner chose for
         // this build. Wait for the job's own end, not for a count of seconds that those runs can use up.
-        string? status = null, message = null;
-        for (var i = 0; i < 600 && status is not ("Completed" or "Failed"); i++)
-        {
-            await Task.Delay(500);
-            var job = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement;
-            status = job.GetProperty("status").GetString();
-            message = job.TryGetProperty("statusMessage", out var m) ? m.GetString() : null;
-        }
+        var job = await JobWait.UntilDoneAsync(_client, jobId);
 
-        status.Should().Be("Failed");
+        job.GetProperty("status").GetString().Should().Be("Failed", job.GetRawText());
+        var message = job.TryGetProperty("statusMessage", out var m) ? m.GetString() : null;
         message.Should().NotBeNull().And.NotContain("Label column").And.NotContain("rows without a label").And.NotContain("class distribution");
         message.Should().Contain("COCO annotations");
     }
