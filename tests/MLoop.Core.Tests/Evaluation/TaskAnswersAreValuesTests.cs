@@ -15,6 +15,7 @@ public class TaskAnswersAreValuesTests
     [InlineData("forecasting")]
     [InlineData("recommendation")]
     [InlineData("ranking")]
+    [InlineData("image-anomaly")]
     [InlineData("  Sentence-Similarity ")]
     public void ATaskThatAnswersANumberOnAScaleAnswersAValue(string task) =>
         Assert.True(TaskMetadata.AnswersAreValues(task));
@@ -37,10 +38,12 @@ public class TaskAnswersAreValuesTests
         Assert.False(TaskMetadata.AnswersAreValues(task));
 
     [Fact]
-    public void EveryValueTaskIsATaskTheMetricVocabularyKnows()
+    public void TheValueTasksAreExactlyTheseTasksOfTheTaskVocabulary()
     {
-        // A value task that no metric table knew would be a typo that silently kept the old reading.
-        foreach (var task in new[] { "regression", "sentence-similarity", "forecasting", "recommendation", "ranking" })
-            Assert.NotNull(TaskMetadata.PrimaryMetric(task));
+        // Read over the task vocabulary itself: a misspelled entry in the set would match no task and silently keep the old reading, and
+        // a task added to the vocabulary is placed on one side or the other here on purpose.
+        Assert.Equal(
+            ["regression", "ranking", "forecasting", "image-anomaly", "sentence-similarity", "recommendation"],
+            MLoop.Core.Models.TaskTypes.All.Where(TaskMetadata.AnswersAreValues).ToList());
     }
 }

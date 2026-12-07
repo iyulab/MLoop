@@ -33,6 +33,14 @@ public sealed record ProductionMetadata
     /// </summary>
     public string? ModelSha256 { get; init; }
 
+    /// <summary>
+    /// The file whose bytes decide the model's answers and its SHA-256 as the promotion left it (<see cref="Models.ModelFingerprint.Of"/>) —
+    /// <c>model.zip</c> for most models, the patch bank for an image-anomaly one — or <c>null</c> for a slot promoted before this was recorded.
+    /// <see cref="ModelSha256"/> keeps meaning <c>model.zip</c>, so a reader that knows only that field still judges the slot rightly;
+    /// <see cref="Models.ModelIntegrity"/> compares both.
+    /// </summary>
+    public Models.ModelFile? Fingerprint { get; init; }
+
     // Mirrors the writer's serialization (FileSystemManager: camelCase names, case-insensitive) so the
     // typed read cannot drift from the on-disk casing.
     private static readonly JsonSerializerOptions Options = new()

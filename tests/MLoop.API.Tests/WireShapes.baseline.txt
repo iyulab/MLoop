@@ -76,6 +76,9 @@ $.experimentId: string
 $.metadata: object
 $.metadata.bestTrainer: null
 $.metadata.experimentId: string
+$.metadata.fingerprint: object
+$.metadata.fingerprint.fileName: string
+$.metadata.fingerprint.sha256: string
 $.metadata.labelColumn: string
 $.metadata.metrics: object
 $.metadata.metrics.accuracy: number

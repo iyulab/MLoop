@@ -32,10 +32,14 @@ public static class PredictResponse
 /// <summary>The error of an image that cannot be read: which one (its index in the request) and why.</summary>
 public sealed record ImageErrorResponse(string Error, int Index);
 
-/// <summary><c>POST /predict</c> for an image-anomaly model.</summary>
+/// <summary>
+/// <c>POST /predict</c> for an image-anomaly model. <c>modelSha256</c> is the patch bank's — the file that answers; the model's
+/// <c>model.zip</c> is an empty chain every image-anomaly model shares.
+/// </summary>
 public sealed record ImageAnomalyResponse(
     string ModelName,
     string ExperimentId,
+    string ModelSha256,
     string Task,
     DateTime PredictedAt,
     int Count,
@@ -51,8 +55,11 @@ public sealed record EncoderRef(string Id, string? Sha256, string Preprocessor);
 /// <summary>The grid of patches an image is cut into.</summary>
 public sealed record GridView(int Rows, int Columns, int PatchSize, int CropSize);
 
-/// <summary>One image: its anomaly score, the crop the grid lies on (in image pixels), and each patch's distance.</summary>
-public sealed record ImageScoreView(double Score, CropView Crop, float[] Distances);
+/// <summary>
+/// One image: its anomaly score, the crop the grid lies on (in image pixels), each patch's distance, the image named by its SHA-256
+/// as it is logged, and the id it was logged under — what feedback names (absent when predictions are not logged).
+/// </summary>
+public sealed record ImageScoreView(double Score, CropView Crop, float[] Distances, string ImageSha256, string? PredictionId = null);
 
 /// <summary>The part of the image the model looked at, in image pixels.</summary>
 public sealed record CropView(double X0, double Y0, double X1, double Y1);

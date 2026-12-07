@@ -146,6 +146,8 @@ public class ModelRegistry : IModelRegistry
                 LabelColumn = experiment.Config.LabelColumn,
                 // What the slot holds, as the promotion left it: a later load compares the file with this (ModelIntegrity).
                 ModelSha256 = MLoop.Core.Models.ModelFingerprint.Sha256(targetModelPath),
+                // And the file that decides its answers (an image-anomaly model's patch bank) — what the answers report as modelSha256.
+                Fingerprint = MLoop.Core.Models.ModelFingerprint.Of(targetModelPath),
             }, cancellationToken);
         }
         catch

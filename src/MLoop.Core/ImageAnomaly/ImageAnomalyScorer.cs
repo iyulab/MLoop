@@ -42,11 +42,17 @@ public sealed class ImageAnomalyScorer
 
     /// <summary>
     /// The scorer for the model at <paramref name="modelPath"/> (its <c>model.zip</c>), or why there is none: not an image-anomaly
-    /// model, the bank missing, the encoder not installed or not the bank's. The bank is read once and kept while its files
-    /// stay as they are — a promotion that replaces them reads it anew.
+    /// model, the bank missing, the encoder not installed or not the bank's, or a production bank that changed after its promotion
+    /// when the project refuses that. The bank is read once and kept while its files stay as they are — a promotion that replaces
+    /// them reads it anew, and passes the integrity check again (<see cref="Models.ModelIntegrity"/>, the order a scoring load keeps:
+    /// refuse, then warn, then read).
     /// </summary>
-    public static (ImageAnomalyScorer? Scorer, string? Refusal) Open(string modelPath, EmbedderPool? pool = null)
+    /// <param name="modelPath">The model's <c>model.zip</c>.</param>
+    /// <param name="warn">Where to say what must be said beside the answers: a production bank that changed after its promotion.</param>
+    /// <param name="pool">The encoders to open the bank's encoder from; the shared one when absent.</param>
+    public static (ImageAnomalyScorer? Scorer, string? Refusal) Open(string modelPath, Action<string> warn, EmbedderPool? pool = null)
     {
+        ArgumentNullException.ThrowIfNull(warn);
         var recordPath = ImageAnomalyModel.PathBeside(modelPath);
         var bankPath = ImageAnomalyModel.BankPathBeside(modelPath);
         if (!File.Exists(recordPath))
@@ -63,6 +69,15 @@ public sealed class ImageAnomalyScorer
             && held.BankTime == bankInfo.LastWriteTimeUtc && held.BankLength == bankInfo.Length && held.RecordTime == recordTime
             && ReferenceEquals(held.Scorer.Pool, pool))
             return (held.Scorer, null);
+
+        try
+        {
+            Models.ModelIntegrity.Check(modelPath, warn);
+        }
+        catch (Models.ChangedModelException ex)
+        {
+            return (null, ex.Message);
+        }
 
         var model = ImageAnomalyModel.ReadBeside(modelPath)!;
         var (embedder, refusal) = pool.Get(model.Encoder.Id);

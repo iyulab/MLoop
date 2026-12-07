@@ -855,7 +855,7 @@ public static partial class PredictCommand
         {
             model = modelName,
             experimentId,
-            modelSha256 = ModelFingerprint.Sha256(modelPath),
+            modelSha256 = ModelFingerprint.Of(modelPath).Sha256,
             task = "forecasting",
             count = forecast.ForecastedValues.Length,
             predictions = ForecastReplayService.BuildForecastRows(forecast),
@@ -1049,7 +1049,7 @@ public static partial class PredictCommand
             {
                 model = modelName,
                 experimentId,
-                modelSha256 = ModelFingerprint.Sha256(modelPath),
+                modelSha256 = ModelFingerprint.Of(modelPath).Sha256,
                 task = "object-detection",
                 count = detections.Count,
                 predictions = detections,

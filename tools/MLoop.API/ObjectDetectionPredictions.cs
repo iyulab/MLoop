@@ -110,7 +110,7 @@ public static class ObjectDetectionPredictions
         return Results.Ok(PredictResponse.Create(
             modelName,
             experimentId,
-            MLoop.Core.Models.ModelFingerprint.Sha256(modelPath),
+            MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256,
             DateTime.UtcNow,
             "object-detection",
             predictions,

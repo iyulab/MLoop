@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - **`docs/CONSTITUTION.md` states what MLoop is and is not**: its identity and scope, the order in which it trades qualities off (no silently wrong answer first), which changes are made and reported and which are discussed first, and where it is not going. The README and `docs/ARCHITECTURE.md` mission sentences now point to it.
+- **An image-anomaly answer names its model, and the server logs it.** `modelSha256` is the patch bank's SHA-256 (in `mloop predict --json` and `POST /predict`) — an image-anomaly model's `model.zip` is a header every such model shares, so its hash named no model. In `mloop serve` each picture is answered with its `imageSha256` and the `predictionId` it was logged under (score as the output), as image-classification and object-detection answers are; a logging failure is a warning, never a failed answer. Feedback on those answers is not read as accuracy — a score is never «the same» as a word like `anomalous`, and the model makes no decision to compare with — so `feedback metrics` reports none and `trigger check` says `accuracy_threshold` does not apply, where 30 such entries would otherwise have read as an accuracy of 0 % and recommended retraining.
+- **`production/metadata.json` records `fingerprint`** (`fileName`, `sha256`): the file that decides the model's answers as the promotion left it — `model.zip` for most models, `patch-bank.bin` for an image-anomaly one. `modelSha256` keeps meaning `model.zip`, so an earlier MLoop reading a new slot judges it as before; `GET /info` shows the new field. `MLoop.Core`: `ModelFingerprint.Of(modelPath)` returns that file and its hash, and `ModelIntegrity.Check(modelPath, warn)` is what every load does first — refuses a changed production model when the project asks, otherwise says so through `warn`.
 
 ### Changed
 
@@ -17,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop --help` lists the commands by where a project uses them** — start a project, look at the data, train and judge, put a model in production, answer with it, watch it and retrain, pretrained encoders, the tool itself — one line each within 80 columns; the banner of a bare `mloop` uses the same groups. `prep` and `preprocess` say how they differ (built-in steps declared in `mloop.yaml` · your own C# scripts), and `train` no longer says it uses AutoML. A command's own `--help` is unchanged.
 - **`RuntimeDefinition` (MLoop.Core) declares its download size per platform**: `DownloadSizeMB` (runtime identifier → MB) is required, and `ApproximateSizeMB` is now read-only — the download on this machine's platform. Code that builds a `RuntimeDefinition` sets `DownloadSizeMB` instead of `ApproximateSizeMB`.
 - **`MLoop.Core`: `ScoringModel.Load` takes a warning sink** (`Action<string> warn`, after the model path), and `ForecastReplayService.ComputeForecastAsync` takes one after the experiment id. The load says through it what must be said beside the answers — today, a production model that changed after its promotion. Migration: pass where your host reports warnings (a logger, a console); `_ => { }` keeps the old silence.
+- **`MLoop.Core`: `ImageAnomalyScorer.Open` and `ImageAnomalyFolderEvaluation.Evaluate` take a warning sink** (`Action<string> warn`, after the model path), as `ScoringModel.Load` does. Migration: pass where your host reports warnings; `_ => { }` keeps the old silence.
 
 ### Fixed
 
@@ -37,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop runtime install tf` on a platform TensorFlow has no build for says where it runs and what runs here instead**, as `train` already did, rather than "is not available for osx-arm64".
 - **The guide says how a multipart form carries pictures** to `POST /predict` and `POST /embed`: every file part is a picture, whatever its field name, in the order sent.
 - **A production model that changed after its promotion is warned about on every path that scores with it** (when `integrity: refuse_changed_model` is off, as by default). Before, only `mloop predict` on a file and the server's model cache said so; `mloop predict --json` (its `warnings`), `mloop evaluate` of the production model, a forecasting model's predictions (on the command line and from the server) and an in-process `PredictionService` scoring a model file used the changed model without a word. The warning now comes from the load itself, as the refusal already did.
+- **An image-anomaly production model whose bank changed after its promotion is warned about, or refused under `integrity: refuse_changed_model`.** Opening the bank did not pass the integrity check, and the check compared only `model.zip`, which an image-anomaly model does not answer with. Slots promoted before `fingerprint` was recorded are judged as before.
 
 ## [0.55.0] - 2026-12-07
 

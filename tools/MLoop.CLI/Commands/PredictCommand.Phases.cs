@@ -417,7 +417,7 @@ public static partial class PredictCommand
             // the two documents by it.
             experimentId,
             // The same model beyond this project: an experiment id is unique only inside it.
-            modelSha256 = ModelFingerprint.Sha256(resolvedModelPath),
+            modelSha256 = ModelFingerprint.Of(resolvedModelPath).Sha256,
             task = jsonResult.TaskType,
             count = jsonPredictions.Count,
             predictions = jsonPredictions,

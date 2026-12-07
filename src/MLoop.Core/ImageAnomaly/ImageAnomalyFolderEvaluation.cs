@@ -19,9 +19,10 @@ public static class ImageAnomalyFolderEvaluation
     /// <summary>
     /// Scores every picture of <paramref name="folder"/> against the bank beside <paramref name="modelPath"/>.
     /// A folder of the wrong shape, a model that cannot be opened, a picture that cannot be read or a side with no
-    /// pictures is a refusal (the result is <c>null</c>), never an exception. <paramref name="pool"/> is the server's loaded encoders.
+    /// pictures is a refusal (the result is <c>null</c>), never an exception. <paramref name="warn"/> takes what must be said beside the result
+    /// (<see cref="ImageAnomalyScorer.Open"/>); <paramref name="pool"/> is the server's loaded encoders.
     /// </summary>
-    public static (ImageAnomalyFolderResult? Result, string? Refusal) Evaluate(string modelPath, string folder, string? normalClass, EmbedderPool? pool = null)
+    public static (ImageAnomalyFolderResult? Result, string? Refusal) Evaluate(string modelPath, string folder, string? normalClass, Action<string> warn, EmbedderPool? pool = null)
     {
         if (!Directory.Exists(folder))
             return (null, $"Test folder not found: {folder}. {FolderShape}");
@@ -36,7 +37,7 @@ public static class ImageAnomalyFolderEvaluation
                 + $"Evaluation tells normal images from anomalous ones: one subfolder named {string.Join(" / ", normalNames)} (normal) "
                 + "and at least one other (anomalous); the normal one can be named.");
 
-        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath, pool);
+        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath, warn, pool);
         if (scorer is null)
             return (null, refusal);
 

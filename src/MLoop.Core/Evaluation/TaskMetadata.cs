@@ -81,13 +81,14 @@ public static class TaskMetadata
 
     /// <summary>
     /// The tasks whose answer is a number on a scale — what a user's feedback can only be <i>near</i>, never <i>the same as</i>:
-    /// a regression target, a similarity score, a forecast, a predicted rating, a rank score. The classes, tags and answer
+    /// a regression target, a similarity score, a forecast, a predicted rating, a rank score, an image-anomaly score (a distance from
+    /// the normal pictures — the model makes no normal/anomalous decision, so feedback that says «anomalous» has no class to match). The classes, tags and answer
     /// texts of the other tasks are matched; these are judged by an interval the answer states or by an error, and a
     /// numeric <i>class</i> label (<c>1</c> / <c>2</c>) belongs to a classification task, not here.
     /// </summary>
     private static readonly HashSet<string> ValueTasks = new(StringComparer.OrdinalIgnoreCase)
     {
-        "regression", "sentence-similarity", "forecasting", "recommendation", "ranking",
+        "regression", "sentence-similarity", "forecasting", "recommendation", "ranking", "image-anomaly",
     };
 
     /// <summary>
