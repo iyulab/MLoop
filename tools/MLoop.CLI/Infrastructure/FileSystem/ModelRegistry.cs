@@ -297,15 +297,29 @@ public class ModelRegistry : IModelRegistry
     }
 
     /// <inheritdoc />
-    public async Task<bool> ShouldPromoteAsync(
-        string modelName,
-        string experimentId,
-        string primaryMetric,
-        CancellationToken cancellationToken = default)
+    public async Task<PromotionDecision> DecideAsync(
+        string modelName, string experimentId, string primaryMetric, CancellationToken cancellationToken = default)
+    {
+        var resolvedName = ResolveModelName(modelName);
+        var experiment = await _experimentStore.LoadAsync(resolvedName, experimentId, cancellationToken);
+        if (QualityGateRefusal(experiment, primaryMetric) is { } gateRefusal)
+            return new PromotionDecision(false, $"the quality gate refuses it: {gateRefusal}");
+
+        var (beats, reason, sameRows) = await AgainstProductionAsync(resolvedName, experiment, primaryMetric, cancellationToken);
+        if (!beats)
+            return new PromotionDecision(false, reason, sameRows);
+
         // The project's own rules last: they cost an evaluation, which a model the fixed gate or the
         // production comparison already holds back does not need.
-        => await ShouldPromoteOnMetricsAsync(modelName, experimentId, primaryMetric, cancellationToken)
-           && await GatePolicyRefusalAsync(modelName, experimentId, cancellationToken) is null;
+        return await GatePolicyRefusalAsync(resolvedName, experimentId, cancellationToken) is { } policyRefusal
+            ? new PromotionDecision(false, $"the gate policy refuses it: {policyRefusal}", sameRows, policyRefusal)
+            : new PromotionDecision(true, null, sameRows);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> ShouldPromoteAsync(
+        string modelName, string experimentId, string primaryMetric, CancellationToken cancellationToken = default)
+        => (await DecideAsync(modelName, experimentId, primaryMetric, cancellationToken)).Promote;
 
     /// <inheritdoc />
     public async Task<string?> GatePolicyRefusalAsync(string modelName, string experimentId, CancellationToken cancellationToken = default)
@@ -320,132 +334,86 @@ public class ModelRegistry : IModelRegistry
 
     /// <inheritdoc />
     public async Task<string?> KeptInStagingReasonAsync(
-        string modelName,
-        string experimentId,
-        string primaryMetric,
-        CancellationToken cancellationToken = default)
-    {
-        var resolvedName = ResolveModelName(modelName);
-        var experiment = await _experimentStore.LoadAsync(resolvedName, experimentId, cancellationToken);
-        if (QualityGateRefusal(experiment, primaryMetric) is { } gateRefusal)
-            return $"the quality gate refuses it: {gateRefusal}";
-
-        if (await NotBeatingProductionReasonAsync(resolvedName, experimentId, primaryMetric, cancellationToken) is { } comparison)
-            return comparison;
-
-        return await GatePolicyRefusalAsync(resolvedName, experimentId, cancellationToken) is { } policyRefusal
-            ? $"the gate policy refuses it: {policyRefusal}"
-            : null;
-    }
+        string modelName, string experimentId, string primaryMetric, CancellationToken cancellationToken = default)
+        => (await DecideAsync(modelName, experimentId, primaryMetric, cancellationToken)).KeptReason;
 
     /// <inheritdoc />
     public async Task<string?> NotBeatingProductionReasonAsync(
-        string modelName,
-        string experimentId,
-        string primaryMetric,
-        CancellationToken cancellationToken = default)
+        string modelName, string experimentId, string primaryMetric, CancellationToken cancellationToken = default)
     {
         var resolvedName = ResolveModelName(modelName);
         var experiment = await _experimentStore.LoadAsync(resolvedName, experimentId, cancellationToken);
         // The fixed gate has its own refusal (QualityGateRefusal); this answers only the comparison with production.
-        if (experiment.Metrics is null || QualityGateRefusal(experiment, primaryMetric) is not null)
-            return null;
-
-        var production = await this.GetProductionOrNoneAsync(resolvedName, cancellationToken);
-        if (await ShouldPromoteOnMetricsAsync(resolvedName, experimentId, primaryMetric, cancellationToken))
-            return null;
-
-        if (await IncomparableWithProductionAsync(resolvedName, experiment, production, cancellationToken) is { } incomparable)
-            return $"its metrics cannot be compared with production's: {incomparable}";
-
-        var metricKey = MetricPolicy.ResolveCanonicalMetricKey(primaryMetric, experiment.Task, experiment.Metrics.Keys);
-        if (metricKey == null || production?.Metrics is null)
-            return "there is no metric to judge it against production by — promote it explicitly";
-        return experiment.Metrics.TryGetValue(metricKey, out var candidate) && production.Metrics.TryGetValue(metricKey, out var current)
-            ? string.Create(CultureInfo.InvariantCulture,
-                $"it does not beat production ({production.ExperimentId}) on {metricKey}: {candidate:0.####} vs {current:0.####}") +
-              $" — each is its own model's held-out score; `mloop evaluate {experimentId} <data> --against production` compares the two on the same rows," +
-              " and a gate (gate.data with gate.no_worse_than_production) makes that comparison decide"
-            : $"it does not beat production ({production.ExperimentId}) on {metricKey}";
+        return experiment.Metrics is null || QualityGateRefusal(experiment, primaryMetric) is not null
+            ? null
+            : (await AgainstProductionAsync(resolvedName, experiment, primaryMetric, cancellationToken)).KeptReason;
     }
 
     /// <summary>
-    /// Whether the metrics alone — the fixed gate and the comparison with production — would promote
-    /// <paramref name="experimentId"/>; <see cref="ShouldPromoteAsync"/> adds the gate policy on top.
+    /// Whether the fixed gate and the comparison with production would promote <paramref name="experimentId"/>;
+    /// <see cref="DecideAsync"/> adds the gate policy on top.
     /// </summary>
     public async Task<bool> ShouldPromoteOnMetricsAsync(
-        string modelName,
-        string experimentId,
-        string primaryMetric,
-        CancellationToken cancellationToken = default)
+        string modelName, string experimentId, string primaryMetric, CancellationToken cancellationToken = default)
     {
         var resolvedName = ResolveModelName(modelName);
-
-        // Load new experiment metrics
         var experiment = await _experimentStore.LoadAsync(resolvedName, experimentId, cancellationToken);
+        return QualityGateRefusal(experiment, primaryMetric) is null
+               && (await AgainstProductionAsync(resolvedName, experiment, primaryMetric, cancellationToken)).Beats;
+    }
 
-        if (experiment.Metrics == null)
-        {
-            return false; // Cannot promote without metrics
-        }
-
-        if (QualityGateRefusal(experiment, primaryMetric) is not null)
-        {
-            return false;
-        }
-
-        var metricKey = MetricPolicy.ResolveCanonicalMetricKey(primaryMetric, experiment.Task, experiment.Metrics.Keys);
-
-        // Get current production model
-        var currentProduction = await this.GetProductionOrNoneAsync(resolvedName, cancellationToken);
-
-        if (currentProduction?.Metrics == null)
-        {
-            return true; // No production model yet (or it has no metrics), promote first model
-        }
+    /// <summary>
+    /// The candidate, past the fixed gate, against the model in production: whether it may replace it, why not, and the comparison on
+    /// the same rows when that is what decided.
+    /// </summary>
+    private async Task<(bool Beats, string? KeptReason, string? SameRows)> AgainstProductionAsync(
+        string resolvedName, ExperimentData experiment, string primaryMetric, CancellationToken cancellationToken)
+    {
+        var production = await this.GetProductionOrNoneAsync(resolvedName, cancellationToken);
+        if (production?.Metrics == null)
+            return (true, null, null); // No production model yet (or it has no metrics), promote first model
 
         // The project asked for the candidate to be set against production on its own evaluation set,
-        // row by row (gate.no_worse_than_production). That comparison — made by the caller through
-        // GatePolicyRefusalAsync — replaces the one of recorded scores, which are each model's score on the
+        // row by row (gate.no_worse_than_production). That comparison — made by the gate policy — is the one it
+        // chose, and replaces both of those below.
+        if (await PairedGateJudgesProductionAsync(resolvedName, cancellationToken))
+            return (true, null, null);
+
+        // Both models on the same rows, when the project has any. The recorded scores are each model's score on the
         // held-out part of the data it was trained on: once the data has moved they describe different
         // distributions, and the model that has stopped fitting keeps the better-looking number.
-        if (await PairedGateJudgesProductionAsync(resolvedName, cancellationToken))
-        {
-            return true;
-        }
+        var config = await new Configuration.ConfigLoader(_fileSystem, _projectDiscovery).LoadUserConfigAsync(cancellationToken);
+        if (await PromotionComparison.JudgeAsync(_projectRoot, resolvedName, experiment.ExperimentId, experiment, production.ExperimentId,
+                config, _experimentStore, this, cancellationToken) is { } sameRows)
+            return (sameRows.CandidateBetter, sameRows.CandidateBetter ? null : sameRows.Sentence, sameRows.Sentence);
 
         // Metrics weighted by different columns (or one weighted, one not) describe different
         // distributions; "better" between them is not a judgement either. An explicit promote decides.
-        if (await IncomparableWithProductionAsync(resolvedName, experiment, currentProduction, cancellationToken) is not null)
-        {
-            return false;
-        }
+        if (await IncomparableWithProductionAsync(resolvedName, experiment, production, cancellationToken) is { } incomparable)
+            return (false, $"its metrics cannot be compared with production's: {incomparable}", null);
 
         // No metric to judge by means no judgement was made: neither the quality gate above nor a
         // comparison can run. Replacing a production model on that basis is a decision nobody took
         // — it once let a model scoring below zero replace one at 0.73 because the metric name was
         // the unresolved "auto". The first model still goes in (there is nothing to protect); after
         // that, promotion without a metric is left to an explicit `mloop promote`.
+        var metricKey = MetricPolicy.ResolveCanonicalMetricKey(primaryMetric, experiment.Task, experiment.Metrics!.Keys);
         if (metricKey == null)
-        {
-            return false;
-        }
+            return (false, "there is no metric to judge it against production by — promote it explicitly", null);
 
         // Production predates this metric (an older experiment): the new model passed the gate on
         // it, and there is nothing to compare against, so it goes in.
-        if (!experiment.Metrics.TryGetValue(metricKey, out var newMetricValue) ||
-            !currentProduction.Metrics.TryGetValue(metricKey, out var currentMetricValue))
-        {
-            return true;
-        }
+        if (!experiment.Metrics.TryGetValue(metricKey, out var candidate) || !production.Metrics.TryGetValue(metricKey, out var current))
+            return (true, null, null);
 
-        // Promote if new model is better
-        // For most metrics (accuracy, r_squared, auc, f1), higher is better
-        // For error metrics (mae, rmse, mse), lower is better. Use the resolved canonical key
-        // so the direction matches the value actually compared (metricKey is non-null here).
-        return MetricPolicy.IsErrorMetric(metricKey)
-            ? newMetricValue < currentMetricValue  // Lower error is better
-            : newMetricValue > currentMetricValue; // Higher score is better
+        // For most metrics (accuracy, r_squared, auc, f1), higher is better; for error metrics (mae, rmse, mse), lower is.
+        // The resolved canonical key, so the direction matches the value actually compared.
+        if (MetricPolicy.IsErrorMetric(metricKey) ? candidate < current : candidate > current)
+            return (true, null, null);
+        return (false, string.Create(CultureInfo.InvariantCulture,
+                $"it does not beat production ({production.ExperimentId}) on {metricKey}: {candidate:0.####} vs {current:0.####}") +
+            $" — each is its own model's held-out score; `mloop evaluate {experiment.ExperimentId} <data> --against production` compares the two on the same rows," +
+            " and a declared test file (data.test) or a gate (gate.data with gate.no_worse_than_production) makes such a comparison decide", null);
     }
 
     /// <summary>
@@ -609,20 +577,17 @@ public class ModelRegistry : IModelRegistry
     }
 
     /// <inheritdoc />
-    public async Task<bool> AutoPromoteAsync(
+    public async Task<PromotionDecision> AutoPromoteAsync(
         string modelName,
         string experimentId,
         string primaryMetric,
         MLoop.Ops.Interfaces.PromotionOrigin? origin = null,
         CancellationToken cancellationToken = default)
     {
-        if (await ShouldPromoteAsync(modelName, experimentId, primaryMetric, cancellationToken))
-        {
+        var decision = await DecideAsync(modelName, experimentId, primaryMetric, cancellationToken);
+        if (decision.Promote)
             await PromoteAsync(modelName, experimentId, MLoop.Ops.Interfaces.PromotionActions.AutoPromote, null, origin, cancellationToken);
-            return true;
-        }
-
-        return false;
+        return decision;
     }
 
     private static string ResolveModelName(string? name)

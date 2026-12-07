@@ -1,5 +1,12 @@
 namespace MLoop.CLI.Infrastructure.FileSystem;
 
+/// <summary>What the automatic promotion decided about a candidate.</summary>
+/// <param name="Promote">Whether it goes to production.</param>
+/// <param name="KeptReason">Why it stays in staging; <c>null</c> when it does not.</param>
+/// <param name="SameRows">The comparison with production on the same rows, when that is what judged it.</param>
+/// <param name="PolicyRefusal">The gate policy's refusal, when that is what held it back.</param>
+public sealed record PromotionDecision(bool Promote, string? KeptReason, string? SameRows = null, string? PolicyRefusal = null);
+
 /// <summary>
 /// Manages model promotion to production for multi-model projects.
 /// Each model has its own production slot at models/{modelName}/production/.
@@ -77,6 +84,14 @@ public interface IModelRegistry
     string GetProductionPath(string modelName);
 
     /// <summary>
+    /// Whether the automatic promotion would put <paramref name="experimentId"/> in production, and why not: the quality gate, then the
+    /// comparison with production — on the same rows when the project has any (<see cref="MLoop.CLI.Infrastructure.ML.PromotionComparison"/>),
+    /// else by the recorded scores — then the gate policy. One decision, so what is done and what is said about it cannot differ.
+    /// </summary>
+    Task<PromotionDecision> DecideAsync(
+        string modelName, string experimentId, string primaryMetric, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Checks if a new experiment should be promoted to production.
     /// Compares against the current production model for the same model name.
     /// </summary>
@@ -102,10 +117,10 @@ public interface IModelRegistry
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Why the comparison with production alone — recorded scores, or a comparison they cannot make — would keep
+    /// Why the comparison with production alone — on the same rows, or of the recorded scores — would keep
     /// <paramref name="experimentId"/> out of production, or <c>null</c> when it would not (or there is no
-    /// production to compare with). Neither the fixed quality gate nor the gate policy is judged here, so asking
-    /// costs no evaluation; <see cref="KeptInStagingReasonAsync"/> adds both.
+    /// production to compare with). Neither the fixed quality gate nor the gate policy is judged here;
+    /// <see cref="KeptInStagingReasonAsync"/> adds both.
     /// </summary>
     Task<string?> NotBeatingProductionReasonAsync(
         string modelName,
@@ -122,8 +137,8 @@ public interface IModelRegistry
     /// <param name="primaryMetric">The metric to compare</param>
     /// <param name="origin">Who ran the training and through which door, recorded when it promotes; <c>null</c> records neither.</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>True if promoted, false otherwise</returns>
-    Task<bool> AutoPromoteAsync(
+    /// <returns>What was decided, and why: <see cref="PromotionDecision.Promote"/> is whether it is in production now.</returns>
+    Task<PromotionDecision> AutoPromoteAsync(
         string modelName,
         string experimentId,
         string primaryMetric,

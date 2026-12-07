@@ -338,7 +338,7 @@ public class ModelRegistryTests : IDisposable
             CancellationToken.None);
 
         // Assert
-        Assert.True(result);
+        Assert.True(result.Promote);
 
         var productionModel = await _modelRegistry.GetProductionAsync(DefaultModelName, CancellationToken.None);
         Assert.NotNull(productionModel);
@@ -793,8 +793,8 @@ public class ModelRegistryTests : IDisposable
         var first = await CreateDummyExperimentAsync(DefaultModelName, "exp-001", new Dictionary<string, double> { ["r_squared"] = 0.7 });
         var second = await CreateDummyExperimentAsync(DefaultModelName, "exp-002", new Dictionary<string, double> { ["r_squared"] = 0.9 });
 
-        Assert.True(await _modelRegistry.AutoPromoteAsync(DefaultModelName, first, "r_squared"));
-        Assert.True(await _modelRegistry.AutoPromoteAsync(DefaultModelName, second, "r_squared"));
+        Assert.True((await _modelRegistry.AutoPromoteAsync(DefaultModelName, first, "r_squared")).Promote);
+        Assert.True((await _modelRegistry.AutoPromoteAsync(DefaultModelName, second, "r_squared")).Promote);
 
         var history = await HistoryAsync();
         Assert.Equal(["exp-001", "exp-002"], history.Select(r => r.ExperimentId));

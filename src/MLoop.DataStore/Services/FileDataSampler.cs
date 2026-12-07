@@ -63,23 +63,7 @@ public sealed class FileDataSampler : IDataSampler
         var weightColumn = columns.Weight
             ?? (sampled.Any(s => s.Feedback?.Weight is not null) ? DefaultWeightColumn(sampled, columns.Label) : null);
 
-        // Logged inputs carry the client's spelling; the file is written in the model's. When the model's columns are known,
-        // a field a client sent that the model was not trained on is left out: the file is merged with the training data,
-        // and one stray field in one logged request gave the sample a column the training file lacks (the merge refused it).
-        var spelling = columns.Inputs.Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(c => c, c => c, StringComparer.OrdinalIgnoreCase);
-        sampled = sampled
-            .Select(s => s with
-            {
-                Input = s.Input
-                    .Where(kv => spelling.Count == 0 || spelling.ContainsKey(kv.Key)
-                                 || string.Equals(kv.Key, columns.Weight, StringComparison.OrdinalIgnoreCase)
-                                 || string.Equals(kv.Key, columns.Label, StringComparison.OrdinalIgnoreCase))
-                    .GroupBy(kv => spelling.GetValueOrDefault(kv.Key, kv.Key))
-                    .ToDictionary(g => g.Key, g => g.First().Value)
-            })
-            .ToList();
-
+        sampled = InTheModelsColumns(sampled, columns);
         await WriteCsvAsync(sampled, outputPath, columns.Label, weightColumn, cancellationToken).ConfigureAwait(false);
 
         return new SamplingResult(
@@ -325,6 +309,55 @@ public sealed class FileDataSampler : IDataSampler
                     yield return prediction;
             }
         }
+    }
+
+    /// <summary>
+    /// Writes the answers of <paramref name="experimentId"/> whose feedback recorded a weight: the logged inputs, the actual value under
+    /// the label, and the weight. Feedback without a recorded weight is left out — nothing says how those answers were chosen for
+    /// labeling, and a sample that favours some answers misstates what it is read for. Returns the weight column's name and the
+    /// number of rows; no file is written for none.
+    /// </summary>
+    public async Task<(string? WeightColumn, int Rows)> WriteWeightedFeedbackAsync(
+        string modelName, string experimentId, string outputPath, RetrainingColumns columns, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        var feedback = FeedbackEntry.LatestPerPrediction(await LoadFeedbackAsync(modelName, cancellationToken).ConfigureAwait(false))
+            .Where(f => f.Weight is > 0 && string.Equals(f.ExperimentId, experimentId, StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(f => f.PredictionId);
+        if (feedback.Count == 0)
+            return (null, 0);
+
+        var rows = new List<JoinedSample>();
+        await foreach (var prediction in ReadPredictionsAsync(modelName, cancellationToken).ConfigureAwait(false))
+            if (feedback.ContainsKey(prediction.PredictionId))
+                rows.Add(prediction.Join(feedback));
+        cancellationToken.ThrowIfCancellationRequested();
+        if (rows.Count == 0)
+            return (null, 0);
+
+        var weightColumn = columns.Weight ?? DefaultWeightColumn(rows, columns.Label);
+        await WriteCsvAsync(InTheModelsColumns(rows, columns), outputPath, columns.Label, weightColumn, cancellationToken).ConfigureAwait(false);
+        return (weightColumn, rows.Count);
+    }
+
+    private static List<JoinedSample> InTheModelsColumns(List<JoinedSample> sampled, RetrainingColumns columns)
+    {
+        // Logged inputs carry the client's spelling; the file is written in the model's. When the model's columns are known,
+        // a field a client sent that the model was not trained on is left out: the file is merged with the training data,
+        // and one stray field in one logged request gave the sample a column the training file lacks (the merge refused it).
+        var spelling = columns.Inputs.Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(c => c, c => c, StringComparer.OrdinalIgnoreCase);
+        return sampled
+            .Select(s => s with
+            {
+                Input = s.Input
+                    .Where(kv => spelling.Count == 0 || spelling.ContainsKey(kv.Key)
+                                 || string.Equals(kv.Key, columns.Weight, StringComparison.OrdinalIgnoreCase)
+                                 || string.Equals(kv.Key, columns.Label, StringComparison.OrdinalIgnoreCase))
+                    .GroupBy(kv => spelling.GetValueOrDefault(kv.Key, kv.Key))
+                    .ToDictionary(g => g.Key, g => g.First().Value)
+            })
+            .ToList();
     }
 
     private Task<IReadOnlyList<FeedbackEntry>> LoadFeedbackAsync(
