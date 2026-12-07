@@ -465,8 +465,9 @@ Notes:
 - The TensorFlow runtime image classification needs exists for Windows and Linux x64 only — its package carries no
   macOS library. `mloop runtime list` says which runtimes this machine can install.
 - A served image model takes the images themselves: `POST /predict` with `{"images": ["<base64>", …]}` or files as
-  multipart form data, as `POST /embed` does. A JSON row naming a picture file is refused: the server opens no path a
-  request names.
+  multipart form data, as `POST /embed` does. In a multipart form every file part is an image, whatever its field name,
+  in the order sent (`curl -F image=@a.jpg -F image=@b.jpg …`); the answers come back in that order. A JSON row naming a
+  picture file is refused: the server opens no path a request names.
 - `mloop info <folder>` counts the images in each class folder before you train.
 - Training first runs every image through a pretrained network once — most of the time on a CPU —
   then trains for at most 200 epochs, stopping early once accuracy stops improving. The progress bar
@@ -2142,7 +2143,7 @@ and compares that with `mloop predict`'s answer (`verification.layered`). A grap
 `verification`. Use it: ML.NET's converter can report success and write a wrong graph — a text
 n-gram step loaded from a saved model exports counting only its longest n-grams, which answered
 differently on every row. ONNX Runtime's native library is not part of MLoop; install it once with
-`mloop runtime install onnxruntime` (about 120 MB download).
+`mloop runtime install onnxruntime` (about 152 MB download).
 
 Binary classification, multiclass classification and regression are supported. Numeric columns
 and category columns (one-hot encoded) export; **a text column does not** — ML.NET's text

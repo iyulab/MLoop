@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using MLoop.CLI.Commands;
+using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.Core.Models;
 using Spectre.Console;
 
@@ -69,5 +70,43 @@ public class TrainPresenterTests : IDisposable
 
         Assert.Contains("spread of the validation slices", line, StringComparison.Ordinal);
         Assert.DoesNotContain("one split of", line, StringComparison.Ordinal);
+    }
+
+    private static string Settings(ModelDefinition definition)
+    {
+        var original = AnsiConsole.Console;
+        var buffer = new StringWriter();
+        try
+        {
+            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(buffer), Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Interactive = InteractionSupport.No });
+            AnsiConsole.Profile.Width = 240;
+            TrainPresenter.DisplayTrainingConfig("pictures", "default", definition);
+            return buffer.ToString();
+        }
+        finally
+        {
+            AnsiConsole.Console = original;
+        }
+    }
+
+    [Fact]
+    public void AnImageAnomalyRun_SaysWhatItHoldsOut_AndThatItHasNoLabelOrMetric()
+    {
+        var settings = Settings(new ModelDefinition { Task = "image-anomaly", Label = "", Training = new TrainingSettings { Metric = "auto" } });
+
+        Assert.Matches(@"Test Split\s*│\s*10% of the pictures, held out of the bank", settings);
+        Assert.Contains("none under 10 pictures", settings, StringComparison.Ordinal);
+        Assert.Matches(@"Label Column\s*│\s*none — image-anomaly learns without one", settings);
+        Assert.Matches(@"Metric\s*│\s*none — nothing is searched for", settings);
+    }
+
+    [Fact]
+    public void ATableRun_KeepsItsLabel_SplitAndMetric()
+    {
+        var settings = Settings(new ModelDefinition { Task = "regression", Label = "price", Training = new TrainingSettings { Metric = "r_squared", TestSplit = 0.2 } });
+
+        Assert.Matches(@"Label Column\s*│\s*price", settings);
+        Assert.Matches(@"Test Split\s*│\s*20%", settings);
+        Assert.Matches(@"Metric\s*│\s*r_squared", settings);
     }
 }

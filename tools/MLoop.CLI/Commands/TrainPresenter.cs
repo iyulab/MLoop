@@ -6,6 +6,7 @@ using MLoop.Core.Data;
 using MLoop.Core.DataQuality;
 using MLoop.Core.Diagnostics;
 using MLoop.Core.Evaluation;
+using MLoop.Core.ImageAnomaly;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
@@ -96,7 +97,11 @@ internal static class TrainPresenter
         table.AddRow("Model", $"[cyan]{modelName}[/]");
         table.AddRow("Task", definition.Task);
         table.AddRow("Data File", Markup.Escape(Path.GetFileName(sourceFile ?? dataFile)));
-        table.AddRow("Label Column", definition.Label);
+        // A task that learns without labels has none to show — an image-anomaly run once read «Label Column  Label», the
+        // name a folder of classes would get, for a folder of normal pictures.
+        table.AddRow("Label Column", string.IsNullOrEmpty(definition.Label) && !TrainingRunner.RequiresLabel(definition.Task)
+            ? $"none — {Markup.Escape(definition.Task)} learns without one"
+            : Markup.Escape(definition.Label));
         table.AddRow("Time Limit", TrainingRunner.TimeBudgetUnused(definition.Task) is { } unused
             ? $"not used — {unused}"
             : useAutoTime
@@ -108,9 +113,20 @@ internal static class TrainPresenter
             table.AddRow("Epochs", epochs.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (definition.AnomalyThreshold is { } anomalyThreshold)
             table.AddRow("Anomaly Threshold", anomalyThreshold.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
-        table.AddRow("Metric", definition.Training?.Metric ?? ConfigDefaults.DefaultMetric);
+        var metric = definition.Training?.Metric ?? ConfigDefaults.DefaultMetric;
+        table.AddRow("Metric", !TrainingRunner.RequiresLabel(definition.Task)
+                && string.Equals(metric, ConfigDefaults.DefaultMetric, StringComparison.OrdinalIgnoreCase)
+                && TaskMetadata.PrimaryMetric(definition.Task) is null
+            ? "none — nothing is searched for"
+            : Markup.Escape(metric));
 
-        if (TrainingRunner.IsTimeSeriesTask(definition.Task))
+        if (TaskTypes.Canonical(definition.Task) == "image-anomaly")
+        {
+            // The trainer holds a fixed share of the pictures out of the bank, whatever `test_split` says.
+            var share = (ImageAnomalyTrainer.HeldOutShare * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+            table.AddRow("Test Split", $"{share}% of the pictures, held out of the bank and scored against it (none under {ImageAnomalyTrainer.MinImagesToHoldOut} pictures)");
+        }
+        else if (TrainingRunner.IsTimeSeriesTask(definition.Task))
         {
             // A random split would break time order, so a series is never split (see IsTimeSeriesTask).
             table.AddRow("Test Split", "not used — a series keeps its time order");

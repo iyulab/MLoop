@@ -48,8 +48,9 @@ public class ConfigMerger
             ?? (TrainingRunner.LabelColumnMustBeNamed(task)
                 ? throw new InvalidOperationException(
                     $"Label not specified for model '{modelName}'. Use the <label> argument (`labelColumn` in a POST /train body) or define in mloop.yaml")
-                // A directory of images has its loader make the label column; the name it makes is this one.
-                : DataLoaderFactory.IsDirectoryBased(task) ? CocoDataLoader.DefaultLabelColumn : "");
+                // A directory of images has its loader make the label column; the name it makes is this one. A folder of
+                // normal pictures (image-anomaly) has no classes, so no label column to name.
+                : DataLoaderFactory.IsDirectoryBased(task) && TrainingRunner.RequiresLabel(task) ? CocoDataLoader.DefaultLabelColumn : "");
 
         var training = MergeTrainingSettings(
             ConfigDefaults.CreateDefaultTrainingSettings(),
