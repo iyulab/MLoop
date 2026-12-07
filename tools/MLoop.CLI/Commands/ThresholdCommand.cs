@@ -137,6 +137,8 @@ public static class ThresholdCommand
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experiment, dataPath);
             if (weightWarning is not null)
                 WarningConsole.Warn(Markup.Escape(weightWarning));
+            if (await LabeledRows.NoteAsync(dataPath, experiment.Config.LabelColumn, experiment.Task) is { } unlabeled)
+                WarningConsole.Warn(Markup.Escape(unlabeled));
 
             var (ofPositive, className, classError) = ResolveClass(precisionOf, vocabulary);
             if (classError is not null)

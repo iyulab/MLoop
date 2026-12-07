@@ -132,6 +132,8 @@ public static class CalibrateCommand
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experiment, dataPath);
             if (weightWarning is not null)
                 WarningConsole.Warn(Markup.Escape(weightWarning));
+            if (await LabeledRows.NoteAsync(dataPath, experiment.Config.LabelColumn, experiment.Task) is { } unlabeled)
+                WarningConsole.Warn(Markup.Escape(unlabeled));
 
             // The model's own probabilities: a calibration already beside it is what is being replaced.
             var engine = new EvaluationEngine();

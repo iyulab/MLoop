@@ -56,8 +56,11 @@ public static class ModelExplanation
         var label = experiment.Config.LabelColumn;
         if (!header.Any(h => h.Equals(label, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException($"'{reportedAs ?? dataFile}' has no label column '{label}' — the score of a model needs the answers. Columns: {string.Join(", ", header)}.");
+        // Before the sample is drawn and the columns are shuffled: a row that is not scored would still lend its values to the others.
+        var labelIndex = Array.FindIndex(header, h => h.Equals(label, StringComparison.OrdinalIgnoreCase));
+        rows = [.. rows.Where(r => labelIndex < r.Length && !string.IsNullOrWhiteSpace(r[labelIndex]))];
         if (rows.Count < 2)
-            throw new ArgumentException($"'{reportedAs ?? dataFile}' has {rows.Count} row(s); importance needs a labeled file with at least two.");
+            throw new ArgumentException($"'{reportedAs ?? dataFile}' has {rows.Count} labeled row(s); importance needs a labeled file with at least two.");
         if (rows.Count > maxRows)
             rows = [.. PermutationImportance.Order(rows.Count, seed).Take(maxRows).Order().Select(i => rows[i])];
 

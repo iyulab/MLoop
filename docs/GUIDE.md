@@ -3193,6 +3193,9 @@ mloop train data.csv --label label --task binary-classification --drop-missing-l
 # Output: "Warning: Dropped 113/800 rows with missing labels (14.1%)" — and, with the cleaned copy written beside the file, "Using cleaned data: …"
 ```
 
+The commands that score a labeled file (`mloop evaluate`, `threshold`, `calibrate`, `explain`, `POST /evaluate`, the `gate:` data) leave
+such rows out too: there is no answer to score them against. All but the gate say how many.
+
 ### Low Model Performance
 
 **Problem**: R² < 0.5 or Accuracy < 0.7 after training

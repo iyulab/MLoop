@@ -398,6 +398,10 @@ public class EvaluationEngine
 
         string loadPath = InferenceDataPreprocessor.Prepare(testDataPath, labelColumn, trainedSchema, out tempFiles, keepColumns: keepColumns);
 
+        // A row without an answer is not scored. The commands say how many (LabeledRows.NoteAsync); one that scores a file many
+        // times would say it as often here.
+        loadPath = LabeledRows.Only(loadPath, labelColumn, taskType, tempFiles);
+
         // A label the loader cannot read loads as a missing number, further down the file than it types the column from: every
         // metric below would be computed on what is left of the rows, with nothing said. Every command that scores a labeled
         // file loads it here.

@@ -33,6 +33,8 @@ public static class EvaluationSlices
             var results = new List<Slice>();
             foreach (var part in parts)
             {
+                // The rows its metrics are of: one without a label is not scored.
+                var rows = part.Rows - await LabeledRows.CountUnlabeledAsync(part.Path, experiment.Config.LabelColumn, experiment.Task, cancellationToken);
                 try
                 {
                     var evaluation = await engine.EvaluateAsync(
@@ -40,11 +42,11 @@ public static class EvaluationSlices
                         cancellationToken, experiment.Config.InputSchema,
                         experiment.Config.GroupColumn, experiment.Config.UserColumn, experiment.Config.ItemColumn,
                         weightColumn);
-                    results.Add(new Slice(part.Value, part.Rows, evaluation.Metrics, null, part.Rows < SmallRows, evaluation.Confusion));
+                    results.Add(new Slice(part.Value, rows, evaluation.Metrics, null, rows < SmallRows, evaluation.Confusion));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    results.Add(new Slice(part.Value, part.Rows, null, ex.Message, part.Rows < SmallRows));
+                    results.Add(new Slice(part.Value, rows, null, ex.Message, rows < SmallRows));
                 }
             }
             return results;
