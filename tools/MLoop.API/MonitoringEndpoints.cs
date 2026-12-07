@@ -104,7 +104,7 @@ public static class MonitoringEndpoints
                 return TypedResults.Ok(new FeedbackListResponse(
                     feedback.Count,
                     modelName,
-                    [.. feedback.Select(f => new FeedbackEntryView(f.PredictionId, f.ModelName, f.PredictedValue, f.ActualValue, f.Source, f.Weight, f.Timestamp, f.PredictedAt))]));
+                    [.. feedback.Select(f => new FeedbackEntryView(f.PredictionId, f.ModelName, f.PredictedValue, f.ActualValue, f.Source, f.Weight, f.Timestamp, f.PredictedAt, f.ExperimentId, f.Interval))]));
             }
             catch (Exception ex)
             {

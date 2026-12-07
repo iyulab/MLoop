@@ -378,6 +378,7 @@ $.count: number
 $.feedback: array
 $.feedback[]: object
 $.feedback[].actualValue: number
+$.feedback[].experimentId: string
 $.feedback[].modelName: string
 $.feedback[].predictedAt: string
 $.feedback[].predictedValue: boolean
