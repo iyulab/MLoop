@@ -46,6 +46,7 @@ public class StoppedRunTrialsTests : IDisposable
                 Task = "regression",
                 Metric = "r_squared",
                 TimeLimitSeconds = 300,
+                MaxTrials = 50,
             },
             new OnReport(p =>
             {
