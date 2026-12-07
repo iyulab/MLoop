@@ -92,6 +92,48 @@ public static class TrainingInput
     }
 
     /// <summary>
+    /// Why the rows of <paramref name="dataFile"/> cannot count by the weight the definition names: the file has no such column, or a row that
+    /// is trained on has no number of zero or more there. Said before the search, where every trainer would fail on it in its own terms.
+    /// <c>null</c> when there is no weight or it can be used.
+    /// </summary>
+    public static Refusal? WeightColumnRefusal(string dataFile, ModelDefinition definition, string? reportedAs = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (definition.Weight?.Trim() is not { Length: > 0 } weight || HeaderColumns(dataFile) is not { } columns)
+            return null;
+        var file = Path.GetFileName(reportedAs ?? dataFile);
+        var names = columns.ToList();
+        var at = names.IndexOf(weight);
+        if (at < 0)
+            return names.Contains(weight, StringComparer.OrdinalIgnoreCase)
+                ? null
+                : new Refusal($"The weight column '{weight}' is not in {file}. Available columns: {string.Join(", ", columns)}. Name one of them as the weight, or train without one.");
+
+        var label = DropsMissingLabelsByDefault(definition.Task) ? names.IndexOf(definition.Label) : -1;
+        var row = 0;
+        foreach (var record in TableRows.ReadRecords(dataFile))
+        {
+            row++;
+            if (label >= 0 && (label >= record.Length || string.IsNullOrWhiteSpace(record[label])))
+                continue;
+            var value = at < record.Length ? record[at].Trim() : "";
+            if (double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number)
+                && double.IsFinite(number) && number >= 0)
+                continue;
+            return new Refusal($"The weight column '{weight}' of {file} must hold a number of zero or more in every row, and row {row} "
+                + (value.Length == 0 ? "has none" : $"holds '{value}'") + ". Correct it, name another column as the weight, or train without one.");
+        }
+        return null;
+    }
+
+    /// <summary>The different values of the label column of <paramref name="dataFile"/>, as they are written; an empty cell is one of them, as it is for the search (a run leaves such rows out first, unless it is told not to).</summary>
+    public static IReadOnlyCollection<string> LabelValues(string dataFile, string label)
+    {
+        var at = HeaderColumns(dataFile)?.ToList().IndexOf(label) ?? -1;
+        return at < 0 ? [] : TableRows.ReadRecords(dataFile).Select(r => at < r.Length ? r[at].Trim() : "").ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// The columns of a CSV/TSV file's header row, read in the file's own encoding: a Korean name against a CP949 file (the usual
     /// spreadsheet export) is no column when the header is read as UTF-8, and a refusal listed the columns as replacement characters.
     /// <c>null</c> for any other file, an unreadable one, or one with no header row.
@@ -576,6 +618,8 @@ public static class TrainingInput
         if (HeaderOnlyDataFileRefusal(file, definition.Task, reportedAs: dataFile) is { } headerOnlyRefusal)
             throw new InvalidOperationException($"{headerOnlyRefusal} {HeaderOnlyDataFileGuidance}");
         file = CsvDataLoader.FlattenMultiLineQuotedFields(file, reportedAs: dataFile);
+        if (WeightColumnRefusal(file, definition, reportedAs: dataFile) is { } weightRefusal)
+            throw new InvalidOperationException(weightRefusal.Message);
 
         if (maxRows is > 0)
             file = await TrainingSample.ApplySamplingIfNeededAsync(
@@ -615,9 +659,19 @@ public static class TrainingInput
         ArgumentNullException.ThrowIfNull(classNames);
         if (!string.Equals(MLoop.Core.Models.TaskTypes.Canonical(task), "binary-classification", StringComparison.Ordinal))
             return null;
-        var values = classNames.Select(MLoop.Core.Data.CanonicalText.Nfc).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (values.Count <= 2)
+        var written = classNames.Select(name => CanonicalText.Nfc(name.Trim())).Distinct(StringComparer.Ordinal).ToList();
+        if (written.Count <= 2 || MLoop.Core.Models.BinaryLabelVocabulary.AreYesNoWords(written))
             return null;
+        // One class written several ways (1 and 1.0, good and Good) is no third class, and no trainer takes it for the same one.
+        var classes = written.GroupBy(
+            name => double.TryParse(name, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number)
+                ? number.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                : name.ToUpperInvariant(), StringComparer.Ordinal).ToList();
+        if (classes.Count <= 2)
+            return $"The label '{label}' writes a class in more than one way: "
+                + string.Join("; ", classes.Where(c => c.Count() > 1).Select(c => string.Join(", ", c.Select(name => $"'{name}'"))))
+                + ". Write each class in one way.";
+        var values = written.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var examples = string.Join(", ", values.Take(3).Select(v => $"'{v}'"));
         return $"A binary-classification model chooses between two classes, but the label '{label}' holds {values.Count} different values ({examples}{(values.Count > 3 ? ", …" : "")}).";
     }

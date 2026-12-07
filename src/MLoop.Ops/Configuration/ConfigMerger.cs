@@ -154,7 +154,7 @@ public class ConfigMerger
         if (source.Epochs.HasValue)
             target.Epochs = source.Epochs;
 
-        if (!string.IsNullOrEmpty(source.Metric))
+        if (!string.IsNullOrWhiteSpace(source.Metric))
             target.Metric = source.Metric;
 
         if (source.TestSplit.HasValue)

@@ -125,7 +125,7 @@ public static partial class TrainCommand
              ?? TrainingInput.BalanceConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.WeightConflict(effectiveDefinition, balance)) is { } weightError)
         {
-            ErrorConsole.Error(weightError);
+            ErrorConsole.Error(Markup.Escape(weightError));
             return null;
         }
 
@@ -138,14 +138,14 @@ public static partial class TrainCommand
             effectiveDefinition.Portable = true;
         if (ModelTrainingConfig.PortableConflict(effectiveDefinition) is { } portableError)
         {
-            ErrorConsole.Error(portableError);
+            ErrorConsole.Error(Markup.Escape(portableError));
             return null;
         }
         if (ensemble)
             effectiveDefinition.Ensemble = true;
         if (ModelTrainingConfig.EnsembleConflict(effectiveDefinition) is { } ensembleError)
         {
-            ErrorConsole.Error(ensembleError);
+            ErrorConsole.Error(Markup.Escape(ensembleError));
             return null;
         }
 
@@ -171,12 +171,13 @@ public static partial class TrainCommand
         return new TrainSetup(projectRoot, resolvedModelName, configLoader, userConfig, effectiveDefinition, requiresLabel);
     }
 
+    // The message names files, columns and values of the user's, which may hold brackets.
     private static void ShowRefusal(TrainingInput.Refusal refusal)
     {
         if (refusal.Hint is null)
-            ErrorConsole.Error(refusal.Message);
+            ErrorConsole.Error(Markup.Escape(refusal.Message));
         else
-            ErrorConsole.Error(refusal.Message, refusal.Hint);
+            ErrorConsole.Error(Markup.Escape(refusal.Message), Markup.Escape(refusal.Hint));
     }
 
     /// <summary>
@@ -232,8 +233,7 @@ public static partial class TrainCommand
             }
             if (TrainingInput.DirectoryDatasetRefusal(effectiveDefinition.Task, resolvedDataFile) is { } wrongLayout)
             {
-                // The message names files and folders of the user's, which may hold brackets.
-                ShowRefusal(new TrainingInput.Refusal(Markup.Escape(wrongLayout.Message), wrongLayout.Hint is { } hint ? Markup.Escape(hint) : null));
+                ShowRefusal(wrongLayout);
                 return null;
             }
         }
@@ -489,7 +489,7 @@ public static partial class TrainCommand
 
         if (TrainingInput.LabelColumnRefusal(resolvedDataFile, effectiveDefinition.Task, effectiveDefinition.Label, reportedAs: namedDataFile) is { } labelRefusal)
         {
-            ErrorConsole.Error(labelRefusal, TrainingInput.LabelColumnGuidance);
+            ErrorConsole.Error(Markup.Escape(labelRefusal), TrainingInput.LabelColumnGuidance);
             return PreparedData.Exit(1);
         }
 
@@ -499,9 +499,15 @@ public static partial class TrainCommand
             return PreparedData.Exit(1);
         }
 
+        if (TrainingInput.WeightColumnRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } weightRefusal)
+        {
+            ShowRefusal(weightRefusal);
+            return PreparedData.Exit(1);
+        }
+
         if (TrainingInput.DuplicateColumnRefusal(resolvedDataFile, effectiveDefinition.Task, reportedAs: namedDataFile) is { } duplicateRefusal)
         {
-            ErrorConsole.Error(duplicateRefusal, TrainingInput.DuplicateColumnGuidance);
+            ErrorConsole.Error(Markup.Escape(duplicateRefusal), TrainingInput.DuplicateColumnGuidance);
             return PreparedData.Exit(1);
         }
 
@@ -589,9 +595,9 @@ public static partial class TrainCommand
                     return PreparedData.Exit(1);
                 }
 
-                if (TrainingInput.BinaryLabelRefusal(effectiveDefinition.Task, effectiveDefinition.Label, distributionResult.ClassDistribution.Keys) is { } binaryRefusal)
+                if (TrainingInput.BinaryLabelRefusal(effectiveDefinition.Task, effectiveDefinition.Label, TrainingInput.LabelValues(resolvedDataFile, effectiveDefinition.Label)) is { } binaryRefusal)
                 {
-                    ErrorConsole.Error(binaryRefusal, TrainingInput.BinaryLabelGuidance("`--task regression` (or `--task multiclass-classification`) on this command"));
+                    ErrorConsole.Error(Markup.Escape(binaryRefusal), TrainingInput.BinaryLabelGuidance("`--task regression` (or `--task multiclass-classification`) on this command"));
                     return PreparedData.Exit(1);
                 }
             }

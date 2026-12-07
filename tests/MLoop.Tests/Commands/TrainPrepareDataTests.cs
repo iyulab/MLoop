@@ -142,6 +142,19 @@ public sealed class TrainPrepareDataTests : IDisposable
     }
 
     [Fact]
+    public async Task ARefusalShowsNamesAndValuesWithBracketsAsTheyAreWritten()
+    {
+        await ProjectAsync();
+        await File.WriteAllLinesAsync("datasets/train.csv", Rows(40).Select((row, i) => row + (i == 0 ? ",w[kg]" : ",[/]")));
+
+        var (exit, stdout, stderr) = await TrainAsync("--weight", "w[kg]");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("'w[kg]'", stderr + stdout, StringComparison.Ordinal);
+        Assert.Contains("holds '[/]'", stderr + stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AFileWithNoMissingLabels_SaysTheLabelIsWhole_AndWritesNoCleanedFile()
     {
         await ProjectAsync();
