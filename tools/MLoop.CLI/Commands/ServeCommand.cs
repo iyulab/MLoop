@@ -1,5 +1,6 @@
 using System.CommandLine;
 using System.Diagnostics;
+using System.Globalization;
 using MLoop.CLI.Infrastructure;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Ops.FileSystem;
@@ -22,6 +23,13 @@ public class ServeCommand : Command
             Description = "Port to run the server on",
             DefaultValueFactory = _ => 5000
         };
+
+        portOption.Validators.Add(result =>
+        {
+            // A value that is no number is the parser's to report.
+            if (result.Tokens is [var token] && long.TryParse(token.Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var port) && port is < 0 or > 65535)
+                result.AddError($"--port takes a number from 0 to 65535, not {token.Value}.");
+        });
 
         var hostOption = new Option<string>("--host")
         {

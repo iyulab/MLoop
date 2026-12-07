@@ -99,11 +99,25 @@ public sealed class JsonOutputScope : IDisposable
         scope._warnings.Add(plain);
     }
 
+    /// <summary>The failure reported in the active scope with its tip, or <c>null</c> — for a command whose own document describes a failure.</summary>
+    public static string? ReportedError => Current?._reportedError;
+
     /// <summary>
     /// The warnings reported while the active scope was open, in order, or <c>null</c> when there were
     /// none — what a command's document carries as <c>warnings</c>.
     /// </summary>
     public static IReadOnlyList<string>? Warnings => Current is { _warnings.Count: > 0 } scope ? [.. scope._warnings] : null;
+
+    /// <summary>
+    /// Tells the command line's own scope (none without <c>--json</c>) how the command ended, and returns <paramref name="exitCode"/>:
+    /// a failure nobody reported still leaves a document, which can only say where the reason is.
+    /// </summary>
+    public static int Ended(JsonOutputScope? scope, int exitCode)
+    {
+        if (scope is not null && exitCode != 0)
+            scope._reportedError ??= $"The command failed with exit code {exitCode}; what it printed is on stderr.";
+        return exitCode;
+    }
 
     public void Dispose()
     {
@@ -116,12 +130,6 @@ public sealed class JsonOutputScope : IDisposable
         // document — including one that describes the failure in a richer shape — this adds nothing.
         if (_reportedError is not null && !_stdout.WroteAnything)
             JsonError.Emit(_reportedError);
-
-        // Deliberately narrow: an exit that reports *nothing* and writes nothing is also a contract
-        // violation, but it is a different one, and the scope cannot tell it apart from a legitimate
-        // silent success without knowing the exit code. Inventing a cause there would put a fabricated
-        // error on a zero-exit path — measured on three commands that exit this way today — so those
-        // are left to be fixed where they occur rather than papered over here.
     }
 
     /// <summary>

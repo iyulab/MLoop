@@ -77,6 +77,12 @@ public static class PrepPlanCommand
             if (!string.IsNullOrEmpty(set))
             {
                 var (type, method) = PrepPlanEditor.ParseSet(set);
+                // Recorded, it would fail the next training run instead.
+                if (PrepStepRules.Canonical(type) is null)
+                {
+                    ErrorConsole.Error(Markup.Escape(PrepStepRules.UnknownType(type)));
+                    return 1;
+                }
                 var step = new PrepStep { Type = type, Method = method, Columns = columns };
                 PrepPlanEditor.SetStep(model.Prep, step);
                 if (model.Prep.Count == 0) model.Prep = null;

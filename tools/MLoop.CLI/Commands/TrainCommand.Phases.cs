@@ -481,8 +481,8 @@ public static partial class TrainCommand
             }
             catch (Exception ex)
             {
-                ErrorConsole.Out.MarkupLine("[red]Preprocessing pipeline failed:[/]");
-                ErrorConsole.Out.WriteLine(ex.Message);
+                ErrorConsole.Error(Markup.Escape($"Preprocessing pipeline failed: {ex.Message}"),
+                    "Fix the step under prep: in mloop.yaml (mloop validate names what it lacks), or drop it: mloop prep plan --remove <type>");
                 return PreparedData.Exit(1);
             }
         }

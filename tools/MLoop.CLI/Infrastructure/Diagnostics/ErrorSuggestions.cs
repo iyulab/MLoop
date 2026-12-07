@@ -154,6 +154,12 @@ public static partial class ErrorSuggestions
         // The message is the whole answer, so there is nothing to add (the screen's "Diagnostic commands" already offers `mloop info`).
         if (HasInChain<SeriesGapException>(ex))
             return suggestions;
+        // A configuration that cannot be read: the message has the line and what belongs there; the data is not the matter.
+        if (HasInChain<MLoop.Ops.Configuration.UnreadableConfigException>(ex))
+        {
+            suggestions.Add("Check the file after the change: [cyan]mloop validate[/]");
+            return suggestions;
+        }
         // Rows without any input: the same — the columns are there, and advice about their names would point away from the empty cells.
         if (HasInChain<MLoop.Core.Prediction.EmptyInputRowException>(ex))
             return suggestions;

@@ -101,7 +101,7 @@ public static class ValidateCommand
             }
             catch (Exception ex)
             {
-                errors.Add(new ValidationError("mloop.yaml", $"Failed to parse YAML: {ex.Message}"));
+                errors.Add(new ValidationError("mloop.yaml", ex.Message));
                 DisplayResults(errors, warnings, verbose);
                 EmitJson(errors, warnings, jsonOutput);
                 return 1;

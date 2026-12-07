@@ -60,7 +60,8 @@ public static class ModelExplanation
         var labelIndex = Array.FindIndex(header, h => h.Equals(label, StringComparison.OrdinalIgnoreCase));
         rows = [.. rows.Where(r => labelIndex < r.Length && !string.IsNullOrWhiteSpace(r[labelIndex]))];
         if (rows.Count < 2)
-            throw new ArgumentException($"'{reportedAs ?? dataFile}' has {rows.Count} labeled row(s); importance needs a labeled file with at least two.");
+            throw new ArgumentException($"'{reportedAs ?? dataFile}' has {rows.Count} labeled row(s); importance needs a labeled file with at least two. " +
+                "A row with an empty label is not counted.");
         if (rows.Count > maxRows)
             rows = [.. PermutationImportance.Order(rows.Count, seed).Take(maxRows).Order().Select(i => rows[i])];
 

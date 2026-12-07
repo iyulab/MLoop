@@ -84,7 +84,7 @@ public static class ExperimentEndpoints
                 if (!experimentStore.ExperimentExists(modelName, id))
                 {
                     logger.LogWarning("Experiment '{ExperimentId}' not found for model '{ModelName}'", id, modelName);
-                    return TypedResults.NotFound(new ErrorResponse($"Experiment '{id}' not found for model '{modelName}'."));
+                    return TypedResults.NotFound(new ErrorResponse($"Experiment '{id}' not found for model '{modelName}'. GET /experiments?name={modelName} lists its experiments."));
                 }
 
                 var experiment = await experimentStore.LoadAsync(modelName, id, ct);

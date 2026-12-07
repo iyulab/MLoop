@@ -826,6 +826,8 @@ public static class InfoCommand
                 ? InfoPresenter.StatisticsOf(labelDistribution) : null,
             Profile = profile,
             Analysis = analysis,
+            // The reason where every command's failure has it; `errors` lists all of them.
+            Error = errors is { Count: > 0 } ? JsonOutputScope.ReportedError ?? string.Join(" ", errors) : null,
             Errors = errors,
             Warnings = JsonOutputScope.Warnings,
         };

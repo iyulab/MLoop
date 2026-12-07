@@ -127,7 +127,7 @@ internal class Program
         using var document = JsonDocumentFor(args);
         try
         {
-            return parseResult.Invoke(InvocationFor(parseResult));
+            return JsonOutputScope.Ended(document, parseResult.Invoke(InvocationFor(parseResult)));
         }
         catch (MLoop.Core.Storage.InvalidModelNameException ex)
         {
@@ -150,7 +150,7 @@ internal class Program
         using var document = JsonDocumentFor(args);
         try
         {
-            return await parseResult.InvokeAsync(InvocationFor(parseResult));
+            return JsonOutputScope.Ended(document, await parseResult.InvokeAsync(InvocationFor(parseResult)));
         }
         catch (MLoop.Core.Storage.InvalidModelNameException ex)
         {

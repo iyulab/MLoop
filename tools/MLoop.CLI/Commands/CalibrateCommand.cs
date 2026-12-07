@@ -146,7 +146,8 @@ public static class CalibrateCommand
                     return Fail($"{id} gives no probability (its trainer is not calibrated), so there is no probability to calibrate.");
                 calibration = ProbabilityCalibration.Fit(rows, method, Path.GetFileName(data), weightColumn, DateTimeOffset.UtcNow);
                 if (calibration is null)
-                    return Fail($"{Path.GetFileName(data)} holds one class only: a calibration needs both.");
+                    return Fail($"{Path.GetFileName(data)} holds one class only: a calibration needs both. " +
+                        "A row with an empty label is left out; where empty means a class, write that class in the label column.");
             }
             else
             {

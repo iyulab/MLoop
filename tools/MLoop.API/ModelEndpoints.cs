@@ -180,7 +180,7 @@ public static class ModelEndpoints
                 // Verify experiment exists
                 if (!experimentStore.ExperimentExists(modelName, experimentId))
                 {
-                    return TypedResults.NotFound(new ErrorResponse($"Experiment '{experimentId}' not found for model '{modelName}'."));
+                    return TypedResults.NotFound(new ErrorResponse($"Experiment '{experimentId}' not found for model '{modelName}'. GET /experiments?name={modelName} lists its experiments."));
                 }
 
                 // Load and validate experiment

@@ -136,7 +136,7 @@ public sealed class FeaturesCommand : Command
             }
             else
             {
-                AnsiConsole.MarkupLine("[yellow]Specify --drop, --keep, or --reset.[/]");
+                ErrorConsole.Error("Nothing to change: specify --drop <columns>, --keep <columns> or --reset.");
                 return 1;
             }
 

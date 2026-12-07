@@ -107,7 +107,15 @@ public class ConfigLoader
             .Build();
 
         // Try loading as new multi-model format first
-        var config = deserializer.Deserialize<MLoopConfig>(yamlContent);
+        MLoopConfig? config;
+        try
+        {
+            config = deserializer.Deserialize<MLoopConfig>(yamlContent);
+        }
+        catch (YamlDotNet.Core.YamlException ex)
+        {
+            throw new UnreadableConfigException(ex);
+        }
 
         // Check if it's valid new format (has project and models)
         if (config != null && !string.IsNullOrEmpty(config.Project) && config.Models.Count > 0)
