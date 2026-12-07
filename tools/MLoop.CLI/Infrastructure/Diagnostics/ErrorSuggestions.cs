@@ -138,6 +138,11 @@ public static partial class ErrorSuggestions
         var suggestions = new List<string>();
 
         // The values are named in the message; advice about column names (the keyword rules below) would point away from them.
+        if (HasInChain<MissingLabelsException>(ex))
+        {
+            suggestions.Add("Answer rows without labels: [cyan]mloop predict <data-file>[/]");
+            return suggestions;
+        }
         if (HasInChain<UnreadableLabelException>(ex))
         {
             suggestions.Add("Write the label column as plain numbers in the file you score (1234.5, a point for a decimal mark), or empty where unknown");

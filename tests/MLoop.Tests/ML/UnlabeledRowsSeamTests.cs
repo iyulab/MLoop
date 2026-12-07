@@ -77,7 +77,7 @@ public class UnlabeledRowsSeamTests : IDisposable
         var empty = Path.Combine(_tempDir, "empty.csv");
         File.WriteAllLines(empty, ["a,b,site,label", "0.1,0.2,s1,", "0.9,0.2,s2,"]);
 
-        var refusal = await Assert.ThrowsAsync<UnreadableLabelException>(() => new EvaluationEngine().EvaluateAsync(
+        var refusal = await Assert.ThrowsAsync<MissingLabelsException>(() => new EvaluationEngine().EvaluateAsync(
             modelPath, empty, "label", "binary-classification", trainedSchema: experiment.Config.InputSchema));
 
         Assert.Contains("'label'", refusal.Message);

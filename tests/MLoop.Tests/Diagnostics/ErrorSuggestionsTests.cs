@@ -406,6 +406,14 @@ public class ErrorSuggestionsTests
     }
 
     [Fact]
+    public void GetSuggestions_NoLabelInAnyRow_IsNotAdviceAboutHowToWriteNumbers()
+    {
+        var suggestions = ErrorSuggestions.GetSuggestions(new MissingLabelsException("No row has a value in the label column 'kind'."), "evaluation");
+
+        Assert.Contains("mloop predict", Assert.Single(suggestions), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void GetSuggestions_AGapInATimeSeries_IsNotAdviceAboutColumnNames()
     {
         // The message names the series, the rows and the fill (`--columns value`). The keyword rule that reads "column" answered with

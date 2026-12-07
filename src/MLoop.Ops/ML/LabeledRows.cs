@@ -28,7 +28,7 @@ public static class LabeledRows
     /// <paramref name="csvPath"/> without the rows whose label is empty: the same path when there are none, else a temporary copy
     /// added to <paramref name="tempFiles"/>. A file with no label in any row is refused.
     /// </summary>
-    /// <exception cref="UnreadableLabelException">Every row's label is empty.</exception>
+    /// <exception cref="MissingLabelsException">Every row's label is empty.</exception>
     internal static string Only(string csvPath, string? labelColumn, string? task, List<string> tempFiles)
     {
         var unlabeled = CountUnlabeledAsync(csvPath, labelColumn, task).GetAwaiter().GetResult();
@@ -43,7 +43,9 @@ public static class LabeledRows
             return labeled;
         }
         if (result.FinalRowCount == 0)
-            throw new UnreadableLabelException($"No row has a value in the label column '{labelColumn}': there is no answer to score the model against.");
+            throw new MissingLabelsException(
+                $"No row has a value in the label column '{labelColumn}': there is no answer to score the model against. " +
+                "Give the rows their known answers in that column; rows without them are for a prediction.");
         throw new IOException(result.Error);
     }
 
