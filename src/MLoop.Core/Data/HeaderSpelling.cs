@@ -12,7 +12,7 @@ public static class HeaderSpelling
 {
     /// <summary>
     /// The file at <paramref name="path"/> with every column name that differs from a trained one only in letter case or Unicode form
-    /// written as trained: <paramref name="path"/> itself when none does, otherwise a new UTF-8 file. The rows are copied as they are.
+    /// written as trained: <paramref name="path"/> itself when none does, otherwise a new UTF-8 file. Of several such columns one is the model's. The rows are copied as they are.
     /// </summary>
     public static string AsTrained(string path, InputSchemaInfo trainedSchema)
     {
@@ -37,16 +37,18 @@ public static class HeaderSpelling
     private static bool Respell(string[] header, InputSchemaInfo trainedSchema)
     {
         var trained = PredictionService.SchemaNamesByText(trainedSchema);
-        var taken = new HashSet<string>(header.Select(name => name.Trim()), StringComparer.Ordinal);
+        var exact = trainedSchema.Columns.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var taken = header.Select(name => name.Trim()).Where(exact.Contains).ToHashSet(StringComparer.Ordinal);
         var changed = false;
-        for (var i = 0; i < header.Length; i++)
+        for (var i = header.Length - 1; i >= 0; i--)
         {
-            // Two columns the file tells apart stay two: a name is given only when no other column has it.
-            if (trained.TryGetValue(CanonicalText.Nfc(header[i].Trim()), out var name) && taken.Add(name))
-            {
-                header[i] = name;
-                changed = true;
-            }
+            var written = header[i].Trim();
+            if (exact.Contains(written) || !trained.TryGetValue(CanonicalText.Nfc(written), out var name))
+                continue;
+            // The name is the column's that has it as trained, else the last one's. Another that differs only in case gets a name of its
+            // own: the steps after this one look names up without regard to case, and would read it for the model's column.
+            header[i] = taken.Add(name) ? name : $"{written} (not read, column {i + 1})";
+            changed = true;
         }
         return changed;
     }

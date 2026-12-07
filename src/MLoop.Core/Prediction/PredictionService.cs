@@ -349,7 +349,8 @@ public class PredictionService
         }
     }
 
-    // The last of two fields that differ only in case wins, as a JSON object's last duplicate key does.
+    // Of fields that differ only in case, the one spelled as trained is the column; without it the last is, as a JSON object's last duplicate
+    // key. A file is read by the same rule (HeaderSpelling).
     internal static Dictionary<string, string> SchemaNamesByText(InputSchemaInfo schema)
     {
         var byText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -362,7 +363,11 @@ public class PredictionService
     {
         var byName = new Dictionary<string, object>(row.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var (name, value) in row)
-            byName[schemaNames.TryGetValue(CanonicalText.Nfc(name), out var schemaName) ? schemaName : name] = value;
+        {
+            var trained = schemaNames.TryGetValue(CanonicalText.Nfc(name), out var schemaName) ? schemaName : name;
+            if (name == trained || !row.Keys.Contains(trained, StringComparer.Ordinal))
+                byName[trained] = value;
+        }
         return byName;
     }
 

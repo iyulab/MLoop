@@ -240,7 +240,8 @@ public static class TrainingInput
     /// loader, the saved schema, a prediction's input - so the second of two columns named alike either shadows the first or fails
     /// after the whole search ("An item with the same key has already been added"), and the model it would have made is lost. Empty
     /// names are not counted: an index column has none and is removed. A name written over two lines is read with the break as a space,
-    /// and names are compared as the same text however composed, ignoring nothing else - column names are case-sensitive.
+    /// and names are compared as the same text however composed and in either letter case: a prediction's columns are found that way, so a
+    /// model trained on both <c>x</c> and <c>X</c> was answered from one of them twice.
     /// </summary>
     public static string? DuplicateColumnRefusal(string dataFile, string? task, string? reportedAs = null)
     {
@@ -253,13 +254,13 @@ public static class TrainingInput
         var named = header
             .Select((name, index) => (Name: MLoop.Core.Data.CanonicalText.Nfc(name), Position: index + 1))
             .Where(c => c.Name.Length > 0)
-            .GroupBy(c => c.Name, StringComparer.Ordinal)
+            .GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() > 1)
             .ToList();
         if (named.Count == 0)
             return null;
-        var said = string.Join("; ", named.Take(3).Select(g => $"'{g.Key}' is columns {string.Join(", ", g.Select(c => c.Position))}"));
-        return $"{Path.GetFileName(reportedAs ?? dataFile)} has columns that share a name: {said}{(named.Count > 3 ? "; …" : "")}. A column is found by its name, so each name must be its own.";
+        var said = string.Join("; ", named.Take(3).Select(g => $"{string.Join(" and ", g.Select(c => $"'{c.Name}'").Distinct(StringComparer.Ordinal))} {(g.Select(c => c.Name).Distinct(StringComparer.Ordinal).Count() > 1 ? "are" : "is")} columns {string.Join(", ", g.Select(c => c.Position))}"));
+        return $"{Path.GetFileName(reportedAs ?? dataFile)} has columns that share a name: {said}{(named.Count > 3 ? "; …" : "")}. A column is found by its name in either letter case, so each name must be its own.";
     }
 
     /// <summary>
