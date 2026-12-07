@@ -74,7 +74,8 @@ public static partial class PredictCommand
                 interval = RegressionInterval.FromMetrics(experimentData?.Task, experimentData?.Metrics);
                 return true;
             }
-            catch
+            // A damaged record is said: without the training columns the rows would be scored as they read, and may score wrongly.
+            catch (Exception ex) when (ex is not System.Text.Json.JsonException)
             {
                 return false;
             }

@@ -71,7 +71,7 @@ public sealed record ProbabilityCalibration(
     public static ProbabilityCalibration? ReadBeside(string modelPath)
     {
         var path = PathBeside(modelPath);
-        return File.Exists(path) ? JsonSerializer.Deserialize<ProbabilityCalibration>(File.ReadAllText(path), Options) : null;
+        return File.Exists(path) ? MLoop.Core.Storage.JsonRecord.Read<ProbabilityCalibration>(path, Options) : null;
     }
 
     /// <summary>Writes this calibration beside <paramref name="modelPath"/>.</summary>

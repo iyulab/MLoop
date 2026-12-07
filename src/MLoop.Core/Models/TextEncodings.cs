@@ -54,7 +54,7 @@ public sealed record TextEncodings(IReadOnlyList<EncodedTextColumn> Columns)
     public static TextEncodings? ReadBeside(string modelPath)
     {
         var path = PathBeside(modelPath);
-        return File.Exists(path) ? JsonSerializer.Deserialize<TextEncodings>(File.ReadAllText(path), Options) : null;
+        return File.Exists(path) ? MLoop.Core.Storage.JsonRecord.Read<TextEncodings>(path, Options) : null;
     }
 
     /// <summary>Writes these encodings beside <paramref name="modelPath"/>.</summary>

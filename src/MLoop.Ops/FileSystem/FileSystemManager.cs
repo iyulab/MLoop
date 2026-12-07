@@ -53,9 +53,7 @@ public class FileSystemManager : IFileSystemManager
             throw new FileNotFoundException($"File not found: {path}");
         }
 
-        var json = await File.ReadAllTextAsync(path, cancellationToken);
-        return JsonSerializer.Deserialize<T>(json, JsonOptions)
-            ?? throw new InvalidOperationException($"Failed to deserialize JSON from {path}");
+        return await MLoop.Core.Storage.JsonRecord.ReadAsync<T>(path, JsonOptions, cancellationToken);
     }
 
     public async Task WriteTextAsync(string path, string content, CancellationToken cancellationToken = default)

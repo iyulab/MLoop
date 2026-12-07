@@ -87,6 +87,9 @@ public class ModelRegistry : IModelRegistry
 
         var experiment = await _experimentStore.LoadAsync(resolvedName, experimentId, cancellationToken);
 
+        // The change is recorded after the swap: a history that cannot be read is said now, while production is as it was.
+        await new MLoop.Ops.Services.FilePromotionManager(_projectRoot).GetHistoryAsync(resolvedName, cancellationToken);
+
         // The new slot is written whole beside the one in place and swapped in at the end (ProductionSlot): a promotion stopped
         // while it writes - Ctrl-C, a killed process - leaves production as it was, never this model under the previous pointer.
         var targetPath = ProductionSlot.BeginIncoming(productionPath);
