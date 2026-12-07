@@ -1953,7 +1953,8 @@ x1,x2,churn,weight
   `additionalDataFiles`, merged after `dataFile` the same way. A job prepares its data as `mloop train` does — rows
   without a label dropped, `maxRows` applied, a classification on one class refused, `balance` (as `--balance`)
   balancing the train part after the test part is split off — and a request without `timeLimitSeconds` or
-  `testSplit` leaves them to `mloop.yaml`. A `balance` the run cannot honour (not `auto`/`none`/a ratio, a task that
+  `testSplit` leaves them to `mloop.yaml`; with no time limit in either, the budget is estimated from the data, as
+  `mloop train` estimates it (no trial limit, a table). A `balance` the run cannot honour (not `auto`/`none`/a ratio, a task that
   is not classification, a weight column) is refused with 400 before a job exists.
 - `mloop sample create --from <file>` samples a plain data file instead (`random`, `head`, `stratified --label <col>`) — a
   relative path is the project's, as for every command, and the current directory's outside a project. A CSV is

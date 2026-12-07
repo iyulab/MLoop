@@ -192,7 +192,7 @@ public class TrainingJobRunner : BackgroundService
                     if (classes is { Error: null, ClassCount: <= 1 })
                         throw new InvalidOperationException($"{TrainingInput.SingleClassRefusal} {TrainingInput.SingleClassGuidance}");
                     if (classes is { Error: null } && TrainingInput.BinaryLabelRefusal(definition.Task, definition.Label, classes.ClassDistribution.Keys) is { } binaryRefusal)
-                        throw new InvalidOperationException($"{binaryRefusal} {TrainingInput.BinaryLabelGuidance}");
+                        throw new InvalidOperationException($"{binaryRefusal} {TrainingInput.BinaryLabelGuidance("the request's `task` field")}");
                     if (classes is { Error: null, NeedsAttention: true })
                         notes.Add(classes.Summary);
 
@@ -211,7 +211,9 @@ public class TrainingJobRunner : BackgroundService
             var config = ModelTrainingConfig.From(definition, job.ModelName, trainFile,
                 definition.Training?.TimeLimitSeconds ?? ConfigDefaults.DefaultTimeLimitSeconds,
                 testFile is null ? testSplit : 0,
-                testFile is null ? null : Path.GetFullPath(testFile));
+                testFile is null ? null : Path.GetFullPath(testFile),
+                // No time limit in the request or mloop.yaml: estimated from the data, as `mloop train` does.
+                useAutoTime: TrainingInput.EstimatesTheBudget(definition));
             config = config with { SourceDataFile = Path.GetFullPath(job.DataFile) };
             if (DataLoaderFactory.IsDirectoryBased(config.Task) && ClassBalance.Requested(job.Balance))
                 config = config with { Balance = job.Balance };

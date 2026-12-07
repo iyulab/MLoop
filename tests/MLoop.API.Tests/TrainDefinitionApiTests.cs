@@ -183,6 +183,35 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         experiment.Config.Ensemble.Should().BeTrue("the request asked for a blend, as --ensemble does");
     }
 
+    /// <summary>
+    /// A job with no time limit — none in the request, none in mloop.yaml — estimates its budget from the data, as <c>mloop train</c>
+    /// does and as <c>GET /status</c> reports ("auto"). It spent the fixed default of 300 seconds: a 300-row table the CLI trained in
+    /// 13 seconds kept its client waiting five minutes.
+    /// </summary>
+    [Fact]
+    public async Task AJobWithNoTimeLimit_EstimatesItsBudget_AsMloopTrainDoes()
+    {
+        var data = WriteData();
+        WriteYaml("tauto", "    task: binary-classification\n    label: y\n");
+
+        var response = await _client.PostAsJsonAsync("/train", new { dataFile = data, labelColumn = "y", task = "binary-classification", name = "tauto" });
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
+
+        string? status = null;
+        for (var i = 0; i < 480 && status is not ("Completed" or "Failed"); i++)
+        {
+            await Task.Delay(500);
+            status = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement.GetProperty("status").GetString();
+        }
+        Assert.Equal("Completed", status);
+
+        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var experiment = await store.LoadAsync("tauto", "exp-001", CancellationToken.None);
+        Assert.True(experiment.Config.AutoTime, "no time limit was given, so the budget is estimated");
+        Assert.True(experiment.Config.TimeLimitSeconds < 300, $"granted {experiment.Config.TimeLimitSeconds}s, the fixed default");
+    }
+
     [Fact]
     public async Task PortableOnATaskWithNoOnnxForm_IsRefusedBeforeAJobExists()
     {
