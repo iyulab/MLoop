@@ -63,7 +63,7 @@ public sealed class FeedbackBasedTrigger : IRetrainingTrigger
             // A task whose answers carry no prediction id (a forecast) can never receive feedback: every condition that reads feedback
             // has nothing to read, and "no data" would promise data that cannot arrive.
             if (!TaskMetadata.TakesFeedback(task) && condition.Type is ConditionType.AccuracyDrop or ConditionType.FeedbackVolume
-                    or ConditionType.IntervalCoverage or ConditionType.ErrorRise)
+                    or ConditionType.IntervalCoverage or ConditionType.ErrorRise or ConditionType.ErrorChange)
             {
                 results.Add(new ConditionResult(
                     condition,
@@ -83,6 +83,7 @@ public sealed class FeedbackBasedTrigger : IRetrainingTrigger
                 ConditionType.FeedbackVolume => EvaluateFeedbackVolume(condition, metrics),
                 ConditionType.IntervalCoverage => EvaluateIntervalCoverage(condition, metrics, answersClass: task is not null && !valueAnswers ? task : null),
                 ConditionType.ErrorRise => EvaluateErrorRise(condition, metrics, valueAnswers ? task : null, heldOutError),
+                ConditionType.ErrorChange => EvaluateErrorChange(condition, metrics, valueAnswers ? task : null, heldOutError),
                 _ => CreateUnsupportedResult(condition)
             };
             results.Add(result);
@@ -112,7 +113,8 @@ public sealed class FeedbackBasedTrigger : IRetrainingTrigger
     {
         var defaults = new List<RetrainingCondition>
         {
-            RetrainingDefaults.Accuracy(), RetrainingDefaults.Coverage(), RetrainingDefaults.ErrorRise(), RetrainingDefaults.Feedback(),
+            RetrainingDefaults.Accuracy(), RetrainingDefaults.Coverage(), RetrainingDefaults.ErrorRise(), RetrainingDefaults.ErrorChange(),
+            RetrainingDefaults.Feedback(),
         };
 
         return Task.FromResult<IReadOnlyList<RetrainingCondition>>(defaults);
@@ -326,6 +328,88 @@ public sealed class FeedbackBasedTrigger : IRetrainingTrigger
         {
             PastThresholdButNotEstablished = !isMet && ratio >= condition.Threshold
         };
+    }
+
+    /// <summary>
+    /// Whether the error of a value answer changed for the worse while the model was in production (<see cref="ErrorChange"/>). A class or
+    /// text answer is not read — its error stream was never measured — and a model that recorded no held-out RMSE has no scale to read the
+    /// error on; each says so rather than reading as «no change».
+    /// </summary>
+    private static ConditionResult EvaluateErrorChange(
+        RetrainingCondition condition,
+        FeedbackMetrics metrics,
+        string? valueTask,
+        double? heldOutError)
+    {
+        if (valueTask is null)
+        {
+            return new ConditionResult(
+                condition,
+                IsMet: false,
+                CurrentValue: null,
+                Details: "Error change does not apply: this model's answer is a class or a text — the condition reads the error of a value answer")
+            {
+                Applies = false,
+            };
+        }
+
+        if (heldOutError is not { } baseline)
+        {
+            return new ConditionResult(
+                condition,
+                IsMet: false,
+                CurrentValue: null,
+                Details: $"Error change does not apply: the {valueTask} model in production recorded no RMSE on its held-out rows" +
+                         (string.Equals(valueTask, "ranking", StringComparison.OrdinalIgnoreCase)
+                             ? " — a ranking score is not on the scale of its labels, so its feedback has no error to read"
+                             : " to read the feedback's error on"))
+            {
+                Applies = false,
+            };
+        }
+
+        if (metrics.ValueError is not { } error || error.Rows.Count == 0)
+        {
+            return new ConditionResult(
+                condition,
+                IsMet: false,
+                CurrentValue: null,
+                Details: "No error data available (no feedback whose answer and actual value are both numbers" + Scope(metrics) + ")");
+        }
+
+        // The condition's threshold is the detector's δ — a probability; any other number is refused here, not thrown from the detector.
+        if (!(condition.Threshold > 0 && condition.Threshold < 1))
+        {
+            return new ConditionResult(
+                condition,
+                IsMet: false,
+                CurrentValue: null,
+                Details: $"Error change was not read: its threshold is the change detector's confidence δ, a probability between 0 and 1 " +
+                         $"(the default is {RetrainingDefaults.ErrorChangeDelta}), and {condition.Threshold} is not one");
+        }
+
+        var reading = ErrorChange.Read(error.Rows, baseline, condition.Threshold);
+        var untimed = reading.Untimed > 0
+            ? $"; {reading.Untimed} recorded before feedback carried the time of its answer are left out"
+            : "";
+        var read = $"{reading.Rows} feedback in the order the answers were given{Scope(metrics)}{untimed}";
+        if (!reading.Judged)
+        {
+            return new ConditionResult(
+                condition,
+                IsMet: false,
+                CurrentValue: reading.Rows,
+                Details: $"{read} — too few to judge (needs {ErrorChange.MinimumRows})");
+        }
+
+        var at = reading.LastChangeAt is { } when ? $" at the answer given {when.UtcDateTime.ToString("u", System.Globalization.CultureInfo.InvariantCulture)}" : "";
+        var details = reading.LastChange switch
+        {
+            ChangeDirection.Up => $"The error changed for the worse{at}, and has not changed back ({read})",
+            ChangeDirection.Down => $"The error's most recent change was for the better{at} ({read})",
+            _ => $"No change in the error ({read})",
+        };
+        return new ConditionResult(condition, IsMet: reading.Rose, CurrentValue: reading.Rows, Details: details);
     }
 
     private static string Formatted(double value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);

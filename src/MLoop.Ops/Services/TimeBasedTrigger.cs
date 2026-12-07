@@ -96,6 +96,7 @@ public sealed class TimeBasedTrigger : IRetrainingTrigger
             case ConditionType.PerformanceDegradation:
             case ConditionType.IntervalCoverage:
             case ConditionType.ErrorRise:
+            case ConditionType.ErrorChange:
                 // These conditions require additional data sources (feedback, drift detection, etc.)
                 // Return as "not supported" in this simple implementation
                 return new ConditionResult(
