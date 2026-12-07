@@ -1,12 +1,12 @@
 using MLoop.CLI.Commands;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
 using MLoop.Core.Text;
 using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 

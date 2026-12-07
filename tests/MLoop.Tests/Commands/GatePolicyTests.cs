@@ -2,10 +2,10 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.ML;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
+using MLoop.Ops.FileSystem;
 
 namespace MLoop.Tests.Commands;
 
@@ -356,13 +356,13 @@ public sealed class GatePolicyTests : IDisposable
                 TestSplit = 0.2,
             },
         };
-        var policy = new MLoop.CLI.Infrastructure.Configuration.GatePolicy
+        var policy = new MLoop.Ops.Configuration.GatePolicy
         {
             Data = "datasets/recheck.csv",
-            Limits = [new MLoop.CLI.Infrastructure.Configuration.GateLimit { Actual = ["defect"], Predicted = ["ok"], Max = 0.05 }],
+            Limits = [new MLoop.Ops.Configuration.GateLimit { Actual = ["defect"], Predicted = ["ok"], Max = 0.05 }],
         };
 
-        var refusal = await MLoop.CLI.Infrastructure.ML.GatePolicyCheck.RefusalAsync(
+        var refusal = await MLoop.Ops.ML.GatePolicyCheck.RefusalAsync(
             policy, _workspace, "default", "exp-001", candidate, null!, null!);
 
         Assert.Equal("the gate policy's evaluation set was not found: datasets/recheck.csv (a model for image-classification is judged on a folder of pictures)", refusal);

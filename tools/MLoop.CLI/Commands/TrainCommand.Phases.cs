@@ -1,9 +1,6 @@
 using System.CommandLine;
 using Microsoft.ML;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.DataQuality;
 using MLoop.Core.Diagnostics;
@@ -13,6 +10,10 @@ using MLoop.Core.Preprocessing;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
 using MLoop.Extensibility;
+using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -438,7 +439,7 @@ public static partial class TrainCommand
         // Auto-sampling for large datasets (--max-rows)
         if (maxRows.HasValue && maxRows.Value > 0)
         {
-            resolvedDataFile = await TrainDataValidator.ApplySamplingIfNeededAsync(
+            resolvedDataFile = await TrainingSample.ApplySamplingIfNeededAsync(
                 resolvedDataFile,
                 maxRows.Value,
                 effectiveDefinition.Task,
@@ -527,7 +528,7 @@ public static partial class TrainCommand
         if (shouldDropMissingLabels && !string.IsNullOrEmpty(effectiveDefinition.Label))
         {
             var csvHelper = new CsvHelperImpl();
-            var labelHandler = new LabelValueHandler(csvHelper, new ConsoleLogger());
+            var labelHandler = new LabelValueHandler(csvHelper, new NoticeLogger());
 
             var labelAnalysis = await labelHandler.AnalyzeLabelColumnAsync(
                 resolvedDataFile,
@@ -603,7 +604,7 @@ public static partial class TrainCommand
         // Data quality analysis if requested
         if (analyzeData || !string.IsNullOrEmpty(generateScript))
         {
-            var analyzer = new DataQualityAnalyzer(new ConsoleLogger());
+            var analyzer = new DataQualityAnalyzer(new NoticeLogger());
             var issues = await analyzer.AnalyzeAsync(resolvedDataFile, effectiveDefinition.Label);
 
             // What training would refuse is the first thing a preflight owes: the same judgment, on the same exclusions.
@@ -619,7 +620,7 @@ public static partial class TrainCommand
             // Generate preprocessing script if requested
             if (!string.IsNullOrEmpty(generateScript))
             {
-                var scriptGenerator = new PreprocessingScriptGenerator(new ConsoleLogger());
+                var scriptGenerator = new PreprocessingScriptGenerator(new NoticeLogger());
                 var generated = await scriptGenerator.AnalyzeAndGenerateAsync(
                     resolvedDataFile,
                     generateScript,
@@ -653,7 +654,7 @@ public static partial class TrainCommand
         // Execute preprocessing scripts if available (Roslyn .cs scripts)
         var preprocessingEngine = new PreprocessingEngine(
             projectRoot,
-            new ConsoleLogger());
+            new NoticeLogger());
 
         if (preprocessingEngine.HasPreprocessingScripts())
         {

@@ -4,10 +4,7 @@ using System.Text.Json;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Transforms.TimeSeries;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
@@ -17,6 +14,10 @@ using MLoop.Core.Training;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
 using MLoop.Extensibility.Preprocessing;
+using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 using static MLoop.Core.Prediction.CategoricalMapper;
 
@@ -344,7 +345,7 @@ public static partial class PredictCommand
             {
                 AnsiConsole.MarkupLine($"[green]>[/] Applying {modelDef.Prep.Count} preprocessing step(s)...");
 
-                var prepLogger = new ConsoleLogger();
+                var prepLogger = new NoticeLogger();
                 var pipelineExecutor = new DataPipelineExecutor(prepLogger);
                 var prepOutputPath = Path.Combine(
                     Path.GetDirectoryName(resolvedDataFile)!,

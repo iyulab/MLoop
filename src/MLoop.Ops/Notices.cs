@@ -12,13 +12,18 @@ public static class Notices
 {
     private static Action<string> _warn = _ => { };
     private static Action<string> _narrate = _ => { };
+    private static Action<string, Exception?> _error = (_, _) => { };
 
     // The collection open in this async flow, if any — flows into Task.Run and awaits, and not into another
     // request's flow, which is what lets a server keep one job's warnings apart from the rest of its traffic.
     private static readonly AsyncLocal<WarningCollection?> CurrentCollection = new();
 
-    /// <summary>Where warnings and narration go in this process. Both receive plain text.</summary>
-    public static void Use(Action<string> warn, Action<string> narrate) => (_warn, _narrate) = (warn, narrate);
+    /// <summary>Where warnings, narration and the failures of a project's own scripts go in this process. All receive plain text.</summary>
+    public static void Use(Action<string> warn, Action<string> narrate, Action<string, Exception?> error) =>
+        (_warn, _narrate, _error) = (warn, narrate, error);
+
+    /// <summary>A step that failed without failing the work around it — a hook or a metric script, for one.</summary>
+    public static void Error(string text, Exception? exception = null) => _error(text, exception);
 
     public static void Warn(string text)
     {

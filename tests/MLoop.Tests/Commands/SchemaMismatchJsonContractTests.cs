@@ -1,10 +1,10 @@
 using System.Text.Json;
 using Microsoft.ML;
 using MLoop.CLI;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.Tests.Commands;

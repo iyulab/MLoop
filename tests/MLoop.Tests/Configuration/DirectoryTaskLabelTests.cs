@@ -1,7 +1,7 @@
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Training;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Configuration;
 

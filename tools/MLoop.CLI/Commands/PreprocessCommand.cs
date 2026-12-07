@@ -1,13 +1,14 @@
 using System.CommandLine;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Data;
 using MLoop.Core.Preprocessing;
 using MLoop.Core.Scripting;
 using MLoop.Core.Storage;
 using MLoop.Extensibility;
 using MLoop.Extensibility.Preprocessing;
+using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -100,7 +101,7 @@ public static class PreprocessCommand
         string? labelColumn)
     {
         // Initialize preprocessing engine
-        var logger = new ConsoleLogger();
+        var logger = new NoticeLogger();
         var preprocessingEngine = new PreprocessingEngine(projectRoot, logger);
 
         // Check if preprocessing scripts exist

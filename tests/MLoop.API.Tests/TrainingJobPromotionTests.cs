@@ -1,6 +1,6 @@
 using AwesomeAssertions;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Models;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
 
 namespace MLoop.API.Tests;

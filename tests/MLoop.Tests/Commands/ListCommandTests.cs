@@ -1,5 +1,5 @@
 using MLoop.CLI.Commands;
-using MLoop.CLI.Infrastructure.FileSystem;
+using MLoop.Ops.FileSystem;
 
 namespace MLoop.Tests.Commands;
 

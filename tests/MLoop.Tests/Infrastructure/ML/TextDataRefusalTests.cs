@@ -1,6 +1,6 @@
 using System.Text;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.ML;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Infrastructure.ML;
 

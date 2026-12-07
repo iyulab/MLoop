@@ -31,7 +31,7 @@ public class CoreWarningMarkerContractTests
     [Fact]
     public void TheCliSpellsNoWarningMarker()
     {
-        var offenders = RepoSourceTree.ProductionSourceFiles("tools")
+        var offenders = RepoSourceTree.ProductionSourceFiles("tools", Path.Combine("src", "MLoop.Ops"))
             .SelectMany(f => File.ReadAllLines(f).Select((line, i) => (f, line, i)))
             .Where(x => !x.line.TrimStart().StartsWith("//", StringComparison.Ordinal) && SpelledMarker.IsMatch(x.line))
             .Select(x => $"{Path.GetRelativePath(RepoSourceTree.RepoRoot, x.f)}:{x.i + 1}")

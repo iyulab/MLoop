@@ -1,15 +1,16 @@
 using System.CommandLine;
 using CsvHelper;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
 using MLoop.Core.Preprocessing;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
+using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -269,11 +270,11 @@ public static class ValidateCommand
         // fail later — the same validate↔train parity restored. `init` writes defaults for
         // each (horizon: 10, group_column, user_column/item_column), so a fresh project still passes.
         var taskName = model.Task?.Trim() ?? "";
-        if (MLoop.CLI.Infrastructure.Configuration.ModelTrainingConfig.EnsembleConflict(model) is { } ensembleProblem)
+        if (MLoop.Ops.Configuration.ModelTrainingConfig.EnsembleConflict(model) is { } ensembleProblem)
             errors.Add(new ValidationError($"{prefix}.ensemble", ensembleProblem));
-        if (MLoop.CLI.Infrastructure.Configuration.ModelTrainingConfig.AnomalyThresholdConflict(model) is { } thresholdProblem)
+        if (MLoop.Ops.Configuration.ModelTrainingConfig.AnomalyThresholdConflict(model) is { } thresholdProblem)
             errors.Add(new ValidationError($"{prefix}.anomaly_threshold", thresholdProblem));
-        if (MLoop.CLI.Infrastructure.Configuration.ModelTrainingConfig.ContaminationConflict(model) is { } contaminationProblem)
+        if (MLoop.Ops.Configuration.ModelTrainingConfig.ContaminationConflict(model) is { } contaminationProblem)
             errors.Add(new ValidationError($"{prefix}.contamination", contaminationProblem));
         if (taskName.Equals("forecasting", StringComparison.OrdinalIgnoreCase) && (model.Horizon ?? 0) <= 0)
         {
@@ -715,7 +716,7 @@ public static class ValidateCommand
         if (!Directory.Exists(scripts))
             return;
 
-        var hooks = new MLoop.Core.Hooks.HookEngine(projectRoot, new ConsoleLogger());
+        var hooks = new MLoop.Core.Hooks.HookEngine(projectRoot, new NoticeLogger());
         foreach (var unplaced in hooks.UnplacedHooks())
             warnings.Add(new ValidationWarning(ScriptPath(Path.Combine(scripts, "hooks", unplaced)),
                 "In .mloop/scripts/hooks/ itself, so it runs at no stage — move it into the folder of its stage (pre-train/, post-train/, …)"));

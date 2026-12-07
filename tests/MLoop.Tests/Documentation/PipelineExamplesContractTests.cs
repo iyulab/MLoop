@@ -1,8 +1,8 @@
 using System.Text.RegularExpressions;
 using MLoop.CLI;
 using MLoop.CLI.Commands;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Models;
+using MLoop.Ops.ML;
 using YamlDotNet.RepresentationModel;
 
 namespace MLoop.Tests.Documentation;

@@ -45,5 +45,12 @@ public static class CoreNarration
     [System.Runtime.CompilerServices.ModuleInitializer]
     internal static void Connect() => Notices.Use(
         warn: text => WarningConsole.Show(Markup.Escape(text)),
-        narrate: line => AnsiConsole.WriteLine(line));
+        narrate: line => AnsiConsole.WriteLine(line),
+        // To stderr whatever the mode: the command may be streaming to stdout, and a program reading stderr finds the cause there.
+        error: (text, exception) =>
+        {
+            ErrorConsole.Out.MarkupLine($"[red]{Markup.Escape(text)}[/]");
+            if (exception is not null)
+                ErrorConsole.Out.WriteException(exception);
+        });
 }

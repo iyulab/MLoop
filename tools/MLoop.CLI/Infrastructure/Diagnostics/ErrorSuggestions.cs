@@ -60,7 +60,7 @@ public static partial class ErrorSuggestions
 
         // Always show version for diagnostics
         err.WriteLine();
-        err.MarkupLine($"[grey]mloop v{GetVersion()}[/]");
+        err.MarkupLine($"[grey]mloop v{MLoop.Ops.MLoopVersion.Current}[/]");
     }
 
     /// <summary>
@@ -422,21 +422,6 @@ public static partial class ErrorSuggestions
         }
 
         return suggestions;
-    }
-
-    /// <summary>
-    /// Gets the current mloop CLI version string (semver without commit hash).
-    /// </summary>
-    internal static string GetVersion()
-    {
-        var attr = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>();
-
-        if (attr is null) return "unknown";
-
-        var version = attr.InformationalVersion;
-        var plusIndex = version.IndexOf('+');
-        return plusIndex >= 0 ? version[..plusIndex] : version;
     }
 
     /// <summary>

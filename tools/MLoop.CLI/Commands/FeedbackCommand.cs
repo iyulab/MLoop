@@ -3,15 +3,15 @@ using System.CommandLine.Parsing;
 using System.Globalization;
 using System.Text.Json;
 using MLoop.CLI.Infrastructure;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.Display;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.Display;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Services;
 using Spectre.Console;
 

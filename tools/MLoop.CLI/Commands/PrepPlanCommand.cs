@@ -1,9 +1,9 @@
 using System.CommandLine;
 using MLoop.CLI.Commands.Policy;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Preprocessing;
 using MLoop.Core.Training;
+using MLoop.Ops.Configuration;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;

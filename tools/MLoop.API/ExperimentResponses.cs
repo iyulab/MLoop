@@ -1,6 +1,6 @@
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Evaluation;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 
 namespace MLoop.API;
 

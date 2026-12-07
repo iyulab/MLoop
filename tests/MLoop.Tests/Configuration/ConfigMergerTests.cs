@@ -1,5 +1,5 @@
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.Core.Evaluation;
+using MLoop.Ops.Configuration;
 
 namespace MLoop.Tests.Configuration;
 

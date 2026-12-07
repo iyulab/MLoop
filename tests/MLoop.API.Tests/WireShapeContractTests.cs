@@ -5,8 +5,8 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.DataStore.Interfaces;
+using MLoop.Ops.FileSystem;
 using MLoop.Tests.Common;
 
 namespace MLoop.API.Tests;

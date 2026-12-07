@@ -2,7 +2,7 @@ using System.CommandLine;
 using System.Diagnostics;
 using MLoop.CLI.Infrastructure;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;

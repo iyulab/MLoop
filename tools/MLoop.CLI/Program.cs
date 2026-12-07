@@ -238,7 +238,7 @@ internal class Program
                 .LeftJustified()
                 .Color(Color.Blue));
 
-        AnsiConsole.MarkupLine($"[grey]v{UpdateChecker.GetCurrentVersion()} - ML.NET CLI Tool[/]");
+        AnsiConsole.MarkupLine($"[grey]v{MLoop.Ops.MLoopVersion.Current} - ML.NET CLI Tool[/]");
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[yellow]Clean Data In, Trained Model Out - That's It.[/]");
         AnsiConsole.WriteLine();

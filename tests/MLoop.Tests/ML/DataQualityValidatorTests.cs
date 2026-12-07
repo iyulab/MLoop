@@ -1,5 +1,5 @@
 using Microsoft.ML;
-using MLoop.CLI.Infrastructure.ML;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.ML;
 

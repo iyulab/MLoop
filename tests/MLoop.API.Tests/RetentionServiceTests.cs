@@ -2,7 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MLoop.API;
-using MLoop.CLI.Infrastructure.Configuration;
+using MLoop.Ops.Configuration;
 
 namespace MLoop.API.Tests;
 

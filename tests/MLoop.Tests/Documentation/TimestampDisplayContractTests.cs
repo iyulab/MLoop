@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using MLoop.CLI.Infrastructure.Display;
+using MLoop.Ops.Display;
 
 namespace MLoop.Tests.Documentation;
 
@@ -69,10 +69,10 @@ public class TimestampDisplayContractTests
     [Fact]
     public void NoCommandWritesItsOwnHumanFacingTimestampFormat()
     {
-        // Scoped to the CLI, where the authority lives and is internal. The API's Serilog console
+        // Scoped to the CLI and the lifecycle library that writes a run's report. The API's Serilog console
         // template writes its own timestamp and is not an offender: it already ends in `zzz`, so it
         // honours the same convention by the only means available to it.
-        var scanned = RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI"))
+        var scanned = RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI"), Path.Combine("src", "MLoop.Ops"))
             .Where(f => !Path.GetFileName(f).Equals(nameof(TimestampDisplay) + ".cs", StringComparison.Ordinal))
             .ToList();
 
@@ -117,7 +117,7 @@ public class TimestampDisplayContractTests
     [Fact]
     public void ATimestampWithoutItsZoneAlwaysSitsUnderAHeadingThatNamesOne()
     {
-        var scanned = RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI"))
+        var scanned = RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI"), Path.Combine("src", "MLoop.Ops"))
             .Where(f => !Path.GetFileName(f).Equals(nameof(TimestampDisplay) + ".cs", StringComparison.Ordinal))
             .ToList();
 

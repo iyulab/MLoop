@@ -1,5 +1,5 @@
 using DataLens.Models;
-using MLoop.CLI.Infrastructure.Display;
+using MLoop.Ops.Display;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;

@@ -1,9 +1,14 @@
 # MLoop.Ops
 
-MLOps automation for model comparison, retraining triggers, and promotion.
+The model lifecycle both hosts of MLoop share — the `mloop` CLI and its HTTP server: project configuration, the experiment store, training and evaluation, the promotion gate and registry, retraining triggers.
 
 ## Features
 
+- **Configuration**: `mloop.yaml` read, merged with a request and checked
+- **Experiments**: the store, the listing, the run report
+- **Training and evaluation**: data preparation, the run, the paired comparison, ONNX export
+- **Promotion**: the quality gate, the project's gate policy, the production registry
+- **Notices**: what the work has to say, sent where the host decides
 - **Model Comparison**: Compare experiments by metrics
 - **Time-Based Triggers**: Retraining based on time elapsed
 - **Feedback-Based Triggers**: Retraining based on accuracy drop, feedback volume, prediction-interval coverage or a rise in error over the held-out error
@@ -27,6 +32,7 @@ See the [User Guide](../../docs/GUIDE.md) for each command.
 
 - .NET 10.0+
 - MLoop.Core
+- MLoop.Core.DeepLearning
 - MLoop.DataStore
 
 ## License

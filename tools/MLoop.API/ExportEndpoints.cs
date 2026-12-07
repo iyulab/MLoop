@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Export;
 using MLoop.Core.Storage;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 
 namespace MLoop.API;
 

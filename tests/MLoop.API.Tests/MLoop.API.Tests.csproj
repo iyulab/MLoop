@@ -30,6 +30,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\tools\MLoop.API\MLoop.API.csproj" />
+    <!-- The server takes the tokens `mloop token` issues. -->
+    <ProjectReference Include="..\..\tools\MLoop.CLI\MLoop.CLI.csproj" />
     <ProjectReference Include="..\MLoop.Tests.Common\MLoop.Tests.Common.csproj" />
   </ItemGroup>
 

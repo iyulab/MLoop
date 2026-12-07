@@ -2,9 +2,9 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Microsoft.ML;
 using MLoop.API.Caching;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Prediction;
 using MLoop.DataStore.Interfaces;
+using MLoop.Ops.FileSystem;
 
 namespace MLoop.API;
 

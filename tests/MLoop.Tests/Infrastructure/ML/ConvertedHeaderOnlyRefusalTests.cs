@@ -1,6 +1,6 @@
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.ML;
 using Parquet.Serialization;
 
 namespace MLoop.Tests.Infrastructure.ML;

@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using MLoop.CLI.Infrastructure.Configuration;
+using MLoop.Ops.Configuration;
 
 namespace MLoop.Tests.Commands;
 

@@ -8,17 +8,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.ML;
 using MLoop.API.Caching;
-using MLoop.CLI.Infrastructure;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
+using MLoop.Ops.ML;
 using MLoop.Ops.Services;
 using Serilog;
 
@@ -175,7 +174,7 @@ public static class ExperimentEndpoints
                     productionDict.TryGetValue(modelName, out var prodModel);
 
                     // Ranked by metric direction, among experiments measured alike (one metric, one weighting).
-                    var bestPick = MLoop.CLI.Infrastructure.FileSystem.ExperimentRanking.SelectBest(modelExps);
+                    var bestPick = MLoop.Ops.FileSystem.ExperimentRanking.SelectBest(modelExps);
 
                     return new ModelStatus(
                         modelName,
@@ -446,7 +445,7 @@ public static class ExperimentEndpoints
                     modelPath, resolvedTestPath, labelColumn, taskType, ct,
                     experiment.Config.InputSchema, experiment.Config.GroupColumn,
                     experiment.Config.UserColumn, experiment.Config.ItemColumn, weightColumn,
-                    new MLoop.Core.Metrics.MetricEngine(projectRootPath.Value, new MLoop.CLI.Infrastructure.Diagnostics.ConsoleLogger()),
+                    new MLoop.Core.Metrics.MetricEngine(projectRootPath.Value, new MLoop.Ops.NoticeLogger()),
                     withInterval: true);
                 var (metrics, confusion) = evaluation;
 

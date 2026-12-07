@@ -1,9 +1,9 @@
 using System.CommandLine;
 using System.Text.Json;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.Display;
-using MLoop.CLI.Infrastructure.FileSystem;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.Display;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
 using MLoop.Ops.Services;
 using Spectre.Console;

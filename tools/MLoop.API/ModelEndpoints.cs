@@ -8,17 +8,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.ML;
 using MLoop.API.Caching;
-using MLoop.CLI.Infrastructure;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
+using MLoop.Ops.ML;
 using MLoop.Ops.Services;
 using Serilog;
 
@@ -210,7 +209,7 @@ public static class ModelEndpoints
                 }
 
                 // The same gate `mloop promote` and training apply; `force` is the deliberate override.
-                var refusal = MLoop.CLI.Infrastructure.FileSystem.ModelRegistry.QualityGateRefusal(experiment, experiment.Config?.Metric);
+                var refusal = MLoop.Ops.FileSystem.ModelRegistry.QualityGateRefusal(experiment, experiment.Config?.Metric);
                 if (refusal != null && !request.Force)
                 {
                     return TypedResults.UnprocessableEntity(new ErrorResponse(
@@ -232,7 +231,7 @@ public static class ModelEndpoints
                 {
                     logger.LogWarning("Promoting '{ExperimentId}' despite the gate policy (force): {Refusal}", experimentId, policyRefusal);
                 }
-                var qualityWarning = MLoop.CLI.Infrastructure.FileSystem.ModelRegistry.QualityGateWarning(experiment);
+                var qualityWarning = MLoop.Ops.FileSystem.ModelRegistry.QualityGateWarning(experiment);
 
                 // Check current production for comparison
                 var currentProduction = await registry.GetProductionAsync(modelName, ct);

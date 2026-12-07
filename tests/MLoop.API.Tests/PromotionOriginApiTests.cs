@@ -23,18 +23,18 @@ public class PromotionOriginApiTests : IClassFixture<TestWebApplicationFactory>
 
     private async Task SeedAsync(string model, string experimentId)
     {
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         var path = store.GetExperimentPath(model, experimentId);
         Directory.CreateDirectory(path);
         await File.WriteAllTextAsync(Path.Combine(path, "model.zip"), "model " + experimentId);
-        await store.SaveAsync(model, new MLoop.CLI.Infrastructure.FileSystem.ExperimentData
+        await store.SaveAsync(model, new MLoop.Ops.FileSystem.ExperimentData
         {
             ModelName = model,
             ExperimentId = experimentId,
             Timestamp = DateTime.UtcNow,
             Status = "Completed",
             Task = "regression",
-            Config = new MLoop.CLI.Infrastructure.FileSystem.ExperimentConfig
+            Config = new MLoop.Ops.FileSystem.ExperimentConfig
             {
                 DataFile = "train.csv",
                 LabelColumn = "y",

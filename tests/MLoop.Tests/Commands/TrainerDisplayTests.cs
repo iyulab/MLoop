@@ -1,5 +1,5 @@
-using MLoop.CLI.Infrastructure.Display;
 using MLoop.Core.Models;
+using MLoop.Ops.Display;
 
 namespace MLoop.Tests.Commands;
 

@@ -77,9 +77,10 @@
 
     Runs after CleanPublishOutput (which strips *.pdb/*.xml/appsettings.json) and
     re-adds MLoop.API's own appsettings.json, which the API needs (JWT/rate-limit/
-    Serilog config). The separate `dotnet publish` invocation breaks the
-    MLoop.API -> MLoop.CLI ProjectReference cycle; it fires only during publish (pack),
-    never on plain build/test (build does not run Publish).
+    Serilog config). It is a separate `dotnet publish` because the CLI does not reference the
+    server (nor the server the CLI): only the packed tool holds both. It fires only during
+    publish (pack), never on plain build/test (build does not run Publish), and is given this
+    pack's version, because the server binds to the library assemblies of the CLI beside it.
 
     Scoped to the portable tool pack only: release.yml's publish-binaries job runs
     `dotnet publish -r <rid> -p:PublishSingleFile=true` for the standalone binaries,
@@ -95,7 +96,7 @@
       <_ApiBundleDir>$(IntermediateOutputPath)api-bundle\</_ApiBundleDir>
     </PropertyGroup>
 
-    <Exec Command="dotnet publish &quot;$(_ApiProject)&quot; -c $(Configuration) -f $(TargetFramework) --no-self-contained -o &quot;$(_ApiBundleDir)&quot;" />
+    <Exec Command="dotnet publish &quot;$(_ApiProject)&quot; -c $(Configuration) -f $(TargetFramework) --no-self-contained -p:Version=$(Version) -o &quot;$(_ApiBundleDir)&quot;" />
 
     <ItemGroup>
       <!-- API publish output, minus non-runtime artifacts (mirror CleanPublishOutput). -->

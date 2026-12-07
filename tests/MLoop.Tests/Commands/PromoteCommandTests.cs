@@ -145,7 +145,7 @@ public class PromoteCommandTests : IDisposable
 
     #region SelectExperiment (--latest / --best)
 
-    private static MLoop.CLI.Infrastructure.FileSystem.ExperimentSummary Summary(
+    private static MLoop.Ops.FileSystem.ExperimentSummary Summary(
         string id, string status = "Completed", double? metric = null, string? metricName = null,
         int ageMinutes = 0, string? weight = null)
         => new()

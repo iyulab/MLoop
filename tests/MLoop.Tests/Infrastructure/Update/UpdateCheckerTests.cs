@@ -50,14 +50,14 @@ public class UpdateCheckerTests
     [Fact]
     public void GetCurrentVersion_ReturnsNonEmptyString()
     {
-        var version = UpdateChecker.GetCurrentVersion();
+        var version = MLoop.Ops.MLoopVersion.Current;
         Assert.False(string.IsNullOrWhiteSpace(version));
     }
 
     [Fact]
     public void GetCurrentVersion_DoesNotContainPlusCommitHash()
     {
-        var version = UpdateChecker.GetCurrentVersion();
+        var version = MLoop.Ops.MLoopVersion.Current;
         Assert.DoesNotContain("+", version);
     }
 

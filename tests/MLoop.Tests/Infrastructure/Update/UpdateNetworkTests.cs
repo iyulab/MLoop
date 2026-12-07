@@ -387,7 +387,7 @@ public sealed class UpdateNetworkTests : IDisposable
         var (exitCode, document) = await RunJsonAsync(checkOnly);
 
         Assert.Equal(0, exitCode);
-        Assert.Equal(UpdateChecker.GetCurrentVersion(), document.GetProperty("currentVersion").GetString());
+        Assert.Equal(MLoop.Ops.MLoopVersion.Current, document.GetProperty("currentVersion").GetString());
         Assert.Equal(latest, document.GetProperty("latestVersion").GetString());
         Assert.Equal(available, document.GetProperty("updateAvailable").GetBoolean());
         Assert.Equal("dotnet-tool", document.GetProperty("install").GetString());

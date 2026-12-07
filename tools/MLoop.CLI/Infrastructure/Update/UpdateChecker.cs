@@ -41,24 +41,6 @@ public static class UpdateChecker
     /// <summary>The executable <see cref="ReplaceExecutable"/> replaces: this process, unless a test names a copy.</summary>
     internal static string? ExecutablePath { get; set; }
 
-    public static string GetCurrentVersion()
-    {
-        var attr = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>();
-
-        if (attr is null)
-            return "0.0.0";
-
-        var version = attr.InformationalVersion;
-
-        // Remove +commitHash suffix if present
-        var plusIndex = version.IndexOf('+');
-        if (plusIndex >= 0)
-            version = version[..plusIndex];
-
-        return version;
-    }
-
     /// <summary>The check after every command: a cached answer, or a quick one, or none — never a failure.</summary>
     public static async Task<UpdateInfo?> CheckForUpdateAsync(Installation? installation = null)
     {
@@ -87,7 +69,7 @@ public static class UpdateChecker
                     fromNuGet ? $"{source} lists no version of mloop." : $"No release has a binary for {InstallDetector.GetRuntimeIdentifier()}.",
                     "Install mloop as a .NET tool instead: dotnet tool install --global mloop");
 
-            var current = GetCurrentVersion();
+            var current = MLoop.Ops.MLoopVersion.Current;
             var info = new UpdateInfo(latest, current, CompareVersions(latest, current) > 0);
             WriteCache(info, installation);
             return new UpdateCheck(info);
@@ -327,8 +309,8 @@ public static class UpdateChecker
             if (DateTime.UtcNow - cache.CheckedAt > TimeSpan.FromHours(24))
                 return null;
 
-            return new UpdateInfo(cache.LatestVersion, GetCurrentVersion(),
-                CompareVersions(cache.LatestVersion, GetCurrentVersion()) > 0);
+            return new UpdateInfo(cache.LatestVersion, MLoop.Ops.MLoopVersion.Current,
+                CompareVersions(cache.LatestVersion, MLoop.Ops.MLoopVersion.Current) > 0);
         }
         catch (Exception ex)
         {

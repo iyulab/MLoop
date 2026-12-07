@@ -8,17 +8,16 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.ML;
 using MLoop.API;
 using MLoop.API.Caching;
-using MLoop.CLI.Infrastructure;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
+using MLoop.Ops.ML;
 using MLoop.Ops.Services;
 using Serilog;
 using Serilog.Events;
@@ -254,10 +253,10 @@ try
     // Registered as an instance, so the container does not dispose it: it lives as long as the process.
     builder.Services.AddSingleton(MLoop.Core.Embedding.EmbedderPool.Shared);
     builder.Services.AddSingleton<TrainingJobStore>();
-    builder.Services.AddSingleton<MLoop.CLI.Infrastructure.ML.TrainingPrerequisites>(MLoop.CLI.Infrastructure.ML.TrainingInput.RuntimeRefusal);
+    builder.Services.AddSingleton<MLoop.Ops.ML.TrainingPrerequisites>(MLoop.Ops.ML.TrainingInput.RuntimeRefusal);
     // One engine per job (the runner opens a scope per job): each training gets its own MLContext, as each `mloop train`
     // process does — the same seed state as the command line, and a context a cancelled job can take down with it.
-    builder.Services.AddScoped<MLoop.CLI.Infrastructure.ML.ITrainingEngine>(sp =>
+    builder.Services.AddScoped<MLoop.Ops.ML.ITrainingEngine>(sp =>
     {
         var fileSystem = sp.GetRequiredService<IFileSystemManager>();
         var experimentStore = sp.GetRequiredService<IExperimentStore>();
@@ -298,7 +297,10 @@ try
     });
 
     // What training, evaluation and the model load say while a request or job runs goes to the server's log.
-    MLoop.Ops.Notices.Use(warn: text => Log.Warning("{Notice:l}", text), narrate: line => Log.Information("{Notice:l}", line));
+    MLoop.Ops.Notices.Use(
+        warn: text => Log.Warning("{Notice:l}", text),
+        narrate: line => Log.Information("{Notice:l}", line),
+        error: (text, exception) => Log.Error(exception, "{Notice:l}", text));
 
     var app = builder.Build();
     app.Services.GetRequiredService<ServeInstance>();

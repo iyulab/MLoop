@@ -1,5 +1,5 @@
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.Core.Preprocessing;
+using MLoop.Ops.Configuration;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 

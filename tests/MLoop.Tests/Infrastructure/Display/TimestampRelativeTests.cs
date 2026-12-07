@@ -1,4 +1,4 @@
-using MLoop.CLI.Infrastructure.Display;
+using MLoop.Ops.Display;
 
 namespace MLoop.Tests.Infrastructure.Display;
 

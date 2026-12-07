@@ -1,12 +1,14 @@
 using System.CommandLine;
 using System.Globalization;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Storage;
+using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -288,7 +290,7 @@ public static partial class EvaluateCommand
                         experimentData.Config.UserColumn,
                         experimentData.Config.ItemColumn,
                         weightColumn,
-                        new MLoop.Core.Metrics.MetricEngine(projectRoot, new ConsoleLogger()),
+                        new MLoop.Core.Metrics.MetricEngine(projectRoot, new NoticeLogger()),
                         withInterval: true);
                     (testMetrics, confusion, uncertainty) = (evaluation.Metrics, evaluation.Confusion, evaluation.Uncertainty);
 

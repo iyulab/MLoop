@@ -52,7 +52,7 @@ public class ProjectLayoutContractTests
 
     private static IReadOnlyList<string> Scanned()
     {
-        var files = RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI"))
+        var files = RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI"), Path.Combine("src", "MLoop.Ops"))
             .Concat(RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.API")))
             .Concat(RepoSourceTree.ProductionSourceFiles(Path.Combine("src", "MLoop.Core")))
             .Where(f => !Path.GetFileName(f).Equals(nameof(ProjectLayout) + ".cs", StringComparison.Ordinal))

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using MLoop.CLI.Commands;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Models;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Commands;
 

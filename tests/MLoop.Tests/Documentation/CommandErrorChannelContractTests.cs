@@ -93,7 +93,7 @@ public class CommandErrorChannelContractTests
     [Fact]
     public void NoCliCodeNarratesToTheRawConsole()
     {
-        var files = RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI")).ToList();
+        var files = RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI"), Path.Combine("src", "MLoop.Ops")).ToList();
         Assert.Contains(files, f => Path.GetFileName(f) == "TrainingEngine.cs");
 
         Assert.Empty(Offenders(RawNarration, files));

@@ -2,11 +2,11 @@ using System.CommandLine;
 using DataLens;
 using DataLens.Analyzers;
 using DataLens.Models;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Data;
 using MLoop.Core.Prediction;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;

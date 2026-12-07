@@ -1,8 +1,8 @@
 using System.CommandLine;
 using System.Text.Json;
 using MLoop.CLI;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Embedding;
+using MLoop.Ops.FileSystem;
 using MLoop.Tests.Commands;
 using MLoop.Tests.Common;
 

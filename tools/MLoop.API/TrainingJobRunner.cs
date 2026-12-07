@@ -1,13 +1,12 @@
 using System.Threading.Channels;
 using MLoop.API;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Training;
 using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 
 /// <summary>
 /// Background service that processes training jobs from a queue.
@@ -121,7 +120,7 @@ public class TrainingJobRunner : BackgroundService
             // Create a scoped service provider for this job
             using var scope = _serviceProvider.CreateScope();
             var trainingEngine = scope.ServiceProvider
-                .GetRequiredService<MLoop.CLI.Infrastructure.ML.ITrainingEngine>();
+                .GetRequiredService<MLoop.Ops.ML.ITrainingEngine>();
             var registry = scope.ServiceProvider.GetRequiredService<IModelRegistry>();
 
             // The project's model definition, as `mloop train` reads it — columns, weight, the
