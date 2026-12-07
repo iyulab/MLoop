@@ -3,6 +3,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.IdentityModel.Tokens;
+using MLoop.CLI.Infrastructure;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Security;
 using Spectre.Console;
@@ -34,7 +35,7 @@ public class TokenCommand : Command
         {
             Description = "Token lifetime in hours",
             DefaultValueFactory = _ => 24
-        };
+        }.AtLeastOne();
         var keyOption = new Option<string?>("--key")
         {
             Description = "Override signing key (must match the server's Jwt:Key, >=32 chars). Defaults to the dev key."

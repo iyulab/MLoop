@@ -100,13 +100,22 @@ internal class Program
         return 1;
     }
 
+    /// <summary>What no command caught: its message, as every other failure is told. A run that was stopped says nothing more.</summary>
+    private static int ReportUnexpected(Exception ex)
+    {
+        if (ex is not OperationCanceledException)
+            Infrastructure.Diagnostics.ErrorSuggestions.DisplayError(ex);
+        return 1;
+    }
+
     /// <summary>
     /// How the command is run: `train` is given time to record its experiment after Ctrl-C; every other command keeps the library's two
     /// seconds, which a command that does not watch for the stop would otherwise only sit out.
     /// </summary>
     private static InvocationConfiguration InvocationFor(ParseResult parseResult)
     {
-        var configuration = new InvocationConfiguration();
+        // The library's own handler prints a stack trace, and --json would have no reason in its document.
+        var configuration = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
         if (parseResult.CommandResult.Command.Name == "train")
             configuration.ProcessTerminationTimeout = TrainCommand.StopGrace;
         return configuration;
@@ -133,6 +142,10 @@ internal class Program
         {
             return ReportInvalidModelName(ex);
         }
+        catch (Exception ex)
+        {
+            return ReportUnexpected(ex);
+        }
     }
 
     /// <summary>
@@ -155,6 +168,10 @@ internal class Program
         catch (MLoop.Core.Storage.InvalidModelNameException ex)
         {
             return ReportInvalidModelName(ex);
+        }
+        catch (Exception ex)
+        {
+            return ReportUnexpected(ex);
         }
     }
 

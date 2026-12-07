@@ -177,6 +177,9 @@ public static class MonitoringEndpoints
             CancellationToken ct) =>
         {
             var stopwatch = Stopwatch.StartNew();
+            if (string.IsNullOrWhiteSpace(request.PredictionId) || request.ActualValue is null)
+                return TypedResults.Problem(title: "Invalid feedback", statusCode: StatusCodes.Status400BadRequest,
+                    detail: "Feedback needs predictionId (from the POST /predict answer) and actualValue (the known answer, not null).");
 
             try
             {

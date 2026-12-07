@@ -83,6 +83,34 @@ public class UnlabeledRowsSeamTests : IDisposable
         Assert.Contains("'label'", refusal.Message);
     }
 
+    /// <summary>A value that is no class of the model is not counted as one, also when the file holds only it and one class.</summary>
+    [Theory]
+    [InlineData("no", "yes")]
+    [InlineData("NG", "OK")]
+    public async Task AValueThatIsNoClassIsRefused_AndAnotherCaseOfTheHeaderIsNot(string negative, string positive)
+    {
+        var (labeled, mixed) = WriteTables([negative, positive]);
+        var (modelPath, experiment) = await TrainAsync(labeled, "binary-classification");
+        var lines = File.ReadAllLines(labeled);
+        var file = Path.Combine(_tempDir, "other.csv");
+        async Task<Dictionary<string, double>> Evaluate() => new((await new EvaluationEngine().EvaluateAsync(
+            modelPath, file, "label", "binary-classification", trainedSchema: experiment.Config.InputSchema)).Metrics);
+
+        File.WriteAllLines(file, lines.Select(l => l.EndsWith("," + negative, StringComparison.Ordinal) ? l[..^negative.Length] + "maybe" : l));
+        var refusal = await Assert.ThrowsAsync<UnreadableLabelException>(Evaluate);
+        Assert.Contains("'maybe'", refusal.Message);
+        Assert.Contains($"({negative}, {positive})", refusal.Message);
+
+        File.WriteAllLines(file, lines.Select(l => string.Join(',', l.Split(',')[1..])));
+        Assert.Contains("the model reads: a.", (await Assert.ThrowsAsync<MLoop.Core.Data.ColumnLayoutException>(Evaluate)).Message);
+
+        File.WriteAllLines(file, File.ReadAllLines(mixed).Select((l, i) => i == 0 ? "A,b,site,Label" : l));
+        var expected = await new EvaluationEngine().EvaluateAsync(
+            modelPath, mixed, "label", "binary-classification", trainedSchema: experiment.Config.InputSchema);
+        Assert.Equal(expected.Metrics.OrderBy(m => m.Key), (await Evaluate()).OrderBy(m => m.Key));
+        Assert.Contains($"{Unlabeled} row(s)", await LabeledRows.NoteAsync(file, "label", "binary-classification"));
+    }
+
     /// <summary>A series keeps its rows: one left out would close up the time between its neighbours.</summary>
     [Fact]
     public async Task ASeriesKeepsItsRows()

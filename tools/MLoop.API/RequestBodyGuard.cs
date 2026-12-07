@@ -20,6 +20,8 @@ public static partial class RequestBodyGuard
             .AddProblemDetails(options => options.CustomizeProblemDetails = context =>
             {
                 context.ProblemDetails.Extensions.Remove("traceId");
+                if (context.ProblemDetails.Detail is { } detail)
+                    context.ProblemDetails.Detail = MLoop.Ops.ErrorText.Plain(detail);
                 context.ProblemDetails.Extensions["error"] = context.ProblemDetails.Detail ?? context.ProblemDetails.Title;
             });
 

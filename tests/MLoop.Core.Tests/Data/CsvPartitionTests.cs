@@ -39,7 +39,7 @@ public sealed class CsvPartitionTests : IDisposable
     {
         var path = Write("a,b\n1,2\n");
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => CsvPartition.ByColumnAsync(path, "site", _dir));
+        var ex = await Assert.ThrowsAsync<UnusableColumnException>(() => CsvPartition.ByColumnAsync(path, "site", _dir));
 
         Assert.Contains("a, b", ex.Message);
     }
@@ -49,6 +49,6 @@ public sealed class CsvPartitionTests : IDisposable
     {
         var path = Write("id\n" + string.Join("\n", Enumerable.Range(0, 5)) + "\n");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CsvPartition.ByColumnAsync(path, "id", _dir, maxParts: 4));
+        await Assert.ThrowsAsync<UnusableColumnException>(() => CsvPartition.ByColumnAsync(path, "id", _dir, maxParts: 4));
     }
 }

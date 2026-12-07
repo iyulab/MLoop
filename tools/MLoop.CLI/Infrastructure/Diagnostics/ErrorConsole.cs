@@ -80,6 +80,7 @@ public static class ErrorConsole
     /// </summary>
     public static void Error(string markup)
     {
+        markup = MLoop.Ops.ErrorText.Plain(markup);
         Out.MarkupLine($"[red]Error:[/] {markup}");
 
         // A command in machine-readable mode reports the same cause on its own stream, so a consumer
@@ -100,6 +101,7 @@ public static class ErrorConsole
     /// </summary>
     public static void Error(string markup, string tip)
     {
+        markup = MLoop.Ops.ErrorText.Plain(markup);
         var console = Out;
         console.MarkupLine($"[red]Error:[/] {markup}");
         console.MarkupLine($"[yellow]Tip:[/] {tip}");

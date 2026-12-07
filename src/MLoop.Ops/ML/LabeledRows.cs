@@ -15,7 +15,11 @@ public static class LabeledRows
     {
         if (string.IsNullOrEmpty(labelColumn) || !TrainingInput.DropsMissingLabelsByDefault(task))
             return 0;
-        return (await Handler().AnalyzeLabelColumnAsync(csvPath, labelColumn, cancellationToken).ConfigureAwait(false)).MissingCount;
+        // The file may write the label's name in another letter case; the model is scored against it all the same.
+        var header = SchemaValidator.HeaderOf(csvPath) ?? [];
+        var asWritten = header.Contains(labelColumn) ? labelColumn
+            : header.LastOrDefault(name => CanonicalText.Nfc(name).Equals(CanonicalText.Nfc(labelColumn), StringComparison.OrdinalIgnoreCase)) ?? labelColumn;
+        return (await Handler().AnalyzeLabelColumnAsync(csvPath, asWritten, cancellationToken).ConfigureAwait(false)).MissingCount;
     }
 
     /// <summary>What a command that scores <paramref name="csvPath"/> says about the rows it leaves out, or <c>null</c> when there are none.</summary>

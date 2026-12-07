@@ -148,6 +148,9 @@ public static class ThresholdCommand
                 experiment.Config.InputSchema, weightColumn);
             if (rows is null)
                 return Fail($"{id} gives no probability (its trainer is not calibrated), and a decision threshold is a probability.");
+            if (rows.All(r => r.Positive != ofPositive))
+                return Fail($"{Path.GetFileName(data)} has no row labeled {className ?? vocabulary?.Positive ?? "with the positive class"}, so no precision of it can be measured. " +
+                    "A row with an empty label is left out; where empty means a class, write that class in the label column.");
             (double Threshold, double Precision, double Recall) chosen;
             DecisionGuarantee? certificate = null;
             if (guarantee is { } delta)

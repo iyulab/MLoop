@@ -24,7 +24,7 @@ public static class RowWeights
     public static double[] Read(IDataView data, string weightColumn)
     {
         var column = data.Schema.GetColumnOrNull(weightColumn)
-            ?? throw new InvalidOperationException($"Weight column '{weightColumn}' is not in the data.");
+            ?? throw new UnusableColumnException($"Weight column '{weightColumn}' is not in the data.");
 
         var weights = new List<double>();
         using (var cursor = data.GetRowCursor(new[] { column }))
@@ -39,7 +39,7 @@ public static class RowWeights
                 TextDataViewType => Wrap<ReadOnlyMemory<char>>(cursor, column, v =>
                     double.TryParse(v.Span, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d)
                         ? d : double.NaN),
-                _ => throw new InvalidOperationException(
+                _ => throw new UnusableColumnException(
                     $"Weight column '{weightColumn}' must be numeric; it was read as {column.Type}."),
             };
             var value = 0.0;
@@ -47,14 +47,14 @@ public static class RowWeights
             {
                 read(ref value);
                 if (!double.IsFinite(value) || value < 0)
-                    throw new InvalidOperationException(
+                    throw new UnusableColumnException(
                         $"Weight column '{weightColumn}' has {(double.IsFinite(value) ? "a negative" : "a missing or non-finite")} value in row {weights.Count + 1}; weights must be zero or positive numbers.");
                 weights.Add(value);
             }
         }
 
         if (weights.Count > 0 && weights.All(w => w == 0))
-            throw new InvalidOperationException($"Every value of weight column '{weightColumn}' is 0 — there is nothing to train on.");
+            throw new UnusableColumnException($"Every value of weight column '{weightColumn}' is 0 — there is nothing to train on.");
         return weights.ToArray();
     }
 

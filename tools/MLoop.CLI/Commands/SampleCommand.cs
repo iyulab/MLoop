@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.Text.Json;
+using MLoop.CLI.Infrastructure;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Data;
 using MLoop.Core.Storage;
@@ -50,6 +51,7 @@ public static class SampleCommand
             DefaultValueFactory = _ => 1000
         };
         sizeOption.Aliases.Add("--size");
+        sizeOption.AtLeastOne();
 
         var strategyOption = new Option<string>("--strategy")
         {

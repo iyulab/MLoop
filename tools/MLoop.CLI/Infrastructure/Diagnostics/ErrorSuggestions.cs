@@ -22,9 +22,11 @@ public static partial class ErrorSuggestions
         // non-zero exit code, so this one routing decision is what makes "exit != 0 ⇒ stderr has a
         // cause" true CLI-wide. See ErrorConsole for the full rationale.
         var err = ErrorConsole.Out;
+        var message = MLoop.Ops.ErrorText.Plain(ex.Message);
+        var inner = ex.InnerException is null ? null : MLoop.Ops.ErrorText.Plain(ex.InnerException.Message);
 
         err.Markup("[red]Error:[/] ");
-        err.WriteLine(ex.Message);
+        err.WriteLine(message);
 
         // Collected as we go and reported once at the end — the machine channel used to receive
         // only ex.Message, dropping the inner exception and the whole Suggestions block that
@@ -33,12 +35,12 @@ public static partial class ErrorSuggestions
         // scale of every command's top-level catch rather than one call site.
         // Each part is markup, which the machine streams strip: an exception's text is escaped, or "[Text]" in it would be
         // taken for a tag and the error would lose the name of the column.
-        var machineParts = new List<string> { Markup.Escape(ex.Message) };
+        var machineParts = new List<string> { Markup.Escape(message) };
 
-        if (ex.InnerException != null && AddsInformation(ex.Message, ex.InnerException.Message))
+        if (inner is not null && AddsInformation(message, inner))
         {
-            err.MarkupLine($"[grey]  Inner: {Markup.Escape(ex.InnerException.Message)}[/]");
-            machineParts.Add($"Inner: {Markup.Escape(ex.InnerException.Message)}");
+            err.MarkupLine($"[grey]  Inner: {Markup.Escape(inner)}[/]");
+            machineParts.Add($"Inner: {Markup.Escape(inner)}");
         }
 
         // Get and display suggestions
@@ -145,7 +147,8 @@ public static partial class ErrorSuggestions
         }
         if (HasInChain<UnreadableLabelException>(ex))
         {
-            suggestions.Add("Write the label column as plain numbers in the file you score (1234.5, a point for a decimal mark), or empty where unknown");
+            if (ex is not UnreadableLabelException { OfClass: true })
+                suggestions.Add("Write the label column as plain numbers in the file you score (1234.5, a point for a decimal mark), or empty where unknown");
             suggestions.Add("See what MLoop reads from the file: [cyan]mloop info <data-file>[/]");
             return suggestions;
         }

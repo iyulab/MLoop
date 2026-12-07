@@ -97,6 +97,28 @@ public class EvaluateApiTests : IClassFixture<TestWebApplicationFactory>, IAsync
     }
 
     [Fact]
+    public async Task AColumnTheFileLacks_AndFeedbackWithoutItsParts_AreTheCallersErrors()
+    {
+        foreach (var request in new object[]
+        {
+            new { name = Model, experimentId = "exp-001", testDataPath = _withWeight, weight = "nope" },
+            new { name = Model, experimentId = "exp-001", testDataPath = _withWeight, sliceBy = "nope" },
+        })
+        {
+            var (status, body) = await EvaluateAsync(request);
+            status.Should().Be(HttpStatusCode.BadRequest, body.ToString());
+            body.GetProperty("error").GetString().Should().Contain("'nope'");
+        }
+        foreach (var feedback in new[] { "{}", "{\"predictionId\":\"a\"}", "{\"actualValue\":1}" })
+        {
+            var response = await _client.PostAsync("/feedback", new StringContent(feedback, Encoding.UTF8, "application/json"));
+            var text = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+            text.Should().NotContain("Parameter");
+        }
+    }
+
+    [Fact]
     public async Task AWeightedExperiment_IsScoredByItsWeight_WhenTheFileHasIt()
     {
         var holdout = Path.Combine(_factory.TestProjectRoot, "datasets", "weighted-holdout.csv");

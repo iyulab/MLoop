@@ -398,6 +398,14 @@ public class EvaluationEngine
 
         string loadPath = InferenceDataPreprocessor.Prepare(testDataPath, labelColumn, trainedSchema, out tempFiles, keepColumns: keepColumns);
 
+        // evaluate and predict check the file against the schema before they come here; threshold, calibrate, explain and the gate do not,
+        // and the model's own refusal speaks of vectors.
+        if (trainedSchema is not null && TrainingRunner.ReadsFeatureColumns(taskType) && SchemaValidator.HeaderOf(loadPath) is { } columns
+            && trainedSchema.Columns.Where(c => c.Purpose == "Feature" && !CsvDataLoader.IsLikelyIndexColumn(c.Name))
+                .Select(c => c.Name).Except(columns.Select(c => c.Trim()), StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 0 } missing)
+            throw new ColumnLayoutException(
+                $"The file lacks column(s) the model reads: {string.Join(", ", missing)}. Add them, spelled as in the training data.");
+
         // A row without an answer is not scored. The commands say how many (LabeledRows.NoteAsync); one that scores a file many
         // times would say it as often here.
         loadPath = LabeledRows.Only(loadPath, labelColumn, taskType, tempFiles);
@@ -446,7 +454,7 @@ public class EvaluationEngine
                     col.DataKind = LabelKinds.For(taskType, recordedLabel.DataType);
                 else if (col.DataKind == DataKind.Boolean && isMulticlass)
                     col.DataKind = DataKind.String;
-                else if (col.DataKind == DataKind.Boolean && isRegressionEval)
+                else if (col.DataKind == DataKind.Boolean && (isRegressionEval || TaskTypes.Canonical(taskType) == "recommendation"))
                     col.DataKind = DataKind.Single;
                 // A binary label written as other numbers (0.0 / 1.0) is read as its two spellings, as training read it
                 // (CsvDataLoader), and converted below with the vocabulary the schema recorded.
@@ -477,6 +485,8 @@ public class EvaluationEngine
             var labelSchema = dataView.Schema.GetColumnOrNull(labelColumn);
             if (labelSchema.HasValue && labelSchema.Value.Type is TextDataViewType)
             {
+                if (UnknownClasses(dataView, labelColumn, recordedLabel?.CategoricalValues) is { } unknown)
+                    throw new UnreadableLabelException(unknown, ofClass: true);
                 dataView = ConvertStringLabelToBoolean(dataView, labelColumn, recordedLabel?.CategoricalValues);
             }
         }
@@ -491,6 +501,42 @@ public class EvaluationEngine
     /// </summary>
     internal IDataView ConvertStringLabelToBoolean(IDataView dataView, string labelColumn, IReadOnlyCollection<string>? trainedValues = null)
         => BinaryLabelConversion.ToBoolean(_mlContext, dataView, labelColumn, trainedValues).Data;
+
+    /// <summary>
+    /// Why a text label cannot be read as the model's two classes, or <c>null</c> when it can: values the model has no class for, beside
+    /// ones it has or more than two. Two values that are both new to it are read by the rule training applies.
+    /// </summary>
+    private static string? UnknownClasses(IDataView data, string labelColumn, IReadOnlyCollection<string>? trainedValues)
+    {
+        if (BinaryLabelVocabulary.Order(trainedValues) is not { } classes)
+            return null;
+        var yesNo = BinaryLabelVocabulary.AreYesNoWords([.. trainedValues!]);
+        var known = trainedValues!.Select(v => CanonicalText.Nfc(v.Trim())).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unknown = new Dictionary<string, int>(StringComparer.Ordinal);
+        var anyKnown = false;
+        var column = data.Schema[labelColumn];
+        using (var cursor = data.GetRowCursor([column]))
+        {
+            var getter = cursor.GetGetter<ReadOnlyMemory<char>>(column);
+            ReadOnlyMemory<char> value = default;
+            while (cursor.MoveNext())
+            {
+                getter(ref value);
+                var text = value.ToString().Trim();
+                if (text.Length == 0)
+                    continue;
+                if (known.Contains(CanonicalText.Nfc(text)) || (yesNo && BinaryLabelVocabulary.AreYesNoWords([text])))
+                    anyKnown = true;
+                else
+                    unknown[text] = unknown.GetValueOrDefault(text) + 1;
+            }
+        }
+        if (unknown.Count == 0 || (!anyKnown && (unknown.Count <= 2 || BinaryLabelVocabulary.AreYesNoWords(unknown.Keys))))
+            return null;
+        var named = string.Join(", ", unknown.Take(3).Select(u => $"'{u.Key}'")) + (unknown.Count > 3 ? ", …" : "");
+        return $"The label column '{labelColumn}' has {unknown.Values.Sum()} row(s) with a value that is neither of the model's classes " +
+               $"({classes.Negative}, {classes.Positive}): {named}. Write the class in those rows, or leave the cell empty where the answer is not known.";
+    }
 
     private Dictionary<string, double> EvaluateRegression(IDataView predictions, string labelColumn)
     {

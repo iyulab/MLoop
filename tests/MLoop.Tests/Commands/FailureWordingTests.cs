@@ -51,6 +51,7 @@ public sealed class FailureWordingTests : IDisposable
     [InlineData("--from takes a date (2026-01-31), not 'zzz'.", "logs", "--from", "zzz")]
     [InlineData("--size takes a whole number, not 'abc'.", "sample", "create", "--size", "abc")]
     [InlineData("Did you mean --limit for --limt?", "logs", "--limt", "3")]
+    [InlineData("--size takes a whole number of 1 or more, not 0.", "sample", "create", "--size", "0")]
     public async Task AValueOrANameTheCommandLineDoesNotTake(string says, params string[] args) =>
         Assert.Contains(says, await ErrorOf([.. args, "--json"]), StringComparison.Ordinal);
 
@@ -108,16 +109,50 @@ public sealed class FailureWordingTests : IDisposable
         await File.WriteAllTextAsync("same.csv", "x,z\n1,2\n6,4\n");
         await File.WriteAllTextAsync("case.csv", "X,Z\n1,2\n6,4\n");
         await File.WriteAllTextAsync("none.csv", "x,z\n");
+        // Two columns that differ only in case: the one spelled as trained is read, else the last, by either way of asking.
+        await File.WriteAllTextAsync("exact.csv", "x,z,X\n1,2,6\n6,4,0\n");
+        await File.WriteAllTextAsync("exact-last.csv", "X,z,x\n6,2,1\n0,4,6\n");
 
         Assert.Equal(0, (await CliRunner.RunAsync("predict", "same.csv", "--output", "same-out.csv")).ExitCode);
         var (exit, _, stderr) = await CliRunner.RunAsync("predict", "case.csv", "--output", "case-out.csv");
         Assert.True(exit == 0, stderr);
         Assert.Equal(File.ReadAllLines("same-out.csv").Skip(1), File.ReadAllLines("case-out.csv").Skip(1));
 
+        var expected = await ScoresAsync("same.csv");
+        Assert.NotEqual(expected[0], expected[1]);
+        foreach (var file in new[] { "case.csv", "exact.csv", "exact-last.csv" })
+        {
+            Assert.Equal(expected, await ScoresAsync(file));
+            Assert.Equal(0, (await CliRunner.RunAsync("predict", file, "--output", "out.csv")).ExitCode);
+            Assert.Equal(ScoreColumn("same-out.csv"), ScoreColumn("out.csv"));
+        }
+        // A logged row of that kind is read the same way afterwards.
+        Assert.Equal(0, (await CliRunner.RunAsync("predict", "exact.csv", "--json", "--log")).ExitCode);
+        foreach (var command in new[] { new[] { "drift", "--json" }, ["trigger", "check", "--json"] })
+        {
+            var (checkExit, checkOut, checkError) = await CliRunner.RunAsync(command);
+            Assert.True(checkExit == 0, checkOut + checkError);
+        }
+
         // An earlier answer in the output's place is not left to be read as this one's.
         Assert.Equal(0, (await CliRunner.RunAsync("predict", "none.csv", "--output", "same-out.csv")).ExitCode);
         Assert.Empty(await File.ReadAllTextAsync("same-out.csv"));
         var (jsonExit, stdout, _) = await CliRunner.RunAsync("predict", "none.csv", "--json");
         Assert.Equal((0, 0), (jsonExit, JsonDocument.Parse(stdout).RootElement.GetProperty("count").GetInt32()));
+    }
+
+    private static async Task<double[]> ScoresAsync(string file)
+    {
+        var (exit, stdout, stderr) = await CliRunner.RunAsync("predict", file, "--json");
+        Assert.True(exit == 0, stderr);
+        return [.. JsonDocument.Parse(stdout).RootElement.GetProperty("predictions").EnumerateArray().Select(p => p.GetProperty("score").GetDouble())];
+    }
+
+    private static string[] ScoreColumn(string file)
+    {
+        var lines = File.ReadAllLines(file).Select(l => l.TrimStart('\uFEFF').Split(',')).ToList();
+        var score = Array.FindIndex(lines[0], name => name is "Score" or "PredictedValue" or "y");
+        Assert.True(score >= 0, string.Join(',', lines[0]));
+        return [.. lines.Skip(1).Select(l => l[score])];
     }
 }
