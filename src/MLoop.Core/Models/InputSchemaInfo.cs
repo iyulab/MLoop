@@ -95,8 +95,8 @@ public class ColumnSchema
     /// opponent than the majority class whenever the classes are not balanced.
     /// </para>
     /// <para>
-    /// Null when it was not measured — a numeric label, a regression task, a schema written before
-    /// this field existed. Consumers must treat null as "unknown", never as zero.
+    /// Null when it was not measured — a regression task, a schema written before this field existed, or one
+    /// written before classes spelled as numbers were counted. Consumers must treat null as "unknown", never as zero.
     /// </para>
     /// </summary>
     public double? MajorityClassRatio { get; init; }

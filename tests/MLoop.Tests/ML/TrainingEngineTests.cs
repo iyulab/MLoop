@@ -161,6 +161,46 @@ public class TrainingEngineTests : IDisposable
 
     #endregion
 
+    #region Classes of a label
+
+    /// <summary>The promotion floor reads a label's class count and majority share; how the classes are written does not change either.</summary>
+    [Theory]
+    [InlineData("a", "b", "c", "a")]
+    [InlineData("1", "2", "3", "1.0")]
+    public void A_label_has_the_same_shape_in_words_and_in_numbers(string common, string second, string third, string commonAgain)
+    {
+        var path = Path.Combine(_tempDir, "shape.csv");
+        string[] labels = [.. Enumerable.Repeat(common, 5), commonAgain, second, second, third, ""];
+        File.WriteAllLines(path, ["x,Label", .. labels.Select((l, i) => $"{i},{l}")]);
+        string[] names = ["x", "Label"];
+        var columns = new List<ColumnSchema>
+        {
+            new() { Name = "x", DataType = SchemaDataTypes.Numeric, Purpose = "Feature" },
+            new() { Name = "Label", DataType = common == "1" ? SchemaDataTypes.Numeric : SchemaDataTypes.Categorical, Purpose = "Label" },
+        };
+
+        TrainingEngine.CollectCompleteCategoricalValues(path, columns, names);
+        TrainingEngine.RecordValueClasses(path, columns, names, "multiclass-classification");
+
+        Assert.Equal(3, columns[1].UniqueValueCount);
+        Assert.Equal(6 / 9.0, columns[1].MajorityClassRatio!.Value, 10);
+    }
+
+    [Fact]
+    public void A_regression_label_has_no_classes_to_count()
+    {
+        var path = Path.Combine(_tempDir, "regression.csv");
+        File.WriteAllLines(path, ["Label", "1", "1", "2"]);
+        var columns = new List<ColumnSchema> { new() { Name = "Label", DataType = SchemaDataTypes.Numeric, Purpose = "Label" } };
+
+        TrainingEngine.RecordValueClasses(path, columns, ["Label"], "regression");
+
+        Assert.Null(columns[0].UniqueValueCount);
+        Assert.Null(columns[0].MajorityClassRatio);
+    }
+
+    #endregion
+
     #region CollectCompleteCategoricalValues
 
     [Fact]

@@ -7,11 +7,11 @@ namespace MLoop.Core.Tests.Models;
 public class NumericClassSpellingsTests
 {
     [Fact]
-    public void EachClassKeepsItsMostCommonSpelling()
+    public void EachClassKeepsItsMostCommonSpellingAndAllItsRows()
     {
         var counts = new Dictionary<string, int> { ["1"] = 3, ["1.0"] = 9, ["2.0"] = 5, ["10"] = 4, ["NA"] = 2 };
 
-        Assert.Equal(["1.0", "2.0", "10"], NumericClassSpellings.MostCommon(counts));
+        Assert.Equal([("1.0", 12), ("2.0", 5), ("10", 4)], NumericClassSpellings.Classes(counts));
     }
 
     [Fact]

@@ -596,7 +596,7 @@ public class ModelRegistry : IModelRegistry
     /// <summary>
     /// The label's shape as the schema recorded it: how many classes there are, and how strong a model that always answers with the
     /// most common one would be. The class count is null for a label with no recorded count; the majority share is null on
-    /// experiments trained before it was recorded and on numeric labels — left null so a floor falls back to 1/N rather than to a
+    /// experiments trained before it was recorded (for classes written as numbers, later than for words) — left null so a floor falls back to 1/N rather than to a
     /// fabricated 0.
     /// </summary>
     private static (int? ClassCount, double? MajorityClassRatio) LabelShape(ExperimentData experiment)
