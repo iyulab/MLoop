@@ -17,6 +17,18 @@ public class ErrorSuggestionsTests
         Assert.Contains(suggestions, s => s.Contains("file path"));
     }
 
+    public static TheoryData<Exception> FaultsThatNameTheirFile => new()
+    {
+        new MLoop.Core.Storage.DamagedRecordException("models/default/staging/exp-001/config.json"),
+        new MLoop.Core.Storage.UnreadableStateFileException("mloop.yaml.state", "not JSON", "Restore it."),
+        new MLoop.Core.Models.ChangedModelException("The production model changed after its promotion (integrity: refuse_changed_model in mloop.yaml)."),
+    };
+
+    [Theory]
+    [MemberData(nameof(FaultsThatNameTheirFile), DisableDiscoveryEnumeration = true)]
+    public void GetSuggestions_AFaultThatSaysItsWayBack_GetsNoGuess(Exception fault)
+        => Assert.Empty(ErrorSuggestions.GetSuggestions(new InvalidOperationException(fault.Message, fault), "evaluation"));
+
     [Fact]
     public void GetSuggestions_AFailedDownloadIsNotAMissingModel()
     {

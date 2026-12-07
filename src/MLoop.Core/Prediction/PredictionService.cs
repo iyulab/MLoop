@@ -175,8 +175,20 @@ public class PredictionService
 
         predictions = RestoreOriginalLabels(predictions);
 
-        var result = ExtractResults(predictions, taskType, interval, perRowSigma,
-            BinaryLabelVocabulary.Of(schema), NumericClassSpellings.Of(schema));
+        PredictionResult result;
+        try
+        {
+            result = ExtractResults(predictions, taskType, interval, perRowSigma,
+                BinaryLabelVocabulary.Of(schema), NumericClassSpellings.Of(schema));
+        }
+        catch (DegeneratePredictionException) when (NumberOutOfRange(rows, schema) is { } found)
+        {
+            throw new UnusableInputValueException(
+                $"Row {found.Row} holds a number the model cannot compute with in '{found.Column}' ({found.Value}), so there is no answer. Send a number between -3.4e38 and 3.4e38, or leave the value out.");
+        }
+
+        if (NumberOutOfRange(rows, schema) is { } tooLarge)
+            warnings.Add($"Row {tooLarge.Row} holds a number beyond the model's range in '{tooLarge.Column}' ({tooLarge.Value}). It was read as infinite, and the row may have no answer. Send a number between -3.4e38 and 3.4e38, or leave the value out.");
 
         // the rows a series detector had no window for are not "normal" rows; they say they were not judged
         if (Models.TaskTypes.Canonical(taskType) == "time-series-anomaly")
@@ -286,6 +298,23 @@ public class PredictionService
             throw new ArgumentException(
                 $"Categorical values the model was not trained on: {string.Join("; ", refused)}. " +
                 "Send a value it was trained on, or choose --unknown-strategy use-missing (read as missing) or use-most-frequent.");
+    }
+
+    /// <summary>The first value of a number column that is beyond what the model's numbers hold (<see cref="float"/>).</summary>
+    private static (int Row, string Column, string Value)? NumberOutOfRange(Dictionary<string, object>[] rows, InputSchemaInfo schema)
+    {
+        for (var i = 0; i < rows.Length; i++)
+            foreach (var column in schema.Columns)
+            {
+                if (!rows[i].TryGetValue(column.Name, out var value) || value is null)
+                    continue;
+                var text = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                if (column.CategoricalValues is not { Count: > 0 }
+                    && double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number)
+                    && !double.IsNaN(number) && !float.IsFinite((float)number))
+                    return (i + 1, column.Name, text);
+            }
+        return null;
     }
 
     /// <summary>

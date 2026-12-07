@@ -169,7 +169,7 @@ public static class TrainingEndpoints
         {
             var job = jobStore.GetJob(id);
             if (job == null)
-                return TypedResults.NotFound(new ErrorResponse($"Job '{id}' not found."));
+                return TypedResults.NotFound(new ErrorResponse($"Job '{id}' not found. GET /jobs lists the jobs of this server."));
 
             return TypedResults.Ok(Detail(job, projectRootPath.Value));
         })
@@ -187,7 +187,7 @@ public static class TrainingEndpoints
             var outcome = runner.Cancel(id);
             var job = jobStore.GetJob(id);
             if (outcome == CancelOutcome.NotFound || job is null)
-                return TypedResults.NotFound(new ErrorResponse($"Job '{id}' not found."));
+                return TypedResults.NotFound(new ErrorResponse($"Job '{id}' not found. GET /jobs lists the jobs of this server."));
             return outcome switch
             {
                 // Running: the job stops at its next safe point; GET /jobs/{id} reads Cancelled when it has.

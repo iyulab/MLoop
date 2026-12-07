@@ -113,7 +113,7 @@ public static class PredictEndpoint
                     answeringId = experiment.Trim();
                     var (candidatePath, refusal) = ExperimentModels.Find(experimentStore, modelName, answeringId);
                     if (candidatePath is null)
-                        return Results.NotFound(new ErrorResponse(refusal));
+                        return Results.NotFound(new ErrorResponse($"{refusal} GET /experiments?name={modelName} lists its experiments."));
                     modelPath = candidatePath;
                     taskOfModel = (await experimentStore.LoadAsync(modelName, answeringId, ct))?.Task;
                 }

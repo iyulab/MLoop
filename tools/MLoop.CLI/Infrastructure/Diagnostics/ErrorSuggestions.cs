@@ -163,8 +163,12 @@ public static partial class ErrorSuggestions
             suggestions.Add("Check the file after the change: [cyan]mloop validate[/]");
             return suggestions;
         }
+        // A damaged file or a changed model: the message names it and the way back; the words in it ("model", "config", "mloop.yaml") are no clue to anything else.
+        if (HasInChain<MLoop.Core.Storage.DamagedRecordException>(ex) || HasInChain<MLoop.Core.Storage.UnreadableStateFileException>(ex)
+            || HasInChain<MLoop.Core.Models.ChangedModelException>(ex))
+            return suggestions;
         // Rows without any input: the same — the columns are there, and advice about their names would point away from the empty cells.
-        if (HasInChain<MLoop.Core.Prediction.EmptyInputRowException>(ex))
+        if (HasInChain<MLoop.Core.Prediction.EmptyInputRowException>(ex) || HasInChain<MLoop.Core.Prediction.UnusableInputValueException>(ex))
             return suggestions;
         // The time-series native library is missing: the message already names it and the way out, and advice about the data
         // (the keyword rules below) would point away from the cause. The one thing worth adding is what does not need it.

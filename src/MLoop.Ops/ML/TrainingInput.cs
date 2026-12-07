@@ -111,6 +111,7 @@ public static class TrainingInput
 
         var label = DropsMissingLabelsByDefault(definition.Task) ? names.IndexOf(definition.Label) : -1;
         var row = 0;
+        var counts = false;
         foreach (var record in TableRows.ReadRecords(dataFile))
         {
             row++;
@@ -119,10 +120,15 @@ public static class TrainingInput
             var value = at < record.Length ? record[at].Trim() : "";
             if (double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number)
                 && double.IsFinite(number) && number >= 0)
+            {
+                counts |= number > 0;
                 continue;
+            }
             return new Refusal($"The weight column '{weight}' of {file} must hold a number of zero or more in every row, and row {row} "
                 + (value.Length == 0 ? "has none" : $"holds '{value}'") + ". Correct it, name another column as the weight, or train without one.");
         }
+        if (row > 0 && !counts)
+            return new Refusal($"The weight column '{weight}' of {file} is zero in every row, so no row would count. Give the rows weights above zero, name another column as the weight, or train without one.");
         return null;
     }
 
@@ -294,7 +300,7 @@ public static class TrainingInput
             return null;
 
         var named = header
-            .Select((name, index) => (Name: MLoop.Core.Data.CanonicalText.Nfc(name), Position: index + 1))
+            .Select((name, index) => (Name: MLoop.Core.Data.CanonicalText.Nfc(name.Trim()), Position: index + 1))
             .Where(c => c.Name.Length > 0)
             .GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() > 1)
@@ -302,7 +308,7 @@ public static class TrainingInput
         if (named.Count == 0)
             return null;
         var said = string.Join("; ", named.Take(3).Select(g => $"{string.Join(" and ", g.Select(c => $"'{c.Name}'").Distinct(StringComparer.Ordinal))} {(g.Select(c => c.Name).Distinct(StringComparer.Ordinal).Count() > 1 ? "are" : "is")} columns {string.Join(", ", g.Select(c => c.Position))}"));
-        return $"{Path.GetFileName(reportedAs ?? dataFile)} has columns that share a name: {said}{(named.Count > 3 ? "; …" : "")}. A column is found by its name in either letter case, so each name must be its own.";
+        return $"{Path.GetFileName(reportedAs ?? dataFile)} has columns that share a name: {said}{(named.Count > 3 ? "; …" : "")}. A column is found by its name in either letter case and without the white space around it, so each name must be its own.";
     }
 
     /// <summary>
@@ -660,17 +666,20 @@ public static class TrainingInput
         if (!string.Equals(MLoop.Core.Models.TaskTypes.Canonical(task), "binary-classification", StringComparison.Ordinal))
             return null;
         var written = classNames.Select(name => CanonicalText.Nfc(name.Trim())).Distinct(StringComparer.Ordinal).ToList();
-        if (written.Count <= 2 || MLoop.Core.Models.BinaryLabelVocabulary.AreYesNoWords(written))
+        static double? Number(string name) =>
+            double.TryParse(name, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
+        // Yes/no words are loaded as such in any letter case, and 1, +1 and -1 as numbers (0 beside -1 is a third value); 'yes', 'no' and '-' may be two classes or a missing value.
+        var words = MLoop.Core.Models.BinaryLabelVocabulary.AreYesNoWords(written);
+        if (written.Count <= 2 || (words && ((written.All(name => Number(name) is not null) && written.Select(Number).Distinct().Count() <= 2) || written.Distinct(StringComparer.OrdinalIgnoreCase).Count() <= 2)))
             return null;
-        // One class written several ways (1 and 1.0, good and Good) is no third class, and no trainer takes it for the same one.
+        // One class written several ways (1 and 1.0, good and Good, yes and 1) is no third class, and no trainer takes it for the same one.
         var classes = written.GroupBy(
-            name => double.TryParse(name, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number)
-                ? number.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
-                : name.ToUpperInvariant(), StringComparer.Ordinal).ToList();
+            name => words ? MLoop.Core.Models.BinaryLabelVocabulary.ClassOf(name, ["0", "1"])?.ToString() ?? name
+                : Number(name)?.ToString("R", System.Globalization.CultureInfo.InvariantCulture) ?? name.ToUpperInvariant(), StringComparer.Ordinal).ToList();
         if (classes.Count <= 2)
             return new Refusal($"The label '{label}' writes a class in more than one way: "
                 + string.Join("; ", classes.Where(c => c.Count() > 1).Select(c => string.Join(", ", c.Select(name => $"'{name}'"))))
-                + ".", "Write each class in one way.");
+                + ".", "Write each class in one way, and leave the cell empty where the answer is not known.");
         var values = written.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var examples = string.Join(", ", values.Take(3).Select(v => $"'{v}'"));
         return new Refusal($"A binary-classification model chooses between two classes, but the label '{label}' holds {values.Count} different values ({examples}{(values.Count > 3 ? ", …" : "")}).", BinaryLabelGuidance(setHere));

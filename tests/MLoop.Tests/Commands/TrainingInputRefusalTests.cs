@@ -30,14 +30,24 @@ public sealed class TrainingInputRefusalTests : IDisposable
         => Assert.Contains("Available columns: x, w, y", WeightRefusal("x,w,y\n1,2,3\n", "weight"), StringComparison.Ordinal);
 
     [Fact]
+    public void AWeightOfZeroInEveryRow_IsRefused()
+        => Assert.Contains("zero in every row", WeightRefusal("x,w,y\n1,0,3\n1,0.0,3\n"), StringComparison.Ordinal);
+
+    [Fact]
     public void NumbersAreTaken_AndARowWithoutALabelIsNotTrainedOn()
         => Assert.Null(WeightRefusal("x,w,y\n1,0,3\n1,1e-3,3\n1,,\n"));
 
     [Theory]
     [InlineData("'1', '1.0'", "0", "1", "1.0")]
     [InlineData("'good', 'Good'", "bad", "good", "Good")]
+    [InlineData("'yes', '1'", "no", "yes", "1")]
+    [InlineData("'no', '-'", "no", "yes", "-")]
     public void AClassWrittenInTwoWays_IsNamed(string says, params string[] values)
         => Assert.Contains($"in more than one way: {says}.", TrainingInput.BinaryLabelRefusal("binary-classification", "y", values)!.Message, StringComparison.Ordinal);
+
+    [Fact]
+    public void ZeroBesideMinusOne_IsAThirdValue()
+        => Assert.NotNull(TrainingInput.BinaryLabelRefusal("binary-classification", "y", ["1", "0", "-1"]));
 
     [Fact]
     public void YesNoWordsWrittenSeveralWays_AreTwoClasses()

@@ -185,7 +185,7 @@ public static partial class EvaluateCommand
         resolvedTestDataFile = await ScoringTable.OpenAsync(resolvedTestDataFile, experimentData.Task, WarningConsole.WarnText, records);
 
         var validator = new SchemaValidator(fileSystem, projectDiscovery);
-        var validationResult = await validator.ValidateAsync(resolvedTestDataFile, resolvedModelName, resolvedExperimentId);
+        var validationResult = await validator.ValidateAsync(resolvedTestDataFile, resolvedModelName, resolvedExperimentId, shownAs);
 
         if (!validationResult.IsValid)
         {

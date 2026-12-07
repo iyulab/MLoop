@@ -1189,6 +1189,37 @@ public class PredictionServiceTests : IDisposable
     }
 
     [Fact]
+    public void Predict_ANumberTheModelCannotComputeWith_IsNamedWithItsRowAndColumn()
+    {
+        var data = _mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, 20).Select(i => new OutOfRangeRow { X = i, Y = 2 * i }));
+        var model = _mlContext.Transforms.Concatenate("Features", "X")
+            .Append(_mlContext.Regression.Trainers.SingleThreadSdca(labelColumnName: "Y")).Fit(data);
+        var schema = new InputSchemaInfo
+        {
+            Columns =
+            [
+                new() { Name = "X", DataType = "Numeric", Purpose = "Feature" },
+                new() { Name = "Y", DataType = "Numeric", Purpose = "Label" },
+            ],
+            CapturedAt = DateTime.UtcNow
+        };
+        Dictionary<string, object> Row(object x) => new() { ["X"] = x };
+        var service = new PredictionService(_mlContext);
+
+        var refusal = Assert.Throws<UnusableInputValueException>(() => service.Predict([Row("1e400")], schema, model, "regression", "Y"));
+        var beside = service.Predict([Row(1.0), Row("1e400")], schema, model, "regression", "Y");
+
+        Assert.Contains("Row 1 holds a number the model cannot compute with in 'X' (1e400)", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains(beside.Warnings!, w => w.StartsWith("Row 2 holds a number beyond the model's range in 'X' (1e400)", StringComparison.Ordinal));
+    }
+
+    private sealed class OutOfRangeRow
+    {
+        public float X { get; set; }
+        public float Y { get; set; }
+    }
+
+    [Fact]
     public void Predict_RankingModelDeclaredAsClustering_ThrowsActionableException()
     {
         // A ranking model's scored schema has "Score" but no "PredictedLabel" (no cluster id key) —

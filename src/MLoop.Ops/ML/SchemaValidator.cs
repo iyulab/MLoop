@@ -28,10 +28,12 @@ public class SchemaValidator
     /// <param name="inputDataPath">Path to the prediction data file</param>
     /// <param name="modelName">Model name for loading experiment data</param>
     /// <param name="experimentId">Experiment ID for loading schema</param>
+    /// <param name="shownAs">The name of the file the caller gave, when <paramref name="inputDataPath"/> is a copy made of it</param>
     public async Task<SchemaValidationResult> ValidateAsync(
         string inputDataPath,
         string modelName,
-        string? experimentId = null)
+        string? experimentId = null,
+        string? shownAs = null)
     {
         var result = new SchemaValidationResult { IsValid = true };
 
@@ -62,7 +64,7 @@ public class SchemaValidator
             // If we have saved schema, use it for validation
             if (savedSchema != null)
             {
-                return ValidateWithSavedSchema(savedSchema, readPath, Path.GetFileName(inputDataPath));
+                return ValidateWithSavedSchema(savedSchema, readPath, shownAs ?? Path.GetFileName(inputDataPath));
             }
 
             // No saved schema: the only honest answer is that nothing was checked.

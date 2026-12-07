@@ -356,7 +356,7 @@ public static class ExperimentEndpoints
                 // experiment's id must be that experiment's measurement.
                 var (modelPath, refusal) = ExperimentModels.Find(experimentStore, modelName, experimentId);
                 if (modelPath is null)
-                    return TypedResults.NotFound(new ErrorResponse(refusal));
+                    return TypedResults.NotFound(new ErrorResponse($"{refusal} GET /experiments?name={modelName} lists its experiments."));
 
                 var experiment = await experimentStore.LoadAsync(modelName, experimentId, ct);
 
@@ -399,7 +399,7 @@ public static class ExperimentEndpoints
                         return TypedResults.BadRequest(new ErrorResponse($"{unreadable} {MLoop.Core.Data.PictureFiles.UnreadableHint}"));
                 }
                 else if (!TabularDataFile.Exists(resolvedTestPath))
-                    return TypedResults.BadRequest(new ErrorResponse($"Test data file not found: {testDataPath}"));
+                    return TypedResults.BadRequest(new ErrorResponse($"Test data file not found: {testDataPath}. A relative path is read from the project's folder; POST /datasets puts a file there and answers with its path."));
 
                 // What `mloop evaluate` does before it measures: the file read as a table (Parquet, Excel, JSON, TSV),
                 // then checked against the experiment's schema — a refused file is the caller's to fix, not a 500.
@@ -418,7 +418,7 @@ public static class ExperimentEndpoints
                         logger.LogInformation("Evaluation refused the test data: {Reason}", ex.Message);
                         return TypedResults.BadRequest(new ErrorResponse($"{testDataPath} cannot be read as a table: {ex.Message}"));
                     }
-                    var validation = await new SchemaValidator(fileSystem, projectDiscovery).ValidateAsync(resolvedTestPath, modelName, experimentId);
+                    var validation = await new SchemaValidator(fileSystem, projectDiscovery).ValidateAsync(resolvedTestPath, modelName, experimentId, shownAs: testDataPath);
                     if (!validation.IsValid)
                         return TypedResults.BadRequest(new SchemaRefusalResponse(
                             "Schema validation failed. " + (validation.ErrorMessage

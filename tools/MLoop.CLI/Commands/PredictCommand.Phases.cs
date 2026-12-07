@@ -297,6 +297,7 @@ public static partial class PredictCommand
         FileSystemManager fileSystem, ProjectDiscovery projectDiscovery)
     {
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
+        var shownAs = Path.GetFileName(Path.TrimEndingDirectorySeparator(resolvedDataFile));
         resolvedDataFile = await TabularDataFile.AsCsvAsync(resolvedDataFile, records);
 
         // Ensure UTF-8 encoding for prediction data (same as training)
@@ -322,7 +323,7 @@ public static partial class PredictCommand
 
         // Validate schema before prediction
         var validator = new SchemaValidator(fileSystem, projectDiscovery);
-        var validationResult = await validator.ValidateAsync(resolvedDataFile, resolvedModelName, experimentId);
+        var validationResult = await validator.ValidateAsync(resolvedDataFile, resolvedModelName, experimentId, shownAs);
 
         if (!validationResult.IsValid)
         {
