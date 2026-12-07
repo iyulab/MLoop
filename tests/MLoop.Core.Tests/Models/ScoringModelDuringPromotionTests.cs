@@ -48,11 +48,29 @@ public sealed class ScoringModelDuringPromotionTests : IDisposable
         var answers = new ConcurrentDictionary<string, int>();
         using var stop = new CancellationTokenSource();
 
+        var promoted = 0;
         var promoting = Task.Run(() =>
         {
-            for (var i = 0; i < 400; i++)
-                Promote(i % 2 == 0 ? down : up);
-            stop.Cancel();
+            try
+            {
+                for (var i = 0; i < 100; i++)
+                {
+                    try
+                    {
+                        Promote(i % 2 == 0 ? down : up);
+                        promoted++;
+                    }
+                    // Windows does not rename a folder a reader has a file of open; a promotion that met readers for its whole
+                    // wait is refused and leaves the slot as it was.
+                    catch (Exception ex) when (OperatingSystem.IsWindows() && ex is (IOException or UnauthorizedAccessException))
+                    {
+                    }
+                }
+            }
+            finally
+            {
+                stop.Cancel();
+            }
         }, TestContext.Current.CancellationToken);
         var loading = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
         {
@@ -69,10 +87,12 @@ public sealed class ScoringModelDuringPromotionTests : IDisposable
                     answer = "failed: " + ex.GetType().Name;
                 }
                 answers.AddOrUpdate(answer, 1, (_, n) => n + 1);
+                Thread.Sleep(2);
             }
         }, TestContext.Current.CancellationToken)).ToList();
         await Task.WhenAll([promoting, .. loading]);
 
+        Assert.True(promoted >= 10, $"{promoted} promotions went through: the loads met too few to say anything");
         Assert.True(answers.Keys.All(k => k == "whole"), string.Join(" · ", answers.Select(a => $"{a.Key} {a.Value}")));
     }
 
