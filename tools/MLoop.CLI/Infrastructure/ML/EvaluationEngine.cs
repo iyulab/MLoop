@@ -448,6 +448,10 @@ public class EvaluationEngine
                 // (CsvDataLoader), and converted below with the vocabulary the schema recorded.
                 else if (col.DataKind is DataKind.Single or DataKind.Double && isBinaryEvaluation)
                     col.DataKind = DataKind.String;
+                // A file whose only class happens to be a yes/no word (t of t / x) is still that model's label, not a Boolean.
+                else if (col.DataKind == DataKind.Boolean && isBinaryEvaluation
+                    && recordedLabel?.CategoricalValues is { Count: > 0 } trained && !BinaryLabelVocabulary.AreYesNoWords(trained))
+                    col.DataKind = DataKind.String;
             }
         }
 
@@ -469,7 +473,7 @@ public class EvaluationEngine
             var labelSchema = dataView.Schema.GetColumnOrNull(labelColumn);
             if (labelSchema.HasValue && labelSchema.Value.Type is TextDataViewType)
             {
-                dataView = ConvertStringLabelToBoolean(dataView, labelColumn);
+                dataView = ConvertStringLabelToBoolean(dataView, labelColumn, recordedLabel?.CategoricalValues);
             }
         }
 
@@ -478,53 +482,11 @@ public class EvaluationEngine
 
     /// <summary>
     /// Converts a String label column to Boolean for binary classification evaluation.
-    /// Mirrors CsvDataLoader.ConvertStringLabelToBoolean logic.
+    /// The conversion is training's (<see cref="BinaryLabelConversion"/>), read by the values the model was trained on:
+    /// decided from this file alone, a file that holds one class could not be scored.
     /// </summary>
-    internal IDataView ConvertStringLabelToBoolean(IDataView dataView, string labelColumn)
-    {
-        var uniqueValues = new HashSet<string>();
-        var labelCol = dataView.Schema[labelColumn];
-
-        using (var cursor = dataView.GetRowCursor(new[] { labelCol }))
-        {
-            var getter = cursor.GetGetter<ReadOnlyMemory<char>>(labelCol);
-            while (cursor.MoveNext() && uniqueValues.Count <= 3)
-            {
-                ReadOnlyMemory<char> val = default;
-                getter(ref val);
-                var str = val.ToString().Trim();
-                if (!string.IsNullOrEmpty(str))
-                    uniqueValues.Add(str);
-            }
-        }
-
-        if (uniqueValues.Count != 2)
-            return dataView;
-
-        var sorted = uniqueValues.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToArray();
-
-        var lookupData = _mlContext.Data.LoadFromEnumerable(new[]
-        {
-            new LabelMapping { Key = sorted[0], Value = false },
-            new LabelMapping { Key = sorted[1], Value = true }
-        });
-
-        var pipeline = _mlContext.Transforms.Conversion.MapValue(
-            labelColumn,
-            lookupData,
-            lookupData.Schema["Key"],
-            lookupData.Schema["Value"],
-            labelColumn);
-
-        return pipeline.Fit(dataView).Transform(dataView);
-    }
-
-    private sealed class LabelMapping
-    {
-        public string Key { get; set; } = "";
-        public bool Value { get; set; }
-    }
-
+    internal IDataView ConvertStringLabelToBoolean(IDataView dataView, string labelColumn, IReadOnlyCollection<string>? trainedValues = null)
+        => BinaryLabelConversion.ToBoolean(_mlContext, dataView, labelColumn, trainedValues).Data;
 
     private Dictionary<string, double> EvaluateRegression(IDataView predictions, string labelColumn)
     {

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 
@@ -35,8 +34,9 @@ namespace MLoop.Core.Models;
 /// and one that disagrees the moment the two sort differently.
 /// </para>
 /// <para>
-/// The numeric form is rendered with the invariant culture — the same rendering the predicted label
-/// itself gets, so a row's label and its probability keys are drawn from one alphabet.
+/// The numeric form is written as the training data wrote it (<see cref="NumericClassSpellings"/>) — the
+/// same rendering the predicted label itself gets, so a row's label and its probability keys are drawn
+/// from one alphabet.
 /// </para>
 /// </remarks>
 public static class MulticlassScoreVocabulary
@@ -55,20 +55,21 @@ public static class MulticlassScoreVocabulary
     /// </summary>
     /// <param name="scoreColumn">The scored view's <c>Score</c> column, or null.</param>
     /// <param name="slotCount">How many slots the row actually produced.</param>
+    /// <param name="spellings">How the data wrote a class the model holds as a number; numbers when <c>null</c>.</param>
     /// <remarks>
     /// An annotation is skipped (and the next one tried) whenever it is missing, is neither of the
     /// two element types, disagrees with <paramref name="slotCount"/>, or does not name every slot
     /// distinctly. The last case matters most: these names become dictionary keys, so two equal names
     /// would collapse two classes into one entry and silently drop a probability.
     /// </remarks>
-    public static IReadOnlyList<string>? Of(DataViewSchema.Column? scoreColumn, int slotCount)
+    public static IReadOnlyList<string>? Of(DataViewSchema.Column? scoreColumn, int slotCount, NumericClassSpellings? spellings = null)
     {
         if (scoreColumn is not { } column || slotCount <= 0)
             return null;
 
         foreach (var annotationName in VocabularyAnnotations)
         {
-            var names = Read(column, annotationName);
+            var names = Read(column, annotationName, spellings);
             if (names is not null && IsUsable(names, slotCount))
                 return names;
         }
@@ -76,7 +77,14 @@ public static class MulticlassScoreVocabulary
         return null;
     }
 
-    private static string[]? Read(DataViewSchema.Column column, string annotationName)
+    /// <summary>
+    /// The class names a label key column carries in its own <c>KeyValues</c>, text or number, under the rules of
+    /// <see cref="Of"/>: a trainer's score slots follow the label key.
+    /// </summary>
+    public static IReadOnlyList<string>? OfKey(DataViewSchema.Column keyColumn, int classCount, NumericClassSpellings? spellings = null)
+        => Read(keyColumn, "KeyValues", spellings) is { } names && IsUsable(names, classCount) ? names : null;
+
+    private static string[]? Read(DataViewSchema.Column column, string annotationName, NumericClassSpellings? spellings)
     {
         var annotation = column.Annotations.Schema.GetColumnOrNull(annotationName);
         if (annotation is null || annotation.Value.Type is not VectorDataViewType vector)
@@ -93,7 +101,7 @@ public static class MulticlassScoreVocabulary
         {
             VBuffer<float> buffer = default;
             column.Annotations.GetValue(annotationName, ref buffer);
-            return buffer.DenseValues().Select(v => v.ToString(CultureInfo.InvariantCulture)).ToArray();
+            return buffer.DenseValues().Select((spellings ?? NumericClassSpellings.None).Render).ToArray();
         }
 
         return null;

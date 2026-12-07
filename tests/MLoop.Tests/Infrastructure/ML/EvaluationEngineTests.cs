@@ -88,6 +88,20 @@ public class EvaluationEngineTests : IDisposable
     }
 
     [Fact]
+    public void ConvertStringLabelToBoolean_OneClassOfAKnownModel_IsReadByTheModelsValues()
+    {
+        var data = _mlContext.Data.LoadFromEnumerable(new[]
+        {
+            new StringLabelRow { Label = "OK", Feature1 = 1f },
+            new StringLabelRow { Label = "OK", Feature1 = 2f },
+        });
+
+        var result = _engine.ConvertStringLabelToBoolean(data, "Label", ["NG", "OK"]);
+
+        Assert.Equal(new[] { true, true }, ReadBoolColumn(result, "Label"));
+    }
+
+    [Fact]
     public void ConvertStringLabelToBoolean_AlphabeticalOrder_FirstIsFalse()
     {
         // "Fail" < "Pass" alphabetically → Fail=false, Pass=true
