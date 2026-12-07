@@ -190,7 +190,7 @@ public static partial class TrainCommand
             DefaultValueFactory = _ => false
         };
 
-        var command = new Command("train", "Train a model using AutoML");
+        var command = new Command("train", "Train a model by searching ML.NET trainers in a time budget");
         command.Arguments.Add(dataFileArg);
         command.Options.Add(nameOption);
         command.Options.Add(labelOption);

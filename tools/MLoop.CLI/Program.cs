@@ -42,13 +42,18 @@ internal class Program
         }
         var rootCommand = BuildRootCommand();
 
-        // Display banner
+        // A bare `mloop` shows the banner, which lists the commands as `--help` does; parsing an empty line
+        // would add "Required command was not provided" and the same list again.
+        int exitCode;
         if (args.Length == 0)
         {
             DisplayBanner();
+            exitCode = 0;
         }
-
-        var exitCode = Execute(rootCommand, args);
+        else
+        {
+            exitCode = Execute(rootCommand, args);
+        }
 
         // Lazy update check (skip for update command itself)
         var firstArg = args.Length > 0 ? args[0] : null;
@@ -161,8 +166,9 @@ internal class Program
     /// against rather than a hand-maintained copy that could drift from it (see
     /// <c>ReadmeCommandContractTests</c>).
     /// </summary>
-    internal static RootCommand BuildRootCommand() =>
-        new("MLoop - A modern CLI tool for ML.NET with filesystem-based MLOps")
+    internal static RootCommand BuildRootCommand()
+    {
+        var root = new RootCommand("MLoop - A modern CLI tool for ML.NET with filesystem-based MLOps")
         {
             // Phase 1 Commands (MVP)
             InitCommand.Create(),
@@ -209,6 +215,9 @@ internal class Program
             // Utility
             UpdateCommand.Create(),
         };
+        CommandGroups.UseInHelpOf(root);
+        return root;
+    }
 
     private static void DisplayBanner()
     {
@@ -226,28 +235,20 @@ internal class Program
         AnsiConsole.MarkupLine("Commands:");
 
         // Listed from the command tree itself, so the banner cannot advertise a command that is not
-        // registered or leave out one that is.
-        var commands = BuildRootCommand().Subcommands.Where(c => !c.Hidden).ToList();
-        var width = commands.Max(c => c.Name.Length) + 2;
-        foreach (var command in commands)
+        // registered or leave out one that is; grouped as `mloop --help` groups them.
+        var groups = CommandGroups.Of(BuildRootCommand()).ToList();
+        var width = groups.SelectMany(g => g.Commands).Max(c => c.Name.Length) + 2;
+        foreach (var (heading, commands) in groups)
         {
-            AnsiConsole.MarkupLine(
-                $"  [green]{command.Name.PadRight(width)}[/]{Markup.Escape(FirstSentence(command.Description))}");
+            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(heading)}[/]");
+            foreach (var command in commands)
+            {
+                AnsiConsole.MarkupLine(
+                    $"  [green]{command.Name.PadRight(width)}[/]{Markup.Escape(CommandGroups.FirstSentence(command.Description))}");
+            }
         }
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("Use [blue]mloop [[command]] --help[/] for more information about a command.");
-    }
-
-    private static string FirstSentence(string? description)
-    {
-        if (string.IsNullOrWhiteSpace(description))
-            return string.Empty;
-        var line = description.Split(Environment.NewLine.ToCharArray())[0].Trim();
-        var end = line.IndexOf(". ", StringComparison.Ordinal);
-        line = end > 0 ? line[..end] : line.TrimEnd('.');
-        // A parenthetical is detail for `--help`; the banner keeps each command to one 80-column line.
-        var aside = line.IndexOf(" (", StringComparison.Ordinal);
-        return aside > 0 ? line[..aside] : line;
     }
 
     /// <summary>

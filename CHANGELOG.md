@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **`error_rise` says what judges a classifier instead** (`mloop trigger check`, `GET /trigger`): `accuracy_threshold`, and `mloop evaluate --against` on labeled rows. The condition still does not apply to a class answer; the GUIDE now gives the measurement behind that. No decision changes.
 - **The architecture guide describes the server and the locks as they are.** `docs/ARCHITECTURE.md` §3.3 · §3.4 said `mloop serve` only listens and that commands in one project need no locks; they now say what the server does (logs answered rows, reloads a promoted model, runs training jobs one at a time), that a project has one server, and which writes in a project are kept whole by a lock. Experiment paths in the guide read `models/<name>/staging/`.
+- **`mloop --help` lists the commands by where a project uses them** — start a project, look at the data, train and judge, put a model in production, answer with it, watch it and retrain, pretrained encoders, the tool itself — one line each within 80 columns; the banner of a bare `mloop` uses the same groups. `prep` and `preprocess` say how they differ (built-in steps declared in `mloop.yaml` · your own C# scripts), and `train` no longer says it uses AutoML. A command's own `--help` is unchanged.
 
 ### Fixed
 
@@ -28,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A label with many values under `binary-classification` names the way to change the task where you are.** The refusal said the task is set by `mloop init --task` or `task:` in mloop.yaml; `mloop train` takes `--task` itself, and it now says `--task regression` (or `--task multiclass-classification`) on the command, and a `POST /train` job's refusal names the request's `task` field.
 - **`mloop evaluate` on a file without the label column says so.** It printed "Schema validation passed", then "Specified label column 'price' was not found" with advice to change the label in mloop.yaml or run `mloop train --label` — advice for training, which changes what the model answers rather than what the file holds. It now says the file has no column `<label>`, the label the experiment was trained to answer, and points at `mloop predict` for rows without labels.
 - **`mloop promote` suggests commands that run.** Its next steps named `mloop info --name <model>`, which takes a data file and no model name and failed with "Required argument missing"; it now suggests `mloop status`. A test parses every next step `train` and `promote` suggest against the CLI.
+- **A bare `mloop` shows its banner and exits with 0.** It went on to report "Required command was not provided", print the same command list a second time and exit with 1.
 
 ## [0.55.0] - 2026-12-07
 

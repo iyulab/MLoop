@@ -41,7 +41,7 @@ public static class CalibrateCommand
         var clearOption = new Option<bool>("--clear") { Description = "Remove the calibration: the model answers with its own probabilities again" };
         var jsonOption = new Option<bool>("--json") { Description = "Output the result as JSON" };
 
-        var command = new Command("calibrate", "Fit a classifier's probability calibration on labeled rows without retraining, or show or remove it");
+        var command = new Command("calibrate", "Calibrate a classifier's probabilities without retraining. Fits on labeled rows; also shows or removes the calibration.");
         command.Arguments.Add(experimentArg);
         command.Options.Add(nameOption);
         command.Options.Add(dataOption);
