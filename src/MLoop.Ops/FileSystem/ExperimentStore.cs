@@ -551,8 +551,8 @@ public class ExperimentStore : IExperimentStore
 
         if (ReportedDamage.TryAdd(indexPath + (repair ? "|repaired" : "|read"), 0))
         {
-            Console.Error.WriteLine(
-                $"Warning: {indexPath} cannot be read ({FirstLine(cause.Message)}). " +
+            Notices.Warn(
+                $"{indexPath} cannot be read ({FirstLine(cause.Message)}). " +
                 $"Using the {rebuilt.Experiments.Count} experiment(s) found under {StagingDirectory}/ instead." +
                 (kept is null
                     ? " The next mloop train rewrites the file and keeps the damaged one beside it."

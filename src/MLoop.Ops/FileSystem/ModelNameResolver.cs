@@ -100,7 +100,7 @@ public class ModelNameResolver : IModelNameResolver
             // A model whose pointer cannot be read is listed with the damage said, not as having no production model.
             var (production, damagedPointer) = await ProductionMetadata.TryReadAsync(productionDir, cancellationToken);
             if (damagedPointer is not null)
-                Console.Error.WriteLine($"Warning: {damagedPointer.Path} cannot be read ({damagedPointer.Reason}); '{modelName}' is listed without its production experiment.");
+                Notices.Warn($"{damagedPointer.Path} cannot be read ({damagedPointer.Reason}); '{modelName}' is listed without its production experiment.");
             string? productionExperiment = production?.ExperimentId;
 
             summaries.Add(new ModelSummary

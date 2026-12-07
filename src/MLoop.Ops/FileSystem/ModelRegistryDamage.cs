@@ -22,7 +22,7 @@ public static class ModelRegistryDamage
         catch (UnreadableStateFileException damage)
         {
             if (Reported.TryAdd(damage.Path, 0))
-                Console.Error.WriteLine($"Warning: {damage.Path} cannot be read ({damage.Reason}); going on without a production model to compare with.");
+                Notices.Warn($"{damage.Path} cannot be read ({damage.Reason}); going on without a production model to compare with.");
             return null;
         }
     }

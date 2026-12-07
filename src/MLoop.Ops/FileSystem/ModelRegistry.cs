@@ -66,7 +66,7 @@ public class ModelRegistry : IModelRegistry
         ProductionSlot.Recover(productionPath);
         var (previousPointer, damagedPointer) = await ProductionMetadata.TryReadAsync(productionPath, cancellationToken);
         if (damagedPointer is not null)
-            Console.Error.WriteLine($"Warning: {damagedPointer.Path} cannot be read ({damagedPointer.Reason}); promoting without a previous experiment on record.");
+            Notices.Warn($"{damagedPointer.Path} cannot be read ({damagedPointer.Reason}); promoting without a previous experiment on record.");
         var previous = previousPointer?.ExperimentId;
 
         // Verify experiment exists
@@ -260,7 +260,7 @@ public class ModelRegistry : IModelRegistry
                 catch (UnreadableStateFileException damage)
                 {
                     // Listed without a production entry, with the damage said: not as a model that has none.
-                    Console.Error.WriteLine($"Warning: {damage.Path} cannot be read ({damage.Reason}); '{name}' is left out of the production list.");
+                    Notices.Warn($"{damage.Path} cannot be read ({damage.Reason}); '{name}' is left out of the production list.");
                 }
                 catch
                 {
