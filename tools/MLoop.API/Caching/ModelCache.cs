@@ -153,12 +153,17 @@ public sealed class ModelCache : IModelCache
 
     private ITransformer LoadFromDisk(string modelPath)
     {
-        if (!File.Exists(modelPath))
-            throw new FileNotFoundException($"Model file not found: {modelPath}", modelPath);
-
         // A changed production model is said once per load, in the server's log (refused instead, as a ChangedModelException, when the
         // project asks for that).
-        return MLoop.Core.Models.ScoringModel.Load(_loaderContext, modelPath, changed => _logger.LogWarning("{Integrity}", changed));
+        try
+        {
+            return MLoop.Core.Models.ScoringModel.Load(_loaderContext, modelPath, changed => _logger.LogWarning("{Integrity}", changed));
+        }
+        // Asked after the load, not before it: a promotion renames the slot, and the load waits that moment out.
+        catch (Exception ex) when (!File.Exists(modelPath))
+        {
+            throw new FileNotFoundException($"Model file not found: {modelPath}", modelPath, ex);
+        }
     }
 
     private void EnsureCapacity()

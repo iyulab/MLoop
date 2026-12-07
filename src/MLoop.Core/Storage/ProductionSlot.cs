@@ -122,6 +122,67 @@ public static class ProductionSlot
     }
 
     /// <summary>
+    /// What <paramref name="read"/> makes of several files of the slot <paramref name="file"/> lies in, all of one promotion: when the slot
+    /// was replaced while it read, it reads again with the model's lock held, so no promotion can come between. A file outside a production
+    /// slot is simply read. <paramref name="read"/> can run twice and must leave nothing behind from the first time.
+    /// </summary>
+    /// <remarks>
+    /// The lock is taken only after a replacement was seen: an ordinary load neither waits for a promotion nor holds one up. If the lock
+    /// cannot be had within a few seconds the second read is made without it.
+    /// </remarks>
+    public static T ReadWhole<T>(string file, Func<T> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        var slot = Path.GetDirectoryName(Path.GetFullPath(file));
+        if (slot is null || Path.GetFileName(slot) != ExperimentLayout.ProductionDirectory || LockPathOf(slot) is not { } lockPath)
+            return read();
+
+        var before = PointerText(slot);
+        try
+        {
+            var whole = read();
+            if (PointerText(slot) == before)
+                return whole;
+        }
+        // Between the two renames there is no slot, and files read across them can fail in any way; a failure with the slot in place
+        // and unchanged is the model's own.
+        catch (Exception) when (PointerText(slot) != before || (before is null && BeingReplaced(slot)))
+        {
+        }
+
+        using var held = AcquireForReader(lockPath);
+        if (held is not null)
+            Recover(slot);
+        return read();
+    }
+
+    private static bool BeingReplaced(string slot)
+        => Directory.Exists(slot) || Directory.Exists(IncomingPath(slot)) || Directory.Exists(RetiredPath(slot));
+
+    private static string? PointerText(string slot)
+    {
+        try { return File.ReadAllText(Path.Combine(slot, ExperimentLayout.MetadataFileName)); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static IDisposable? AcquireForReader(string lockPath)
+    {
+        var until = DateTime.UtcNow + ReaderWait;
+        while (DateTime.UtcNow < until)
+        {
+            try
+            {
+                if (ExclusiveFileLock.TryAcquire(lockPath) is { } held)
+                    return held;
+            }
+            catch (UnauthorizedAccessException) { return null; }
+            Thread.Sleep(20);
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Runs <paramref name="update"/> on the slot, under the model's lock, when the slot still serves <paramref name="experimentId"/> -
     /// a file written beside a production model (a decision threshold, a calibration) must not land beside the next promotion's
     /// model. Returns whether it ran.

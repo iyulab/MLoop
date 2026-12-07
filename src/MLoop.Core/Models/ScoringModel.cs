@@ -47,6 +47,27 @@ public static class ScoringModel
     {
         ArgumentNullException.ThrowIfNull(mlContext);
         ArgumentNullException.ThrowIfNull(warn);
+        // The model and what lies beside it are read one file after another; a promotion in between would pair two models' files.
+        // What the read that counts has to say is said once, also when that read fails.
+        var said = new List<string>();
+        try
+        {
+            (var model, inputSchema) = ProductionSlot.ReadWhole(modelPath, () =>
+            {
+                said.Clear();
+                return (LoadOnce(mlContext, modelPath, said.Add, out var schema, task, layers), schema);
+            });
+            return model;
+        }
+        finally
+        {
+            said.ForEach(warn);
+        }
+    }
+
+    private static ITransformer LoadOnce(
+        MLContext mlContext, string modelPath, Action<string> warn, out DataViewSchema inputSchema, string? task, ScoringLayers layers)
+    {
         // Before anything is read: a production model the project refuses to trust (see ModelIntegrity) answers nothing, and one it
         // does not refuse is said to have changed - once, here, for every path that scores with it.
         ModelIntegrity.Check(modelPath, warn);
