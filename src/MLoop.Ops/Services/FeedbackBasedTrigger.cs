@@ -268,7 +268,8 @@ public sealed class FeedbackBasedTrigger : IRetrainingTrigger
                 condition,
                 IsMet: false,
                 CurrentValue: null,
-                Details: "Error rise does not apply: this model's answer is a class or a text, not a value")
+                Details: "Error rise does not apply: this model's answer is a class or a text, not a value. A classifier's feedback is judged by " +
+                         $"{RetrainingDefaults.AccuracyName}; to compare it with another model, score both on the same labeled rows (mloop evaluate --against)")
             {
                 Applies = false,
             };

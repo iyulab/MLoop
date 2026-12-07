@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`error_rise` says what judges a classifier instead** (`mloop trigger check`, `GET /trigger`): `accuracy_threshold`, and `mloop evaluate --against` on labeled rows. The condition still does not apply to a class answer; the GUIDE now gives the measurement behind that. No decision changes.
+
 ## [0.55.0] - 2026-12-07
 
 ### Added

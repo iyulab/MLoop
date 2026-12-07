@@ -157,7 +157,8 @@ public class ErrorRiseTests : IDisposable
         var r = result.ConditionResults.Single();
         r.IsMet.Should().BeFalse();
         r.CurrentValue.Should().BeNull();
-        r.Details.Should().Contain("does not apply").And.Contain("a class or a text");
+        r.Details.Should().Contain("does not apply").And.Contain("a class or a text")
+            .And.Contain(RetrainingDefaults.AccuracyName).And.Contain("mloop evaluate --against");
         r.Applies.Should().BeFalse();
     }
 
