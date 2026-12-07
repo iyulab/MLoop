@@ -259,6 +259,7 @@ $.status: string
 ## drift-window | GET /drift -> 400
 $: object
 $.detail: string
+$.error: string
 $.status: number
 $.title: string
 $.type: string
@@ -367,6 +368,7 @@ $.timestamp: string
 ## feedback-unknown | POST /feedback -> 404
 $: object
 $.detail: string
+$.error: string
 $.status: number
 $.title: string
 $.type: string

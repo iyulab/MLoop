@@ -15,7 +15,13 @@ public static partial class RequestBodyGuard
 {
     /// <summary>Makes the framework report an unreadable request to the guard in every environment, not only in development.</summary>
     public static IServiceCollection AddRequestBodyGuard(this IServiceCollection services)
-        => services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
+        => services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true)
+            // A refusal written as a problem document says its reason in `error` too, where every other refusal has it.
+            .AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+            {
+                context.ProblemDetails.Extensions.Remove("traceId");
+                context.ProblemDetails.Extensions["error"] = context.ProblemDetails.Detail ?? context.ProblemDetails.Title;
+            });
 
     public static IApplicationBuilder UseRequestBodyGuard(this IApplicationBuilder app) => app.Use(async (context, next) =>
     {
