@@ -122,15 +122,7 @@ public class QueuedJobOnStartupTests : IDisposable
             Path.Combine(_factory.TestProjectRoot, "datasets", "missing.csv"), "label", "binary-classification"));
 
         var client = _factory.CreateClient();
-        JsonElement job = default;
-        for (var i = 0; i < 100; i++)
-        {
-            var response = await client.GetAsync($"/jobs/{id}");
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
-            job = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
-            if (job.GetProperty("status").GetString() == "Failed") break;
-            await Task.Delay(100);
-        }
+        var job = await JobWait.UntilDoneAsync(client, id);
 
         job.GetProperty("status").GetString().Should().Be("Failed");
         job.GetProperty("statusMessage").GetString().Should().NotBe(TrainingJobStore.InterruptedMessage);

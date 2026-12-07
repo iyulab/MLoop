@@ -73,18 +73,7 @@ public class KoreanCp949TableApiTests : IClassFixture<TestWebApplicationFactory>
         started.StatusCode.Should().Be(HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync());
         var jobId = (await JsonOf(started)).GetProperty("jobId").GetString();
 
-        // the job is background work: wait for it, with a bound that a starved machine does not trip
-        JsonElement job = default;
-        for (var i = 0; i < 600; i++)
-        {
-            job = await JsonOf(await _client.GetAsync($"/jobs/{jobId}"));
-            var status = job.GetProperty("status");
-            var text = status.ValueKind == JsonValueKind.String ? status.GetString()! : status.GetRawText();
-            if (text.Equals("Completed", StringComparison.OrdinalIgnoreCase) || text == "2") break;
-            text.Should().NotBe("Failed", job.ToString());
-            if (text == "3") throw new Xunit.Sdk.XunitException(job.ToString());
-            await Task.Delay(500);
-        }
+        var job = await JobWait.UntilCompletedAsync(_client, jobId);
         job.GetProperty("promoted").GetBoolean().Should().BeTrue(job.ToString());
     }
 

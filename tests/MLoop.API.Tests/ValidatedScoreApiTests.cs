@@ -46,17 +46,7 @@ public class ValidatedScoreApiTests : IClassFixture<TestWebApplicationFactory>
         started.StatusCode.Should().Be(HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync());
         var jobId = JsonDocument.Parse(await started.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
 
-        JsonElement job = default;
-        string status = "";
-        for (var i = 0; i < 240; i++)
-        {
-            job = JsonDocument.Parse(await _client.GetStringAsync($"/jobs/{jobId}")).RootElement.Clone();
-            var s = job.GetProperty("status");
-            status = s.ValueKind == JsonValueKind.String ? s.GetString()! : s.GetRawText();
-            if (status is "Failed" or "3" or "Completed" or "2") break;
-            await Task.Delay(250);
-        }
-        status.Should().BeOneOf("Completed", "2", job.GetRawText());
+        var job = await JobWait.UntilCompletedAsync(_client, jobId);
 
         var validated = job.GetProperty("validated");
         validated.GetProperty("metric").GetString().Should().Be("r_squared");
