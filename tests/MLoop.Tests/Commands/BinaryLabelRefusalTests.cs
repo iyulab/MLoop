@@ -82,6 +82,8 @@ public class BinaryLabelRefusalTests
             var all = string.Join(' ', (stdout + " " + stderr).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             Assert.Contains("3 different values", all, StringComparison.Ordinal);
             Assert.Contains("multiclass-classification", all, StringComparison.Ordinal);
+            // The command just run takes --task itself; the advice used to name only init and mloop.yaml.
+            Assert.Contains("`--task regression`", all, StringComparison.Ordinal);
             Assert.DoesNotContain("Schema mismatch", all, StringComparison.Ordinal);
             Assert.False(Directory.Exists(Path.Combine("models", "default", "staging", "exp-001")), "no experiment was started");
         }

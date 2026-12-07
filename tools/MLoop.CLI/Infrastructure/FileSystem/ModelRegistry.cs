@@ -9,7 +9,7 @@ namespace MLoop.CLI.Infrastructure.FileSystem;
 /// <summary>
 /// Model registry implementation for multi-model production deployment.
 /// Each model has its own production slot at models/{modelName}/production/.
-/// Registry stored per model at models/{modelName}/registry.json.
+/// The production state is the slot's own metadata (ProductionMetadata); no separate registry file is written.
 /// </summary>
 public class ModelRegistry : IModelRegistry
 {
@@ -146,6 +146,8 @@ public class ModelRegistry : IModelRegistry
                 LabelColumn = experiment.Config.LabelColumn,
                 // What the slot holds, as the promotion left it: a later load compares the file with this (ModelIntegrity).
                 ModelSha256 = MLoop.Core.Models.ModelFingerprint.Sha256(targetModelPath),
+                // And the file that decides its answers (an image-anomaly model's patch bank) — what the answers report as modelSha256.
+                Fingerprint = MLoop.Core.Models.ModelFingerprint.Of(targetModelPath),
             }, cancellationToken);
         }
         catch
@@ -594,7 +596,7 @@ public class ModelRegistry : IModelRegistry
     /// <summary>
     /// The label's shape as the schema recorded it: how many classes there are, and how strong a model that always answers with the
     /// most common one would be. The class count is null for a label with no recorded count; the majority share is null on
-    /// experiments trained before it was recorded and on numeric labels — left null so a floor falls back to 1/N rather than to a
+    /// experiments trained before it was recorded (for classes written as numbers, later than for words) — left null so a floor falls back to 1/N rather than to a
     /// fabricated 0.
     /// </summary>
     private static (int? ClassCount, double? MajorityClassRatio) LabelShape(ExperimentData experiment)

@@ -370,11 +370,12 @@ public class FeedbackBasedTriggerTests : IDisposable
         var conditions = await _trigger.GetDefaultConditionsAsync("test-model");
 
         // Assert
-        conditions.Should().HaveCount(4);
+        conditions.Should().HaveCount(5);
         conditions.Should().Contain(c => c.Type == ConditionType.AccuracyDrop);
         conditions.Should().Contain(c => c.Type == ConditionType.FeedbackVolume);
         conditions.Should().Contain(c => c.Type == ConditionType.IntervalCoverage);
         conditions.Should().Contain(c => c.Type == ConditionType.ErrorRise);
+        conditions.Should().Contain(c => c.Type == ConditionType.ErrorChange);
     }
 
     [Fact]

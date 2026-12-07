@@ -111,6 +111,31 @@ public class ImageAnomalyApiTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task TheAnswerNamesTheBank_AndEachImageIsLoggedByItsHash_UnderTheIdFeedbackTakes()
+    {
+        var name = SeedProductionModel("anom-logged");
+        var picture = Picture(5, anomalous: true);
+
+        var response = await _client.PostAsJsonAsync($"/predict?name={name}", new { images = new[] { Convert.ToBase64String(picture) } });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var bank = ImageAnomalyModel.BankPathBeside(Path.Combine(_factory.TestProjectRoot, "models", name, "production", "model.zip"));
+        Assert.Equal(MLoop.Core.Models.ModelFingerprint.Sha256(bank), doc.RootElement.GetProperty("modelSha256").GetString());
+        var image = doc.RootElement.GetProperty("images")[0];
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(picture)), image.GetProperty("imageSha256").GetString());
+        var id = image.GetProperty("predictionId").GetString();
+        Assert.Matches("^[0-9a-f]{16}$", id);
+
+        using var logs = JsonDocument.Parse(await _client.GetStringAsync($"/logs?name={name}"));
+        var logged = Assert.Single(logs.RootElement.GetProperty("logs").EnumerateArray(), l => l.GetProperty("id").GetString() == id);
+        Assert.Equal(image.GetProperty("score").GetDouble(), logged.GetProperty("output").GetDouble(), 6);
+
+        var feedback = await _client.PostAsJsonAsync("/feedback", new { predictionId = id, actualValue = "anomalous" });
+        Assert.Equal(HttpStatusCode.OK, feedback.StatusCode);
+    }
+
+    [Fact]
     public async Task RowsSentToAnImageAnomalyModel_AreRefused_AndAnUnreadableImageIsNamedByPosition()
     {
         var name = SeedProductionModel("anom-rows");

@@ -33,7 +33,7 @@ public sealed class RuntimeInstallTests : IDisposable
         DisplayName = "Fake runtime",
         Description = "",
         Version = version,
-        ApproximateSizeMB = 1,
+        DownloadSizeMB = new() { [Rid] = 1 },
         NuGetPackages = new() { [Rid] = "Fake.Package" },
         NativeLibraries = new() { [Rid] = [Library] },
         NativeSearchPaths = new() { [Rid] = $"runtimes/{Rid}/native" },

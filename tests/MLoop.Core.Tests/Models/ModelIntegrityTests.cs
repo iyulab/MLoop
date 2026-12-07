@@ -1,4 +1,5 @@
 using MLoop.Core.Models;
+using MLoop.Core.Storage;
 
 namespace MLoop.Core.Tests.Models;
 
@@ -145,7 +146,82 @@ public sealed class ModelIntegrityTests : IDisposable
         ProjectFile("integrity:\n  refuse_changed_model: true\n");
         var path = ChangedProductionModel();   // not a model archive: without the refusal this would be an UnreadableStateFileException
 
-        Assert.Throws<ChangedModelException>(() => ScoringModel.Load(new Microsoft.ML.MLContext(seed: 1), path));
+        Assert.Throws<ChangedModelException>(() => ScoringModel.Load(new Microsoft.ML.MLContext(seed: 1), path, _ => { }));
+    }
+
+    [Fact]
+    public void Every_scoring_load_says_a_changed_model_it_does_not_refuse_before_the_file_is_read()
+    {
+        var path = ChangedProductionModel();   // not a model archive: the load fails after the statement, which shows it came first
+        var said = new List<string>();
+
+        Assert.Throws<UnreadableStateFileException>(() => ScoringModel.Load(new Microsoft.ML.MLContext(seed: 1), path, said.Add));
+
+        var statement = Assert.Single(said);
+        Assert.Contains("changed after it was promoted", statement, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_scoring_load_of_a_model_that_matches_its_record_says_nothing()
+    {
+        var path = Slot("production", [1, 2, 3]);
+        var said = new List<string>();
+
+        Assert.Throws<UnreadableStateFileException>(() => ScoringModel.Load(new Microsoft.ML.MLContext(seed: 1), path, said.Add));
+
+        Assert.Empty(said);
+    }
+
+    /// <summary>A slot whose answers come from another file than model.zip (an image-anomaly model's bank), with both records.</summary>
+    private (string Model, string Defining) SlotWithFingerprint(string definingName = "patch-bank.bin", string? recordedName = null)
+    {
+        var dir = Path.Combine(_root, "production");
+        Directory.CreateDirectory(dir);
+        var model = Path.Combine(dir, "model.zip");
+        File.WriteAllBytes(model, []);
+        var defining = Path.Combine(dir, definingName);
+        File.WriteAllBytes(defining, [4, 5, 6]);
+        File.WriteAllText(Path.Combine(dir, "metadata.json"),
+            $"{{\"experimentId\":\"exp-001\",\"modelSha256\":\"{ModelFingerprint.Sha256(model)}\","
+            + $"\"fingerprint\":{{\"fileName\":\"{recordedName ?? definingName}\",\"sha256\":\"{ModelFingerprint.Sha256(defining)}\"}}}}");
+        return (model, defining);
+    }
+
+    [Fact]
+    public void The_file_that_decides_the_answers_is_compared_too_and_named_when_it_changed()
+    {
+        var (model, defining) = SlotWithFingerprint();
+        Assert.Null(ModelIntegrity.Mismatch(model));
+
+        File.WriteAllBytes(defining, [7, 7, 7, 7]);
+
+        var message = ModelIntegrity.Mismatch(model);
+        Assert.NotNull(message);
+        Assert.Contains("patch-bank.bin", message, StringComparison.Ordinal);
+        Assert.Contains("changed after it was promoted", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_slot_recorded_before_the_fingerprint_judges_model_zip_alone_as_it_always_did()
+    {
+        var path = Slot("production", []);
+        var bank = Path.Combine(_root, "production", "patch-bank.bin");
+        File.WriteAllBytes(bank, [4, 5, 6]);
+        File.WriteAllBytes(bank, [7, 7, 7, 7]);   // nothing recorded it: not a change anyone can see
+
+        Assert.Null(ModelIntegrity.Mismatch(path));
+    }
+
+    [Theory]
+    [InlineData("../outside.bin")]
+    [InlineData("..")]
+    public void A_fingerprint_that_names_anything_but_a_file_beside_the_model_is_not_followed(string recordedName)
+    {
+        var outside = Path.Combine(_root, "outside.bin");
+        File.WriteAllBytes(outside, [1]);
+        var (model, _) = SlotWithFingerprint(recordedName: recordedName);
+
+        Assert.Null(ModelIntegrity.Mismatch(model));
     }
 
     [Fact]

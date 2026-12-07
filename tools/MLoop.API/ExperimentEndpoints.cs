@@ -386,7 +386,7 @@ public static class ExperimentEndpoints
                     if (anomaly)
                     {
                         var (result, anomalyRefusal) = await Task.Run(() => MLoop.Core.ImageAnomaly.ImageAnomalyFolderEvaluation.Evaluate(
-                            modelPath, resolvedTestPath, request.NormalClass, encoders), ct);
+                            modelPath, resolvedTestPath, request.NormalClass, changed => logger.LogWarning("{Integrity}", changed), encoders), ct);
                         if (result is null)
                             return TypedResults.BadRequest(new ErrorResponse(anomalyRefusal!));
                         return TypedResults.Ok(new EvaluateResponse(modelName, experimentId, experiment.Task, testDataPath, null,
@@ -423,6 +423,8 @@ public static class ExperimentEndpoints
                     (weightColumn, var weightWarning) = ModelComparison.ResolveWeight(request.Weight, experiment, resolvedTestPath);
                     if (weightWarning is not null)
                         warnings.Add(weightWarning);
+                    if (await LabeledRows.NoteAsync(resolvedTestPath, experiment.Config.LabelColumn, experiment.Task, ct) is { } unlabeled)
+                        warnings.Add(unlabeled);
                 }
 
                 var labelColumn = experiment.Config.LabelColumn;

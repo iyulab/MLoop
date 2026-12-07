@@ -94,6 +94,11 @@ public sealed record FeedbackBatchResult(
 /// <summary>
 /// Represents a feedback entry linking prediction to ground truth.
 /// </summary>
+/// <remarks>
+/// <see cref="Timestamp"/> is when the feedback was recorded; <see cref="PredictedAt"/> is when the model gave the answer it is about —
+/// the time of the prediction's log line, null for feedback recorded before entries carried it. A change in the world happens along the
+/// time answers are given, not the time labels arrive, so a reading of the error over time orders by the second.
+/// </remarks>
 public record FeedbackEntry(
     string PredictionId,
     string ModelName,
@@ -103,7 +108,8 @@ public record FeedbackEntry(
     DateTimeOffset Timestamp,
     double? Weight = null,
     string? ExperimentId = null,
-    PredictionInterval? Interval = null)
+    PredictionInterval? Interval = null,
+    DateTimeOffset? PredictedAt = null)
 {
     /// <summary>The weight this entry counts with — 1 when none was recorded.</summary>
     public double EffectiveWeight => Weight ?? 1.0;
@@ -176,7 +182,21 @@ public sealed record ValueError(double MeanSquaredError, double SquaredErrorSd, 
 {
     /// <summary>The root of <see cref="MeanSquaredError"/> — in the units of the value, like the model's own RMSE.</summary>
     public double Rmse => Math.Sqrt(MeanSquaredError);
+
+    /// <summary>
+    /// The rows this error was read from, one per prediction, in no particular order — what a reading of the error <em>over time</em> takes
+    /// (<c>error_change</c>), from the same counted feedback as the summary. Empty when the error was not read from feedback.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ValueErrorRow> Rows { get; init; } = [];
 }
+
+/// <summary>One prediction's squared error on its feedback, with the weight it counts by and when the answer was given.</summary>
+/// <param name="PredictionId">The prediction the feedback answered.</param>
+/// <param name="PredictedAt">When the answer was given; null for feedback recorded before entries carried it.</param>
+/// <param name="SquaredError">(actual − answer)².</param>
+/// <param name="Weight">The weight the row counts by (<see cref="FeedbackEntry.EffectiveWeight"/>) — above zero.</param>
+public sealed record ValueErrorRow(string PredictionId, DateTimeOffset? PredictedAt, double SquaredError, double Weight);
 
 /// <summary>
 /// The posterior check of a stated prediction interval: of the predictions that stated one, the share whose actual value fell

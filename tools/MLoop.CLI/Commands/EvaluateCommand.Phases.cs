@@ -153,6 +153,20 @@ public static partial class EvaluateCommand
     }
 
     /// <summary>
+    /// <paramref name="file"/> as a command run from <paramref name="projectRoot"/> names it: relative when it is in the project (spelled
+    /// either way — a temporary folder reached through a link is the same place), the full path otherwise.
+    /// </summary>
+    internal static string ShownFromProjectRoot(string file, string projectRoot)
+    {
+        var full = Path.GetFullPath(file);
+        if (ProjectPaths.IsWithin(full, projectRoot))
+            return Path.GetRelativePath(projectRoot, full);
+        if (ProjectPaths.IsWithinReal(full, projectRoot))
+            return Path.GetRelativePath(ProjectPaths.RealPath(projectRoot), ProjectPaths.RealPath(full));
+        return full;
+    }
+
+    /// <summary>
     /// A table test set read as a CSV and checked against the schema the model was trained on (a directory of images
     /// is not). Returns the file to read — null after an error was shown.
     /// </summary>
@@ -164,6 +178,9 @@ public static partial class EvaluateCommand
         if (await ModelComparison.TrainingDataWarningAsync(experimentData!, resolvedTestDataFile) is { } leak)
             WarningConsole.Warn(Markup.Escape(leak));
 
+        // As the user names it from the project root, so the suggested `mloop predict` finds it (a bare file name did not, for a file
+        // under datasets/).
+        var shownAs = ShownFromProjectRoot(resolvedTestDataFile, projectDiscovery.FindRoot());
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
         resolvedTestDataFile = await TabularDataFile.AsCsvAsync(resolvedTestDataFile, records);
 
@@ -180,6 +197,20 @@ public static partial class EvaluateCommand
         // measurement it produces is computed on values the loader turned into missing.
         foreach (var warning in validationResult.Warnings)
             WarningConsole.Warn(Markup.Escape(warning));
+
+        // Each answer is scored against the row's label: a file without that column has nothing to score against. The generic
+        // "label column not found" that followed sent the reader to change the label in mloop.yaml or `mloop train --label` - advice
+        // for training, which changes what the model answers, not what the file holds.
+        var label = experimentData!.Config.LabelColumn;
+        if (MLoop.Core.Training.TrainingRunner.LabelColumnMustBeNamed(experimentData.Task) && !string.IsNullOrWhiteSpace(label)
+            && SchemaValidator.HeaderOf(EncodingDetector.ConvertToUtf8WithBom(resolvedTestDataFile).convertedPath) is { } header
+            && !header.Any(name => string.Equals(CanonicalText.Nfc(name), CanonicalText.Nfc(label), StringComparison.Ordinal)))
+        {
+            ErrorConsole.Error(
+                $"{shownAs} has no column '{label}', the label {resolvedExperimentId} was trained to answer: evaluate scores each row's answer against its label.",
+                $"Evaluate on a file that has the '{label}' column; for answers on rows without labels, run mloop predict {shownAs}.");
+            return null;
+        }
 
         AnsiConsole.MarkupLine("[green]>[/] Schema validation passed");
         AnsiConsole.WriteLine();

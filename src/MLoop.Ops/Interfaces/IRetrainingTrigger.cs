@@ -48,7 +48,7 @@ public enum ConditionType
     /// <summary>Time since last training exceeded threshold (days).</summary>
     TimeBased,
 
-    /// <summary>New feedback count exceeded threshold.</summary>
+    /// <summary>Feedback recorded for the production model's answers reached the threshold (every entry counts, not only those since the last training).</summary>
     FeedbackVolume,
 
     /// <summary>Model performance degraded on recent data.</summary>
@@ -66,7 +66,15 @@ public enum ConditionType
     /// RMSE is established at <see cref="RetrainingCondition.Threshold"/> times that error or more. The feedback counterpart of
     /// <see cref="AccuracyDrop"/> for an answer that is a value — whether or not it stated an interval.
     /// </summary>
-    ErrorRise
+    ErrorRise,
+
+    /// <summary>
+    /// The error of a model that answers values changed for the worse while it was in production: read in the order the answers were given,
+    /// the most recent change a change detector found in it was upward (<see cref="MLoop.Ops.Services.ErrorChange"/>). Beside
+    /// <see cref="ErrorRise"/>, not instead of it — a detector of change cannot see a gap that was there from the first answer, which the
+    /// comparison with training time does; the comparison needs many rows after a change, which the detector does not.
+    /// </summary>
+    ErrorChange
 }
 
 /// <summary>

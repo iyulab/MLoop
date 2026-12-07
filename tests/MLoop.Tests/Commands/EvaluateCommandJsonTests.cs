@@ -187,6 +187,30 @@ public class EvaluateCommandJsonTests : IDisposable
         Assert.True(doc.RootElement.GetProperty("testMetrics").GetProperty("r_squared").GetDouble() > 0.9);
     }
 
+    /// <summary>
+    /// A file without the label column has nothing to score the answers against. It was refused with a generic "label column not
+    /// found" and advice to change the label in mloop.yaml or pass <c>mloop train --label</c> — advice for training, which would
+    /// change what the model answers, not what the file holds.
+    /// </summary>
+    [Fact]
+    public async Task Evaluate_AFileWithoutTheLabel_SaysTheFileNeedsTheColumnTheModelAnswers()
+    {
+        var testCsvPath = await CreateRegressionFixtureAsync("default", "exp-001");
+        Directory.CreateDirectory(Path.Combine(_testProjectRoot, "datasets"));
+        var unlabeled = Path.Combine(_testProjectRoot, "datasets", "unlabeled.csv");
+        File.WriteAllLines(unlabeled, File.ReadAllLines(testCsvPath).Select(line => line[..line.LastIndexOf(',')]));
+
+        var (exitCode, stdout, _) = await CliRunner.RunAsync("evaluate", "exp-001", unlabeled, "--json");
+
+        Assert.Equal(1, exitCode);
+        var error = System.Text.Json.JsonDocument.Parse(stdout).RootElement.GetProperty("error").GetString()!;
+        var shown = Path.Combine("datasets", "unlabeled.csv");
+        Assert.Contains($"{shown} has no column 'Y'", error, StringComparison.Ordinal);
+        // The suggested command names the file as it is found from the project root, so it runs as printed.
+        Assert.Contains($"run mloop predict {shown}", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("mloop train --label", error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Evaluate_ALoneArgumentThatIsNeitherAnExperimentNorAFile_StillSaysExperimentNotFound()
     {

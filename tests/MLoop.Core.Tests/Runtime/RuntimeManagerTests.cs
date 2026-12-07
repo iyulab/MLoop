@@ -99,7 +99,7 @@ public class RuntimeManagerTests
             DisplayName = "Nowhere",
             Description = "",
             Version = "1.0.0",
-            ApproximateSizeMB = 1,
+            DownloadSizeMB = [],
             NuGetPackages = [],
             NativeLibraries = [],
             NativeSearchPaths = [],
@@ -126,4 +126,23 @@ public class RuntimeManagerTests
     public void ANativeLibrary_IsKnownByOneName_WhateverThePlatformCallsIt(string fileName, string name)
         => Assert.Equal(name, RuntimeManager.NativeLibraryName(fileName));
 
+    [Fact]
+    public void ARuntimeWithNoBuildHere_SaysWhereItRuns_AndWhatRunsHereInstead()
+    {
+        // `mloop runtime install tf` on an Apple-silicon Mac: TensorFlow has no osx-arm64 build.
+        var message = RuntimeManager.NoBuildMessage(RuntimeRegistry.TensorFlow, "osx-arm64");
+
+        Assert.Contains("has no build for osx-arm64", message, StringComparison.Ordinal);
+        Assert.Contains("win-x64, linux-x64", message, StringComparison.Ordinal);
+        Assert.Contains("image-classification needs it", message, StringComparison.Ordinal);
+        Assert.Contains("this machine runs object-detection and image-anomaly", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARuntimeNoTaskNeeds_SaysOnlyWhereItRuns()
+    {
+        var message = RuntimeManager.NoBuildMessage(RuntimeRegistry.OnnxRuntime, "freebsd-x64");
+
+        Assert.EndsWith("osx-arm64.", message, StringComparison.Ordinal);
+    }
 }

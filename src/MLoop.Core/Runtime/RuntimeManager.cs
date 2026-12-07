@@ -118,7 +118,7 @@ public class RuntimeManager
         var rid = PlatformDetector.GetRuntimeIdentifier();
 
         if (!runtime.NuGetPackages.TryGetValue(rid, out var packageId))
-            throw new PlatformNotSupportedException($"Runtime '{runtime.Id}' is not available for {rid}");
+            throw new PlatformNotSupportedException(NoBuildMessage(runtime, rid));
 
         var runtimeDir = GetRuntimeDir(runtime, rid);
 
@@ -306,8 +306,21 @@ public class RuntimeManager
         return new RuntimeManager().IsInstalled(runtime)
             ? null
             : new RuntimeObstacle(
-                $"Task '{taskType}' requires {runtime.DisplayName} runtime (~{runtime.ApproximateSizeMB}MB).",
+                $"Task '{taskType}' requires {runtime.DisplayName} runtime (~{runtime.ApproximateSizeMB}MB download).",
                 $"Install it with: mloop runtime install {runtime.Id}");
+    }
+
+    /// <summary>
+    /// Why <paramref name="runtime"/> cannot be installed on <paramref name="rid"/>, and what the person can do instead — the
+    /// platforms it has and, for the task that needs it, what runs here. «Not available for osx-arm64» alone left the person
+    /// with nothing to try.
+    /// </summary>
+    internal static string NoBuildMessage(RuntimeDefinition runtime, string rid)
+    {
+        var message = $"Runtime '{runtime.Id}' ({runtime.DisplayName}) has no build for {rid}; it runs on {string.Join(", ", runtime.NuGetPackages.Keys)}.";
+        return runtime.RequiredByTasks.FirstOrDefault() is { } task
+            ? $"{message} {string.Join(", ", runtime.RequiredByTasks)} need{(runtime.RequiredByTasks.Length == 1 ? "s" : "")} it. {WhatRunsInstead(task, rid)}"
+            : message;
     }
 
     /// <summary>What a reader on a platform without a task's runtime can do: the other picture tasks that run here, and where this one does.</summary>

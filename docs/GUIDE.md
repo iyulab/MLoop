@@ -465,8 +465,9 @@ Notes:
 - The TensorFlow runtime image classification needs exists for Windows and Linux x64 only — its package carries no
   macOS library. `mloop runtime list` says which runtimes this machine can install.
 - A served image model takes the images themselves: `POST /predict` with `{"images": ["<base64>", …]}` or files as
-  multipart form data, as `POST /embed` does. A JSON row naming a picture file is refused: the server opens no path a
-  request names.
+  multipart form data, as `POST /embed` does. In a multipart form every file part is an image, whatever its field name,
+  in the order sent (`curl -F image=@a.jpg -F image=@b.jpg …`); the answers come back in that order. A JSON row naming a
+  picture file is refused: the server opens no path a request names.
 - `mloop info <folder>` counts the images in each class folder before you train.
 - Training first runs every image through a pretrained network once — most of the time on a CPU —
   then trains for at most 200 epochs, stopping early once accuracy stops improving. The progress bar
@@ -800,9 +801,11 @@ finds no slot. A file you put in `production/` by hand does not survive a promot
 `mloop threshold` and `mloop calibrate` write the production copy of their file under the same lock, and only while production
 still serves that experiment.
 
-Each promotion also records the SHA-256 of the model it put in the slot (`modelSha256` in `production/metadata.json`).
-`mloop predict` and `mloop serve` compare `production/model.zip` with it when they load it and say, once per load, that the
-file was changed after it was promoted (disk damage, a file written over by hand, another tool). By default that is a
+Each promotion also records the SHA-256 of the model it put in the slot (`modelSha256` in `production/metadata.json`), and of
+the file that decides the model's answers (`fingerprint`: its `fileName` and `sha256` — `model.zip` for most models, the
+patch bank for an image-anomaly one, whose `model.zip` is only a header). Every command that scores with the production model
+compares the files with them when it loads it and says, once per load, that a file was changed after it was promoted (disk
+damage, a file written over by hand, another tool). By default that is a
 warning — the model still answers; `mloop promote <experiment-id>` puts a staged model there again and `mloop rollback`
 returns to the previous one. A slot promoted before the hash was recorded has nothing to compare.
 
@@ -1326,10 +1329,15 @@ holds normal pictures, every other subfolder anomalous ones. It reports the AURO
 when 5 % and 10 % of the normal pictures are allowed to raise a false alarm.
 
 A model scores only with the encoder it was built with: another id, other weights or a changed preprocessing revision is
-refused with what differs (train again, or install that encoder). `export onnx`, `threshold`, `calibrate` and the
-drift and feedback commands do not apply. In `mloop serve`, `POST /predict` takes `{"images": ["<base64>", …]}` or image
-files as multipart form data (at most 64) and answers each with `score`, `crop` and `distances`; an encoder that is not
-installed or not the bank's is a 409.
+refused with what differs (train again, or install that encoder). `export onnx`, `threshold`, `calibrate` and `drift`
+do not apply. Answers name the model by its bank: `modelSha256` is `patch-bank.bin`'s SHA-256 (the header is the same file in
+every image-anomaly model), and a bank changed after its promotion is warned about or refused like any production model. In
+`mloop serve`, `POST /predict` takes `{"images": ["<base64>", …]}` or image files as multipart form data (at most 64) and
+answers each with `score`, `crop`, `distances` and `imageSha256`; the server logs each picture by that hash with its score and
+answers with the `predictionId` it was logged under, as it does an image classifier's. Feedback can name that id, but the
+model makes no normal-or-anomalous decision for it to be checked against: the score is read as a value, as a regression's is, so
+`feedback metrics` reports no accuracy for it and `trigger check` shows `accuracy_threshold` as `– n/a` rather than a drop to 0 %
+(feedback saying «anomalous» never equals a number). An encoder that is not installed or not the bank's is a 409.
 
 ### `mloop detect`
 
@@ -1953,7 +1961,8 @@ x1,x2,churn,weight
   `additionalDataFiles`, merged after `dataFile` the same way. A job prepares its data as `mloop train` does — rows
   without a label dropped, `maxRows` applied, a classification on one class refused, `balance` (as `--balance`)
   balancing the train part after the test part is split off — and a request without `timeLimitSeconds` or
-  `testSplit` leaves them to `mloop.yaml`. A `balance` the run cannot honour (not `auto`/`none`/a ratio, a task that
+  `testSplit` leaves them to `mloop.yaml`; with no time limit in either, the budget is estimated from the data, as
+  `mloop train` estimates it (no trial limit, a table). A `balance` the run cannot honour (not `auto`/`none`/a ratio, a task that
   is not classification, a weight column) is refused with 400 before a job exists.
 - `mloop sample create --from <file>` samples a plain data file instead (`random`, `head`, `stratified --label <col>`) — a
   relative path is the project's, as for every command, and the current directory's outside a project. A CSV is
@@ -2072,13 +2081,16 @@ mloop trigger check --json                  # shouldRetrain, recommendedAction, 
 | `accuracy_threshold` (`AccuracyDrop`) | accuracy on feedback is established below 70% (`--accuracy`): at least 30 rows of feedback, and the 95% interval's upper end below the threshold | `mloop feedback add` / `POST /feedback` |
 | `interval_coverage` (`IntervalCoverage`) | the intervals a regression model states hold established less often than they say: at least 30 rows of feedback on predictions that stated an interval, and the 95% interval's upper end for the share inside below the stated level less 5 points | the same feedback (`mloop feedback metrics` shows the share) |
 | `error_rise` (`ErrorRise`) | a model that answers a value (regression, sentence similarity, recommendation) is established further from the actual values than it was from the rows it held out at training: at least 30 rows of feedback whose answer and actual value are both numbers (stated an interval or not), and the 95% interval's lower end for the feedback RMSE at 1.25 times the RMSE the production experiment recorded or more | the same feedback, against the `rmse` in the production experiment's metrics |
+| `error_change` (`ErrorChange`) | the error of a model that answers a value changed for the worse while it was in production: its feedback, read in the order the answers were given, through a change detector — at least 30 rows, and the most recent change the detector found was upward (a later change for the better clears it) | the same feedback, each row's squared error read on the scale of the production experiment's held-out RMSE |
 | `feedback_count` (`FeedbackVolume`) | ≥ 100 feedback entries (`--feedback`) | the same feedback |
 | `Scheduled Retraining` (`TimeBased`) | the model is older than 30 days | the production model's training time |
 | `input_drift` (`DataDrift`) | PSI ≥ 0.25 on any input column and over what chance alone gives for the window (the answers' drift is reported apart and does not count) | logged predictions against the training profile (`mloop drift`) |
 
 `error_rise` is the condition for the answers `accuracy_threshold` cannot judge: a number is never "the same value" as the actual one, so a value answer has distance, not accuracy. It is judged like the other two, on evidence — the feedback RMSE's 95% lower end, with weighted feedback counted by its effective rows — and a held-out error is read as optimistic: on fresh rows of the same distribution public regression models measured 0.87 to 1.18 times their held-out error, which is why the ratio is 1.25 and not 1 (one run, 27 table × seed cells; a model whose error doubled was caught on 100 rows every time, one whose error rose by half about half the time). Recommendation models on generated ratings measured 0.99 to 1.02 (three runs, no false alarm), and a Korean sentence-similarity regression (KLUE-STS, credited above; the encoder route, 2,000 training pairs, two runs) 0.87 and 0.95 on other pairs of its own split — and 1.23 and 1.29 on the corpus's validation split, whose pairs are harder (R² 0.49 against 0.77): the shift a feedback sample from another source brings, which is what the condition is there to notice. It does not apply to a class or a text answer, to a ranking model (its score is not on the scale of its labels, so it records no RMSE), nor to a forecasting model — and says so instead of reading as "no problem". For a classifier the same comparison — the feedback's error rate against the held-out one — was measured on six public binary tables (17 table × seed cells, 20-second searches, one machine; the rise was made by turning correct answers wrong) and neither form of it held. Against the held-out error rate itself, it would in the end fire with nothing changed on 6 of the 17 models once enough feedback had gathered: that rate came from 150 to 4,521 held-out rows, and where it was lucky the truth reads as a rise. Against the upper end of that rate's 95% interval it stayed quiet on all 17, but caught a doubled error rate on 100 rows only 73% of the time, under the 80% set beforehand. So a classifier is judged by `accuracy_threshold`, set to what the use needs, and by `mloop evaluate --against` on labeled rows. A feedback sample drawn with unequal probabilities needs its weights (`mloop feedback add --weight-column`): weighted, the mean squared error of a sample that favours large answers stayed within 3.3% of the whole pool in all 27 cells; unweighted, the median of 12 of those cells read 17% too high.
 
-A condition about something the model does not do — accuracy of a model that answers a value, interval coverage or error of one that answers a class — shows `– n/a` in the status column and `applies: false` in `--json` and `GET /trigger`, not `✗ NOT MET`: nothing is wrong, nothing is being checked. A model with no feedback yet still applies; it is waiting for data. A forecasting model is the exception that proves it: a forecast is the horizon after the training series, it is not logged and carries no prediction id, so no feedback can name one (a trained forecasting model, checked: the prediction log stays empty and `feedback add` finds nothing to attach to) — all four feedback conditions show `– n/a` for it, and a forecast is judged with `mloop evaluate` on the series that followed. Giving forecasts ids would not by itself make `error_rise` fit them. It was read, as it reads feedback, on generated series of 2,000 points whose continuation came from the same generator, so that nothing had changed: on random walks forecast 30 or 100 points ahead it fired on 19% to 35% of the series (100 series at each horizon), whether the training-time error it compared with was the held-out one or one pooled over refits at earlier origins; on series with a season, a trend or a constant level it fired on 2% or fewer. And one version of a forecaster is answered by only `horizon` actual values, so with a horizon under 30 — the 10 that `mloop init` writes included — it never has the 30 rows the condition needs.
+`error_change` reads the same error as a sequence. `error_rise` compares the feedback with training time, so it sees a gap that was there from the first answer but needs many rows after a change before the interval clears the ratio; a change detector sees the change itself and cannot see a gap that never changed. The two stand side by side. The detector is ADWIN2 (Bifet and Gavaldà, 2007; δ = 0.002, five buckets per capacity) over rows weighted by their feedback weight: each row is its squared error over nine times the held-out MSE, capped at 1, and the condition is met when at least 30 rows were read and the most recent change found was upward. Rows are ordered by when the answer was given — the time of its prediction log line, which feedback records since this version — not by when the label arrived; answers given at one instant (a file scored in one run) are ordered by a SHA-256 of their prediction ids, so a file sorted by anything related to the error does not read as a change. Feedback recorded before entries carried that time is left out, and the details count it. Measured on constructed streams over five public regression tables (25 table × seed cells, 30 labelled rows a day, the change from day 21): an abrupt change was found in 25 of 25 cells in a median of 2 days, where `error_rise` found 23 in 9; a ramp in 25 in 18 days (`error_rise` 15 in 33); a staircase in 25 in 17 (`error_rise` 16 in 30). Unchanged streams did not meet it — 0 of 25 over 50,000 rows each, 0 of 200 under labelling that favours large errors with its weights recorded — and labelling that changed partway, weights recorded, did not read as a change (0 of 25 in four ways of changing it). What it cannot see: **labelling that favours some answers without recording the weights that say so** (20 of 25 such streams read as a change) · **a kind of answer that stops being labelled at all** (22 of 25 — no weight can say a row was never drawn) · **a very thin weighted sample** (labelling one correct-looking answer in fifty with weight 50: a real change found in 2 of 25, `error_rise` 13). It applies where `error_rise` does, a value answer with a recorded held-out RMSE; a class answer's stream was never measured, and it shows `– n/a` there.
+
+A condition about something the model does not do — accuracy of a model that answers a value, interval coverage or error of one that answers a class — shows `– n/a` in the status column and `applies: false` in `--json` and `GET /trigger`, not `✗ NOT MET`: nothing is wrong, nothing is being checked. A model with no feedback yet still applies; it is waiting for data. A forecasting model is the exception that proves it: a forecast is the horizon after the training series, it is not logged and carries no prediction id, so no feedback can name one (a trained forecasting model, checked: the prediction log stays empty and `feedback add` finds nothing to attach to) — all five feedback conditions show `– n/a` for it, and a forecast is judged with `mloop evaluate` on the series that followed. Giving forecasts ids would not by itself make `error_rise` fit them. It was read, as it reads feedback, on generated series of 2,000 points whose continuation came from the same generator, so that nothing had changed: on random walks forecast 30 or 100 points ahead it fired on 19% to 35% of the series (100 series at each horizon), whether the training-time error it compared with was the held-out one or one pooled over refits at earlier origins; on series with a season, a trend or a constant level it fired on 2% or fewer. And one version of a forecaster is answered by only `horizon` actual values, so with a horizon under 30 — the 10 that `mloop init` writes included — it never has the 30 rows the condition needs.
 
 An accuracy drop is judged on evidence, not on the point estimate: with weighted feedback the count is the
 effective number of rows (`effectiveSampleSize` in `mloop feedback metrics --json`), and the details say which
@@ -2141,7 +2153,7 @@ and compares that with `mloop predict`'s answer (`verification.layered`). A grap
 `verification`. Use it: ML.NET's converter can report success and write a wrong graph — a text
 n-gram step loaded from a saved model exports counting only its longest n-grams, which answered
 differently on every row. ONNX Runtime's native library is not part of MLoop; install it once with
-`mloop runtime install onnxruntime` (about 120 MB download).
+`mloop runtime install onnxruntime` (about 152 MB download).
 
 Binary classification, multiclass classification and regression are supported. Numeric columns
 and category columns (one-hot encoded) export; **a text column does not** — ML.NET's text
@@ -3180,6 +3192,9 @@ mloop train data.csv --label label --task binary-classification --drop-missing-l
 # Check the output for dropped row count
 # Output: "Warning: Dropped 113/800 rows with missing labels (14.1%)" — and, with the cleaned copy written beside the file, "Using cleaned data: …"
 ```
+
+The commands that score a labeled file (`mloop evaluate`, `threshold`, `calibrate`, `explain`, `POST /evaluate`, the `gate:` data) leave
+such rows out too: there is no answer to score them against. All but the gate say how many.
 
 ### Low Model Performance
 

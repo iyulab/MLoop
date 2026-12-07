@@ -190,7 +190,7 @@ public static partial class TrainCommand
             DefaultValueFactory = _ => false
         };
 
-        var command = new Command("train", "Train a model using AutoML");
+        var command = new Command("train", "Train a model by searching ML.NET trainers in a time budget");
         command.Arguments.Add(dataFileArg);
         command.Options.Add(nameOption);
         command.Options.Add(labelOption);
@@ -408,13 +408,11 @@ public static partial class TrainCommand
             // - If --no-auto-time was specified, use default 300s (no auto-time)
             // - If a trial limit is set (--max-trials / training.max_trials), no auto-time: the time is its ceiling
             // - If neither --time nor yaml time_limit_seconds is set, enable auto-time
-            var yamlHasTimeLimit = effectiveDefinition.Training?.TimeLimitSeconds != null;
             // A trial limit bounds the work itself — the time is then only its ceiling (the default, or --time):
-            // an estimated budget would run the same fixed-seed search twice.
-            var hasTrialLimit = effectiveDefinition.Training?.MaxTrials != null;
-            // Auto-time probing samples CSV rows, which does not apply to image directories.
+            // an estimated budget would run the same fixed-seed search twice. Auto-time probing samples CSV rows,
+            // which does not apply to image directories. The rule is the one a POST /train job follows.
             var useAutoTime = autoTime
-                || (!time.HasValue && !yamlHasTimeLimit && !hasTrialLimit && !noAutoTime && !isDirectoryBased);
+                || (!time.HasValue && !noAutoTime && TrainingInput.EstimatesTheBudget(effectiveDefinition));
 
             // Display training configuration (auto-time shows an "auto" limit, not the yaml/default seconds,
             // so the summary matches what the engine actually does — honest record vs. actual)

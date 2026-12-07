@@ -65,7 +65,7 @@ internal static class ImageAnomalyCli
         if (!PictureCopies.TryResolve(saveImages, projectRoot, path, images, out var copies))
             return 1;
 
-        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath);
+        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath, WarningConsole.WarnText);
         if (scorer is null)
         {
             ErrorConsole.Error(Markup.Escape(refusal!));
@@ -91,6 +91,7 @@ internal static class ImageAnomalyCli
         {
             Model = modelName,
             ExperimentId = experimentId,
+            ModelSha256 = MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256,
             Encoder = new { scorer.Model.Encoder.Id, scorer.Model.Encoder.Sha256, scorer.Model.Encoder.Preprocessor },
             Grid = new { grid.Rows, grid.Columns, grid.PatchSize, grid.CropSize },
             Baseline = scorer.Model.Baseline,
@@ -155,7 +156,7 @@ internal static class ImageAnomalyCli
         string projectRoot, string modelPath, string modelName, string? experimentId, string? testData, string? normalClass, bool json)
     {
         var folder = testData is null ? Path.Combine(projectRoot, ProjectLayout.DatasetsDirectory, "test") : ProjectPaths.Resolve(testData, projectRoot);
-        var (result, refusal) = await Task.Run(() => ImageAnomalyFolderEvaluation.Evaluate(modelPath, folder, normalClass));
+        var (result, refusal) = await Task.Run(() => ImageAnomalyFolderEvaluation.Evaluate(modelPath, folder, normalClass, WarningConsole.WarnText));
         if (result is null)
         {
             ErrorConsole.Error(Markup.Escape(refusal!), "mloop evaluate <exp-id> <folder> [--normal-class <subfolder>]");

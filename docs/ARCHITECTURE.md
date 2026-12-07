@@ -28,7 +28,7 @@ MLoop is a lightweight MLOps platform built on ML.NET, designed with a **filesys
 
 **"Excellent MLOps with Minimum Cost"**
 
-MLoop enables anyone to achieve production-quality ML models with minimal coding and ML expertise, while maintaining flexibility for advanced customization. This is accomplished through:
+MLoop's identity, scope, quality trade-offs and change protocol are set in the [Constitution](CONSTITUTION.md); this document describes the architecture that carries them out. The mission is to let one person with their own data, using only the tools they installed, serve a model and close the loop in which its mistakes in the field are noticed from evidence and learned from again. This is accomplished through:
 
 1. **Minimal Development Cost**: 3-command workflow (`init` → `train` → `predict`) vs traditional multi-week ML projects
 2. **Minimal Knowledge Cost**: AutoML eliminates need for ML expertise (AI assistance via mloop-mcp)
@@ -210,66 +210,56 @@ $ mloop train data.csv --label target --time 3600
 
 ### 3.3 Exception: mloop serve
 
-The `mloop serve` command is the **only exception** that maintains a server process:
+`mloop serve` is the one long-running process: an optional HTTP server over the same project files the commands read and
+write. It adds no state of its own — the models, experiments, prediction logs and feedback it uses are the project's files.
 
 ```bash
-$ mloop serve --port 5000
-🚀 MLoop API Server
-   Listening on: http://localhost:5000
-   Swagger UI: http://localhost:5000/swagger
-
-   Press Ctrl+C to stop
-
-# Server process stays alive
-# Standard web server pattern
-# User explicitly controls lifecycle
+$ mloop serve --port 5000            # in the foreground; Ctrl+C stops it
+$ mloop serve --port 5000 --detach   # in the background; its output goes to .mloop/temp/serve-5000.log
 ```
 
-**Why this is different:**
-- API serving requires persistent HTTP listener
-- User explicitly requests long-running service
-- Standard web server behavior (like `dotnet run`)
-- Simple lifecycle: Start with command, stop with Ctrl+C
+What it does while it runs:
+- answers predictions with the production model (or a named experiment), and logs each answered row as `mloop predict --log`
+  does, so feedback can be attached to it;
+- reloads a model on the next request after a promotion has replaced it;
+- runs training jobs one after another (`POST /train`), each a training run as `mloop train` would make.
 
-**No daemon management needed:**
-- No background service
-- No `mloop serve start/stop/status`
-- Just run in terminal or use `nohup` if needed
+The rules it keeps:
+- **One server per project.** A server holds a lock on its project for as long as it runs
+  (`.mloop/temp/locks/serve.lock`, with `serve.json` naming the process). A second `mloop serve` on the same project names
+  the server that holds it and exits; when a server stops or dies, the lock is released.
+- **It listens on `localhost` by default.** Binding to another address with the built-in development key is refused; give the
+  server its own key first.
+- There is no service manager: no `mloop serve start/stop/status`. Run it in a terminal, with `--detach`, or under the
+  host's own supervisor.
 
 ### 3.4 Concurrent Execution
 
-**Natural isolation via filesystem:**
+**Different projects** share nothing: each project is its own folder.
 
-```bash
-# Terminal 1: Project A
-$ cd ~/projects/sentiment-analyzer
-$ mloop train data.csv --label sentiment
-  → experiments/exp-001/
+**Within one project**, commands may run at the same time. Where two processes write the same files, one of them waits on a
+lock under `.mloop/temp/locks/`:
 
-# Terminal 2: Project B (concurrent!)
-$ cd ~/projects/price-predictor
-$ mloop train data.csv --label price
-  → experiments/exp-001/
+| Shared write | What keeps it whole |
+|---|---|
+| a new experiment id (`exp-001`, `exp-002`, ...) | the model's experiment index is updated under a lock, so two training runs get different ids |
+| production (promote, automatic promotion, rollback) | one change of a model's production slot at a time; the new slot is written beside the old one and swapped in whole, so a stopped promotion leaves production as it was |
+| the promotion history | recorded under the same lock as the slot change |
+| prediction logs and feedback | each append holds its store's lock, so lines from `serve`, `predict --log` and `feedback add` never interleave |
+| the server | one per project (above) |
 
-# No conflicts!
-# Each project has independent .mloop/ directory
-# Filesystem provides natural isolation
-```
-
-**Same project, different experiments:**
 ```bash
 # Terminal 1
-$ mloop train data.csv --label target --time 300
-  → experiments/exp-001/
+$ mloop train datasets/train.csv --label target --time 300
+  → models/default/staging/exp-001/
 
 # Terminal 2 (while #1 is running)
-$ mloop train data.csv --label target --time 600 --metric f1
-  → experiments/exp-002/
-
-# Works perfectly!
-# Each gets unique experiment ID
-# No shared state, no locks needed
+$ mloop train datasets/train.csv --label target --time 600 --metric f1
+  → models/default/staging/exp-002/
 ```
+
+Reading takes no lock (predict, evaluate, list, compare — `predict --log` locks only its append). A promotion stopped
+between its two renames leaves no slot in place; the next reader that finds none finishes the swap before it reads.
 
 ---
 
@@ -405,7 +395,7 @@ public class TrainingEngine
 **Benefits:**
 - ✅ No state synchronization between processes
 - ✅ Crash-safe (filesystem is durable)
-- ✅ Easy to inspect state (`cat experiments/exp-001/metadata.json`)
+- ✅ Easy to inspect state (`cat models/default/staging/exp-001/metadata.json`)
 - ✅ Natural versioning with Git
 
 ---
@@ -941,7 +931,7 @@ User: mloop train data.csv --label target --time 600
   │   │   └─> Select best model
   │   │
   │   └─> ExperimentStore: Save results
-  │       ├─> Create: experiments/exp-XXX/
+  │       ├─> Create: models/<name>/staging/exp-XXX/
   │       ├─> Save: model.zip
   │       ├─> Save: metadata.json
   │       ├─> Save: metrics.json
@@ -1063,7 +1053,7 @@ Result (single process):
 **Developer A (Run Experiment):**
 ```bash
 $ mloop train data.csv --label price
-$ git add experiments/exp-005/
+$ git add models/default/staging/exp-005/
 $ git commit -m "Experiment 005: LightGBM, Acc=0.92"
 $ git push
 ```
@@ -1195,7 +1185,7 @@ $ nohup mloop train data.csv --label target --time 3600 > training.log 2>&1 &
 $ tail -f training.log
 
 # Or check experiment files
-$ cat experiments/exp-001/metadata.json
+$ cat models/default/staging/exp-001/metadata.json
 ```
 
 #### Option 2: screen (Interactive)

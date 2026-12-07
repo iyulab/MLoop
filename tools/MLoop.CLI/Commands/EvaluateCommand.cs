@@ -262,6 +262,9 @@ public static partial class EvaluateCommand
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experimentData!, resolvedTestDataFile);
             if (weightWarning is not null)
                 WarningConsole.Warn(Markup.Escape(weightWarning));
+            if (!isDirectoryBased
+                && await LabeledRows.NoteAsync(resolvedTestDataFile, experimentData!.Config.LabelColumn, experimentData.Task) is { } unlabeled)
+                WarningConsole.Warn(Markup.Escape(unlabeled));
 
             // Perform evaluation with progress indicator
             Dictionary<string, double>? testMetrics = null;

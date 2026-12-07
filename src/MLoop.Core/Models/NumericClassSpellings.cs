@@ -43,10 +43,10 @@ public sealed class NumericClassSpellings
         => _byValue.TryGetValue(value, out var spelling) ? spelling : value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// The most common spelling of each class in <paramref name="counts"/> (a label's values and how often each occurs), in the order of
-    /// the classes' values. Values that are not numbers name no class and are left out.
+    /// The classes in <paramref name="counts"/>, in the order of their values: the most common spelling of each, and its rows however they
+    /// spell it (<c>1</c> and <c>1.0</c> are one class). Values that are not numbers name no class and are left out.
     /// </summary>
-    public static List<string> MostCommon(IReadOnlyDictionary<string, int> counts)
+    public static IReadOnlyList<(string Spelling, int Rows)> Classes(IReadOnlyDictionary<string, int> counts)
     {
         ArgumentNullException.ThrowIfNull(counts);
         return [.. counts
@@ -54,7 +54,7 @@ public sealed class NumericClassSpellings
             .Where(c => c.Reads)
             .GroupBy(c => c.Value)
             .OrderBy(g => g.Key)
-            .Select(g => g.OrderByDescending(c => c.Count).ThenBy(c => c.Spelling, StringComparer.Ordinal).First().Spelling)];
+            .Select(g => (g.OrderByDescending(c => c.Count).ThenBy(c => c.Spelling, StringComparer.Ordinal).First().Spelling, g.Sum(c => c.Count)))];
     }
 
     private static bool TryRead(string text, out float value)

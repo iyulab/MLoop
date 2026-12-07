@@ -33,15 +33,23 @@ public static class ScoringModel
     /// <paramref name="inputSchema"/> is the schema the model was saved with, and training saves
     /// without one — it is <c>null</c> for every trained model. A layer that needs the model's output
     /// shape reads it from the data it is given (see the multiclass calibration), never from this.
+    /// <para>
+    /// <paramref name="warn"/> receives what the caller must say beside the answers — a production model that is not the file its
+    /// promotion recorded (<see cref="ModelIntegrity"/>), when the project does not refuse it. It is required so that no path scores a
+    /// changed model in silence: before, the statement was made by two of the callers, and the others scored the changed model without a word.
+    /// </para>
     /// </remarks>
     /// <exception cref="InvalidOperationException">The task needs a runtime that is not installed.</exception>
     /// <exception cref="ChangedModelException">The production model changed after it was promoted and the project refuses that.</exception>
     public static ITransformer Load(
-        MLContext mlContext, string modelPath, out DataViewSchema inputSchema, string? task = null, ScoringLayers layers = ScoringLayers.All)
+        MLContext mlContext, string modelPath, Action<string> warn, out DataViewSchema inputSchema, string? task = null,
+        ScoringLayers layers = ScoringLayers.All)
     {
         ArgumentNullException.ThrowIfNull(mlContext);
-        // Before anything is read: a production model the project refuses to trust (see ModelIntegrity) answers nothing.
-        ModelIntegrity.Enforce(modelPath);
+        ArgumentNullException.ThrowIfNull(warn);
+        // Before anything is read: a production model the project refuses to trust (see ModelIntegrity) answers nothing, and one it
+        // does not refuse is said to have changed - once, here, for every path that scores with it.
+        ModelIntegrity.Check(modelPath, warn);
         if (!string.IsNullOrWhiteSpace(task))
             RuntimeManager.EnsureRuntimeForTask(task);
         // A classifier that scores with logits answers in probabilities first, whatever the layers: they are what the
@@ -90,9 +98,10 @@ public static class ScoringModel
         return false;
     }
 
-    /// <inheritdoc cref="Load(MLContext, string, out DataViewSchema, string?, ScoringLayers)"/>
-    public static ITransformer Load(MLContext mlContext, string modelPath, string? task = null, ScoringLayers layers = ScoringLayers.All)
-        => Load(mlContext, modelPath, out _, task, layers);
+    /// <inheritdoc cref="Load(MLContext, string, Action{string}, out DataViewSchema, string?, ScoringLayers)"/>
+    public static ITransformer Load(
+        MLContext mlContext, string modelPath, Action<string> warn, string? task = null, ScoringLayers layers = ScoringLayers.All)
+        => Load(mlContext, modelPath, warn, out _, task, layers);
 
     /// <summary>Where the σ-model beside <paramref name="modelPath"/> lives.</summary>
     public static string ResidualPathBeside(string modelPath)
@@ -107,7 +116,7 @@ public static class ScoringModel
     }
 }
 
-/// <summary>What <see cref="ScoringModel.Load(MLContext, string, string?, ScoringLayers)"/> applies on top of the saved model.</summary>
+/// <summary>What <see cref="ScoringModel.Load(MLContext, string, Action{string}, string?, ScoringLayers)"/> applies on top of the saved model.</summary>
 [Flags]
 public enum ScoringLayers
 {

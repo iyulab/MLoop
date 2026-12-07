@@ -1347,7 +1347,7 @@ public class TrainingEngine : ITrainingEngine
             CollectCompleteCategoricalValues(dataFile, columns, columnNames);
 
             // Class numbers, and yes/no words written several ways, are loaded as values: what the data wrote is kept here.
-            RecordClassSpellings(dataFile, columns, columnNames, taskType);
+            RecordValueClasses(dataFile, columns, columnNames, taskType);
 
             // A NER label cell is a sentence's worth of tags; its classes are the tags, not the cells.
             if (TaskTypes.Canonical(taskType) == "ner")
@@ -1638,10 +1638,10 @@ public class TrainingEngine : ITrainingEngine
     }
 
     /// <summary>
-    /// Records how the data wrote each class of a label the model holds as a value (<see cref="ColumnSchema.ClassSpellings"/>), from the
-    /// whole file. Nothing to record for a label read as text, or for a task that does not answer with a class.
+    /// Records how the data wrote each class of a label the model holds as a value (<see cref="ColumnSchema.ClassSpellings"/>), and for
+    /// classes written as numbers how many there are and the share of the most common one, from the whole file. Nothing to record for a label read as text, or for a task that does not answer with a class.
     /// </summary>
-    internal static void RecordClassSpellings(string dataFile, List<ColumnSchema> columns, string[] columnNames, string? taskType)
+    internal static void RecordValueClasses(string dataFile, List<ColumnSchema> columns, string[] columnNames, string? taskType)
     {
         var listIndex = columns.FindIndex(c => c.Purpose == "Label");
         if (listIndex < 0)
@@ -1665,16 +1665,19 @@ public class TrainingEngine : ITrainingEngine
                 counts[value] = counts.GetValueOrDefault(value) + 1;
         }
 
+        // Classes written as numbers are counted here, as classes written as words are in CollectCompleteCategoricalValues: the
+        // promotion floor is made of the two figures, and without them a model that answers one class passed it.
+        var classes = numbers ? NumericClassSpellings.Classes(counts) : null;
         columns[listIndex] = new ColumnSchema
         {
             Name = label.Name,
             DataType = label.DataType,
             Purpose = label.Purpose,
             CategoricalValues = label.CategoricalValues,
-            UniqueValueCount = label.UniqueValueCount,
-            MajorityClassRatio = label.MajorityClassRatio,
+            UniqueValueCount = classes?.Count ?? label.UniqueValueCount,
+            MajorityClassRatio = classes is null ? label.MajorityClassRatio : MajorityShare(classes.ToDictionary(c => c.Spelling, c => c.Rows)),
             ReadByName = label.ReadByName,
-            ClassSpellings = numbers ? NumericClassSpellings.MostCommon(counts) : BinaryLabelVocabulary.MostCommon(counts),
+            ClassSpellings = classes is null ? BinaryLabelVocabulary.MostCommon(counts) : [.. classes.Select(c => c.Spelling)],
         };
     }
 

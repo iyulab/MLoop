@@ -57,6 +57,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
             ExperimentId = prediction.Value.ExperimentId,
             PredictedValue = prediction.Value.Output,
             Interval = prediction.Value.Interval,
+            PredictedAt = prediction.Value.PredictedAt,
             ActualValue = actualValue,
             Source = source,
             Weight = weight,
@@ -129,6 +130,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
                 ExperimentId = prediction.ExperimentId,
                 PredictedValue = prediction.Output,
                 Interval = prediction.Interval,
+                PredictedAt = prediction.PredictedAt,
                 ActualValue = actual,
                 Source = row.Source,
                 Weight = row.Weight,
@@ -273,6 +275,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
     private static ValueError? ValueErrorOf(IReadOnlyList<FeedbackEntry> feedback)
     {
         var squares = new List<(double Square, double Weight)>();
+        var rows = new List<ValueErrorRow>();
         foreach (var entry in feedback)
         {
             if (entry.EffectiveWeight > 0
@@ -281,6 +284,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
             {
                 var difference = actual - answer;
                 squares.Add((difference * difference, entry.EffectiveWeight));
+                rows.Add(new ValueErrorRow(entry.PredictionId, entry.PredictedAt, difference * difference, entry.EffectiveWeight));
             }
         }
 
@@ -300,7 +304,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
         foreach (var (square, weight) in squares)
             spread += weight * (square - mean) * (square - mean);
 
-        return new ValueError(mean, Math.Sqrt(spread / total), squares.Count, total * total / weightSquares);
+        return new ValueError(mean, Math.Sqrt(spread / total), squares.Count, total * total / weightSquares) { Rows = rows };
     }
 
     /// <summary>
@@ -392,7 +396,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
             .SelectMany(modelDir => Directory.GetFiles(modelDir, "*.jsonl").Select(file => (ModelName: Path.GetFileName(modelDir), File: file)))
             .OrderByDescending(f => Path.GetFileName(f.File), StringComparer.Ordinal);
 
-    private static (string? ExperimentId, object Output, PredictionInterval? Interval) PredictionOf(JsonElement root)
+    private static (string? ExperimentId, object Output, PredictionInterval? Interval, DateTimeOffset? PredictedAt) PredictionOf(JsonElement root)
     {
         var output = root.TryGetProperty("output", out var outputElement)
             ? GetObjectFromJsonElement(outputElement)
@@ -404,7 +408,12 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
             ? answered
             : null;
 
-        return (experimentId, output, IntervalOf(root));
+        DateTimeOffset? predictedAt = root.TryGetProperty("timestamp", out var time) && time.ValueKind == JsonValueKind.String
+                                      && time.TryGetDateTimeOffset(out var at)
+            ? at
+            : null;
+
+        return (experimentId, output, IntervalOf(root), predictedAt);
     }
 
     /// <summary>The interval a log line states — null for a line without one (written before intervals were kept) or whose
@@ -440,10 +449,10 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
     /// The logged answers to <paramref name="wanted"/>, in one pass over the logs, newest day first as the one-id search is — the
     /// first line that carries an id is the one that counts. Stops as soon as every id is found.
     /// </summary>
-    private async Task<Dictionary<string, (string ModelName, string? ExperimentId, object Output, PredictionInterval? Interval)>> FindPredictionsAsync(
+    private async Task<Dictionary<string, (string ModelName, string? ExperimentId, object Output, PredictionInterval? Interval, DateTimeOffset? PredictedAt)>> FindPredictionsAsync(
         HashSet<string> wanted, CancellationToken cancellationToken)
     {
-        var found = new Dictionary<string, (string ModelName, string? ExperimentId, object Output, PredictionInterval? Interval)>(StringComparer.Ordinal);
+        var found = new Dictionary<string, (string ModelName, string? ExperimentId, object Output, PredictionInterval? Interval, DateTimeOffset? PredictedAt)>(StringComparer.Ordinal);
         if (wanted.Count == 0 || !Directory.Exists(_logsDirectory))
             return found;
 
@@ -463,8 +472,8 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
                     if (root.TryGetProperty("id", out var idElement) && idElement.ValueKind == JsonValueKind.String
                         && idElement.GetString() is { } id && wanted.Contains(id) && !found.ContainsKey(id))
                     {
-                        var (experimentId, output, interval) = PredictionOf(root);
-                        found[id] = (modelName, experimentId, output, interval);
+                        var (experimentId, output, interval, predictedAt) = PredictionOf(root);
+                        found[id] = (modelName, experimentId, output, interval, predictedAt);
                     }
                 }
                 catch (JsonException)
@@ -480,7 +489,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
         return found;
     }
 
-    private async Task<(string ModelName, string? ExperimentId, object Output, PredictionInterval? Interval)?> FindPredictionByIdAsync(
+    private async Task<(string ModelName, string? ExperimentId, object Output, PredictionInterval? Interval, DateTimeOffset? PredictedAt)?> FindPredictionByIdAsync(
         string predictionId,
         CancellationToken cancellationToken)
     {
@@ -517,8 +526,8 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
                     if (root.TryGetProperty("id", out var idElement) &&
                         idElement.GetString() == predictionId)
                     {
-                        var (experimentId, output, interval) = PredictionOf(root);
-                        return (modelName, experimentId, output, interval);
+                        var (experimentId, output, interval, predictedAt) = PredictionOf(root);
+                        return (modelName, experimentId, output, interval, predictedAt);
                     }
                 }
                 catch (JsonException)
@@ -561,7 +570,8 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
                 serializable.Timestamp,
                 serializable.Weight,
                 serializable.ExperimentId,
-                serializable.Interval);
+                serializable.Interval,
+                serializable.PredictedAt);
 
             if (entry.Timestamp >= from && entry.Timestamp <= to)
                 yield return entry;
@@ -612,5 +622,6 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
         public double? Weight { get; set; }
         public DateTimeOffset Timestamp { get; set; }
         public PredictionInterval? Interval { get; set; }
+        public DateTimeOffset? PredictedAt { get; set; }
     }
 }

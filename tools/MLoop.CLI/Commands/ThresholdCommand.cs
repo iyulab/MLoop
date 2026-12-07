@@ -48,7 +48,7 @@ public static class ThresholdCommand
         var clearOption = new Option<bool>("--clear") { Description = "Remove the threshold: the model answers at the trainer's own 0.5 again" };
         var jsonOption = new Option<bool>("--json") { Description = "Output the result as JSON" };
 
-        var command = new Command("threshold", "Choose a binary classifier's decision threshold for a target precision, or show or remove it");
+        var command = new Command("threshold", "Set a binary classifier's decision threshold for a precision. Also shows or removes it.");
         command.Arguments.Add(experimentArg);
         command.Options.Add(nameOption);
         command.Options.Add(precisionOption);
@@ -137,6 +137,8 @@ public static class ThresholdCommand
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experiment, dataPath);
             if (weightWarning is not null)
                 WarningConsole.Warn(Markup.Escape(weightWarning));
+            if (await LabeledRows.NoteAsync(dataPath, experiment.Config.LabelColumn, experiment.Task) is { } unlabeled)
+                WarningConsole.Warn(Markup.Escape(unlabeled));
 
             var (ofPositive, className, classError) = ResolveClass(precisionOf, vocabulary);
             if (classError is not null)

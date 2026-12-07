@@ -490,10 +490,17 @@ public static class PromoteCommand
         AnsiConsole.WriteLine();
 
         AnsiConsole.MarkupLine("[yellow]Next steps:[/]");
-        AnsiConsole.MarkupLine($"  mloop predict --name {modelName}");
-        AnsiConsole.MarkupLine($"  mloop info --name {modelName}");
+        foreach (var step in NextStepsAfterPromotion(modelName))
+            AnsiConsole.MarkupLine($"  {Markup.Escape(step)}");
         AnsiConsole.WriteLine();
     }
+
+    /// <summary>
+    /// What to run once a model is in production: answer with it, and see the project as it now stands. Every line is a command the CLI
+    /// accepts as written — the second one was <c>mloop info --name</c>, which takes a data file and no model name, and failed.
+    /// </summary>
+    internal static string[] NextStepsAfterPromotion(string modelName) =>
+        [$"mloop predict --name {modelName}", "mloop status"];
 
     private static void OutputAsJson(
         string modelName, string experimentId, string? autoSelectionReason,

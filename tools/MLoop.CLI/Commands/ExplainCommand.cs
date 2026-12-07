@@ -135,6 +135,8 @@ public static class ExplainCommand
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experiment, dataPath);
             if (weightWarning is not null)
                 WarningConsole.Warn(Markup.Escape(weightWarning));
+            if (await LabeledRows.NoteAsync(dataPath, experiment.Config.LabelColumn, experiment.Task) is { } unlabeled)
+                WarningConsole.Warn(Markup.Escape(unlabeled));
 
             ModelExplanation.Explanation explanation = null!;
             if (jsonOutput)

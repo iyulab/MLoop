@@ -109,7 +109,7 @@ public class PredictForecastingTests : IDisposable
     {
         var (modelPath, _) = CreateForecastingFixture(horizon: 5);
 
-        var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(new MLContext(), modelPath, experimentId: null);
+        var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(new MLContext(), modelPath, experimentId: null, warn: _ => { });
 
         Assert.Null(error);
         Assert.NotNull(forecast);
@@ -131,7 +131,7 @@ public class PredictForecastingTests : IDisposable
         var (modelPath, trainCsvPath) = CreateForecastingFixture();
         File.Delete(trainCsvPath);
 
-        var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(new MLContext(), modelPath, experimentId: null);
+        var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(new MLContext(), modelPath, experimentId: null, warn: _ => { });
 
         Assert.Null(forecast);
         Assert.NotNull(error);
@@ -148,7 +148,7 @@ public class PredictForecastingTests : IDisposable
         var (modelPath, _) = CreateForecastingFixture(horizon: 5);
 
         var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(
-            new MLContext(), modelPath, experimentId: null, requestedHorizon: 5);
+            new MLContext(), modelPath, experimentId: null, warn: _ => { }, requestedHorizon: 5);
 
         Assert.Null(error);
         Assert.NotNull(forecast);
@@ -161,7 +161,7 @@ public class PredictForecastingTests : IDisposable
         var (modelPath, _) = CreateForecastingFixture(horizon: 5);
 
         var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(
-            new MLContext(), modelPath, experimentId: null, requestedHorizon: 10);
+            new MLContext(), modelPath, experimentId: null, warn: _ => { }, requestedHorizon: 10);
 
         Assert.Null(forecast);
         Assert.NotNull(error);

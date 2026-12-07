@@ -156,7 +156,7 @@ public static class PredictEndpoint
                     }
 
                     var (forecast, forecastError) = await ForecastReplayService.ComputeForecastAsync(
-                        mlContext, modelPath, answeringId, requestedHorizon);
+                        mlContext, modelPath, answeringId, changed => logger.LogWarning("{Integrity}", changed), requestedHorizon);
 
                     if (forecast is null)
                     {
@@ -175,7 +175,7 @@ public static class PredictEndpoint
                     return Results.Ok(PredictResponse.Create(
                         modelName,
                         answeringId,
-                        ModelFingerprint.Sha256(modelPath),
+                        ModelFingerprint.Of(modelPath).Sha256,
                         DateTime.UtcNow,
                         "forecasting",
                         forecastRows,
@@ -205,7 +205,7 @@ public static class PredictEndpoint
                 if (pictureTask == "image-anomaly")
                 {
                     return await ImageAnomalyPredictions.RespondAsync(
-                        images!, modelName, answeringId, modelPath, embedderPool, logger, stopwatch, ct);
+                        images!, modelName, answeringId, modelPath, embedderPool, predictionLogger, configuration, logger, stopwatch, ct);
                 }
 
                 // Load experiment data to get InputSchema
@@ -301,7 +301,7 @@ public static class PredictEndpoint
                 return Results.Ok(PredictResponse.Create(
                     modelName,
                     answeringId,
-                    ModelFingerprint.Sha256(modelPath),
+                    ModelFingerprint.Of(modelPath).Sha256,
                     DateTime.UtcNow,
                     result.TaskType,
                     predictions,

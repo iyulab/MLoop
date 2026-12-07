@@ -37,8 +37,8 @@ public static class PreprocessCommand
 
         var command = new Command(
             "preprocess",
-            "Run preprocessing on data: executes the IPreprocessingScript files in "
-            + ".mloop/scripts/preprocess/ (alphabetical, chained).");
+            "Run your own C# preprocessing scripts. They live in .mloop/scripts/preprocess/, implement IPreprocessingScript and run "
+            + "in name order, each on the last one's output; for built-in steps without code, use prep.");
         command.Arguments.Add(inputFileArg);
         command.Options.Add(outputOption);
         command.Options.Add(labelOption);

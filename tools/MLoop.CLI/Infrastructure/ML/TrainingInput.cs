@@ -623,10 +623,29 @@ public static class TrainingInput
         return $"A binary-classification model chooses between two classes, but the label '{label}' holds {values.Count} different values ({examples}{(values.Count > 3 ? ", …" : "")}).";
     }
 
-    /// <summary>What to do when <see cref="BinaryLabelRefusal"/> is the answer.</summary>
-    public const string BinaryLabelGuidance =
+    /// <summary>
+    /// Whether a run of <paramref name="definition"/> estimates its own time budget from the data (a short probe, then the estimate)
+    /// rather than spending a fixed one: no time limit given — not on the command line or in a request (which the definition already
+    /// carries), not in mloop.yaml — no trial limit (which bounds the work itself), and a table rather than a directory of images (the
+    /// probe samples rows). <c>mloop train</c> and a <c>POST /train</c> job both decide by this; the job used to spend the fixed default of
+    /// 300 seconds where the same project's <c>mloop train</c> estimated, and stopped, in seconds.
+    /// </summary>
+    public static bool EstimatesTheBudget(ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        return definition.Training?.TimeLimitSeconds is null
+            && definition.Training?.MaxTrials is null
+            && !DataLoaderFactory.IsDirectoryBased(definition.Task);
+    }
+
+    /// <summary>
+    /// What to do when <see cref="BinaryLabelRefusal"/> is the answer, naming first the way to set the task where the run was asked for -
+    /// <paramref name="setHere"/>: <c>--task</c> on the command line, the <c>task</c> field of a request. It said only
+    /// <c>mloop init --task</c> or mloop.yaml, and the command just run takes <c>--task</c> itself.
+    /// </summary>
+    public static string BinaryLabelGuidance(string setHere) =>
         "Train it as multiclass-classification if each value is a class, as regression if the label is a number to estimate " +
-        "(the task is set by `mloop init --task` or `task:` in mloop.yaml), or reduce the label to two values.";
+        $"(set the task with {setHere}, or `task:` in mloop.yaml), or reduce the label to two values.";
 
     /// <summary>
     /// Why <paramref name="balance"/> cannot be honoured for <paramref name="definition"/>, or null: not a balance

@@ -215,7 +215,7 @@ public class ImageAnomalyTrainerTests : IDisposable
         WriteImages(20);
         var modelPath = Save(Train().Artifacts);
 
-        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath, _pool);
+        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath, _ => { }, _pool);
         var scores = scorer!.Score([File.ReadAllBytes(Directory.GetFiles(_images).Order().Last())]);
 
         Assert.Null(refusal);
@@ -234,19 +234,73 @@ public class ImageAnomalyTrainerTests : IDisposable
 
         var other = artifacts.Model with { Encoder = artifacts.Model.Encoder with { Sha256 = "00aa00bb00cc" } };
         other.WriteBeside(modelPath);
-        Assert.Contains("other weights", ImageAnomalyScorer.Open(modelPath, _pool).Refusal);
+        Assert.Contains("other weights", ImageAnomalyScorer.Open(modelPath, _ => { }, _pool).Refusal);
 
         (artifacts.Model with { Encoder = artifacts.Model.Encoder with { Id = "gone" } }).WriteBeside(modelPath);
-        Assert.Contains("encoder 'gone'", ImageAnomalyScorer.Open(modelPath, _pool).Refusal);
+        Assert.Contains("encoder 'gone'", ImageAnomalyScorer.Open(modelPath, _ => { }, _pool).Refusal);
 
         File.Delete(ImageAnomalyModel.BankPathBeside(modelPath));
         artifacts.Model.WriteBeside(modelPath);
-        Assert.Contains("patch bank", ImageAnomalyScorer.Open(modelPath, _pool).Refusal);
+        Assert.Contains("patch bank", ImageAnomalyScorer.Open(modelPath, _ => { }, _pool).Refusal);
 
         File.Delete(ImageAnomalyModel.PathBeside(modelPath));
-        Assert.Contains("not an image-anomaly model", ImageAnomalyScorer.Open(modelPath, _pool).Refusal);
+        Assert.Contains("not an image-anomaly model", ImageAnomalyScorer.Open(modelPath, _ => { }, _pool).Refusal);
         Assert.False(ImageAnomalyScorer.IsImageAnomaly(modelPath));
 
+    }
+
+    /// <summary>A production slot as a promotion leaves it: the model, and the record of model.zip's hash and of the file that answers.</summary>
+    private string Promote(ImageAnomalyArtifacts artifacts)
+    {
+        var slot = Path.Combine(_root, "models", "default", "production");
+        Directory.CreateDirectory(slot);
+        var modelPath = Path.Combine(slot, "model.zip");
+        File.WriteAllBytes(modelPath, []);
+        artifacts.WriteBeside(modelPath);
+        var fingerprint = MLoop.Core.Models.ModelFingerprint.Of(modelPath);
+        File.WriteAllText(Path.Combine(slot, "metadata.json"),
+            $"{{\"experimentId\":\"exp-001\",\"modelSha256\":\"{MLoop.Core.Models.ModelFingerprint.Sha256(modelPath)}\","
+            + $"\"fingerprint\":{{\"fileName\":\"{fingerprint.FileName}\",\"sha256\":\"{fingerprint.Sha256}\"}}}}");
+        return modelPath;
+    }
+
+    [Fact]
+    public void AnImageAnomalyModel_IsFingerprintedByItsBank_NotByTheEmptyChainEveryOneShares()
+    {
+        WriteImages(20);
+        var modelPath = Save(Train().Artifacts);
+
+        var fingerprint = MLoop.Core.Models.ModelFingerprint.Of(modelPath);
+
+        Assert.Equal(MLoop.Core.Storage.ExperimentLayout.PatchBankFileName, fingerprint.FileName);
+        Assert.Equal(MLoop.Core.Models.ModelFingerprint.Sha256(ImageAnomalyModel.BankPathBeside(modelPath)), fingerprint.Sha256);
+    }
+
+    [Fact]
+    public void AProductionBankChangedAfterItsPromotion_IsSaidByTheOpen_AndRefusedWhenTheProjectAsks()
+    {
+        WriteImages(20);
+        var modelPath = Promote(Train().Artifacts);
+        var said = new List<string>();
+        Assert.NotNull(ImageAnomalyScorer.Open(modelPath, said.Add, _pool).Scorer);
+        Assert.Empty(said);
+
+        Train(bankSize: 8).Artifacts.WriteBeside(modelPath);   // another bank in the slot, still a readable one
+
+        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath, said.Add, _pool);
+        Assert.NotNull(scorer);
+        Assert.Null(refusal);
+        var warning = Assert.Single(said);
+        Assert.Contains(MLoop.Core.Storage.ExperimentLayout.PatchBankFileName, warning, StringComparison.Ordinal);
+        Assert.Contains("changed after it was promoted", warning, StringComparison.Ordinal);
+
+        File.WriteAllText(Path.Combine(_root, "mloop.yaml"), "integrity:\n  refuse_changed_model: true\n");
+        File.SetLastWriteTimeUtc(ImageAnomalyModel.BankPathBeside(modelPath), DateTime.UtcNow.AddMinutes(1));   // opened anew, not from the kept scorer
+        said.Clear();
+        var refused = ImageAnomalyScorer.Open(modelPath, said.Add, _pool);
+        Assert.Null(refused.Scorer);
+        Assert.Contains("refuse_changed_model", refused.Refusal, StringComparison.Ordinal);
+        Assert.Empty(said);
     }
 
     [Fact]

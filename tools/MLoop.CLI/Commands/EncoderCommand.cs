@@ -16,7 +16,7 @@ public static class EncoderCommand
 
     public static Command Create()
     {
-        var command = new Command("encoder", "Manage the pretrained image and text encoders that mloop embed and encoder-read text columns run");
+        var command = new Command("encoder", "Manage pretrained image and text encoders. They run for mloop embed and for text columns read through an encoder.");
         command.Subcommands.Add(CreateListCommand());
         command.Subcommands.Add(CreateInstallCommand());
         command.Subcommands.Add(CreateAddCommand());
