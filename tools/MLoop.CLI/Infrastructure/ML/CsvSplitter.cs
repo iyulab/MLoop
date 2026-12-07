@@ -2,6 +2,7 @@ using System.Text;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Data;
 using MLoop.Core.Prediction;
+using MLoop.Ops;
 
 namespace MLoop.CLI.Infrastructure.ML;
 
@@ -48,7 +49,7 @@ public class CsvSplitter
         string? outputDirectory = null)
     {
         // Flatten multiline quoted fields before line-by-line processing
-        dataFile = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, CoreNarration.Sink);
+        dataFile = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
 
         var allLines = File.ReadAllLines(dataFile, Encoding.UTF8);
         if (allLines.Length < 2)

@@ -6,6 +6,7 @@ using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
 using MLoop.Core.Training;
+using MLoop.Ops;
 
 namespace MLoop.CLI.Infrastructure.ML;
 
@@ -61,7 +62,7 @@ public class EvaluationEngine
             {
                 // Runtime ensured, and scored at the model's decision threshold when one was chosen: the
                 // answers it gives in production.
-                var trainedModel = ScoringModel.Load(_mlContext, modelPath, WarningConsole.WarnText, out var modelSchema, taskType);
+                var trainedModel = ScoringModel.Load(_mlContext, modelPath, Notices.Warn, out var modelSchema, taskType);
 
                 // Directory-based tasks (image classification, object detection) consume an image
                 // directory, not a CSV — load via the matching directory loader and score before the
@@ -70,7 +71,7 @@ public class EvaluationEngine
                 // the training pipeline maps to a key, same as the CSV image-classification branch).
                 if (MLoop.Core.Data.DataLoaderFactory.IsDirectoryBased(taskType))
                 {
-                    var dirData = MLoop.Core.Data.DataLoaderFactory.Create(taskType, _mlContext, CoreNarration.Sink)
+                    var dirData = MLoop.Core.Data.DataLoaderFactory.Create(taskType, _mlContext, Notices.Narrate)
                         .LoadData(testDataPath, labelColumn, taskType);
                     var dirScored = trainedModel.Transform(dirData);
 
@@ -359,10 +360,10 @@ public class EvaluationEngine
             List<string> tempFiles = new();
             try
             {
-                var model = ScoringModel.Load(_mlContext, modelPath, WarningConsole.WarnText, taskType, layers);
+                var model = ScoringModel.Load(_mlContext, modelPath, Notices.Warn, taskType, layers);
                 // A picture folder is read by its task's directory loader, as EvaluateAsync reads it; it has no column to weigh by.
                 if (MLoop.Core.Data.DataLoaderFactory.IsDirectoryBased(taskType))
-                    return read(model.Transform(MLoop.Core.Data.DataLoaderFactory.Create(taskType, _mlContext, CoreNarration.Sink)
+                    return read(model.Transform(MLoop.Core.Data.DataLoaderFactory.Create(taskType, _mlContext, Notices.Narrate)
                         .LoadData(testDataPath, labelColumn, taskType)), null);
                 var keep = string.IsNullOrEmpty(weightColumn) ? null : new[] { weightColumn };
                 var testData = LoadTestData(testDataPath, labelColumn, taskType, trainedSchema, keep, out tempFiles, keepColumns: keep);
@@ -499,7 +500,7 @@ public class EvaluationEngine
         // A file of no row, one row, or one label value cannot give an r²: the evaluator answers zeros or a number in
         // the millions. Marked undefined here, the sanitizer at the end of EvaluateAsync records the worst value.
         if (RegressionHoldout.MarkUndefined(metrics, RegressionHoldout.Count(predictions, labelColumn), "evaluated file") is { } undefined)
-            WarningConsole.Warn(Spectre.Console.Markup.Escape(undefined));
+            Notices.Warn(undefined);
 
         return metrics;
     }

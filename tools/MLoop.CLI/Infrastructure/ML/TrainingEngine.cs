@@ -14,6 +14,7 @@ using MLoop.Core.Storage;
 using MLoop.Core.Training;
 using MLoop.Extensibility.Hooks;
 using MLoop.Extensibility.Preprocessing;
+using MLoop.Ops;
 using Spectre.Console;
 
 namespace MLoop.CLI.Infrastructure.ML;
@@ -44,15 +45,15 @@ public class TrainingEngine : ITrainingEngine
 
         // Initialize ML.NET components
         _mlContext = new MLContext(seed: 42);
-        _dataLoader = new CsvDataLoader(_mlContext, CoreNarration.Sink);
+        _dataLoader = new CsvDataLoader(_mlContext, Notices.Narrate);
         // The runner's warnings go through this CLI's warning seam rather than being narrated by
         // Core: that is what makes them a `Warning:` line for a human and a `warning` event for a
         // consumer. Without it the AUC-fallback chain and the hook failures were console-only, and a
         // --json run never heard about them.
         _trainingRunner = new TrainingRunner(
             _mlContext, _dataLoader,
-            warningSink: message => WarningConsole.Warn(Markup.Escape(message)),
-            narrationSink: CoreNarration.Sink);
+            warningSink: message => Notices.Warn(message),
+            narrationSink: Notices.Narrate);
 
         // The one place training runs the project's hooks — for `mloop train` and `POST /train` alike.
         if (!string.IsNullOrEmpty(projectRoot))
@@ -70,7 +71,7 @@ public class TrainingEngine : ITrainingEngine
         var stopwatch = Stopwatch.StartNew();
         var modelName = config.ModelName;
         // What this run warns about is kept with its experiment (metadata.json, report.md), not only shown.
-        using var warnings = WarningConsole.Collect();
+        using var warnings = Notices.Collect();
         // The trials as they finish: a run that fails or is cancelled has no result to read them from.
         var finished = new FinishedTrials(progress);
         progress = finished;
@@ -124,7 +125,7 @@ public class TrainingEngine : ITrainingEngine
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    WarningConsole.Warn(Markup.Escape($"Pre-train hooks get no DataView: {ex.Message} — they can read Metadata[\"DataFile\"]."));
+                    Notices.Warn($"Pre-train hooks get no DataView: {ex.Message} — they can read Metadata[\"DataFile\"].");
                 }
 
                 var hookContext = new HookContext
@@ -466,19 +467,19 @@ public class TrainingEngine : ITrainingEngine
     /// to do about it. The markers are <see cref="SchemaDataTypes"/>' vocabulary.
     /// </summary>
     /// <summary>What a person reads when one column alone nearly reproduces the label: what it reaches, what the label's own majority gets, and what to check.</summary>
-    internal static MarkupText SingleColumnCopyWarning(MLoop.Core.Diagnostics.SingleColumnFinding finding)
+    internal static string SingleColumnCopyWarning(MLoop.Core.Diagnostics.SingleColumnFinding finding)
     {
         if (finding.IsRegression)
             return $"Column '{finding.Column}' alone explains {finding.Score:P0} of the label's variance — a column this close to the label is often computed from it " +
                    $"or recorded after it, and is then missing, or not the same, where the model is used. If it will not exist as it is now when the model is used, " +
-                   $"exclude it: [cyan]mloop features select --drop {finding.Column}[/]. Training keeps it.";
+                   $"exclude it: mloop features select --drop {finding.Column}. Training keeps it.";
         return $"Column '{finding.Column}' alone names the label for {finding.Score:P0} of rows (the most common class alone gets {finding.Baseline:P0}) — a column this " +
                $"close to the label is often computed from it or recorded after it, and is then missing, or not the same, where the model is used. If it will not exist " +
-               $"as it is now when the model is used, exclude it: [cyan]mloop features select --drop {finding.Column}[/]. Training keeps it.";
+               $"as it is now when the model is used, exclude it: mloop features select --drop {finding.Column}. Training keeps it.";
     }
 
     /// <summary>The columns after the first that are as close to the label: their names and what each reaches, in one line.</summary>
-    internal static MarkupText SingleColumnCopyAlso(IReadOnlyList<MLoop.Core.Diagnostics.SingleColumnFinding> others)
+    internal static string SingleColumnCopyAlso(IReadOnlyList<MLoop.Core.Diagnostics.SingleColumnFinding> others)
     {
         const int shown = 4;
         var list = string.Join(", ", others.Take(shown).Select(c => $"'{c.Column}' ({c.Score:P0}{(c.IsRegression ? " of the variance" : " of rows")})"));
@@ -656,14 +657,14 @@ public class TrainingEngine : ITrainingEngine
             {
                 input.TempEncodingFile = convertedPath;
                 dataFilePath = convertedPath;
-                CoreNarration.Write($"[Info] Converted {detection.EncodingName} \u2192 UTF-8: {Path.GetFileName(originalDataFile)}");
+                Notices.Narrate($"[Info] Converted {detection.EncodingName} \u2192 UTF-8: {Path.GetFileName(originalDataFile)}");
             }
 
             // Flatten multi-line quoted fields in data rows (RFC 4180 multiline support)
-            dataFilePath = CsvDataLoader.FlattenMultiLineQuotedFields(dataFilePath, CoreNarration.Sink);
+            dataFilePath = CsvDataLoader.FlattenMultiLineQuotedFields(dataFilePath, Notices.Narrate);
 
             // Flatten multi-line quoted headers (ML.NET doesn't support them)
-            dataFilePath = CsvDataLoader.FlattenMultiLineHeaders(dataFilePath, CoreNarration.Sink);
+            dataFilePath = CsvDataLoader.FlattenMultiLineHeaders(dataFilePath, Notices.Narrate);
 
             // Update config DataFile so TrainingRunner uses the processed file
             if (dataFilePath != config.DataFile)
@@ -699,20 +700,20 @@ public class TrainingEngine : ITrainingEngine
                 // Blank entries are visual spacing between console blocks, not findings —
                 // they keep their spacing role but must not become empty warning events.
                 if (string.IsNullOrWhiteSpace(warning))
-                    AnsiConsole.WriteLine();
+                    Notices.Narrate("");
                 else
-                    WarningConsole.Warn(Markup.Escape(warning));
+                    Notices.Warn(warning);
             }
 
             // Show suggestions if any
             if (qualityResult.Suggestions.Any())
             {
-                CoreNarration.Write("[Suggestions]");
+                Notices.Narrate("[Suggestions]");
                 foreach (var suggestion in qualityResult.Suggestions)
                 {
-                    CoreNarration.Write($"  {suggestion}");
+                    Notices.Narrate($"  {suggestion}");
                 }
-                AnsiConsole.WriteLine();
+                Notices.Narrate("");
             }
 
             // Decide once, here, which columns featurization drops. Everything downstream — the
@@ -760,14 +761,14 @@ public class TrainingEngine : ITrainingEngine
                 var missing = CsvDataLoader.UnmatchedColumns(dataFilePath,
                     declaredOverrides.Keys.Where(k => !k.Equals(config.WeightColumn, StringComparison.OrdinalIgnoreCase)));
                 if (missing.Count > 0)
-                    WarningConsole.Warn(
+                    Notices.Warn(
                         $"Column override(s) name no column of {Path.GetFileName(dataFilePath)}: {string.Join(", ", missing)} — " +
                         "check the spelling in the model's `columns:` of mloop.yaml; an override for a column the data lacks has no effect.");
             }
 
             foreach (var group in readsFeatures ? featureExclusions.GroupBy(c => c.Reason) : [])
             {
-                WarningConsole.Warn(
+                Notices.Warn(
                     $"Excluded from features ({group.Key}): {string.Join(", ", group.Select(c => c.Name))}{ExclusionReason(group.Key)}");
             }
 
@@ -790,7 +791,7 @@ public class TrainingEngine : ITrainingEngine
                 : [];
             if (indexLike.Count > 0)
             {
-                WarningConsole.Warn(
+                Notices.Warn(
                     $"Possible ID/index column(s) (strictly increasing integers): {string.Join(", ", indexLike)} — " +
                     $"read as a feature, a row number lets the model learn the order of the rows. To exclude: " +
                     $"[cyan]mloop features select --drop {indexLike[0]}[/]");
@@ -806,9 +807,9 @@ public class TrainingEngine : ITrainingEngine
                 var copies = MLoop.Core.Diagnostics.SingleColumnLabelCheck.Find(dataFilePath, config.LabelColumn, config.Task, notFeatures);
                 // The strongest column gets the whole sentence; the others are one line — the same paragraph said twice buries the run.
                 if (copies.Count > 0)
-                    WarningConsole.Warn(SingleColumnCopyWarning(copies[0]));
+                    Notices.Warn(SingleColumnCopyWarning(copies[0]));
                 if (copies.Count > 1)
-                    WarningConsole.Warn(SingleColumnCopyAlso(copies.Skip(1).ToList()));
+                    Notices.Warn(SingleColumnCopyAlso(copies.Skip(1).ToList()));
             }
 
             // Capture input schema before training (using enhanced detection).
@@ -848,7 +849,7 @@ public class TrainingEngine : ITrainingEngine
                 // presence of TestDataFile alone.
                 config = config with { DataFile = split.TrainFile, TestDataFile = split.TestFile };
 
-                CoreNarration.Write(
+                Notices.Narrate(
                     $"[Info] Stratified split: train={split.TrainRows}, test={split.TestRows} " +
                     $"({string.Join(", ", split.PerClass.OrderBy(c => c.Value.Train + c.Value.Test)
                         .Select(c => $"'{c.Key}' {c.Value.Train}/{c.Value.Test}"))} as train/test)");
@@ -1070,7 +1071,7 @@ public class TrainingEngine : ITrainingEngine
         {
             // Whatever goes wrong in this side artifact, the model it describes is trained: a run that took minutes is not thrown away
             // for a profile (a table with a column the profile cannot name once failed here, after the search, with a dictionary error).
-            WarningConsole.Warn($"Could not write {ExperimentLayout.DriftProfileFileName}: {ex.Message} — drift cannot be measured for this model.");
+            Notices.Warn($"Could not write {ExperimentLayout.DriftProfileFileName}: {ex.Message} — drift cannot be measured for this model.");
         }
     }
 
@@ -1105,7 +1106,7 @@ public class TrainingEngine : ITrainingEngine
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            WarningConsole.Warn($"Could not write {ExperimentLayout.SeriesFileName}: {ex.Message} — the forecast will replay the training file, which has to stay where it is.");
+            Notices.Warn($"Could not write {ExperimentLayout.SeriesFileName}: {ex.Message} — the forecast will replay the training file, which has to stay where it is.");
         }
     }
 
@@ -1147,7 +1148,7 @@ public class TrainingEngine : ITrainingEngine
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            WarningConsole.Warn($"Could not profile the model's answers: {ex.Message} — answer drift cannot be measured for this model.");
+            Notices.Warn($"Could not profile the model's answers: {ex.Message} — answer drift cannot be measured for this model.");
             return null;
         }
     }
@@ -1252,7 +1253,7 @@ public class TrainingEngine : ITrainingEngine
                     && featureExclusions?.Any(e => e.Name.Equals(colName, StringComparison.OrdinalIgnoreCase)) != true)
                 {
                     purpose = "Feature";
-                    CoreNarration.Write($"[Info] Column '{colName}' reclassified: Ignored → Text Feature");
+                    Notices.Narrate($"[Info] Column '{colName}' reclassified: Ignored → Text Feature");
                 }
 
                 // A string feature's recorded type is what training does with it: Categorical when the
@@ -1311,7 +1312,7 @@ public class TrainingEngine : ITrainingEngine
                         // it came from mloop.yaml or --weight; name it for what it is, not where it was not.
                         var origin = string.Equals(colName, weightColumn, StringComparison.OrdinalIgnoreCase)
                             ? "weight column" : "mloop.yaml";
-                        CoreNarration.Write($"[Info] Column '{colName}' overridden: {originalType}/{originalPurpose} → {dataType}/{purpose} ({origin})");
+                        Notices.Narrate($"[Info] Column '{colName}' overridden: {originalType}/{originalPurpose} → {dataType}/{purpose} ({origin})");
                     }
                 }
 
@@ -1356,7 +1357,7 @@ public class TrainingEngine : ITrainingEngine
         }
         catch (Exception ex)
         {
-            WarningConsole.Warn($"Failed to capture input schema: {ex.Message}");
+            Notices.Warn($"Failed to capture input schema: {ex.Message}");
             return null;
         }
     }
@@ -1397,7 +1398,7 @@ public class TrainingEngine : ITrainingEngine
                 var (values, count) = CollectCategoricalValues(colIndex, dataLines);
                 if (count > 0 && dataLines.Length > 0 && LooksLikeText(colIndex, dataLines, count))
                 {
-                    CoreNarration.Write($"[Info] Column '{columnName}' reclassified: Categorical → Text (text-like content: {count} unique values in {dataLines.Length} rows)");
+                    Notices.Narrate($"[Info] Column '{columnName}' reclassified: Categorical → Text (text-like content: {count} unique values in {dataLines.Length} rows)");
                     return (SchemaDataTypes.Text, null, count);
                 }
                 return (SchemaDataTypes.Categorical, values, count);
@@ -1763,10 +1764,10 @@ public class TrainingEngine : ITrainingEngine
         // No markup in the text. The seam strips it before the event is emitted, but only when the
         // markup parses — an unescaped bracket anywhere in it and the raw string goes out verbatim.
         // A message a machine reads should not be carrying display tags in the first place.
-        WarningConsole.Warn(Markup.Escape(
+        Notices.Warn(
             $"Accuracy {accuracy:F4} does not beat always predicting the most common class " +
             $"({majorityShare:P1} of rows). The model is judged on {judgedOn ?? "another metric"}, " +
             "so the promotion gate's accuracy floor does not apply here — read the accuracy figure " +
-            "against that baseline, not against 0."));
+            "against that baseline, not against 0.");
     }
 }

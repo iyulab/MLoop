@@ -7,6 +7,7 @@ using MLoop.Core.Export;
 using MLoop.Core.Models;
 using MLoop.Core.Runtime;
 using MLoop.Core.Storage;
+using MLoop.Ops;
 
 namespace MLoop.CLI.Infrastructure.ML;
 
@@ -208,7 +209,7 @@ public sealed class OnnxExporter
             {
                 // The rule is checked too: replayed on the graph's outputs, it has to give what
                 // mloop predict gives — the model with the layers beside it.
-                var layered = recipe.HasLayers ? ScoringModel.Load(new MLContext(seed: 42), modelPath, WarningConsole.WarnText, task) : null;
+                var layered = recipe.HasLayers ? ScoringModel.Load(new MLContext(seed: 42), modelPath, Notices.Warn, task) : null;
                 try
                 {
                     verification = OnnxVerification.Compare(input.Model, input.Data, result, onnxPath, recipe: recipe, layered: layered);

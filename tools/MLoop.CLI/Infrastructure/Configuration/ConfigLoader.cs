@@ -1,5 +1,6 @@
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.CLI.Infrastructure.FileSystem;
+using MLoop.Ops;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -66,14 +67,14 @@ public class ConfigLoader
         var yamlContent = await _fileSystem.ReadTextAsync(yamlPath, cancellationToken);
         var config = Parse(yamlContent, out var legacy);
         if (legacy)
-            WarningConsole.Warn("Detected old mloop.yaml format. Consider migrating to new multi-model format.");
+            Notices.Warn("Detected old mloop.yaml format. Consider migrating to new multi-model format.");
 
         if (warnUnknownKeys)
         {
             foreach (var unknown in UnknownKeysOf(yamlContent, legacy))
             {
                 if (Warned.TryAdd((yamlPath, yamlContent.GetHashCode(), unknown.Path), 0))
-                    WarningConsole.Warn($"mloop.yaml: {unknown.Describe()}");
+                    Notices.Warn($"mloop.yaml: {unknown.Describe()}");
             }
         }
 

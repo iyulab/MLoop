@@ -4,6 +4,7 @@ using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Training;
+using MLoop.Ops;
 
 namespace MLoop.CLI.Infrastructure.ML;
 
@@ -63,7 +64,7 @@ public class DataQualityValidator
     {
         try
         {
-            var readable = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, CoreNarration.Sink);
+            var readable = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
             using var reader = new StreamReader(readable, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             if (reader.ReadLine() is not { } header)
                 return;
@@ -110,7 +111,7 @@ public class DataQualityValidator
         try
         {
             var declared = new HashSet<string>(declaredColumns ?? [], StringComparer.OrdinalIgnoreCase);
-            var readable = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, CoreNarration.Sink);
+            var readable = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
             var layout = ColumnLayoutInference.Infer(_mlContext, readable, labelColumn);
             using var reader = new StreamReader(readable, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             if (reader.ReadLine() is not { } header)
@@ -155,7 +156,7 @@ public class DataQualityValidator
     private DataQualityResult ValidateLabelColumn(string dataFile, string labelColumn, string? taskType = null)
     {
         // Flatten multiline quoted fields before line-by-line processing
-        dataFile = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, CoreNarration.Sink);
+        dataFile = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
 
         var result = new DataQualityResult { IsValid = true };
 

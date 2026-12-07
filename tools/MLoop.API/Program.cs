@@ -297,6 +297,9 @@ try
         return new FileFeedbackCollector(projectRoot);
     });
 
+    // What training, evaluation and the model load say while a request or job runs goes to the server's log.
+    MLoop.Ops.Notices.Use(warn: text => Log.Warning("{Notice:l}", text), narrate: line => Log.Information("{Notice:l}", line));
+
     var app = builder.Build();
     app.Services.GetRequiredService<ServeInstance>();
     if (app.Configuration.GetSection(CallerRateLimit.RetiredSection).Exists())

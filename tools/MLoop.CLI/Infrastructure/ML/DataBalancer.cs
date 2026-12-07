@@ -3,6 +3,7 @@ using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Data;
 using MLoop.Core.Prediction;
 using MLoop.Core.Training;
+using MLoop.Ops;
 
 namespace MLoop.CLI.Infrastructure.ML;
 
@@ -46,7 +47,7 @@ public class DataBalancer
         }
 
         // Flatten multiline quoted fields before line-by-line processing
-        dataFile = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, CoreNarration.Sink);
+        dataFile = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
 
         // Read data file
         var allLines = File.ReadAllLines(dataFile, Encoding.UTF8);

@@ -1,4 +1,5 @@
 using MLoop.Core.Diagnostics;
+using MLoop.Ops;
 using Spectre.Console;
 
 namespace MLoop.CLI.Infrastructure.Diagnostics;
@@ -35,14 +36,14 @@ public static class CoreNarration
     /// warning (<see cref="CoreMessage"/>) goes through <see cref="WarningConsole"/>, so it reaches a <c>--json</c>
     /// document's <c>warnings</c> and a training run's <c>warning</c> events; the rest is narration.
     /// </summary>
-    public static void Write(string message)
-    {
-        if (CoreMessage.TryReadWarning(message, out var warning))
-            WarningConsole.Warn(Markup.Escape(warning));
-        else
-            AnsiConsole.WriteLine(message);
-    }
+    public static void Write(string message) => Notices.Narrate(message);
 
     /// <summary>The same sink as a delegate, for the call sites that pass one along.</summary>
     public static Action<string> Sink => Write;
+
+    /// <summary>Sends what the libraries say to this process's consoles, before anything of this program runs.</summary>
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Connect() => Notices.Use(
+        warn: text => WarningConsole.Show(Markup.Escape(text)),
+        narrate: line => AnsiConsole.WriteLine(line));
 }

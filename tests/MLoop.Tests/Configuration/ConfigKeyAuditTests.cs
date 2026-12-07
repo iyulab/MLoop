@@ -6,6 +6,7 @@ using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
 using MLoop.Core.Text;
+using MLoop.Ops;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -154,7 +155,7 @@ public class ConfigKeyAuditTests
             File.WriteAllText(Path.Combine(root, "mloop.yaml"), Typos);
             var loader = new ConfigLoader(new FileSystemManager(), new FixedRoot(root));
 
-            using var first = WarningConsole.Collect();
+            using var first = Notices.Collect();
             await loader.LoadUserConfigAsync();
             await loader.LoadUserConfigAsync();
 

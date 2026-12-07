@@ -7,6 +7,7 @@ using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Training;
+using MLoop.Ops;
 
 /// <summary>
 /// Background service that processes training jobs from a queue.
@@ -115,7 +116,7 @@ public class TrainingJobRunner : BackgroundService
 
             // Every warning the job raises — preparing the data and training, as `mloop train` prints them — is the
             // job's to report; collected in this job's flow, so a prediction served meanwhile adds nothing to it.
-            using var warnings = WarningConsole.Collect();
+            using var warnings = Notices.Collect();
 
             // Create a scoped service provider for this job
             using var scope = _serviceProvider.CreateScope();

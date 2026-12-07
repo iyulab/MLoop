@@ -4,6 +4,7 @@ using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
+using MLoop.Ops;
 using Spectre.Console;
 
 namespace MLoop.CLI.Infrastructure.FileSystem;
@@ -174,7 +175,7 @@ public class ExperimentStore : IExperimentStore
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            WarningConsole.Warn($"Could not write {ReportFileName}: {ex.Message}");
+            Notices.Warn($"Could not write {ReportFileName}: {ex.Message}");
         }
     }
 

@@ -9,6 +9,7 @@ using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
+using MLoop.Ops;
 
 namespace MLoop.CLI.Infrastructure.ML;
 
@@ -66,7 +67,7 @@ public class PredictionEngine
             }
 
             if (AutoStrategyNote(mappingResult) is { } note)
-                CoreNarration.Write(note);
+                Notices.Narrate(note);
 
             if (mappingResult.TempFilePath != null && mappingResult.TempFilePath != inputDataPath)
             {
@@ -360,7 +361,7 @@ public class PredictionEngine
     {
         // Load the trained model — with its decision threshold, unless the caller converts the saved model
         // itself (ONNX export: the graph carries the trained model, the manifest names the threshold).
-        var trainedModel = ScoringModel.Load(_mlContext, modelPath, WarningConsole.WarnText, out var modelSchema, layers: layers);
+        var trainedModel = ScoringModel.Load(_mlContext, modelPath, Notices.Warn, out var modelSchema, layers: layers);
 
         // Find the label column: prefer override, then trained schema
         // Treat empty string as null (unsupervised tasks like anomaly-detection have no label)
