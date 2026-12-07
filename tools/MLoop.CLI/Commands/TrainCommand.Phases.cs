@@ -724,7 +724,8 @@ public static partial class TrainCommand
 
     /// <summary>Fits under the progress display and returns the result; null when training produced none.</summary>
     private static async Task<TrainingResult?> RunTrainingAsync(
-        TrainingEngine trainingEngine, TrainingConfig trainingConfig, string resolvedModelName, TrainJsonEmitter? events)
+        TrainingEngine trainingEngine, TrainingConfig trainingConfig, string resolvedModelName, TrainJsonEmitter? events,
+        CancellationToken cancellationToken)
     {
         TrainingResult? result = null;
         TrainingProgress? lastAutoTimeEvent = null;
@@ -770,7 +771,7 @@ public static partial class TrainCommand
                         progressTask.Value = percent;
                 });
 
-                result = await trainingEngine.TrainAsync(trainingConfig, progress, CancellationToken.None);
+                result = await trainingEngine.TrainAsync(trainingConfig, progress, cancellationToken);
                 progressTask.Value = 100;
                 progressTask.StopTask();
             });

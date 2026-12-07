@@ -92,6 +92,9 @@ public class TrainingProgress
     public string? Error { get; init; }
     public required double ElapsedSeconds { get; init; }
 
+    /// <summary>The trial as it is recorded; null for phase reports. A run that stops before its result exists is recorded from these.</summary>
+    public TrialRecord? Record { get; init; }
+
     // Auto-time phase reporting (null = normal trial update)
     public TrainingPhase? Phase { get; init; }
     public int ProbeTimeSeconds { get; init; }
