@@ -166,4 +166,28 @@ public class ErrorConsoleTests
         Assert.Contains("second", second);
         Assert.DoesNotContain("first", second);
     }
+
+    [Theory]
+    [InlineData("Data file not found: /data/none.csv", "Data file not found: /data/none.csv. Check the path.")]
+    [InlineData("The file is empty.", "The file is empty. Check the path.")]
+    public void AnErrorAndItsTip_AreTwoSentencesForAProgram(string cause, string expected)
+    {
+        var stdout = new StringWriter();
+        var original = Console.Out;
+        try
+        {
+            Console.SetOut(stdout);
+            CaptureStdErr(() =>
+            {
+                using var scope = new JsonOutputScope();
+                ErrorConsole.Error(cause, "Check the path.");
+            });
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        Assert.Equal(expected, System.Text.Json.JsonDocument.Parse(stdout.ToString()).RootElement.GetProperty("error").GetString());
+    }
 }

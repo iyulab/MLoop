@@ -104,7 +104,9 @@ public static class ErrorConsole
         console.MarkupLine($"[red]Error:[/] {markup}");
         console.MarkupLine($"[yellow]Tip:[/] {tip}");
 
-        FailureReport.Report($"{markup} {tip}");
+        // Two lines on the terminal, one text for a program: a cause that ends in a path or a name is closed before the tip follows.
+        var plain = Markup.Remove(markup).TrimEnd();
+        FailureReport.Report(plain.Length > 0 && plain[^1] is '.' or '!' or '?' or ':' ? $"{markup} {tip}" : $"{markup}. {tip}");
     }
 
     /// <summary>

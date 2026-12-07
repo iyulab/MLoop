@@ -149,6 +149,9 @@ public static partial class ErrorSuggestions
         // The message is the whole answer, so there is nothing to add (the screen's "Diagnostic commands" already offers `mloop info`).
         if (HasInChain<SeriesGapException>(ex))
             return suggestions;
+        // Rows without any input: the same — the columns are there, and advice about their names would point away from the empty cells.
+        if (HasInChain<MLoop.Core.Prediction.EmptyInputRowException>(ex))
+            return suggestions;
         // The time-series native library is missing: the message already names it and the way out, and advice about the data
         // (the keyword rules below) would point away from the cause. The one thing worth adding is what does not need it.
         if (InChainCarriesMessage(ex, TimeSeriesNativeSupport.UnavailableLead))

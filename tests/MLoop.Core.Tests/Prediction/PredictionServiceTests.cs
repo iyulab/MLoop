@@ -438,9 +438,9 @@ public class PredictionServiceTests : IDisposable
         };
         Dictionary<string, object>[] rows = [new() { ["X"] = 1.5 }, new() { ["Wrong"] = "x" }, new() { ["X"] = "" }];
 
-        var ex = Assert.Throws<ArgumentException>(() => new PredictionService(_mlContext).Predict(rows, schema, model, "regression", "Y"));
+        var ex = Assert.Throws<EmptyInputRowException>(() => new PredictionService(_mlContext).Predict(rows, schema, model, "regression", "Y"));
 
-        Assert.Contains("2 rows carry (2, 3) none of the model's input columns [X]", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("2 rows (2, 3) have no value in the model's input columns [X]", ex.Message, StringComparison.Ordinal);
     }
 
     // A text model's rows used to be answered without their text when another row of the batch had it: a tag for a sentence

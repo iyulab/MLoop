@@ -464,4 +464,9 @@ public class ErrorSuggestionsTests
         Assert.Contains("column [Other] too", error, StringComparison.Ordinal);
         Assert.DoesNotContain("[cyan]", error, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Rows_without_any_input_get_no_advice_about_column_names() =>
+        Assert.Empty(ErrorSuggestions.GetSuggestions(new MLoop.Core.Prediction.EmptyInputRowException(
+            "Row 3 has no value in the model's input columns [Text], so there is nothing to answer from."), "prediction"));
 }

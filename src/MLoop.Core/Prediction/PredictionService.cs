@@ -428,11 +428,11 @@ public class PredictionService
             if (empty.Count == 0)
                 return;
             var which = empty.Count == 1
-                ? $"Row {empty[0]} carries"
-                : $"{empty.Count} rows carry ({string.Join(", ", empty.Take(10))}{(empty.Count > 10 ? ", …" : "")})";
-            throw new ArgumentException(
-                $"{which} none of the model's input columns [{string.Join(", ", inputColumns.Take(8))}]: there is nothing in it to answer from. " +
-                "Send every row with the model's columns, or leave the row out.");
+                ? $"Row {empty[0]} has"
+                : $"{empty.Count} rows ({string.Join(", ", empty.Take(10))}{(empty.Count > 10 ? ", …" : "")}) have";
+            throw new EmptyInputRowException(
+                $"{which} no value in the model's input columns [{string.Join(", ", inputColumns.Take(8))}], so there is nothing to answer from. " +
+                "Give every row a value there, or leave the row out.");
         }
 
         var provided = rows.SelectMany(r => r.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList();
