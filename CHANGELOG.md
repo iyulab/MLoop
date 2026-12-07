@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-07
+
 ### Added
 
 - **`DELETE /jobs/{id}` cancels a training job** (admin). A queued job is cancelled at once; a running one answers `202` and stops inside the fit it is running — a trainer search or a deep-learning fit — then reads the new status `Cancelled`, with production unchanged and any experiment it had begun kept in staging as a failed one. A job already deciding its promotion answers `409` and completes. Before, a job could only be stopped by stopping the server; each job now trains in its own ML.NET context, which a cancellation takes down without touching the next job.
@@ -3225,7 +3227,9 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.54.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.55.0...HEAD
+[0.55.0]: https://github.com/iyulab/MLoop/compare/v0.54.1...v0.55.0
+[0.54.1]: https://github.com/iyulab/MLoop/compare/v0.54.0...v0.54.1
 [0.54.0]: https://github.com/iyulab/MLoop/compare/v0.53.1...v0.54.0
 [0.53.1]: https://github.com/iyulab/MLoop/compare/v0.53.0...v0.53.1
 [0.53.0]: https://github.com/iyulab/MLoop/compare/v0.52.0...v0.53.0
