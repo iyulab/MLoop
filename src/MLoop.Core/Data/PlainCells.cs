@@ -12,6 +12,8 @@ namespace MLoop.Core.Data;
 /// Rows read as named values (<c>--json</c>, the server) lose that white space as they are read, while ML.NET's loader keeps it. So a file
 /// of padded cells was answered one way and scored another (every category an unseen one), and a model trained on it never met its own
 /// categories again. One step before both, at training as at scoring, makes them one reading.
+/// <para>Names that only that white space tells apart stay apart (<see cref="HeaderLine"/>), and a line that starts with <c>//</c> is a note
+/// wherever it stands, as it is to ML.NET's loader; such a value belongs in double quotes.</para>
 /// <para>A question-answering table is left as it is: its answers are positions in the text.</para>
 /// </remarks>
 public static class PlainCells
@@ -19,7 +21,7 @@ public static class PlainCells
     /// <summary>
     /// <paramref name="csvPath"/> without the white space around its cells and the lines of nothing else, each row with the header's number of cells: a cell that is not there is an
     /// empty one, and what stands after the last column is left out. The same path when there is nothing to change, else a temporary UTF-8 copy.
-    /// <paramref name="uneven"/> says so when such a row lost or lacked a value; empty cells at the end of a row are nothing to say.
+    /// <paramref name="uneven"/> says so when such a row lost or lacked a value, or a line was passed over as a note; empty cells at the end of a row are nothing to say.
     /// </summary>
     /// <exception cref="InvalidDataException">Most rows have more values than the header has names: which value is whose would be a guess.</exception>
     public static string Fitted(string csvPath, string? task, out string? uneven)
@@ -37,6 +39,7 @@ public static class PlainCells
         var changes = false;
         var (rows, longRows, unevenRows, firstLine, firstCells) = (0, 0, 0, 0, 0);
         var number = 0;
+        var (notes, firstNote) = (0, 0);
         foreach (var line in File.ReadLines(flat, Encoding.UTF8))
         {
             number++;
@@ -55,6 +58,13 @@ public static class PlainCells
                 changes |= line.Length > 0;
                 continue;
             }
+            else if (IsNote(line))
+            {
+                changes = true;
+                if (notes++ == 0)
+                    firstNote = number;
+                continue;
+            }
             else
                 rows++;
             changes |= padded || CsvFieldParser.ReadsAsNote(line);
@@ -68,6 +78,11 @@ public static class PlainCells
             if (unevenRows++ == 0)
                 (firstLine, firstCells) = (number, cells);
         }
+
+        // Two slashes before most rows are the first column's values (//server/share), not notes.
+        var slashed = notes > rows;
+        if (slashed)
+            (rows, notes) = (rows + notes, 0);
 
         if (longRows * 2 > rows)
         {
@@ -86,9 +101,13 @@ public static class PlainCells
             foreach (var line in File.ReadLines(flat, Encoding.UTF8))
             {
                 var (cells, padded) = Inspect(line);
-                var isRow = first || TableRows.IsRow(line, width);
-                first = false;
-                if (!isRow)
+                if (first)
+                {
+                    first = false;
+                    writer.WriteLine(HeaderLine(line));
+                    continue;
+                }
+                if (!TableRows.IsRow(line, width) || (!slashed && IsNote(line)))
                     continue;
                 writer.WriteLine(!padded && cells == width && !CsvFieldParser.ReadsAsNote(line)
                     ? line
@@ -101,7 +120,26 @@ public static class PlainCells
         if (unevenRows > 0)
             uneven = $"{unevenRows} row(s) do not have the {width} cells the header names (line {firstLine} has {firstCells}): a cell that is not there is read as empty, " +
                      "and what stands after the last column is not read. Complete those rows; a value with a comma in it belongs in double quotes.";
+        if (notes > 0)
+        {
+            var said = $"{notes} line(s) that start with // are read as notes, not as rows (the first is line {firstNote}). A first value that starts with // belongs in double quotes.";
+            uneven = uneven is null ? said : $"{uneven} {said}";
+        }
         return result;
+    }
+
+    private static bool IsNote(string line) => line.AsSpan().TrimStart() is ['/', '/', ..];
+
+    /// <summary>
+    /// The header without the white space around its names. Names that would be one name without it stay as they are written, in double quotes:
+    /// beside <c>price</c>, <c>" price"</c> is another column, and a file with both is read by its <c>price</c>.
+    /// </summary>
+    private static string HeaderLine(string line)
+    {
+        var written = CsvFieldParser.ParseRawFields(line);
+        var shared = written.GroupBy(name => CanonicalText.Nfc(name.Trim()), StringComparer.Ordinal)
+            .Where(same => same.Distinct(StringComparer.Ordinal).Count() > 1).Select(same => same.Key).ToHashSet(StringComparer.Ordinal);
+        return CsvFieldParser.FormatLine(written.Select(name => shared.Contains(CanonicalText.Nfc(name.Trim())) ? name : name.Trim()));
     }
 
     /// <summary>How many cells a line has (as <see cref="CsvFieldParser.ParseFields"/> splits it), and whether white space stands at an end of one.</summary>

@@ -108,13 +108,16 @@ public static class OnnxExport
         // graph's inputs from the data's source, not from a view over it — dropping the label from a
         // view left it a declared input that some runtimes refuse to leave unfed — so the label is
         // left out of the loader itself.
+        // A column beside the model's that only its spelling tells apart was set aside by the loader's preparation, and is no input either.
+        if (loader.Columns.Any(c => Data.HeaderSpelling.IsSetAside(c.Name)))
+            input = SourceWithout(mlContext, loader, Data.HeaderSpelling.IsSetAside);
         var view = input;
         var unused = new List<OnnxTensorSpec>();
         if (labelColumn != null && input.Schema.GetColumnOrNull(labelColumn) is { } labelCol)
         {
             var withoutLabel = mlContext.Transforms.DropColumns(labelColumn).Fit(input).Transform(input);
             if (ScoresWithout(model, withoutLabel.Schema))
-                view = SourceWithout(mlContext, loader, labelColumn);
+                view = SourceWithout(mlContext, loader, name => Data.HeaderSpelling.IsSetAside(name) || string.Equals(name, labelColumn, StringComparison.OrdinalIgnoreCase));
             else
                 unused.Add(Describe(labelCol, loader, header));
         }
@@ -160,13 +163,13 @@ public static class OnnxExport
         return new OnnxExportResult(inputs, unused, outputs);
     }
 
-    // An empty view with the loader's columns but one: the schema a graph's inputs are declared from.
-    private static IDataView SourceWithout(MLContext mlContext, TextLoader.Options loader, string column)
+    // An empty view with the loader's columns but some: the schema a graph's inputs are declared from.
+    private static IDataView SourceWithout(MLContext mlContext, TextLoader.Options loader, Func<string, bool> without)
     {
         var options = new TextLoader.Options();
         foreach (var field in typeof(TextLoader.Options).GetFields(BindingFlags.Public | BindingFlags.Instance))
             field.SetValue(options, field.GetValue(loader));
-        options.Columns = [.. loader.Columns.Where(c => !string.Equals(c.Name, column, StringComparison.OrdinalIgnoreCase))];
+        options.Columns = [.. loader.Columns.Where(c => !without(c.Name))];
         return mlContext.Data.CreateTextLoader(options).Load(new MultiFileSource(null));
     }
 

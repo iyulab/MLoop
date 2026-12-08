@@ -23,6 +23,9 @@ public sealed class TableStartTests : IDisposable
     [InlineData("# made by x\na,b\n1,2\n")]
     [InlineData("# made by x, version 2, today\n# again\na,b\n1,2\n")]
     [InlineData("// note\na,b\n1,2\n")]
+    [InlineData("# mm,EUR\na,b\n1,2\n")]          // as wide as the table
+    [InlineData("# made by x\n# mm,EUR\na,b\n1,2\n")]
+    [InlineData("#a,b\na,b\n1,2\n")]
     [InlineData("sep=,\na,b\n1,2\n")]
     [InlineData("\"sep=,\"\na,b\n1,2\n")]
     [InlineData("SEP=,\r\na,b\r\n1,2\r\n")]
@@ -38,6 +41,7 @@ public sealed class TableStartTests : IDisposable
     [InlineData("a,b\n1,2\n")]
     [InlineData("#,b\n1,2\n")]             // a header whose first name is a number sign
     [InlineData("#id,b\n#1,2\n#2,3\n")]
+    [InlineData("#,b,c\n1,NA,x\n2,5,y\n")]      // a missing number in the first row
     [InlineData("a,b\n# in the table\n1,2\n")]
     [InlineData("# note\nvalue\n1\n2\n")]    // one column: a line is a value
     [InlineData("\n1\n2\n")]

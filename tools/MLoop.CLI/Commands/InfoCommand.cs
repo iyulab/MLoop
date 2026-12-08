@@ -331,6 +331,7 @@ public static class InfoCommand
         // What training will drop before featurizing — the one authority, run silently: the table
         // below states it per column.
         var excluded = CsvDataLoader.DetermineExcludedColumns(dataFile, labelColumn, _ => { })
+            .DistinctBy(c => c.Name, StringComparer.Ordinal) // a file may have two columns of one name
             .ToDictionary(c => c.Name, c => c.Reason, StringComparer.Ordinal);
 
         // Which untyped string columns training one-hot encodes rather than featurizes as text — the one authority,

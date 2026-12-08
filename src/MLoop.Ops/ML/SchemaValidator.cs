@@ -109,16 +109,20 @@ public class SchemaValidator
 
     /// <summary>
     /// The columns the model reads (its saved features) that the file has more than once, with the 1-based positions. Names are
-    /// compared as the same text however composed; an extra column the model does not read may be repeated freely.
+    /// compared as the same text however composed; an extra column the model does not read may be repeated freely. A name with white space
+    /// around it is another name beside the one without, and the same name when that one is not there.
     /// </summary>
-    internal static List<(string Name, List<int> Positions)> FeatureColumnsNamedTwice(InputSchemaInfo savedSchema, string[] inputColumns) =>
-        [.. savedSchema.Columns.Where(c => c.Purpose == "Feature")
-            .Select(c => (c.Name, Positions: inputColumns
-                .Select((name, index) => (name, position: index + 1))
-                .Where(t => string.Equals(MLoop.Core.Data.CanonicalText.Nfc(t.name), MLoop.Core.Data.CanonicalText.Nfc(c.Name), StringComparison.Ordinal))
-                .Select(t => t.position)
-                .ToList()))
+    internal static List<(string Name, List<int> Positions)> FeatureColumnsNamedTwice(InputSchemaInfo savedSchema, string[] inputColumns)
+    {
+        List<int> PositionsOf(string column, Func<string, string> read) =>
+            [.. Enumerable.Range(0, inputColumns.Length)
+                .Where(i => string.Equals(MLoop.Core.Data.CanonicalText.Nfc(read(inputColumns[i])), MLoop.Core.Data.CanonicalText.Nfc(column), StringComparison.Ordinal))
+                .Select(i => i + 1)];
+
+        return [.. savedSchema.Columns.Where(c => c.Purpose == "Feature")
+            .Select(c => (c.Name, Positions: PositionsOf(c.Name, name => name) is { Count: > 0 } exact ? exact : PositionsOf(c.Name, name => name.Trim())))
             .Where(t => t.Positions.Count > 1)];
+    }
 
     /// <summary>
     /// Validates using saved schema information from training

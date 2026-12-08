@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using MLoop.Core.Training;
 
 namespace MLoop.Core.Data;
 
@@ -13,11 +14,15 @@ public static partial class TableStart
     // The lines above a header are a few. A file whose first lines are all comments is not looked through for one.
     private const int MostLines = 100;
 
+    // Rows looked at to tell a header from a row.
+    private const int MostRows = 20;
+
     /// <summary>How many lines of <paramref name="path"/> stand above its header; 0 for nearly every file, and for a file of one column, where a line is a value.</summary>
     public static int LinesAbove(string path)
     {
         var above = new List<string>();
         string? header = null;
+        var under = new List<string>();
         using (var reader = EncodingDetector.OpenReader(path))
         {
             while (above.Count < MostLines && reader.ReadLine() is { } line)
@@ -29,6 +34,8 @@ public static partial class TableStart
                 }
                 above.Add(line);
             }
+            while (above.Count > 0 && header is not null && under.Count < MostRows && reader.ReadLine() is { } row)
+                under.Add(row);
         }
         if (above.Count == 0 || header is null)
             return 0;
@@ -38,9 +45,26 @@ public static partial class TableStart
         var width = Cells(header, separator);
         if (width < 2)
             return 0;
-        // "#,name,price" is a header when the line under it has as many cells.
-        return above[^1].TrimStart() is ['#', ..] or ['/', ..] && Cells(above[^1], separator) == width ? above.Count - 1 : above.Count;
+        // "#,name,price" is the header when the line under it is a row; "# months,USD,count" above a header is a note as wide as the table.
+        return above[^1].TrimStart() is ['#', ..] or ['/', ..] && Cells(above[^1], separator) == width && IsRowLike(header, under, separator)
+            ? above.Count - 1
+            : above.Count;
     }
+
+    /// <summary>Whether <paramref name="line"/> is a row like those under it: a number, or nothing, wherever they have numbers. A header has names there.</summary>
+    private static bool IsRowLike(string line, List<string> rows, char separator)
+    {
+        var cells = Split(line, separator);
+        var numeric = Enumerable.Range(0, cells.Length)
+            .Where(i => rows.Select(row => Split(row, separator)).Any(row => i < row.Length && row[i].Length > 0 && NumericLabelCheck.ReadsAsNumberOrMissing(row[i])))
+            .ToList();
+        return numeric.Count > 0
+            ? numeric.All(i => NumericLabelCheck.ReadsAsNumberOrMissing(cells[i]))
+            : cells.Any(cell => NumericLabelCheck.ReadsAsNumberOrMissing(cell));
+    }
+
+    private static string[] Split(string line, char separator)
+        => [.. line.Split(separator).Select(cell => cell.Trim().Trim('"').Trim())];
 
     /// <summary><paramref name="path"/> from its header on: the same path when nothing stands above it, else a temporary UTF-8 copy.</summary>
     public static string FromHeader(string path)

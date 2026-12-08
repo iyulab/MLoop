@@ -34,20 +34,27 @@ public static class HeaderSpelling
         return respelled;
     }
 
+    private const string SetAside = " (not read, column ";
+
+    /// <summary>Whether <paramref name="name"/> is the name given to a column that only its spelling told from one of the model's.</summary>
+    internal static bool IsSetAside(string? name) => name?.Contains(SetAside, StringComparison.Ordinal) == true;
+
     private static bool Respell(string[] header, InputSchemaInfo trainedSchema)
     {
         var trained = PredictionService.SchemaNamesByText(trainedSchema);
         var exact = trainedSchema.Columns.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var asWritten = header.Where(exact.Contains).ToHashSet(StringComparer.Ordinal);
         var taken = header.Select(name => name.Trim()).Where(exact.Contains).ToHashSet(StringComparer.Ordinal);
         var changed = false;
         for (var i = header.Length - 1; i >= 0; i--)
         {
             var written = header[i].Trim();
-            if (exact.Contains(written) || !trained.TryGetValue(CanonicalText.Nfc(written), out var name))
+            if ((exact.Contains(written) && (header[i] == written || !asWritten.Contains(written))) || !trained.TryGetValue(CanonicalText.Nfc(written), out var name))
                 continue;
-            // The name is the column's that has it as trained, else the last one's. Another that differs only in case gets a name of its
-            // own: the steps after this one look names up without regard to case, and would read it for the model's column.
-            header[i] = taken.Add(name) ? name : $"{written} (not read, column {i + 1})";
+            // The name is the column's that has it as trained, else the last one's. Another that differs only in case, or
+            // in the white space around it, gets a name of its own: the steps after this one look names up without regard to either, and would
+            // read it for the model's column.
+            header[i] = taken.Add(name) ? name : $"{written}{SetAside}{i + 1})";
             changed = true;
         }
         return changed;

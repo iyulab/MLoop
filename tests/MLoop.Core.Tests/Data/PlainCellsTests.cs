@@ -39,6 +39,9 @@ public sealed class PlainCellsTests : IDisposable
     [InlineData("a,b\n1,x\t\n\n2,y\n", "a,b\n1,x\n2,y\n")]
     [InlineData("#,b\n#1,x\n", "\"#\",b\n\"#1\",x\n")]   // a line ML.NET's loader would take for a note
     [InlineData("a,b\n1,x\n   \n2,y\n", "a,b\n1,x\n2,y\n")]
+    [InlineData("a, a,b\n1,2,3\n", "a,\" a\",b\n1,2,3\n")]   // what tells two names apart stays
+    [InlineData("a, , ,b \n1,2,3,4\n", "a,,,b\n1,2,3,4\n")]
+    [InlineData("a,,\" \"\n1,2,3\n", "a,,\" \"\n1,2,3\n")]
     public void WhiteSpaceAroundACellOrAName_IsNoPartOfIt(string text, string expected)
     {
         var read = PlainCells.Fitted(Write(text), null, out _);
@@ -59,6 +62,24 @@ public sealed class PlainCellsTests : IDisposable
             Assert.Null(uneven);
         else
             Assert.Contains(says, uneven, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALineThatStartsWithTwoSlashes_IsANote_UnlessTheValueIsInQuotes()
+    {
+        var read = PlainCells.Fitted(Write("a,b\n1,2\n//3,4\n\"//5\",6\n// 7\n"), null, out var says);
+
+        Assert.Equal("a,b\n1,2\n\"//5\",6\n", File.ReadAllText(read).ReplaceLineEndings("\n"));
+        Assert.StartsWith("2 line(s) that start with // are read as notes, not as rows (the first is line 3)", says, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AColumnOfValuesThatStartWithTwoSlashes_IsAColumn()
+    {
+        var read = PlainCells.Fitted(Write("a,b\n//s/1,2\n//s/3,4\nc,6\n"), null, out var says);
+
+        Assert.Equal("a,b\n\"//s/1\",2\n\"//s/3\",4\nc,6\n", File.ReadAllText(read).ReplaceLineEndings("\n"));
+        Assert.Null(says);
     }
 
     [Fact]

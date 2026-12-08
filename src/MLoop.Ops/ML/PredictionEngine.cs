@@ -797,6 +797,7 @@ public class PredictionEngine
         if (!lines.MoveNext())
             yield break;
 
+        // White space inside quotes tells a name from another (PlainCells): the parser has taken off the rest.
         var headers = CsvFieldParser.ParseFields(lines.Current);
 
         // Determine which columns to exclude
@@ -812,7 +813,7 @@ public class PredictionEngine
 
             for (int i = 0; i < headers.Length; i++)
             {
-                if (excludedNames.Contains(headers[i].Trim()))
+                if (excludedNames.Contains(headers[i]))
                 {
                     excludedIndices.Add(i);
                 }
@@ -824,7 +825,7 @@ public class PredictionEngine
         {
             for (int i = 0; i < headers.Length; i++)
             {
-                if (headers[i].Trim().Equals(labelColumn, StringComparison.OrdinalIgnoreCase))
+                if (headers[i].Equals(labelColumn, StringComparison.OrdinalIgnoreCase))
                 {
                     excludedIndices.Add(i);
                     break;
@@ -838,7 +839,7 @@ public class PredictionEngine
         {
             if (!excludedIndices.Contains(i))
             {
-                activeHeaders.Add((i, headers[i].Trim()));
+                activeHeaders.Add((i, headers[i]));
             }
         }
 

@@ -357,8 +357,9 @@ public static partial class PredictCommand
                     Path.GetDirectoryName(resolvedDataFile)!,
                     $"{Path.GetFileNameWithoutExtension(resolvedDataFile)}_prep{Path.GetExtension(resolvedDataFile)}");
 
-                resolvedDataFile = await pipelineExecutor.ExecuteAsync(
-                    resolvedDataFile, modelDef.Prep, prepOutputPath);
+                // Written anew, the cells may have lost the quotes that kept two names apart (PlainCells).
+                resolvedDataFile = PlainCells.Fitted(await pipelineExecutor.ExecuteAsync(
+                    resolvedDataFile, modelDef.Prep, prepOutputPath), taskType, out _);
 
                 AnsiConsole.MarkupLine("[green]>[/] Preprocessing complete");
                 AnsiConsole.WriteLine();

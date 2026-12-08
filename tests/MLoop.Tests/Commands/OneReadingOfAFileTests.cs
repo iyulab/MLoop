@@ -84,6 +84,55 @@ public sealed class OneReadingOfAFileTests : IDisposable
             (await JsonAsync("explain", "exp-001", "--data", "padded.csv")).GetProperty("baseline").GetDouble(), 9);
     }
 
+    /// <summary>The same table, as exports write it: notes, and a second column whose name only white space tells from an input's.</summary>
+    [Fact]
+    public async Task NotesAndANearlyEqualName_DoNotChangeTheTable_ForAnyCommand()
+    {
+        await TrainAsync(Table(300, 1));
+        var clean = Table(60, 2);
+        Write("clean.csv", clean);
+        Write("units.csv", [["# mm", "name", "EUR"], .. clean]);
+        Write("notes.csv", [.. clean[..4], ["// checked by hand"], .. clean[4..], ["//" + clean[5][0], .. clean[5][1..]]]);
+        Write("twin.csv", clean.Select((r, i) => new[] { i == 0 ? " x" : "0.5" }.Concat(r).ToArray()));
+        Write("twinlast.csv", clean.Select((r, i) => r.Append(i == 0 ? " x" : "0.5").ToArray()));
+        var scores = await FileScoresAsync("clean.csv");
+        var rmse = Rmse(await JsonAsync("evaluate", "exp-001", "clean.csv"));
+        var baseline = (await JsonAsync("explain", "exp-001", "--data", "clean.csv")).GetProperty("baseline").GetDouble();
+
+        foreach (var withPrep in new[] { false, true })
+        {
+            if (withPrep)
+                await File.WriteAllTextAsync("mloop.yaml", (await File.ReadAllTextAsync("mloop.yaml"))
+                    .Replace("    task: regression", "    task: regression\n    prep:\n      - type: fill-missing\n        columns: [plan]\n        method: constant\n        value: basic", StringComparison.Ordinal));
+            foreach (var file in new[] { "units.csv", "notes.csv", "twin.csv", "twinlast.csv" })
+            {
+                Assert.Equal(scores, await FileScoresAsync(file));
+                Assert.Equal(scores, await JsonScoresAsync(file));
+                Assert.Equal(rmse, Rmse(await JsonAsync("evaluate", "exp-001", file)), 9);
+                Assert.Equal(baseline, (await JsonAsync("explain", "exp-001", "--data", file)).GetProperty("baseline").GetDouble(), 9);
+                var info = await JsonAsync("info", file);
+                Assert.Equal(60, info.GetProperty("fileInfo").GetProperty("lineCount").GetInt32());
+                Assert.Equal(JsonValueKind.Object, info.GetProperty("profile").ValueKind);
+            }
+        }
+        Assert.Contains((await JsonAsync("predict", "notes.csv")).GetProperty("warnings").EnumerateArray(),
+            w => w.GetString()!.StartsWith("2 line(s) that start with // are read as notes", StringComparison.Ordinal));
+    }
+
+    /// <summary>The loader reads NA as a missing number, so the model does: a schema that said "category" left a model nothing could be asked of.</summary>
+    [Theory]
+    [InlineData("NA")]
+    [InlineData("N/A")]
+    [InlineData("?")]
+    public async Task ANumberColumnWithMissingMarks_IsTrainedOnAndAnsweredAsNumbers(string mark)
+    {
+        var table = Table(300, 1).Select((r, i) => i % 10 == 3 ? [r[0], r[1], r[2], mark] : new[] { r[0], r[1], r[2], i == 0 ? "z" : (i % 7).ToString(CultureInfo.InvariantCulture) });
+        await TrainAsync(table.Select(r => new[] { r[3], r[0], r[1], r[2] }));
+
+        Assert.Equal(await FileScoresAsync("datasets/train.csv"), await JsonScoresAsync("datasets/train.csv"));
+        Assert.True(Rmse(await JsonAsync("evaluate", "exp-001", "datasets/train.csv")) < 5);
+    }
+
     [Fact]
     public async Task AModelTrainedOnPaddedCells_KnowsItsCategories()
     {
