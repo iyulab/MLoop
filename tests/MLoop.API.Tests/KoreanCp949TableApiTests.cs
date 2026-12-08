@@ -129,4 +129,21 @@ public class KoreanCp949TableApiTests : IClassFixture<TestWebApplicationFactory>
         var body = await JsonOf(response);
         body.GetProperty("metrics").GetProperty("accuracy").GetDouble().Should().BeGreaterThan(0.7, body.ToString());
     }
+
+    /// <summary>A file that holds no table - a zip of other files - is the caller's error (400), named by its file name: it was a 500 that
+    /// carried the library's name and the server's full path.</summary>
+    [Fact]
+    public async Task AZipThatHoldsNoTable_IsTheCallersError()
+    {
+        await TrainedAsync();
+        var zip = Path.Combine(_factory.TestProjectRoot, "datasets", "pictures.zip");
+        using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            archive.CreateEntry("a.txt");
+
+        var response = await _client.PostAsJsonAsync("/evaluate", new { name = Model, testDataPath = "datasets/pictures.zip" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = (await JsonOf(response)).GetProperty("error").GetString();
+        error.Should().Contain("pictures.zip is a zip file that holds no workbook").And.NotContain("FilePrepper").And.NotContain(_factory.TestProjectRoot);
+    }
 }

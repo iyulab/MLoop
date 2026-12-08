@@ -412,7 +412,7 @@ public static class ExperimentEndpoints
                     {
                         resolvedTestPath = await ScoringTable.OpenAsync(resolvedTestPath, experiment.Task, warnings.Add);
                     }
-                    catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or FormatException)
+                    catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or FormatException or NotSupportedException)
                     {
                         // No table can be read from what the request named (a folder of unlike files, a damaged workbook): the caller's to change.
                         logger.LogInformation("Evaluation refused the test data: {Reason}", ex.Message);
