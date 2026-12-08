@@ -83,7 +83,7 @@ public static class CalibrateCommand
                 return Fail($"No model is in production for '{name}' — name an experiment.");
             var (modelPath, refusal) = ExperimentModels.Find(store, name, id);
             if (modelPath is null)
-                return Fail(refusal!);
+                return Fail($"{refusal} Run 'mloop list --name {name}' to see all experiments.");
             var experiment = await store.LoadAsync(name, id, CancellationToken.None);
             var task = TaskTypes.Canonical(experiment.Task);
             var methods = task switch

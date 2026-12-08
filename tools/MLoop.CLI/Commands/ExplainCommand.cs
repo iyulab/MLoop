@@ -109,7 +109,7 @@ public static class ExplainCommand
                 return Fail($"No model is in production for '{name}' — name an experiment.");
             var (modelPath, refusal) = ExperimentModels.Find(store, name, id);
             if (modelPath is null)
-                return Fail(refusal!);
+                return Fail($"{refusal} Run 'mloop list --name {name}' to see all experiments.");
             var experiment = await store.LoadAsync(name, id, CancellationToken.None);
             if (!ModelExplanation.Supports(experiment.Task))
                 return Fail($"Permutation importance explains binary-classification, multiclass-classification and regression models; {id} is {experiment.Task}.");

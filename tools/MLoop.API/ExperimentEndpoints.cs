@@ -448,7 +448,7 @@ public static class ExperimentEndpoints
                         experimentStore, registry, ct);
                     if (baseline.Error is { } error)
                     {
-                        if (baseline.NotFound) return TypedResults.NotFound(new ErrorResponse(error));
+                        if (baseline.NotFound) return TypedResults.NotFound(new ErrorResponse($"{error} GET /experiments?name={modelName} lists its experiments."));
                         return TypedResults.BadRequest(new ErrorResponse(error));
                     }
                 }

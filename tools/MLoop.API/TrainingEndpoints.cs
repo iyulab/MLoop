@@ -104,7 +104,7 @@ public static class TrainingEndpoints
                     if (Directory.Exists(resolvedDataFile))
                         return TypedResults.BadRequest(new ErrorResponse($"Data file is a directory: {file}. '{trainDefinition.Task}' trains on a table (a file)."));
                     if (!File.Exists(resolvedDataFile))
-                        return TypedResults.BadRequest(new ErrorResponse($"Data file not found: {file}"));
+                        return TypedResults.BadRequest(new ErrorResponse($"Data file not found: {file}. A path is read from the project directory; POST /datasets uploads a file and answers the path to send."));
                 }
                 dataFile = InProject(request.DataFile);
             }

@@ -24,6 +24,8 @@ public class UnreadableRequestApiTests : IClassFixture<TestWebApplicationFactory
     [InlineData("POST", "/train", "application/json", "{\"dataFile\":5}", 400, "'dataFile'")]
     [InlineData("POST", "/train", "application/json", "{\"dataFil\":\"x\"}", 400, "Unknown field 'dataFil'")]
     [InlineData("POST", "/evaluate", "application/json", "{\"testDataPat\":\"x\"}", 400, "Unknown field 'testDataPat'")]
+    [InlineData("POST", "/rollback", "application/json", "{\"too\":\"x\"}", 400, "It takes: name, to.")]
+    [InlineData("POST", "/rollback", "application/json", "{\"to\":\"exp-009\"}", 409, "GET /promotions?name=default")]
     [InlineData("POST", "/train", null, null, 400, "has none")]
     [InlineData("POST", "/predict", "text/plain", "{\"x\":1}", 415, "'Content-Type: application/json'")]
     [InlineData("POST", "/train", "text/plain", "{\"dataFile\":\"x\"}", 415, "'Content-Type: application/json'")]

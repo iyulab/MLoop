@@ -106,7 +106,7 @@ public static class ThresholdCommand
                 return Fail($"No model is in production for '{name}' — name an experiment.");
             var (modelPath, refusal) = ExperimentModels.Find(store, name, id);
             if (modelPath is null)
-                return Fail(refusal!);
+                return Fail($"{refusal} Run 'mloop list --name {name}' to see all experiments.");
             var experiment = await store.LoadAsync(name, id, CancellationToken.None);
             if (TaskTypes.Canonical(experiment.Task) != "binary-classification")
                 return Fail($"A decision threshold is a binary classifier's; {id} is {experiment.Task}.");

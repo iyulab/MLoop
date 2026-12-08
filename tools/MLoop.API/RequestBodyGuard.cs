@@ -103,10 +103,24 @@ public static partial class RequestBodyGuard
         var field = json.Path?.Split('.', StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
         // System.Text.Json says «could not be mapped to any .NET member» for a property a type that refuses unknown members does not have.
         if (json.Message.Contains("could not be mapped", StringComparison.Ordinal) && !string.IsNullOrEmpty(field))
-            return $"Unknown field '{field}' in the request body: this endpoint does not take it (a field it does not know is refused, not ignored).";
+            return $"Unknown field '{field}' in the request body: this endpoint does not take it (a field it does not know is refused, not ignored).{FieldsOf(json)}";
         return string.IsNullOrEmpty(json.Path) || json.Path == "$"
             ? "The request body is JSON, but not the object this endpoint takes."
             : $"The value of '{json.Path.Replace("$.", "", StringComparison.Ordinal)}' in the request body is not of the kind this endpoint takes.";
+    }
+
+    /// <summary>" It takes: name, to." for the request type the serializer names in its message, or nothing when it names none of this server's.</summary>
+    private static string FieldsOf(JsonException json)
+    {
+        if (MemberType().Match(json.Message) is not { Success: true } named
+            || typeof(RequestBodyGuard).Assembly.GetType(named.Groups["type"].Value) is not { } type)
+            return "";
+        var fields = type.GetProperties()
+            .Where(p => p.GetMethod is { IsStatic: false } && p.GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonIgnoreAttribute), false).Length == 0)
+            .Select(p => p.GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonPropertyNameAttribute), false) is [System.Text.Json.Serialization.JsonPropertyNameAttribute given]
+                ? given.Name
+                : JsonNamingPolicy.CamelCase.ConvertName(p.Name));
+        return $" It takes: {string.Join(", ", fields)}.";
     }
 
     /// <summary>Where text stops being JSON (" (line 1, position 5)"), or null when it is JSON of another shape.</summary>
@@ -123,4 +137,7 @@ public static partial class RequestBodyGuard
 
     [GeneratedRegex("""^Required parameter "\S+ (?<name>\w+)" was not provided""")]
     private static partial Regex MissingParameter();
+
+    [GeneratedRegex("contained in type '(?<type>[^']+)'")]
+    private static partial Regex MemberType();
 }

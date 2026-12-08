@@ -314,7 +314,10 @@ public static partial class EvaluateCommand
                     experimentStore, modelRegistry);
                 if (baseline.Error is { } error)
                 {
-                    ErrorConsole.Error(Markup.Escape(error));
+                    if (baseline.NotFound)
+                        ErrorConsole.Error(Markup.Escape(error), $"Run [blue]mloop list --name {resolvedModelName}[/] to see all experiments.");
+                    else
+                        ErrorConsole.Error(Markup.Escape(error));
                     return 1;
                 }
                 comparison = await ModelComparison.CompareAsync(new EvaluationEngine(), resolvedExperimentId, resolvedModelPath, experimentData!,

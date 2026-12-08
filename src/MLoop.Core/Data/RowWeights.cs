@@ -24,7 +24,7 @@ public static class RowWeights
     public static double[] Read(IDataView data, string weightColumn)
     {
         var column = data.Schema.GetColumnOrNull(weightColumn)
-            ?? throw new UnusableColumnException($"Weight column '{weightColumn}' is not in the data.");
+            ?? throw new UnusableColumnException($"Weight column '{weightColumn}' is not in the data. Name a column of the file's header.");
 
         var weights = new List<double>();
         using (var cursor = data.GetRowCursor(new[] { column }))

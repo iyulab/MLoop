@@ -86,7 +86,7 @@ public static class ModelComparison
         {
             id = against;
             if (!store.ExperimentExists(modelName, id))
-                return new ComparisonBaseline(null, null, null, $"--against: experiment not found: {id} for model '{modelName}'.", NotFound: true);
+                return new ComparisonBaseline(null, null, null, $"against {id}: model '{modelName}' has no such experiment.", NotFound: true);
         }
         if (string.Equals(id, candidateId, StringComparison.OrdinalIgnoreCase))
             return new ComparisonBaseline(null, null, null, $"against {against}: that is {candidateId}, the experiment being evaluated — name another one.");
@@ -127,7 +127,11 @@ public static class ModelComparison
         if (c.Losses.Length != o.Losses.Length)
             return new Comparison(baseline.ExperimentId, metrics, null,
                 $"{candidateId} answered {c.Losses.Length} rows and {baseline.ExperimentId} {o.Losses.Length} — they were not read as the same rows.");
-        return new Comparison(baseline.ExperimentId, metrics, PairedComparison.Compare(measure, c.Losses, o.Losses, c.Weights), null);
+        var paired = PairedComparison.Compare(measure, c.Losses, o.Losses, c.Weights);
+        return paired.Rows == 0
+            ? new Comparison(baseline.ExperimentId, metrics, null,
+                "No row has a label and an answer of both models to compare. A number beyond ±3.4e38 in a column the models read leaves a row without an answer.")
+            : new Comparison(baseline.ExperimentId, metrics, paired, null);
     }
 
     // Whether the CSV header names the column (case-insensitive, as the loaders match names).
