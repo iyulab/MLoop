@@ -340,6 +340,8 @@ public class EvaluateCommandJsonTests : IDisposable
         var (exitCode, stdout, _) = await CliRunner.RunAsync("evaluate", "exp-001", testCsvPath, "--against", "exp-404", "--json");
 
         Assert.Equal(1, exitCode);
-        Assert.Contains("experiment not found: exp-404", stdout);
+        var error = System.Text.Json.JsonDocument.Parse(stdout).RootElement.GetProperty("error").GetString();
+        Assert.Contains("against exp-404: model 'default' has no such experiment", error);
+        Assert.Contains("mloop list", error);
     }
 }
