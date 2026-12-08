@@ -230,9 +230,10 @@ public class PredictionEngine
             {
                 try
                 {
-                    MLoop.Core.Prediction.PredictionService.RequireNonDegenerateScoredView(outputData, taskType, interval);
+                    foreach (var warning in MLoop.Core.Prediction.PredictionService.RequireNonDegenerateScoredView(outputData, taskType, interval, predictions))
+                        Notices.Warn(warning);
                 }
-                catch (MLoop.Core.Prediction.DegeneratePredictionException)
+                catch (Exception ex) when (ex is MLoop.Core.Prediction.DegeneratePredictionException or MLoop.Core.Prediction.UnusableInputValueException)
                 {
                     throw; // the guard's verdict — the '?' CSV must not be written
                 }

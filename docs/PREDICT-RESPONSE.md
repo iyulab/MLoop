@@ -199,7 +199,7 @@ is never empty in either case.
 trained schema, a row that carries none of the model's columns even when other rows do, or a row with no text for a text model — text classification, sentence similarity, NER and
 question answering read their text columns and nothing else, so such a row is refused, naming the rows and the
 column, where another model reads a missing column as missing and says so in `warnings`; also a request with no body, or JSON
-that is not a row or an array of rows), `404` for a model or experiment that does not exist, `409` for a production model refused because it changed, and `500` for a
+that is not a row or an array of rows, and a recommendation model asked only about users or items it was not trained on), `404` for a model or experiment that does not exist, `409` for a production model refused because it changed, and `500` for a
 failure of the server. `mloop predict` refuses the same rows with exit code 1, with and without `--json`.
 
 Every error body has the reason in `error`. Some are problem documents, which also have `title`, `status` and `detail`
@@ -207,4 +207,6 @@ Every error body has the reason in `error`. Some are problem documents, which al
 
 One failure is deliberately *not* silent in either: if every row's defining output comes back null or
 non-finite — a model scored for a different task than declared, or a degenerate model — the request
-fails rather than returning rows of nulls that look like "nothing to report".
+fails rather than returning rows of nulls that look like "nothing to report". When the rows themselves explain it — a user or item
+the recommendation model was not trained on, a number beyond a float's range — the refusal is a `400` that names the rows and
+the cause. A row without an answer beside answered rows is `{}`; for such a row of a recommendation model, `warnings` names it.
