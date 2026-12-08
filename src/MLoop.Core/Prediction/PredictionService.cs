@@ -181,10 +181,9 @@ public class PredictionService
             result = ExtractResults(predictions, taskType, interval, perRowSigma,
                 BinaryLabelVocabulary.Of(schema), NumericClassSpellings.Of(schema));
         }
-        catch (DegeneratePredictionException) when (NumberOutOfRange(rows, schema) is { } found)
+        catch (DegeneratePredictionException) when (UnusableNumber(rows, schema) is { } cause)
         {
-            throw new UnusableInputValueException(
-                $"Row {found.Row} holds a number the model cannot compute with in '{found.Column}' ({found.Value}), so there is no answer. Send a number between -3.4e38 and 3.4e38, or leave the value out.");
+            throw new UnusableInputValueException(cause);
         }
 
         if (NumberOutOfRange(rows, schema) is { } tooLarge)
@@ -300,13 +299,30 @@ public class PredictionService
                 "Send a value it was trained on, or choose --unknown-strategy use-missing (read as missing) or use-most-frequent.");
     }
 
-    /// <summary>The first value of a number column that is beyond what the model's numbers hold (<see cref="float"/>).</summary>
-    private static (int Row, string Column, string Value)? NumberOutOfRange(Dictionary<string, object>[] rows, InputSchemaInfo schema)
+    /// <summary>
+    /// Why no row has an answer when a number the model cannot compute with explains it - the first value of a number column beyond what
+    /// the model's numbers hold (<see cref="float"/>), named by its row, its column and what was written - or <c>null</c>. Every way of
+    /// asking says it in these words: <c>--json</c> and the server from the rows they were sent, <c>mloop predict</c> from the rows of its file.
+    /// </summary>
+    public static string? UnusableNumber(IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema)
     {
-        for (var i = 0; i < rows.Length; i++)
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(schema);
+        return NumberOutOfRange(rows, schema) is { } found
+            ? $"Row {found.Row} holds a number the model cannot compute with in '{found.Column}' ({found.Value}), so there is no answer. Send a number between -3.4e38 and 3.4e38, or leave the value out."
+            : null;
+    }
+
+    /// <summary>The first value of a number column that is beyond what the model's numbers hold (<see cref="float"/>).</summary>
+    private static (int Row, string Column, string Value)? NumberOutOfRange(IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema)
+    {
+        var i = -1;
+        foreach (var row in rows)
+        {
+            i++;
             foreach (var column in schema.Columns)
             {
-                if (!rows[i].TryGetValue(column.Name, out var value) || value is null)
+                if (!row.TryGetValue(column.Name, out var value) || value is null)
                     continue;
                 var text = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
                 if (column.CategoricalValues is not { Count: > 0 }
@@ -314,6 +330,7 @@ public class PredictionService
                     && !double.IsNaN(number) && !float.IsFinite((float)number))
                     return (i + 1, column.Name, text);
             }
+        }
         return null;
     }
 
@@ -449,8 +466,7 @@ public class PredictionService
     {
         var rows = ExtractRows(predictions, taskType, interval, perRowSigma, labelVocabulary, classSpellings);
 
-        // The rows were sent as values, and Predict names a number out of range by what was written; only the view's own cause here.
-        RequireNonDegenerateOutput(rows, taskType, predictions, readsNumbers: false);
+        RequireNonDegenerateOutput(rows, taskType, predictions);
         var unseen = UnseenEntityWarning(predictions);
 
         // Single authority for the normalized per-row confidence — computed once here so every consumer
@@ -499,11 +515,13 @@ public class PredictionService
     /// <param name="taskType">The model's task.</param>
     /// <param name="interval">The regression band, when the model has one.</param>
     /// <param name="scored">The whole scored view, when <paramref name="predictions"/> keeps only the answer columns: what it says about
-    /// the rows (a user the model was not trained on, a number it cannot compute with) is read there.</param>
+    /// the rows (a user the model was not trained on) is read there.</param>
     /// <returns>What to say beside the rows: the rows of a recommendation model whose user or item it was not trained on.</returns>
+    /// <remarks>A view does not say which written value a number came from; a caller with the rows names an unusable number itself
+    /// (<see cref="UnusableNumber"/>).</remarks>
     public static IReadOnlyList<string> RequireNonDegenerateScoredView(IDataView predictions, string taskType, RegressionInterval? interval = null, IDataView? scored = null)
     {
-        RequireNonDegenerateOutput(ExtractRows(predictions, taskType, interval), taskType, scored ?? predictions, readsNumbers: true);
+        RequireNonDegenerateOutput(ExtractRows(predictions, taskType, interval), taskType, scored ?? predictions);
         return UnseenEntityWarning(scored ?? predictions) is { } unseen ? [unseen] : [];
     }
 
@@ -563,53 +581,16 @@ public class PredictionService
 
     /// <summary>
     /// What the scored view itself says about why no row has an answer, as a sentence for the caller, or <c>null</c> when it says
-    /// nothing: a recommendation model asked only about users or items it was not trained on, or a number the model cannot compute
-    /// with (one beyond the range of a float, read as infinite) in a column the rows were read with - when <paramref name="readsNumbers"/>:
-    /// a caller that has the rows as written names such a number itself, by what was written.
+    /// nothing: a recommendation model asked only about users or items it was not trained on.
     /// </summary>
-    private static string? CauseOfNoAnswers(IDataView scored, bool readsNumbers)
+    private static string? CauseOfNoAnswers(IDataView scored)
     {
         var unseen = UnseenEntities(scored);
-        if (unseen.Count > 0)
-        {
-            var rows = unseen.Select(u => u.Row).Distinct().ToList();
-            return $"No row could be answered: in {Rows(rows).ToLowerInvariant()} {UnseenWhat(unseen)} not in the data the model was trained on. " +
-                "A recommendation model answers only for users and items it was trained on; ask about those, or train again with rows for these.";
-        }
-        if (readsNumbers && InfiniteInput(scored) is { } infinite)
-            return $"Row {infinite.Row} holds a number the model cannot compute with in '{infinite.Column}' (Infinity), so there is no answer. " +
-                "Send a number between -3.4e38 and 3.4e38, or leave the value out.";
-        return null;
-    }
-
-    // Columns a model writes, not ones the rows were read with.
-    private static readonly HashSet<string> OutputColumns = new(StringComparer.Ordinal)
-    {
-        "Score", "Probability", "PredictedLabel", "Features", "Label", "ScoreLowerBound", "ScoreUpperBound",
-    };
-
-    private static (int Row, string Column)? InfiniteInput(IDataView scored)
-    {
-        var columns = scored.Schema
-            .Where(c => !c.IsHidden && c.Type == NumberDataViewType.Single && !OutputColumns.Contains(c.Name))
-            .ToList();
-        if (columns.Count == 0)
+        if (unseen.Count == 0)
             return null;
-        using var cursor = scored.GetRowCursor(columns);
-        var getters = columns.Select(c => (c.Name, Get: cursor.GetGetter<float>(c))).ToList();
-        var row = 0;
-        while (cursor.MoveNext())
-        {
-            row++;
-            foreach (var (name, get) in getters)
-            {
-                float value = 0;
-                get(ref value);
-                if (float.IsInfinity(value))
-                    return (row, name);
-            }
-        }
-        return null;
+        var rows = unseen.Select(u => u.Row).Distinct().ToList();
+        return $"No row could be answered: in {Rows(rows).ToLowerInvariant()} {UnseenWhat(unseen)} not in the data the model was trained on. " +
+            "A recommendation model answers only for users and items it was trained on; ask about those, or train again with rows for these.";
     }
 
     /// <summary>Fills each row's <see cref="PredictionRow.Confidence"/> via the single ConfidencePolicy authority.</summary>
@@ -667,7 +648,7 @@ public class PredictionService
     /// trips when EVERY row is degenerate — a genuine "no anomalies"/"cluster 0 for everyone" result has
     /// non-null (if boring) values and passes through untouched.
     /// </summary>
-    private static void RequireNonDegenerateOutput(List<PredictionRow> rows, string taskType, IDataView scored, bool readsNumbers)
+    private static void RequireNonDegenerateOutput(List<PredictionRow> rows, string taskType, IDataView scored)
     {
         if (rows.Count == 0) return;
 
@@ -685,7 +666,7 @@ public class PredictionService
         if (!allDegenerate) return;
 
         // A caller's input that explains it is the caller's to change, and is said as such - not as a broken model.
-        if (CauseOfNoAnswers(scored, readsNumbers) is { } cause)
+        if (CauseOfNoAnswers(scored) is { } cause)
             throw new UnusableInputValueException(cause);
 
         throw new DegeneratePredictionException(

@@ -233,6 +233,13 @@ public class PredictionEngine
                     foreach (var warning in MLoop.Core.Prediction.PredictionService.RequireNonDegenerateScoredView(outputData, taskType, interval, predictions))
                         Notices.Warn(warning);
                 }
+                // No row has an answer and the file says why: a number the model cannot compute with, named as `--json` names it - by the
+                // file's column and what was written. The scored view knows neither (the loader folds number columns into one vector).
+                catch (MLoop.Core.Prediction.DegeneratePredictionException) when (trainedSchema is not null
+                    && MLoop.Core.Prediction.PredictionService.UnusableNumber(ReadCsvRows(inputDataPath, trainedSchema, labelColumnOverride), trainedSchema) is { } cause)
+                {
+                    throw new MLoop.Core.Prediction.UnusableInputValueException(cause);
+                }
                 catch (Exception ex) when (ex is MLoop.Core.Prediction.DegeneratePredictionException or MLoop.Core.Prediction.UnusableInputValueException)
                 {
                     throw; // the guard's verdict — the '?' CSV must not be written

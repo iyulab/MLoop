@@ -76,28 +76,4 @@ public sealed class NoAnswerCauseTests
         var warning = Assert.Single(result.Warnings ?? []);
         Assert.StartsWith("Row 2 has no answer: its item is not", warning, StringComparison.Ordinal);
     }
-
-    private sealed class Point
-    {
-        public float X { get; set; }
-        public float Y { get; set; }
-    }
-
-    /// <summary>
-    /// The file path of <c>mloop predict</c> scores a view, not rows as written: a number beyond a float's range (<c>1e400</c>) in every row
-    /// was reported as a degenerate model there, while <c>--json</c> named the row and the column.
-    /// </summary>
-    [Fact]
-    public void A_scored_file_whose_every_row_holds_an_infinite_number_names_the_row_and_the_column()
-    {
-        var ml = new MLContext(seed: 1);
-        var model = ml.Transforms.Concatenate("Features", "X")
-            .Append(ml.Regression.Trainers.SingleThreadSdca(labelColumnName: "Y"))
-            .Fit(ml.Data.LoadFromEnumerable(Enumerable.Range(0, 20).Select(i => new Point { X = i, Y = 2 * i })));
-        var scored = model.Transform(ml.Data.LoadFromEnumerable([new Point { X = float.PositiveInfinity }, new Point { X = float.PositiveInfinity }]));
-
-        var error = Assert.Throws<UnusableInputValueException>(() => PredictionService.RequireNonDegenerateScoredView(scored, "regression"));
-
-        Assert.StartsWith("Row 1 holds a number the model cannot compute with in 'X'", error.Message, StringComparison.Ordinal);
-    }
 }
