@@ -181,7 +181,7 @@ public static class SampleCommand
             }
 
             // A data file in another format is read as a table from here on.
-            resolvedInput = await TabularDataFile.AsCsvAsync(resolvedInput, records);
+            resolvedInput = await ScoringTable.OpenAsync(resolvedInput, task: null, WarningConsole.WarnText, records);
 
             var sampler = new CsvSampler();
 

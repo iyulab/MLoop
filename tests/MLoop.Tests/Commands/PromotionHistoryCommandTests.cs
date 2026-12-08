@@ -63,6 +63,10 @@ public sealed class PromotionHistoryCommandTests : IDisposable
         Assert.Equal(["passed", "passed", "not-applied"], promotions.Select(p => p.GetProperty("gate").GetString()));
         Assert.Equal("exp-002", promotions[2].GetProperty("previousExperimentId").GetString());
         Assert.Equal(0.9, promotions[1].GetProperty("metricValue").GetDouble());
+
+        var (refused, refusal, _) = await CliRunner.RunAsync("rollback", "--to", "exp-009", "--json");
+        Assert.Equal(1, refused);
+        Assert.Contains("mloop promote exp-009", JsonDocument.Parse(refusal).RootElement.GetProperty("error").GetString());
     }
 
     [Fact]

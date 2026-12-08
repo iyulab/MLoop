@@ -7,6 +7,7 @@ using MLoop.Core.Data;
 using MLoop.Core.Prediction;
 using MLoop.Ops.Configuration;
 using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -122,7 +123,7 @@ public static class AnalyzeCommand
         }
 
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
-        return new AnalyzeContext(await TabularDataFile.AsCsvAsync(resolved, records), label);
+        return new AnalyzeContext(await ScoringTable.OpenAsync(resolved, task: null, WarningConsole.WarnText, records), label);
     }
 
     /// <summary>

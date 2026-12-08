@@ -113,8 +113,16 @@ public sealed class OneReadingOfAFileTests : IDisposable
                 var info = await JsonAsync("info", file);
                 Assert.Equal(60, info.GetProperty("fileInfo").GetProperty("lineCount").GetInt32());
                 Assert.Equal(JsonValueKind.Object, info.GetProperty("profile").ValueKind);
+                Assert.Equal(60, (await JsonAsync("sample", "create", "--from", file, "--size", "1000", "--output", "sample.csv")).GetProperty("totalRows").GetInt32());
+                if (!withPrep)
+                    continue;
+                var (exit, stdout, stderr) = await CliRunner.RunAsync("prep", "run", "--input", file, "--output", "prep.csv");
+                Assert.True(exit == 0, stdout + stderr);
+                Assert.Equal(61, File.ReadLines("prep.csv").Count(line => line.Length > 0));
             }
         }
+        Assert.Equal((await JsonAsync("analyze", "profile", "clean.csv")).GetProperty("data").GetRawText(),
+            (await JsonAsync("analyze", "profile", "notes.csv")).GetProperty("data").GetRawText());
         Assert.Contains((await JsonAsync("predict", "notes.csv")).GetProperty("warnings").EnumerateArray(),
             w => w.GetString()!.StartsWith("2 line(s) that start with // are read as notes", StringComparison.Ordinal));
     }

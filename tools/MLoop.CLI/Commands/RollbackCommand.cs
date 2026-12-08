@@ -88,7 +88,10 @@ public static class RollbackCommand
             var (target, error) = RollbackTarget.Resolve(history, current, to?.Trim());
             if (target is null)
             {
-                ErrorConsole.Error(Markup.Escape(error!), $"--to names the experiment; [blue]mloop promote --history --name {resolvedModelName}[/] lists those that were in production.");
+                var lists = $"[blue]mloop promote --history --name {resolvedModelName}[/] lists those that were in production.";
+                ErrorConsole.Error(Markup.Escape(error!), string.IsNullOrWhiteSpace(to)
+                    ? $"--to names the experiment; {lists}"
+                    : $"[blue]mloop promote {Markup.Escape(to.Trim())} --name {resolvedModelName}[/] makes it production; {lists}");
                 return 1;
             }
 

@@ -316,7 +316,7 @@ public static class ModelEndpoints
             var history = await promotionManager.GetHistoryAsync(modelName, ct);
             var (target, error) = MLoop.Ops.Interfaces.RollbackTarget.Resolve(history, current, request?.To?.Trim());
             if (target is null)
-                return TypedResults.Conflict(new ErrorResponse($"{error} The field 'to' names the experiment; GET /promotions?name={modelName} lists those that were in production."));
+                return TypedResults.Conflict(new ErrorResponse($"{error} {(string.IsNullOrWhiteSpace(request?.To) ? "The field 'to' names the experiment" : "POST /promote does that")}; GET /promotions?name={modelName} lists those that were in production."));
 
             if (!experimentStore.ExperimentExists(modelName, target))
                 return TypedResults.Conflict(new ErrorResponse($"'{target}' is no longer in staging, so it cannot be restored from there."));

@@ -228,6 +228,7 @@ public class PromoteQualityGateApiTests : IClassFixture<TestWebApplicationFactor
 
         var refused = await _client.PostAsJsonAsync("/rollback", new { name = "rb", to = "exp-009" });
         refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("POST /promote").And.Contain("GET /promotions?name=rb");
 
         // Every change is in the history, with how it happened and what the gate said.
         var history = System.Text.Json.JsonDocument.Parse(await _client.GetStringAsync("/promotions?name=rb")).RootElement

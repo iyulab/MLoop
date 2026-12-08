@@ -6,6 +6,7 @@ using MLoop.Core.Storage;
 using MLoop.Extensibility.Preprocessing;
 using MLoop.Ops;
 using MLoop.Ops.Configuration;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -206,7 +207,7 @@ public static class PrepRunCommand
             var executor = new DataPipelineExecutor(logger);
 
             // A data file in another format (Excel, Parquet, JSON, TSV) is read as a table from here on.
-            var pipelineInput = await TabularDataFile.AsCsvAsync(resolvedInput);
+            var pipelineInput = await ScoringTable.OpenAsync(resolvedInput, modelDef.Task, WarningConsole.WarnText);
 
             await AnsiConsole.Status()
                 .Spinner(Spinner.Known.Dots)
