@@ -91,7 +91,7 @@ public static class CategoryColumns
                 if (value.Length == 0)
                     continue;
                 var s = stats[i];
-                if (!s.HasText && !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+                if (!s.HasText && !Training.NumericLabelCheck.ReadsAsNumberOrMissing(value))
                     s.HasText = true;
                 if (s.Sample.Count < TextLikeness.SampleSize)
                     s.Sample.Add(value);

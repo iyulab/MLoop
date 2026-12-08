@@ -1426,6 +1426,7 @@ public class TrainingEngine : ITrainingEngine
 
         var uniqueValues = new HashSet<string>();
         int numericCount = 0;
+        int missingCount = 0;
         int totalCount = 0;
 
         foreach (var line in dataLines)
@@ -1446,13 +1447,19 @@ public class TrainingEngine : ITrainingEngine
             {
                 numericCount++;
             }
+            else if (NumericLabelCheck.ReadsAsNumberOrMissing(value))
+            {
+                missingCount++;
+            }
         }
 
         if (totalCount == 0)
             return ("Unknown", null, null);
 
         // Determine type based on data analysis
-        double numericRatio = (double)numericCount / totalCount;
+        // NA among numbers is a missing number to the loader, so the model read the column as numbers. Counted as text it made the schema call
+        // the column a category, and no prediction could be given to the model again.
+        double numericRatio = numericCount == 0 ? 0 : (double)numericCount / (totalCount - missingCount);
         int uniqueCount = uniqueValues.Count;
 
         // High numeric ratio (>90%) = Numeric column
@@ -1471,14 +1478,14 @@ public class TrainingEngine : ITrainingEngine
         return (SchemaDataTypes.Text, null, uniqueCount);
     }
 
-    /// <summary>Whether some non-empty value of the column does not parse as a number.</summary>
+    /// <summary>Whether some non-empty value of the column reads neither as a number nor as a missing one.</summary>
     private static bool IsStringColumn(int colIndex, string[] dataLines)
     {
         foreach (var line in dataLines)
         {
             var values = CsvFieldParser.ParseFields(line);
             if (colIndex < values.Length && values[colIndex].Trim() is { Length: > 0 } value
-                && !double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))
+                && !NumericLabelCheck.ReadsAsNumberOrMissing(value))
                 return true;
         }
         return false;

@@ -110,8 +110,7 @@ public static class SchemaDataTypes
         return ToDataKind(dataType, DataKind.String) switch
         {
             DataKind.Single or DataKind.Double =>
-                double.TryParse(value, System.Globalization.NumberStyles.Float,
-                                System.Globalization.CultureInfo.InvariantCulture, out _),
+                Training.NumericLabelCheck.ReadsAsNumberOrMissing(value.AsSpan().Trim()),
             DataKind.Boolean => Data.ColumnLayoutValues.IsBoolean(value.Trim()),
             _ => true,
         };
