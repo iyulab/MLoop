@@ -116,16 +116,22 @@ public static class ModelTrainingConfig
     /// <summary>
     /// Why the test split in <paramref name="definition"/> cannot be honoured, or <c>null</c>. It is the share of the rows held out to
     /// measure the model on, so it lies between 0 and 1: a share of nothing leaves the scores to be those of rows the model was trained on,
-    /// reported as if they were a test's. A task that holds nothing out (a time series keeps its order, an unsupervised task has no label)
-    /// has no share to refuse.
+    /// reported as if they were a test's. A time series keeps its order and holds nothing out, so it has no share to refuse. An unsupervised
+    /// task (clustering, anomaly detection) has no label to be scored against and may hold nothing out (0), but a share of every row or
+    /// more leaves it nothing to train on.
     /// </summary>
     public static string? TestSplitConflict(ModelDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         if (definition.Training?.TestSplit is not { } share)
             return null;
-        if (!MLoop.Core.Training.TrainingRunner.RequiresLabel(definition.Task) || MLoop.Core.Training.TrainingRunner.IsTimeSeriesTask(definition.Task))
+        if (MLoop.Core.Training.TrainingRunner.IsTimeSeriesTask(definition.Task))
             return null;
+        if (!MLoop.Core.Training.TrainingRunner.RequiresLabel(definition.Task))
+            return share >= 0 && share < 1
+                ? null
+                : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"test split: {share} is not a share of the rows. For '{definition.Task}' it must be at least 0 and below 1: the part held out to measure the model on, with the rest to train it on.");
         return share > 0 && share < 1
             ? null
             : string.Create(System.Globalization.CultureInfo.InvariantCulture,
