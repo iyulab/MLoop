@@ -624,6 +624,12 @@ public static class TrainingInput
         if (HeaderOnlyDataFileRefusal(file, definition.Task, reportedAs: dataFile) is { } headerOnlyRefusal)
             throw new InvalidOperationException($"{headerOnlyRefusal} {HeaderOnlyDataFileGuidance}");
         file = CsvDataLoader.FlattenMultiLineQuotedFields(file, reportedAs: dataFile);
+        // A label or key column the table does not have is named with the columns it has, as `mloop train` names it - before a later
+        // step fails on what is missing in its own words ("Label column 'zz' not found in data").
+        if (LabelColumnRefusal(file, definition.Task, definition.Label, reportedAs: dataFile) is { } labelRefusal)
+            throw new InvalidOperationException($"{labelRefusal} Send one of them as `labelColumn`.");
+        if (KeyColumnsRefusal(file, definition, reportedAs: dataFile) is { } keyRefusal)
+            throw new InvalidOperationException($"{keyRefusal.Message} {keyRefusal.Hint}");
         if (WeightColumnRefusal(file, definition, reportedAs: dataFile) is { } weightRefusal)
             throw new InvalidOperationException(weightRefusal.Message);
 
