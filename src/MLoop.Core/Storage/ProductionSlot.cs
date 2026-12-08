@@ -156,6 +156,39 @@ public static class ProductionSlot
         return read();
     }
 
+    /// <summary>
+    /// <see cref="ReadWhole{T}"/> for a read that awaits: what <paramref name="read"/> makes of the slot <paramref name="file"/> lies in -
+    /// its pointer, the experiment record the pointer names, the model - all of one promotion. A server request reads the three one after
+    /// another; a promotion in between would answer with one experiment's model under another's name and schema.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="read"/> can run twice and must leave nothing behind from the first time. When it runs again it runs with the model's
+    /// lock held, so it must not take that lock itself; a <see cref="ScoringModel"/> load inside it does not (it sees no replacement).
+    /// </remarks>
+    public static async Task<T> ReadWholeAsync<T>(string file, Func<Task<T>> read, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        var slot = Path.GetDirectoryName(Path.GetFullPath(file));
+        if (slot is null || Path.GetFileName(slot) != ExperimentLayout.ProductionDirectory || LockPathOf(slot) is not { } lockPath)
+            return await read().ConfigureAwait(false);
+
+        var before = PointerText(slot);
+        try
+        {
+            var whole = await read().ConfigureAwait(false);
+            if (PointerText(slot) == before)
+                return whole;
+        }
+        catch (Exception) when (PointerText(slot) != before || (before is null && BeingReplaced(slot)))
+        {
+        }
+
+        using var held = await AcquireForReaderAsync(lockPath, cancellationToken).ConfigureAwait(false);
+        if (held is not null)
+            Recover(slot);
+        return await read().ConfigureAwait(false);
+    }
+
     private static bool BeingReplaced(string slot)
         => Directory.Exists(slot) || Directory.Exists(IncomingPath(slot)) || Directory.Exists(RetiredPath(slot));
 
@@ -164,6 +197,22 @@ public static class ProductionSlot
         try { return File.ReadAllText(Path.Combine(slot, ExperimentLayout.MetadataFileName)); }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static async Task<IDisposable?> AcquireForReaderAsync(string lockPath, CancellationToken cancellationToken)
+    {
+        var until = DateTime.UtcNow + ReaderWait;
+        while (DateTime.UtcNow < until)
+        {
+            try
+            {
+                if (ExclusiveFileLock.TryAcquire(lockPath) is { } held)
+                    return held;
+            }
+            catch (UnauthorizedAccessException) { return null; }
+            await Task.Delay(20, cancellationToken).ConfigureAwait(false);
+        }
+        return null;
     }
 
     private static IDisposable? AcquireForReader(string lockPath)
