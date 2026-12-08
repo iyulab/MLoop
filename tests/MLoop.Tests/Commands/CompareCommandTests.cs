@@ -192,6 +192,19 @@ public class CompareCommandTests : IDisposable
         Assert.DoesNotContain("other", json);
     }
 
+    /// <summary>An experiment named twice is compared with itself with <c>--json</c> as without it - the JSON path failed on its own lookup
+    /// ("An item with the same key has already been added").</summary>
+    [Fact]
+    public async Task Compare_AnExperimentWithItself_IsAnsweredWithJson()
+    {
+        await CreateTestExperiment("default", "exp-001", 0.80, new Dictionary<string, double> { ["Accuracy"] = 0.80 });
+
+        var result = await CliRunner.RunAsync("compare", "exp-001", "exp-001", "--json");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("exp-001", System.Text.Json.JsonDocument.Parse(result.Stdout).RootElement.GetProperty("best").GetString());
+    }
+
     // ---- Provided-state comparison (compare --metrics-file) ----
 
     private static MLoop.CLI.Commands.CompareCommand.ProvidedCandidate Cand(

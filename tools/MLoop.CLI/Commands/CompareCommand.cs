@@ -470,7 +470,8 @@ public static class CompareCommand
 
         // `best` is the metric's first; `recommended` is the first the promotion gates accept (null when
         // production already is, or none is), and `held` names each ranked ahead of it that they refuse.
-        var byId = experiments.ToDictionary(e => e.ExperimentId);
+        // An experiment named twice (`compare exp-001 exp-001`) is compared with itself, as without --json: one record per id here.
+        var byId = experiments.GroupBy(e => e.ExperimentId).ToDictionary(g => g.Key, g => g.First());
         var advice = await PromotionAdvice.ChooseAsync(
             ranking.Where(r => byId.ContainsKey(r.Id)).Select(r => byId[r.Id]), productionByModel, registry);
 
