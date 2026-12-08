@@ -1,4 +1,5 @@
 using Microsoft.ML;
+using MLoop.Core.Models;
 using MLoop.Core.Training;
 
 namespace MLoop.Core.Preprocessing;
@@ -59,5 +60,22 @@ public class PrepRouter
             : new List<string>();
 
         return new PrepRouteResult(preFeaturizer, csvSteps, warnings, preFeaturizerColumns);
+    }
+
+    /// <summary>
+    /// The steps of <paramref name="steps"/> to apply to a file a trained model scores: those training applied to its file. A statistical
+    /// step whose columns the model reads by name (<see cref="ColumnSchema.ReadByName"/> in <paramref name="trainedSchema"/>) was fitted
+    /// inside the model on the training rows, and is left out - applied to the file again, it was fitted on the rows being scored (an
+    /// answer changed with the other rows of the file) and then applied once more by the model. A model that baked such a step into its
+    /// training file (a task without a pre-featurizer, or a model trained before them) has the step applied, as training did.
+    /// </summary>
+    public static IReadOnlyList<PrepStep> ForScoring(IReadOnlyList<PrepStep> steps, InputSchemaInfo? trainedSchema)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        var readByName = trainedSchema?.Columns.Where(c => c.ReadByName).Select(c => c.Name).ToHashSet(StringComparer.Ordinal) ?? [];
+        return [.. steps.Where(step =>
+            PrepStepClassifier.Classify(step) != PrepCategory.PreFeaturizer
+            || PrepFeaturizerBuilder.ResolvePreFeaturizerColumns([step]) is not { Count: > 0 } columns
+            || !columns.All(readByName.Contains))];
     }
 }
