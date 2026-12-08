@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Text.Json;
 using MLoop.CLI;
 using MLoop.CLI.Commands;
 using Spectre.Console;
@@ -59,6 +60,41 @@ public class InfoCommandJsonTests : IDisposable
         return doc.RootElement.TryGetProperty("warnings", out var w) && w.ValueKind == System.Text.Json.JsonValueKind.Array
             ? w.EnumerateArray().Select(e => e.GetString()!).ToList()
             : [];
+    }
+
+    private static Dictionary<string, string> DataTypes(string stdout)
+    {
+        using var json = JsonDocument.Parse(stdout);
+        return json.RootElement.GetProperty("columns").EnumerateArray()
+            .ToDictionary(c => c.GetProperty("name").GetString()!, c => c.GetProperty("dataType").GetString()!, StringComparer.Ordinal);
+    }
+
+    /// <summary>A yes/no column that is the only one of its kind is loaded by its own name; the table called it «Numeric».</summary>
+    [Fact]
+    public async Task Info_Json_TheOnlyYesNoFeature_IsBoolean()
+    {
+        var path = WriteCsv("one-flag.csv", "x,flag,y\n" + string.Concat(Enumerable.Range(1, 30).Select(i => $"{i},{(i % 3 == 0 ? "yes" : "no")},{i * 2}\n")));
+
+        var (exitCode, stdout, _) = await CliRunner.RunAsync("info", path, "--label", "y", "--json");
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal("Boolean", DataTypes(stdout)["flag"]);
+    }
+
+    /// <summary>Two yes/no columns whose names differ only in the white space before one: each keeps its own type, whichever is the label.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("done")]
+    public async Task Info_Json_TwoYesNoColumnsNamedAlikeButForWhiteSpace_AreBothBoolean(string? label)
+    {
+        var path = WriteCsv("two-flags.csv", "x,done, done\n" + string.Concat(Enumerable.Range(1, 30).Select(i => $"{i},{(i % 3 == 0 ? "yes" : "no")},{(i % 2 == 0 ? "yes" : "no")}\n")));
+
+        var (exitCode, stdout, _) = await CliRunner.RunAsync(label is null ? ["info", path, "--json"] : ["info", path, "--label", label, "--json"]);
+
+        Assert.Equal(0, exitCode);
+        var types = DataTypes(stdout);
+        Assert.Equal("Boolean", types["done"]);
+        Assert.Equal("Boolean", types[" done"]);
     }
 
     [Fact]

@@ -567,6 +567,12 @@ public static class InfoCommand
     private static ColumnLayoutPurpose? PurposeOf(IReadOnlyList<ColumnLayoutColumn> layout, string columnName) =>
         layout.FirstOrDefault(c => c.Name == columnName)?.Purpose;
 
+    // The layout's column at the file's column index (the layout has one per column of the same file); by name only past its end.
+    private static ColumnLayoutFileColumn? FileColumnAt(ColumnLayout? layout, int csvColumnIndex, string columnName) =>
+        layout is null ? null
+        : csvColumnIndex >= 0 && csvColumnIndex < layout.FileColumns.Count ? layout.FileColumns[csvColumnIndex]
+        : layout.FileColumn(columnName);
+
     private static string InferDisplayType(
         string columnName, ColumnLayout? layout, int csvColumnIndex, string[] sampleLines, CategoryReading? categories = null)
     {
@@ -576,9 +582,13 @@ public static class InfoCommand
         if (categories?.IsCategory(columnName) is { } category && layout is not null && IsStringColumn(layout, csvColumnIndex, columnName))
             return category ? "Text/Categorical" : "Text";
 
-        // A column folded into a vector, by its own name: what the layout read it as.
-        if (inferred is null && layout?.FileColumn(columnName) is { } folded && folded.Purpose != ColumnLayoutPurpose.Label)
-            return folded.Kind == DataKind.Boolean ? "Boolean" : folded.Purpose == ColumnLayoutPurpose.Numeric ? "Numeric" : folded.Kind.ToString();
+        // A feature column, folded into a vector or loaded alone: what the layout read it as. Found by its place in the file, not by
+        // its name - two columns whose names differ only in the white space around them both answer to one name.
+        var fileColumn = FileColumnAt(layout, csvColumnIndex, columnName);
+        if (fileColumn is { Purpose: ColumnLayoutPurpose.Numeric })
+            return fileColumn.Kind == DataKind.Boolean ? "Boolean" : "Numeric";
+        if (inferred is null && fileColumn is { } folded && folded.Purpose != ColumnLayoutPurpose.Label)
+            return folded.Kind == DataKind.Boolean ? "Boolean" : folded.Kind.ToString();
 
         if (inferred == ColumnLayoutPurpose.Categorical)
         {
