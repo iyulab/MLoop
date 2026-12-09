@@ -63,6 +63,8 @@ No field of an answer was removed, renamed or given another type. These requests
 
 ### Fixed
 
+- **Weighted binary metrics include `auprc`** (`mloop evaluate --weight`, `POST /evaluate` with `weight`, and the test metrics of training with a weight column): the weighted metrics left it out, so a weighted answer had one metric fewer than an unweighted one. Rows of one class leave it out, as they leave out `auc`. It is ML.NET's estimator with each row counting by its weight; on scores that tie, rows of one score are one step, where ML.NET's own number depends on the order it read them. `POST /evaluate` with a `weight` column the file lacks answers 400 naming the column, as `mloop evaluate` refuses it; it answered 500.
+
 - **More failures name their cause in the caller's words.** `mloop compare exp-001 exp-001 --json` compares the experiment with itself, as without `--json` (it failed with `An item with the same key has already been added`). A JSON data file that does not parse says where it stops being JSON, and that one ending inside an object or array may be cut off, instead of the parser's text (`… LineNumber: 0 | BytePositionInLine: 24.`) — takes FilePrepper 0.15.2. `mloop predict` without `--json` names the row and the column of a number it cannot compute with when no row has an answer, as `--json` does; it reported a degenerate model. A `POST /train` job whose `labelColumn` (or user, item or weight column) is no column of the file fails naming the columns the file has.
 
 - **A number column with `NA`, `N/A` or `?` in some cells is recorded as a number column.** Training read those cells as missing, but the model's record called the column text, so answers could be refused or warned about. Train such a model again to correct its record.
