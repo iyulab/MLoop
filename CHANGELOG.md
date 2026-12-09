@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.55.2] - 2026-12-09
+
+### Fixed
+
+- **`mloop predict` on a file answered a model with `prep:` statistical steps (`normalize`, `scale`, `fill-missing` with `mean`) by the other rows of the file.** The model fits those steps itself on its training rows; `predict` fitted them again on the file being scored and the model then applied its own on top, so a row's answer changed with the rows around it and differed from `predict --json` and `POST /predict`. `predict` now applies only the steps training applied to its file. A model that took such a step into its training file (a task without in-model steps, or a model trained before them) still has it applied, as training did.
+- **Two runs of `mloop predict` or `mloop train` on one file at the same time could read each other's half-written preprocessed copy** — some answered fewer rows than the file holds and exited 0, or failed. The copy was written beside the input file under one name; each run now writes its own temporary copy, and nothing is left beside the input.
+
 ## [0.55.1] - 2026-12-07
 
 ### Fixed
