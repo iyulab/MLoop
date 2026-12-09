@@ -142,4 +142,37 @@ public class PrepRouterTests
         // validate had no concept and errored "Label required" on a valid unsupervised project).
         Assert.Equal(expected, TrainingRunner.RequiresLabel(task));
     }
+
+    private static MLoop.Core.Models.InputSchemaInfo SchemaReading(params string[] byName) => new()
+    {
+        CapturedAt = DateTime.UtcNow,
+        Columns = [.. new[] { "age", "income" }.Select(c => new MLoop.Core.Models.ColumnSchema
+        {
+            Name = c, DataType = "Numeric", Purpose = "Feature", ReadByName = byName.Contains(c),
+        })],
+    };
+
+    [Fact]
+    public void ForScoring_leaves_out_a_statistical_step_the_model_fitted_itself()
+    {
+        var steps = new List<PrepStep>
+        {
+            new() { Type = "normalize", Method = "min-max", Columns = new() { "age" } },
+            new() { Type = "remove-columns", Columns = new() { "note" } },
+        };
+
+        var forScoring = PrepRouter.ForScoring(steps, SchemaReading("age"));
+
+        Assert.Equal(["remove-columns"], forScoring.Select(s => s.Type));
+    }
+
+    [Fact]
+    public void ForScoring_applies_a_statistical_step_the_model_did_not_fit_as_training_applied_it()
+    {
+        // clustering bakes it into its training file; a model without such a record is read the same way
+        var steps = new List<PrepStep> { new() { Type = "normalize", Method = "min-max", Columns = new() { "age" } } };
+
+        Assert.Single(PrepRouter.ForScoring(steps, SchemaReading()));
+        Assert.Single(PrepRouter.ForScoring(steps, null));
+    }
 }

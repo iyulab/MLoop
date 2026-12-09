@@ -679,9 +679,8 @@ public static partial class TrainCommand
     {
         var route = new PrepRouter().Route(ctx, prep, TrainingRunner.SupportsPreFeaturizer(task));
 
-        var prepOutputPath = Path.Combine(
-            Path.GetDirectoryName(dataFile)!,
-            $"{Path.GetFileNameWithoutExtension(dataFile)}_prep{Path.GetExtension(dataFile)}");
+        // A copy of this run's own, not a file beside the user's data: two runs on one file wrote and read one copy.
+        var prepOutputPath = ScratchFiles.New("mloop_prep_", ".csv");
 
         // 통계 변환을 제외한 CSV 스텝만 적용(없으면 원본 경로 유지)
         var outFile = dataFile;

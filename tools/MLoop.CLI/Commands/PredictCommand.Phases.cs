@@ -290,6 +290,22 @@ public static partial class PredictCommand
     /// The rows the model reads: any format as a table, UTF-8, multi-line fields flattened, the schema validated against
     /// the training data, and the project's preprocessing steps applied. Null after an error was shown.
     /// </summary>
+    // The input schema of the experiment the rows are scored by, or null when its record cannot be read.
+    private static async Task<InputSchemaInfo?> TrainedSchemaAsync(
+        string modelName, string? experimentId, IFileSystemManager fileSystem, IProjectDiscovery projectDiscovery)
+    {
+        if (string.IsNullOrEmpty(experimentId))
+            return null;
+        try
+        {
+            return (await new ExperimentStore(fileSystem, projectDiscovery).LoadAsync(modelName, experimentId, CancellationToken.None))?.Config?.InputSchema;
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private static async Task<string?> PrepareRowsAsync(
         string resolvedDataFile, string? records, string resolvedModelName, string? experimentId,
         FileSystemManager fileSystem, ProjectDiscovery projectDiscovery)
@@ -339,19 +355,18 @@ public static partial class PredictCommand
             var configLoader = new ConfigLoader(fileSystem, projectDiscovery);
             var config = await configLoader.LoadUserConfigAsync();
 
-            if (config.Models.TryGetValue(resolvedModelName, out var modelDef) &&
-                modelDef.Prep is { Count: > 0 })
+            // The steps training applied to its file: a step the model fitted itself, on the training rows, is the model's to apply.
+            if (config.Models.TryGetValue(resolvedModelName, out var modelDef) && modelDef.Prep is { Count: > 0 }
+                && PrepRouter.ForScoring(modelDef.Prep, await TrainedSchemaAsync(resolvedModelName, experimentId, fileSystem, projectDiscovery)) is { Count: > 0 } steps)
             {
-                AnsiConsole.MarkupLine($"[green]>[/] Applying {modelDef.Prep.Count} preprocessing step(s)...");
+                AnsiConsole.MarkupLine($"[green]>[/] Applying {steps.Count} preprocessing step(s)...");
 
-                var prepLogger = new ConsoleLogger();
-                var pipelineExecutor = new DataPipelineExecutor(prepLogger);
-                var prepOutputPath = Path.Combine(
-                    Path.GetDirectoryName(resolvedDataFile)!,
-                    $"{Path.GetFileNameWithoutExtension(resolvedDataFile)}_prep{Path.GetExtension(resolvedDataFile)}");
+                var pipelineExecutor = new DataPipelineExecutor(new ConsoleLogger());
+                // A copy of this run's own: beside the user's file, two runs on one file wrote and read one copy.
+                var prepOutputPath = ScratchFiles.New("mloop_prep_", ".csv");
 
                 resolvedDataFile = await pipelineExecutor.ExecuteAsync(
-                    resolvedDataFile, modelDef.Prep, prepOutputPath);
+                    resolvedDataFile, [.. steps], prepOutputPath);
 
                 AnsiConsole.MarkupLine("[green]>[/] Preprocessing complete");
                 AnsiConsole.WriteLine();
