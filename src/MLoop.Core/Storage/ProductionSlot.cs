@@ -189,6 +189,14 @@ public static class ProductionSlot
         return await read().ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The slot's pointer as it stands, to compare with itself later: a different value means the slot was replaced in between (every
+    /// promotion writes its own pointer, so a promotion and its undoing differ too). <see langword="null"/> when there is no slot.
+    /// For a reader that cannot read the slot's files in one <see cref="ReadWhole{T}"/>: it notes this before reading which experiment
+    /// production is, and refuses what it read when the value has changed by the time it would answer.
+    /// </summary>
+    public static string? Pointer(string productionDirectory) => PointerText(Trim(productionDirectory));
+
     private static bool BeingReplaced(string slot)
         => Directory.Exists(slot) || Directory.Exists(IncomingPath(slot)) || Directory.Exists(RetiredPath(slot));
 

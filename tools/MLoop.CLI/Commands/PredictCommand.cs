@@ -218,6 +218,8 @@ public static partial class PredictCommand
             if (model is null)
                 return 1;
             var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval) = model;
+            // Every answer below is given only if production did not move while this run read it (ProductionMoved).
+            bool productionMoved() => ProductionMoved(model);
 
             if (saveImages is not null && TaskTypes.Canonical(taskType) is not ("object-detection" or "image-anomaly"))
             {
@@ -235,10 +237,10 @@ public static partial class PredictCommand
                 if (json)
                     return OutputBesideJsonRefused(output)
                         ? 1
-                        : await PredictForecastingJsonAsync(resolvedModelPath, resolvedModelName, experimentId);
+                        : await PredictForecastingJsonAsync(resolvedModelPath, resolvedModelName, experimentId, productionMoved);
 
                 var forecastOutputPath = ForecastOutputPath(output, projectRoot, resolvedModelName, DateTimeOffset.Now);
-                return await PredictForecastingAsync(resolvedModelPath, forecastOutputPath, experimentId);
+                return await PredictForecastingAsync(resolvedModelPath, forecastOutputPath, experimentId, productionMoved);
             }
 
             // A deep-learning task needs its native runtime. Whether it is there is asked here; it is loaded later, once the
@@ -265,7 +267,7 @@ public static partial class PredictCommand
 
                 return await PredictObjectDetectionAsync(
                     projectRoot, resolvedModelPath, dataFile, output, resolvedModelName, configLabelColumn, fileSystem,
-                    scoreThreshold ?? DetectionScoreThreshold.Default, json, experimentId, saveImages);
+                    scoreThreshold ?? DetectionScoreThreshold.Default, json, experimentId, saveImages, productionMoved);
             }
 
             if (scoreThreshold is not null)
@@ -277,7 +279,7 @@ public static partial class PredictCommand
             // Image anomaly scores pictures against the bank beside the model: no table, schema or categories.
             if (taskType != null && TaskTypes.Canonical(taskType) == "image-anomaly")
                 return await ImageAnomalyCli.PredictAsync(
-                    projectRoot, resolvedModelPath, experimentId, dataFile, output, resolvedModelName, json, fileSystem, saveImages);
+                    projectRoot, resolvedModelPath, experimentId, dataFile, output, resolvedModelName, json, fileSystem, saveImages, productionMoved);
 
             // Resolve data file path (Convention: datasets/predict.csv)
             // Read mloop.yaml only when it can matter: no file was named, so data.predict may name one.
@@ -372,6 +374,13 @@ public static partial class PredictCommand
 
                     ctx.Status("[green]Predictions complete![/]");
                 });
+
+            // The file was written by a model loaded after production was read; if production moved in between, it is taken back.
+            if (ProductionMoved(model))
+            {
+                File.Delete(resolvedOutputPath);
+                return 1;
+            }
 
             // The rows a series detector had no window of earlier points for carry no verdict: say how many, and what to do.
             if (taskType != null && taskType.Equals("time-series-anomaly", StringComparison.OrdinalIgnoreCase)
@@ -854,7 +863,7 @@ public static partial class PredictCommand
     /// its bounds instead of a silently ignored flag — the CLI-side half of that gap.
     /// </summary>
     private static async Task<int> PredictForecastingJsonAsync(
-        string modelPath, string modelName, string? experimentId)
+        string modelPath, string modelName, string? experimentId, Func<bool> productionMoved)
     {
         var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(new MLContext(), modelPath, experimentId, WarningConsole.WarnText);
         if (forecast is null)
@@ -864,11 +873,14 @@ public static partial class PredictCommand
             return 1;
         }
 
+        var modelSha256 = ModelFingerprint.Of(modelPath).Sha256;
+        if (productionMoved())
+            return 1;
         var payload = new
         {
             model = modelName,
             experimentId,
-            modelSha256 = ModelFingerprint.Of(modelPath).Sha256,
+            modelSha256,
             task = "forecasting",
             count = forecast.ForecastedValues.Length,
             predictions = ForecastReplayService.BuildForecastRows(forecast),
@@ -878,7 +890,7 @@ public static partial class PredictCommand
         return 0;
     }
 
-    private static async Task<int> PredictForecastingAsync(string modelPath, string outputPath, string? experimentId)
+    private static async Task<int> PredictForecastingAsync(string modelPath, string outputPath, string? experimentId, Func<bool> productionMoved)
     {
         var exitCode = 1;
         await AnsiConsole.Status()
@@ -895,6 +907,8 @@ public static partial class PredictCommand
                         ErrorConsole.Error(cause);
                     return;
                 }
+                if (productionMoved())
+                    return;
 
                 var forecastValues = forecast.ForecastedValues;
                 var lowerValues = forecast.LowerBound;
@@ -960,7 +974,8 @@ public static partial class PredictCommand
         double scoreThreshold,
         bool json = false,
         string? experimentId = null,
-        string? saveImages = null)
+        string? saveImages = null,
+        Func<bool>? productionMoved = null)
     {
         // Resolve the input dataset directory (or a direct COCO .json).
         string resolvedDataDir;
@@ -1051,6 +1066,10 @@ public static partial class PredictCommand
                 ctx.Status("[green]Detection complete![/]");
             });
 
+        var modelSha256 = ModelFingerprint.Of(modelPath).Sha256;
+        if (productionMoved?.Invoke() == true)
+            return 1;
+
         copies?.Save("boxes", (i, target) => MLoop.Core.Data.PictureOverlay.SaveBoxes(
             images[i],
             [.. detections[i].Detections.Select(d => new MLoop.Core.Data.DrawnBox(d.Label, d.Score, d.X0, d.Y0, d.X1, d.Y1))],
@@ -1062,7 +1081,7 @@ public static partial class PredictCommand
             {
                 model = modelName,
                 experimentId,
-                modelSha256 = ModelFingerprint.Of(modelPath).Sha256,
+                modelSha256,
                 task = "object-detection",
                 count = detections.Count,
                 predictions = detections,
