@@ -18,15 +18,25 @@ public sealed record PredictResponse<TRow>(
     string Task,
     int Count,
     IReadOnlyList<TRow> Predictions,
-    IReadOnlyList<string>? Warnings);
+    IReadOnlyList<string>? Warnings,
+    MLoop.Core.Models.UncheckedInputContract? InputContractUnchecked = null);
 
 /// <summary>Builds a <see cref="PredictResponse{TRow}"/> with the row type read from the predictions given; the count is theirs.</summary>
 public static class PredictResponse
 {
     public static PredictResponse<TRow> Create<TRow>(
         string modelName, string experimentId, string modelSha256, DateTime predictedAt, string task,
-        IReadOnlyList<TRow> predictions, IReadOnlyList<string>? warnings) =>
-        new(modelName, experimentId, modelSha256, predictedAt, task, predictions.Count, predictions, warnings);
+        IReadOnlyList<TRow> predictions, IReadOnlyList<string>? warnings, MLoop.Core.Models.InputContractCheck? contract = null) =>
+        new(modelName, experimentId, modelSha256, predictedAt, task, predictions.Count, predictions,
+            PredictContractNotes.Warnings(warnings, contract, experimentId), contract?.AsUnchecked);
+}
+
+/// <summary>The input contract's part of a prediction answer: the field, and the warning sentence beside the others.</summary>
+internal static class PredictContractNotes
+{
+    /// <summary><paramref name="warnings"/> with the sentence that says the contract was not checked, when it was not.</summary>
+    public static IReadOnlyList<string>? Warnings(IReadOnlyList<string>? warnings, MLoop.Core.Models.InputContractCheck? contract, string experimentId)
+        => contract?.WarningFor($"experiment {experimentId}") is { } said ? [said, .. warnings ?? []] : warnings;
 }
 
 /// <summary>The error of an image that cannot be read: which one (its index in the request) and why.</summary>
@@ -47,7 +57,8 @@ public sealed record ImageAnomalyResponse(
     GridView Grid,
     ScoreBaseline? Baseline,
     IReadOnlyList<ImageScoreView> Images,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    MLoop.Core.Models.UncheckedInputContract? InputContractUnchecked = null);
 
 /// <summary>The encoder that made the patch vectors the scores are measured on.</summary>
 public sealed record EncoderRef(string Id, string? Sha256, string Preprocessor);

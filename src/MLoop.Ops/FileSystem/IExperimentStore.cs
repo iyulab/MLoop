@@ -193,6 +193,11 @@ public class ExperimentConfig
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Portable { get; init; }
 
+    // The caller's input contract (MLoop.Core.Models.InputContract): how the training rows were prepared, compared with the
+    // contract a prediction names. Absent when none was given.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? InputContract { get; init; }
+
     // Asked to answer with a blend of the best trials (TrainingConfig.Ensemble). Absent when false; what the run came to is in Result.Ensemble.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Ensemble { get; init; }

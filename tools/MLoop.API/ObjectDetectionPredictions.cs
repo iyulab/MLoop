@@ -57,7 +57,8 @@ public static class ObjectDetectionPredictions
         ILogger logger,
         Stopwatch stopwatch,
         CancellationToken ct,
-        double scoreThreshold = DetectionScoreThreshold.Default)
+        double scoreThreshold = DetectionScoreThreshold.Default,
+        MLoop.Core.Models.InputContractCheck? contract = null)
     {
         // The caller's finally releases these, as it does an image-classification request's.
         foreach (var image in images)
@@ -114,6 +115,7 @@ public static class ObjectDetectionPredictions
             DateTime.UtcNow,
             "object-detection",
             predictions,
-            warnings));
+            warnings,
+            contract));
     }
 }

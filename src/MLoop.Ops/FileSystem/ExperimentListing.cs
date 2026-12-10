@@ -9,6 +9,7 @@ namespace MLoop.Ops.FileSystem;
 /// </summary>
 /// <param name="QualityGate"><c>null</c> when the fixed quality gate passes; otherwise why a promotion is refused without force. The project's own <c>gate:</c> policy is judged at promotion — it costs an evaluation — and is not part of the listing.</param>
 /// <param name="QualityWarning"><c>null</c> unless the gate passes a model whose predicted labels are still not usable.</param>
+/// <param name="InputContract">The input contract the experiment was trained under (<c>--input-contract</c>); <c>null</c> when none.</param>
 public sealed record ExperimentListRow(
     string ModelName,
     string ExperimentId,
@@ -22,7 +23,8 @@ public sealed record ExperimentListRow(
     Dictionary<string, double>? Metrics,
     string? QualityGate,
     string? QualityWarning,
-    bool IsProduction);
+    bool IsProduction,
+    string? InputContract = null);
 
 /// <summary>
 /// The rows of <c>mloop list --json</c> and <c>GET /experiments</c> — one construction, so the two
@@ -65,7 +67,8 @@ public static class ExperimentListing
                 detail?.Metrics,
                 detail is null ? null : ModelRegistry.QualityGateRefusal(detail, detail.Config?.Metric),
                 detail is null ? null : ModelRegistry.QualityGateWarning(detail),
-                production.TryGetValue(expModelName, out var productionId) && e.ExperimentId == productionId));
+                production.TryGetValue(expModelName, out var productionId) && e.ExperimentId == productionId,
+                detail?.Config?.InputContract));
         }
         return (rows, production);
     }

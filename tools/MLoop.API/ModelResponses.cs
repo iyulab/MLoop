@@ -12,7 +12,8 @@ public sealed record ModelInfoResponse(
     Dictionary<string, double>? Metrics,
     string? Task,
     string? BestTrainer,
-    Dictionary<string, object>? Metadata);
+    Dictionary<string, object>? Metadata,
+    string? InputContract = null);
 
 /// <summary><c>GET /models</c>.</summary>
 public sealed record ModelListResponse(int Count, string? Filter, IReadOnlyList<ModelListItem> Models);

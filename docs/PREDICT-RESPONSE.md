@@ -48,6 +48,12 @@ One difference worth knowing before you write a parser: the model's name is `mod
 HTTP is `POST /predict?name=<model>&experiment=<exp-id>` — `404` when the experiment does not exist
 or has no trained model.
 
+**`inputContractUnchecked`** (both surfaces) is there when the input contract could not be checked: the request named
+one (`--input-contract`, `?inputContract=`) and the answering experiment was trained without one (`requested` only),
+or the experiment has one and the request named none (`trained` only). `warnings` says the same in a sentence. It is
+absent when both name the same contract, or neither names one; when they name different ones the request is refused
+(below). The contract is the caller's name for how the rows were prepared — see the guide's *Input contract*.
+
 🔴 **A field without a value is absent — on both surfaces, in the envelope and in every row.** The
 same multiclass row is `{"predictedLabel":"cat","probabilities":{…},"confidence":0.5}` whichever way
 you asked; `warnings` is there only when there is something to warn about. Read a field as "has a
@@ -199,7 +205,7 @@ is never empty in either case.
 trained schema, a row that carries none of the model's columns even when other rows do, or a row with no text for a text model — text classification, sentence similarity, NER and
 question answering read their text columns and nothing else, so such a row is refused, naming the rows and the
 column, where another model reads a missing column as missing and says so in `warnings`; also a request with no body, or JSON
-that is not a row or an array of rows, and a recommendation model asked only about users or items it was not trained on), `404` for a model or experiment that does not exist, `409` for a production model refused because it changed, and `500` for a
+that is not a row or an array of rows, and a recommendation model asked only about users or items it was not trained on), `404` for a model or experiment that does not exist, `409` for a production model refused because it changed or for rows named under another input contract than the answering experiment's (`error` names both), and `500` for a
 failure of the server. `mloop predict` refuses the same rows with exit code 1, with and without `--json`.
 
 Every error body has the reason in `error`. Some are problem documents, which also have `title`, `status` and `detail`

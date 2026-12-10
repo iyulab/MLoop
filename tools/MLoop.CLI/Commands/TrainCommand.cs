@@ -138,6 +138,11 @@ public static partial class TrainCommand
         {
             Description = "The most patches an image-anomaly model's bank holds (default: every patch of the images; with a limit, a greedy k-center coreset keeps the patches that cover what the images showed, chosen with a fixed seed)"
         };
+        var inputContractOption = new Option<string?>("--input-contract")
+        {
+            Description = "Your name for how the training rows were prepared (e.g. the version of your own preprocessing), kept with the experiment. " +
+                          "'mloop predict --input-contract' and POST /predict refuse rows prepared under another one, and warn when only one side names it"
+        };
         var portableOption = new Option<bool>("--portable")
         {
             Description = "Train only with steps ONNX can express, so 'mloop export onnx' can export the model (text columns use character n-grams). Binary, multiclass and regression"
@@ -218,6 +223,7 @@ public static partial class TrainCommand
         command.Options.Add(encoderOption);
         command.Options.Add(bankSizeOption);
         command.Options.Add(portableOption);
+        command.Options.Add(inputContractOption);
         command.Options.Add(ensembleOption);
         command.Options.Add(maxRowsOption);
         command.Options.Add(samplingStrategyOption);
@@ -257,7 +263,7 @@ public static partial class TrainCommand
             {
                 balance = "auto";
             }
-            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), cancellationToken);
+            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), cancellationToken);
         });
 
         return command;
@@ -302,6 +308,7 @@ public static partial class TrainCommand
         string? userColumn = null,
         string? itemColumn = null,
         bool allowUnreadText = false,
+        string? inputContract = null,
         CancellationToken cancellationToken = default)
     {
         // --json reserves stdout for the event stream: every renderer and narrator in the training
@@ -326,6 +333,11 @@ public static partial class TrainCommand
             if (SamplingStrategies.Refusal(samplingStrategy) is { } unknownStrategy)
             {
                 ErrorConsole.Error(Markup.Escape(unknownStrategy), SamplingStrategies.RefusalTip);
+                return 1;
+            }
+            if (MLoop.Core.Models.InputContract.Refusal(inputContract, "--input-contract") is { } contractRefusal)
+            {
+                ErrorConsole.Error(Markup.Escape(contractRefusal));
                 return 1;
             }
 
@@ -452,7 +464,11 @@ public static partial class TrainCommand
                 useAutoTime,
                 preFeaturizer,
                 preFeaturizerColumns);
-            trainingConfig = trainingConfig with { SourceDataFile = Path.GetFullPath(sourceDataFile) };
+            trainingConfig = trainingConfig with
+            {
+                SourceDataFile = Path.GetFullPath(sourceDataFile),
+                InputContract = MLoop.Core.Models.InputContract.Normalize(inputContract),
+            };
             // A directory of images is not a file to balance up front: the trainer oversamples its own training split.
             if (DataLoaderFactory.IsDirectoryBased(trainingConfig.Task) && ClassBalance.Requested(balance))
                 trainingConfig = trainingConfig with { Balance = balance };

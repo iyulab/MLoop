@@ -107,7 +107,8 @@ public static class ExperimentEndpoints
                         experiment.Config.Metric,
                         experiment.Config.TestSplit,
                         experiment.Config.GroupColumn,
-                        HasSchema: experiment.Config.InputSchema != null),
+                        HasSchema: experiment.Config.InputSchema != null,
+                        InputContract: experiment.Config.InputContract),
                     experiment.Result != null
                         ? new ExperimentResultView(experiment.Result.BestTrainer, experiment.Result.TrainingTimeSeconds)
                         : null,

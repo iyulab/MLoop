@@ -214,7 +214,7 @@ public class TrainingJobRunner : BackgroundService
                 testFile is null ? null : Path.GetFullPath(testFile),
                 // No time limit in the request or mloop.yaml: estimated from the data, as `mloop train` does.
                 useAutoTime: TrainingInput.EstimatesTheBudget(definition));
-            config = config with { SourceDataFile = Path.GetFullPath(job.DataFile) };
+            config = config with { SourceDataFile = Path.GetFullPath(job.DataFile), InputContract = job.InputContract };
             if (DataLoaderFactory.IsDirectoryBased(config.Task) && ClassBalance.Requested(job.Balance))
                 config = config with { Balance = job.Balance };
 

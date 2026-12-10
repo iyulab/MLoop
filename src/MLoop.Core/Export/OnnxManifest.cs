@@ -59,6 +59,12 @@ public sealed record OnnxManifest
     public bool Portable { get; init; }
 
     /// <summary>
+    /// The input contract the model was trained under (<see cref="Models.InputContract"/>): a consumer scoring the graph
+    /// itself compares it with the contract of the rows it prepares, as <c>mloop predict</c> does. Null when none.
+    /// </summary>
+    public string? InputContract { get; init; }
+
+    /// <summary>
     /// The binary model's decision threshold, when one was chosen (<c>mloop threshold</c>): the graph does
     /// not apply it — its <c>PredictedLabel</c> is the trainer's own — so a consumer answering as the model
     /// does compares the probability with it, after <see cref="Calibration"/> when there is one

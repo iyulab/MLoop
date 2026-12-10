@@ -244,6 +244,7 @@ public sealed class OnnxExporter
                 Metrics = experiment.Metrics,
                 WeightColumn = experiment.Config?.WeightColumn,
                 Portable = experiment.Config?.Portable == true,
+                InputContract = experiment.Config?.InputContract,
                 Verification = verification,
                 Annotations = OnnxAnnotations.Normalize(request.Annotations),
             };

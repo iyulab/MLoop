@@ -36,6 +36,7 @@ public sealed record JobDetailResponse(
     int? Epochs,
     bool Ensemble,
     bool Portable,
+    string? InputContract,
     string Metric,
     double? TestSplit,
     int? MaxRows,

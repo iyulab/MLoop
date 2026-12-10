@@ -26,7 +26,8 @@ public static class ImageAnomalyPredictions
         IConfiguration configuration,
         ILogger logger,
         Stopwatch stopwatch,
-        CancellationToken ct)
+        CancellationToken ct,
+        MLoop.Core.Models.InputContractCheck? contract = null)
     {
         var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath, changed => logger.LogWarning("{Integrity}", changed), pool);
         if (scorer is null)
@@ -83,6 +84,7 @@ public static class ImageAnomalyPredictions
             new GridView(model.Grid.Rows, model.Grid.Columns, model.Grid.PatchSize, model.Grid.CropSize),
             model.Baseline,
             answers,
-            warnings));
+            PredictContractNotes.Warnings(warnings, contract, experimentId) ?? [],
+            contract?.AsUnchecked));
     }
 }
