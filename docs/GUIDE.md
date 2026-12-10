@@ -1860,6 +1860,15 @@ feedback is matched to its logged prediction, so the period is also how late fee
 
 Retention reaches only those two stores (`.mloop/logs/` and `.mloop/feedback/`). The experiments under `models/` — each run's metrics, `report.md`, data fingerprint, the promotion history (`mloop promote --history`) and the drift profile — are never removed by it, so keeping a record of how a model was trained, judged and promoted does not depend on this setting. If a deployment must keep its prediction logs for a fixed period, leave `retention:` unset or set `days` to at least that period.
 
+Two things this setting does not decide for you. A removed day-file is deleted the way the file system deletes any
+file (`File.Delete`); nothing is overwritten first, so where the logs must be erased beyond recovery, that is the
+storage's job (an encrypted volume, a wiping tool), not this one. And the logs hold what each answer was made from
+(each input row's values as given; a picture sent to `serve`
+by its SHA-256, not its content): when those inputs include personal data that the deployment no longer needs, a period is how it is removed —
+and when the deployment relies on these files as its record for an oversight or record-keeping duty of its own, the
+period has to cover what that duty requires, and keeping such data apart from other records is the operator's to
+arrange. MLoop cannot tell which of these applies; the default (no `retention:`) keeps everything.
+
 ---
 
 ### `mloop feedback`
