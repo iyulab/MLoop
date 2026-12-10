@@ -163,7 +163,7 @@ def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=No
                            + (['--ensemble'] if ensemble else []),
                            cwd=project, capture_output=True, text=True)
     wall = time.time() - started
-    result, trials = None, 0
+    result, trials, failure = None, 0, None
     for line in train.stdout.splitlines():
         try:
             event = json.loads(line)
@@ -173,8 +173,13 @@ def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=No
             result = event
         elif event.get('event') == 'trial':
             trials += 1
+        elif event.get('event') == 'error':
+            failure = event.get('message')
     if result is None:
-        return {'error': 'train failed: ' + (train.stdout + train.stderr)[-400:]}
+        # The cause first: the end of the output is the suggestion printed after it, and a tail
+        # alone once kept only that suggestion and lost the error it was about.
+        return {'error': 'train failed (exit %d): %s | stderr head: %s | tail: %s'
+                % (train.returncode, failure, train.stderr[:600], (train.stdout + train.stderr)[-400:])}
     evaluated = subprocess.run(mloop + ['evaluate', result['experimentId'], os.path.join(work, 'test.csv'), '--json'],
                                cwd=project, capture_output=True, text=True)
     try:
