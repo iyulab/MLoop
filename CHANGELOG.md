@@ -51,6 +51,10 @@ No field of an answer was removed, renamed or given another type. These requests
 - **`mloop update --json`**, with or without `--check`: `currentVersion`, `latestVersion`, `updateAvailable`, `install` (how this copy was installed), `command` (what updates it) and `updated`.
 - **`GET /feedback` has `experimentId` and `interval`**, as `mloop feedback list --json` has.
 
+### Security
+
+- **The tool no longer ships `Microsoft.Bcl.Cryptography` 10.0.2** (GHSA-jhxf-6qff-p2jg / CVE-2026-128145, a .NET denial of service fixed in 10.0.16). It came in through the JWT token packages, which ask only for 10.0.2 or later; the package is now held at 10.0.16, and the ASP.NET Core and `Microsoft.Extensions` packages move to 10.0.16 with it. On .NET 10 that assembly forwards almost everything to the runtime, so the fix that matters is the runtime's: **update the .NET runtime that runs `mloop` to 10.0.16 or later** (`dotnet --list-runtimes`), whichever MLoop version you run.
+
 ### Changed
 
 - **Automatic promotion compares the new model with production on the same rows when the project has any** (`mloop train`, `POST /train`): production's answers whose feedback recorded a weight, else the `data.test` file declared in `mloop.yaml` — at least 30 effective rows, without rows the new model was trained on. It is promoted only when it is clearly better there (95% interval); otherwise production stays, and `keptInStagingReason` gives the numbers. Before, each model's score on its own held-out rows decided, so after the data moved a retrained model that fitted it could be kept out by the old model's higher number. With no such rows, and for forecasting, the recorded scores decide as before; `gate.no_worse_than_production` is unchanged. A project that declares `data.test` may see a model stay in staging that a slightly higher recorded score used to promote; `mloop promote <exp-id>` promotes it.
