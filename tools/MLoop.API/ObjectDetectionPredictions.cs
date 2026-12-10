@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Microsoft.ML;
 using MLoop.API.Caching;
 using MLoop.Core.Prediction;
+using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.Ops.FileSystem;
 
@@ -47,7 +48,7 @@ public static class ObjectDetectionPredictions
         IReadOnlyList<byte[]> images,
         List<string> imageFiles,
         string modelName,
-        string experimentId,
+        Func<Task<string>> answeringId,
         string modelPath,
         MLContext mlContext,
         IModelCache modelCache,
@@ -68,8 +69,14 @@ public static class ObjectDetectionPredictions
         }
 
         MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForTask("object-detection");
-        var model = modelCache.GetOrLoad(modelPath);
-        var labelColumn = (await experimentStore.LoadAsync(modelName, experimentId, ct))?.Config?.LabelColumn;
+        // Which experiment answers, its model, its label column and its hash are read as one: a promotion between them would answer
+        // with one experiment's detector under another's name (ProductionSlot.ReadWholeAsync).
+        var (experimentId, model, labelColumn, modelSha256) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
+        {
+            var id = await answeringId();
+            return (id, modelCache.GetOrLoad(modelPath), (await experimentStore.LoadAsync(modelName, id, ct))?.Config?.LabelColumn,
+                MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256);
+        }, ct);
 
         var found = ObjectDetectionPredictor.Detect(mlContext, model, imageFiles, labelColumn, scoreThreshold);
         var predictions = found
@@ -110,7 +117,7 @@ public static class ObjectDetectionPredictions
         return Results.Ok(PredictResponse.Create(
             modelName,
             experimentId,
-            MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256,
+            modelSha256,
             DateTime.UtcNow,
             "object-detection",
             predictions,

@@ -144,6 +144,12 @@ public static class PredictEndpoint
                 // row-based — PredictionService.Predict rejects it outright. Body is an optional
                 // {"horizon":N}; omitted (or a non-object/no body) uses the model's trained horizon.
                 // Bypasses InputSchema/row-parsing entirely — neither applies to a horizon replay.
+                // Which experiment answers, asked again inside each whole read of the slot below: production's pointer can be replaced
+                // between reading it here and loading the model, and the answer must name the experiment whose model gave it.
+                async Task<string> AnsweringIdNowAsync() => string.IsNullOrWhiteSpace(experiment)
+                    ? (await registry.GetProductionAsync(modelName, ct))?.ExperimentId ?? answeringId
+                    : answeringId;
+
                 if (string.Equals(taskType, "forecasting", StringComparison.OrdinalIgnoreCase))
                 {
                     int? requestedHorizon = null;
@@ -154,8 +160,13 @@ public static class PredictEndpoint
                         requestedHorizon = horizonProp.GetInt32();
                     }
 
-                    var (forecast, forecastError) = await ForecastReplayService.ComputeForecastAsync(
-                        mlContext, modelPath, answeringId, changed => logger.LogWarning("{Integrity}", changed), requestedHorizon);
+                    var (forecastId, (forecast, forecastError), forecastSha256) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
+                    {
+                        var id = await AnsweringIdNowAsync();
+                        return (id, await ForecastReplayService.ComputeForecastAsync(
+                            mlContext, modelPath, id, changed => logger.LogWarning("{Integrity}", changed), requestedHorizon),
+                            ModelFingerprint.Of(modelPath).Sha256);
+                    }, ct);
 
                     if (forecast is null)
                     {
@@ -173,8 +184,8 @@ public static class PredictEndpoint
 
                     return Results.Ok(PredictResponse.Create(
                         modelName,
-                        answeringId,
-                        ModelFingerprint.Of(modelPath).Sha256,
+                        forecastId,
+                        forecastSha256,
                         DateTime.UtcNow,
                         "forecasting",
                         forecastRows,
@@ -195,7 +206,7 @@ public static class PredictEndpoint
                     if (thresholdError is not null)
                         return Results.BadRequest(new ErrorResponse(thresholdError));
                     return await ObjectDetectionPredictions.RespondAsync(
-                        images!, imageFiles, modelName, answeringId, modelPath, mlContext, modelCache, experimentStore,
+                        images!, imageFiles, modelName, AnsweringIdNowAsync, modelPath, mlContext, modelCache, experimentStore,
                         predictionLogger, configuration, logger, stopwatch, ct, scoreThreshold);
                 }
 
@@ -204,7 +215,7 @@ public static class PredictEndpoint
                 if (pictureTask == "image-anomaly")
                 {
                     return await ImageAnomalyPredictions.RespondAsync(
-                        images!, modelName, answeringId, modelPath, embedderPool, predictionLogger, configuration, logger, stopwatch, ct);
+                        images!, modelName, AnsweringIdNowAsync, modelPath, embedderPool, predictionLogger, configuration, logger, stopwatch, ct);
                 }
 
                 // DL tasks need their native runtime loaded before the cache deserializes the model.
@@ -215,9 +226,7 @@ public static class PredictEndpoint
                 // under another's name and schema (ProductionSlot.ReadWholeAsync). A candidate's folder is not replaced; it is read once.
                 var answering = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
                 {
-                    var id = answeringId;
-                    if (string.IsNullOrWhiteSpace(experiment))
-                        id = (await registry.GetProductionAsync(modelName, ct))?.ExperimentId ?? answeringId;
+                    var id = await AnsweringIdNowAsync();
                     var record = await experimentStore.LoadAsync(modelName, id, ct);
                     var model = modelCache.GetOrLoad(modelPath);
                     // ② regression wave: surface the conformal prediction interval around each Score when the
