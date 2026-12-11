@@ -33,10 +33,14 @@ public sealed class ModelCache : IModelCache
     private long _reloads;
     private long _evictions;
 
-    public ModelCache(IOptions<ModelCacheOptions> options, ILogger<ModelCache> logger)
+    // The server's encoders: a model that reads text or pictures through an encoder is loaded with the ones the server serves.
+    private readonly MLoop.Core.Embedding.EmbedderPool _encoders;
+
+    public ModelCache(IOptions<ModelCacheOptions> options, ILogger<ModelCache> logger, MLoop.Core.Embedding.EmbedderPool encoders)
     {
         _options = options.Value;
         _logger = logger;
+        _encoders = encoders;
     }
 
     public ITransformer GetOrLoad(string modelPath)
@@ -157,7 +161,7 @@ public sealed class ModelCache : IModelCache
         // project asks for that).
         try
         {
-            return MLoop.Core.Models.ScoringModel.Load(_loaderContext, modelPath, changed => _logger.LogWarning("{Integrity}", changed));
+            return MLoop.Core.Models.ScoringModel.Load(_loaderContext, modelPath, changed => _logger.LogWarning("{Integrity}", changed), encoders: _encoders);
         }
         // Asked after the load, not before it: a promotion renames the slot, and the load waits that moment out.
         catch (Exception ex) when (!File.Exists(modelPath))

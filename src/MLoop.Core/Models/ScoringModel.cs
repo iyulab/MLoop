@@ -13,8 +13,8 @@ namespace MLoop.Core.Models;
 /// has to be present before deserialization; a classifier that scores with logits has them turned into class
 /// probabilities (<see cref="ClassScores"/>); the probability calibration and the decision threshold
 /// beside the model (<see cref="ProbabilityCalibration"/>, <see cref="DecisionThreshold"/>) have to
-/// be applied, in that order; the text columns it reads through a text encoder (<see cref="TextEncodings"/>) are
-/// encoded in front of it; and a regression model may carry a σ-model
+/// be applied, in that order; the text columns it reads through a text encoder (<see cref="TextEncodings"/>) and the
+/// pictures it reads through an image encoder (<see cref="ImageEncoding"/>) are encoded in front of it; and a regression model may carry a σ-model
 /// sibling (<see cref="ExperimentLayout.ResidualModelFileName"/>) that widens its band per row. Each
 /// path used to do its own subset — the threshold at five sites, the sibling's path rebuilt at four —
 /// and a path that forgot one gave a different answer to the same row.
@@ -43,7 +43,7 @@ public static class ScoringModel
     /// <exception cref="ChangedModelException">The production model changed after it was promoted and the project refuses that.</exception>
     public static ITransformer Load(
         MLContext mlContext, string modelPath, Action<string> warn, out DataViewSchema inputSchema, string? task = null,
-        ScoringLayers layers = ScoringLayers.All)
+        ScoringLayers layers = ScoringLayers.All, Embedding.EmbedderPool? encoders = null)
     {
         ArgumentNullException.ThrowIfNull(mlContext);
         ArgumentNullException.ThrowIfNull(warn);
@@ -55,7 +55,7 @@ public static class ScoringModel
             (var model, inputSchema) = ProductionSlot.ReadWhole(modelPath, () =>
             {
                 said.Clear();
-                return (LoadOnce(mlContext, modelPath, said.Add, out var schema, task, layers), schema);
+                return (LoadOnce(mlContext, modelPath, said.Add, out var schema, task, layers, encoders), schema);
             });
             return model;
         }
@@ -66,13 +66,13 @@ public static class ScoringModel
     }
 
     private static ITransformer LoadOnce(
-        MLContext mlContext, string modelPath, Action<string> warn, out DataViewSchema inputSchema, string? task, ScoringLayers layers)
+        MLContext mlContext, string modelPath, Action<string> warn, out DataViewSchema inputSchema, string? task, ScoringLayers layers,
+        Embedding.EmbedderPool? encoders)
     {
         // Before anything is read: a production model the project refuses to trust (see ModelIntegrity) answers nothing, and one it
         // does not refuse is said to have changed - once, here, for every path that scores with it.
         ModelIntegrity.Check(modelPath, warn);
-        if (!string.IsNullOrWhiteSpace(task))
-            RuntimeManager.EnsureRuntimeForTask(task);
+        RuntimeManager.EnsureRuntimeForModel(task, modelPath);
         // A classifier that scores with logits answers in probabilities first, whatever the layers: they are what the
         // model means, and a calibration — fitted with no layers — reads them.
         // A NER model's tags are put back on their words (NerAlignment) — the transformer answers one word to the right — and a
@@ -84,9 +84,9 @@ public static class ScoringModel
             model = ProbabilityCalibration.ApplyBeside(mlContext, model, modelPath);
         if (layers.HasFlag(ScoringLayers.DecisionThreshold))
             model = DecisionThreshold.ApplyBeside(mlContext, model, modelPath);
-        // In front of the model, whatever the layers: the text columns it reads as sentence vectors are how it reads its
-        // input at all, not a change to its answer.
-        return Models.TextEncodings.ApplyBeside(mlContext, model, modelPath);
+        // In front of the model, whatever the layers: the text columns it reads as sentence vectors, and the pictures it reads
+        // as an image encoder's vectors, are how it reads its input at all, not a change to its answer.
+        return Models.ImageEncoding.ApplyBeside(mlContext, Models.TextEncodings.ApplyBeside(mlContext, model, modelPath, encoders), modelPath, encoders);
     }
 
     /// <summary>
@@ -119,10 +119,11 @@ public static class ScoringModel
         return false;
     }
 
-    /// <inheritdoc cref="Load(MLContext, string, Action{string}, out DataViewSchema, string?, ScoringLayers)"/>
+    /// <inheritdoc cref="Load(MLContext, string, Action{string}, out DataViewSchema, string?, ScoringLayers, MLoop.Core.Embedding.EmbedderPool?)"/>
     public static ITransformer Load(
-        MLContext mlContext, string modelPath, Action<string> warn, string? task = null, ScoringLayers layers = ScoringLayers.All)
-        => Load(mlContext, modelPath, warn, out _, task, layers);
+        MLContext mlContext, string modelPath, Action<string> warn, string? task = null, ScoringLayers layers = ScoringLayers.All,
+        Embedding.EmbedderPool? encoders = null)
+        => Load(mlContext, modelPath, warn, out _, task, layers, encoders);
 
     /// <summary>Where the σ-model beside <paramref name="modelPath"/> lives.</summary>
     public static string ResidualPathBeside(string modelPath)
@@ -137,7 +138,7 @@ public static class ScoringModel
     }
 }
 
-/// <summary>What <see cref="ScoringModel.Load(MLContext, string, Action{string}, string?, ScoringLayers)"/> applies on top of the saved model.</summary>
+/// <summary>What <see cref="ScoringModel.Load(MLContext, string, Action{string}, string?, ScoringLayers, MLoop.Core.Embedding.EmbedderPool?)"/> applies on top of the saved model.</summary>
 [Flags]
 public enum ScoringLayers
 {

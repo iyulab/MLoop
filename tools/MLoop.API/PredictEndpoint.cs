@@ -255,7 +255,7 @@ public static class PredictEndpoint
                     modelName, taskType, labelColumn);
 
                 // DL tasks need their native runtime loaded before the cache deserializes the model.
-                MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForTask(taskType);
+                MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForModel(taskType, modelPath);
 
                 var transformer = modelCache.GetOrLoad(modelPath);
 
@@ -312,6 +312,16 @@ public static class PredictEndpoint
                 logger.LogError(ex, "Prediction refused for '{ModelName}': the production model changed after it was promoted", modelName);
                 return Results.Problem(
                     title: "Production model refused",
+                    detail: ex.Message,
+                    statusCode: StatusCodes.Status409Conflict
+                );
+            }
+            catch (MLoop.Core.Embedding.EncoderUnavailableException ex)
+            {
+                // The model reads its input through an encoder this server cannot use — its state, as for an image-anomaly bank.
+                logger.LogError(ex, "Prediction refused for '{ModelName}': its encoder cannot be used here", modelName);
+                return Results.Problem(
+                    title: "Encoder unavailable",
                     detail: ex.Message,
                     statusCode: StatusCodes.Status409Conflict
                 );

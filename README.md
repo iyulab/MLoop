@@ -72,6 +72,7 @@ MLoop fills the gap left by the discontinued ML.NET CLI, providing a simple yet 
 | **Time Series** | Forecasting (SSA), Time Series Anomaly (SR-CNN) | Built-in |
 | **Recommendation** | Matrix Factorization (collaborative filtering) | Built-in |
 | **Image Anomaly** | Patch distances to a bank of normal pictures (no label) | ONNX Runtime (`mloop runtime install onnxruntime`) and an image encoder (`mloop encoder install`) |
+| **Image Classification through an encoder** | A linear head on an image encoder's vectors (`--encoder <id>`; no TensorFlow) | ONNX Runtime and an image encoder, as above |
 | **Deep Learning** | Image Classification, Object Detection, Text Classification, NER, Sentence Similarity, QA | On-demand (`mloop runtime install`) |
 
 > Image Classification (directory loader → TensorFlow transfer learning, `tf` runtime) and Object

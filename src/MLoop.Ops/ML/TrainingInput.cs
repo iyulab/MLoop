@@ -550,14 +550,21 @@ public static class TrainingInput
 
     /// <summary>
     /// Why <paramref name="task"/> cannot train on this machine as it stands — its native runtime has no build for the platform
-    /// or is not installed, or an image-anomaly model has no encoder to read pictures with — or <c>null</c> when nothing is
-    /// missing. Asked before any work: no experiment is made for a run that cannot start.
+    /// or is not installed, or an image-anomaly model, or an image classifier trained through an encoder, has no encoder to read
+    /// pictures with — or <c>null</c> when nothing is missing. Asked before any work: no experiment is made for a run that cannot start.
     /// </summary>
     public static Refusal? RuntimeRefusal(string task, string? encoderId)
     {
-        if (RuntimeManager.ObstacleFor(task) is { } obstacle)
+        // An encoder named for a model that reads no picture through one would be ignored — said, not ignored.
+        if (!string.IsNullOrWhiteSpace(encoderId) && !IsImageAnomaly(task) && !RuntimeManager.TrainsThroughImageEncoder(task, encoderId))
+            return new Refusal(
+                $"An image encoder (--encoder, or encoder: in mloop.yaml) is read by image-anomaly and image-classification models; this model's task is {task}.",
+                "Leave it out. A text column is read through a text encoder with encoder: under that column in mloop.yaml.");
+        // An image classifier trained through an encoder needs the encoder and ONNX Runtime, not its task's own runtime.
+        var throughEncoder = RuntimeManager.TrainsThroughImageEncoder(task, encoderId);
+        if (!throughEncoder && RuntimeManager.ObstacleFor(task) is { } obstacle)
             return new Refusal(obstacle.Message, obstacle.Hint);
-        if (!IsImageAnomaly(task))
+        if (!IsImageAnomaly(task) && !throughEncoder)
             return null;
 
         var missing = new List<string>();
@@ -567,7 +574,8 @@ public static class TrainingInput
             missing.Add(noEncoder);
         return missing.Count == 0
             ? null
-            : new Refusal("image-anomaly cannot train yet.", string.Join(" ", missing.Select(m => m.EndsWith('.') ? m : m + ".")));
+            : new Refusal($"{TaskTypes.Canonical(task) ?? task}{(throughEncoder ? $" through encoder '{encoderId!.Trim()}'" : "")} cannot train yet.",
+                string.Join(" ", missing.Select(m => m.EndsWith('.') ? m : m + ".")));
     }
 
     /// <summary>

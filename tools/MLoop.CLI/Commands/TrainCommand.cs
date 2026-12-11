@@ -132,7 +132,7 @@ public static partial class TrainCommand
         };
         var encoderOption = new Option<string?>("--encoder")
         {
-            Description = "Image encoder an image-anomaly model embeds its images with (an installed encoder's id; default: the only one installed)"
+            Description = "Image encoder a picture model reads its images through (an installed encoder's id). image-anomaly: default the only one installed. image-classification: a linear head on the encoder's vectors, no TensorFlow (default: TensorFlow transfer learning)"
         };
         var bankSizeOption = new Option<int?>("--bank-size")
         {

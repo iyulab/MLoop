@@ -123,6 +123,7 @@ public class ModelRegistry : IModelRegistry
             foreach (var layer in new[]
             {
                 ExperimentLayout.DecisionThresholdFileName, ExperimentLayout.CalibrationFileName, ExperimentLayout.TextEncodersFileName,
+                ExperimentLayout.ImageEncoderFileName,
                 ExperimentLayout.ImageAnomalyFileName, ExperimentLayout.PatchBankFileName, ExperimentLayout.SeriesFileName,
                 ExperimentLayout.ForecastBandFileName, ExperimentLayout.AnomalyScoringFileName,
             })

@@ -276,6 +276,33 @@ public class RuntimeManager
     /// The task requires a runtime that is not yet installed (includes an install hint), or one with no build for this
     /// platform (names the platforms it has).
     /// </exception>
+    /// <summary>
+    /// <see cref="EnsureRuntimeForTask(string)"/> for the model at <paramref name="modelPath"/>: a model that reads its pictures
+    /// through an image encoder (<see cref="Models.ImageEncoding"/> beside it) is a head over the encoder's vectors and needs
+    /// none of its task's runtime — ONNX Runtime, which runs the encoder, is asked for when the encoder is opened.
+    /// </summary>
+    public static void EnsureRuntimeForModel(string? taskType, string modelPath)
+    {
+        if (!string.IsNullOrWhiteSpace(taskType) && !ScoresThroughImageEncoder(taskType, modelPath))
+            EnsureRuntimeForTask(taskType);
+    }
+
+    /// <summary><see cref="ObstacleFor(string?)"/> for the model at <paramref name="modelPath"/>, as <see cref="EnsureRuntimeForModel"/> decides.</summary>
+    public static RuntimeObstacle? ObstacleForModel(string? taskType, string modelPath)
+        => ScoresThroughImageEncoder(taskType, modelPath) ? null : ObstacleFor(taskType);
+
+    /// <summary>
+    /// Whether a model of <paramref name="taskType"/> trained with <paramref name="imageEncoder"/> (<c>--encoder</c>) reads its
+    /// pictures through that encoder — then its task's own runtime is not needed to train or to score it.
+    /// </summary>
+    public static bool TrainsThroughImageEncoder(string? taskType, string? imageEncoder)
+        => !string.IsNullOrWhiteSpace(imageEncoder)
+            && Models.ImageEncoding.Tasks.Contains(Models.TaskTypes.Canonical(taskType) ?? "", StringComparer.OrdinalIgnoreCase);
+
+    private static bool ScoresThroughImageEncoder(string? taskType, string modelPath)
+        => Models.ImageEncoding.Tasks.Contains(Models.TaskTypes.Canonical(taskType) ?? "", StringComparer.OrdinalIgnoreCase)
+            && File.Exists(Models.ImageEncoding.PathBeside(modelPath));
+
     public static void EnsureRuntimeForTask(string taskType)
     {
         if (ObstacleFor(taskType) is { } obstacle)
@@ -334,7 +361,11 @@ public class RuntimeManager
         var others = pictureTasks.Contains(taskType, StringComparer.OrdinalIgnoreCase) && here.Count > 0
             ? $" Of the other picture tasks, this machine runs {string.Join(" and ", here)}."
             : "";
-        return $"Train it on one of those platforms.{others} `mloop runtime list` shows what this machine can install.";
+        // An image classifier also trains through an image encoder, which needs no runtime of its task's.
+        var throughEncoder = Models.ImageEncoding.Tasks.Contains(Models.TaskTypes.Canonical(taskType) ?? "", StringComparer.OrdinalIgnoreCase)
+            ? $" Or train it here through an image encoder: mloop train --task {taskType} --encoder <id> (mloop encoder install {Embedding.EncoderCatalog.DinoV2Small.Id})."
+            : "";
+        return $"Train it on one of those platforms.{throughEncoder}{others} `mloop runtime list` shows what this machine can install.";
     }
 
     /// <summary>

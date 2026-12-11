@@ -64,7 +64,7 @@ internal sealed class ModelCachePreloader : IHostedService
                 // DL tasks need their native runtime loaded before deserializing the model.
                 var production = await _registry.GetProductionAsync(trimmed, cancellationToken);
                 if (production?.Task is { } task)
-                    MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForTask(task);
+                    MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForModel(task, modelPath);
 
                 _cache.GetOrLoad(modelPath);
                 _logger.LogInformation("Preload: loaded '{ModelName}' into cache", trimmed);

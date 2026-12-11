@@ -96,8 +96,9 @@ public class ModelDefinition
     public string? Weight { get; set; }
 
     /// <summary>
-    /// The image encoder an <c>image-anomaly</c> model embeds its images with (an installed encoder's id).
-    /// Unset: the only image encoder installed.
+    /// The image encoder a model reads its pictures through (an installed encoder's id): an <c>image-anomaly</c> model embeds its
+    /// images with it (unset: the only image encoder installed), and an <c>image-classification</c> model given one is a linear
+    /// head on its vectors instead of a TensorFlow transfer-learning model (unset: TensorFlow).
     /// </summary>
     public string? Encoder { get; set; }
 

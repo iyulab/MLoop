@@ -487,6 +487,24 @@ Notes:
 - CSV-only steps (encoding conversion, sampling, balancing, multi-line flattening) are skipped for image
   directories. The loader warns about severe class imbalance and about classes with very few pictures.
 
+**Through an image encoder, without TensorFlow.** With `--encoder <id>` (or `encoder:` under the model in
+`mloop.yaml`), training reads each picture once with an installed image encoder and fits a linear head on its vectors:
+min-max scaling, then a softmax classifier fitted with L-BFGS. No TensorFlow runtime and no epochs — it runs wherever
+ONNX Runtime does, macOS included.
+
+```bash
+mloop runtime install onnxruntime      # once
+mloop encoder install dinov2-small     # once
+mloop train datasets/images --task image-classification --encoder dinov2-small
+mloop predict new-photos/              # pictures, as for the TensorFlow model
+```
+
+The encoder's identity is kept beside the model (`image-encoder.json`, copied on promote). `predict`, `evaluate` and
+`mloop serve` read every picture through the same encoder, and refuse a model whose encoder is not installed or is
+another (other weights, preprocessing or dimension) — `POST /predict` answers 409 — rather than score it with other
+vectors. `--balance` copies pictures of the smaller classes in the training split, as for the TensorFlow model. Such a
+model cannot be exported to ONNX yet.
+
 ### Text tasks and language
 
 Text classification, sentence similarity, NER and question answering train ML.NET's pretrained English
