@@ -241,4 +241,24 @@ public static class ImagePreprocessor
         }
         return tensor;
     }
+
+    /// <summary>
+    /// The pixels the encoder input is made of, before they are scaled: the image resized and its centre cropped, as
+    /// <c>crop × crop × 3</c> bytes, row by row, R G B within a pixel. Whole numbers, so an implementation of the resize and
+    /// the crop elsewhere can be compared with this one exactly.
+    /// </summary>
+    /// <exception cref="UnreadableImageException">The bytes are not an image ML.NET can decode.</exception>
+    public static byte[] CroppedPixels(ReadOnlySpan<byte> encoded, ImagePreprocessing preprocessing, int index = 0)
+    {
+        var (rgb, width, height) = Decode(encoded, index);
+        var (newWidth, newHeight) = ResizedSize(width, height, preprocessing);
+        var resized = Resize(rgb, width, height, newWidth, newHeight);
+        var crop = preprocessing.CropSize;
+        var top = (newHeight - crop) / 2;
+        var left = (newWidth - crop) / 2;
+        var pixels = new byte[crop * crop * 3];
+        for (var y = 0; y < crop; y++)
+            resized.AsSpan(((top + y) * newWidth + left) * 3, crop * 3).CopyTo(pixels.AsSpan(y * crop * 3));
+        return pixels;
+    }
 }

@@ -53,6 +53,10 @@ def tempered(scores, temperature):
 
 def main(manifest_path, data_path):
     manifest = json.load(open(manifest_path, encoding="utf-8"))
+    if manifest.get("manifestVersion", 1) != 1:
+        # A later manifest describes a graph that is not the whole model (version 2: a head that reads an encoder's vectors).
+        sys.exit("This manifest is not of a whole model (manifestVersion "
+                 f"{manifest['manifestVersion']}); image_head.py reads a head with its encoder.")
     graph = os.path.join(os.path.dirname(manifest_path), manifest["onnxFile"])
     session = ort.InferenceSession(graph)
     with open(data_path, newline="", encoding="utf-8") as f:

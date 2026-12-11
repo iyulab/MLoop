@@ -25,6 +25,12 @@ public sealed record OnnxVerificationResult
     public string? Runtime { get; init; }
 
     /// <summary>
+    /// What was compared, when it is not the graph against the model on the same table rows — for an exported head, the
+    /// path from pictures; null otherwise.
+    /// </summary>
+    public string? Covers { get; init; }
+
+    /// <summary>
     /// How the manifest's decision rule, applied to the graph's outputs, compared with the answer
     /// <c>mloop predict</c> gives (the model with its calibration and threshold); null when the model
     /// has neither, and the graph's own answer is that answer.
@@ -145,6 +151,61 @@ public static class OnnxVerification
             Layered = recipe is { HasLayers: true } && layered is not null
                 ? CompareLayered(recipe, layered.Transform(input), expected, byName, export, rows)
                 : null,
+        };
+    }
+
+    /// <summary>What a head's comparison from pictures covers, and what it does not.</summary>
+    public const string FromPictures =
+        "From pictures: each is preprocessed, run through the encoder in ONNX Runtime, pooled and normalized, and scored by the head graph; " +
+        "the answers are compared with the model's own for the same pictures. The preprocessing on both sides is MLoop's: an implementation " +
+        "elsewhere checks its own against encoder.conformance.";
+
+    /// <summary>The head graph's scores for <paramref name="vectors"/>, one row each.</summary>
+    public static float[][] RunHead(string onnxPath, IReadOnlyList<float[]> vectors)
+    {
+        ArgumentNullException.ThrowIfNull(vectors);
+        if (OnnxRuntimeNative.Unavailable() is { } unavailable)
+            throw new InvalidOperationException(unavailable);
+        if (vectors.Count == 0)
+            return [];
+
+        var width = vectors[0].Length;
+        var flat = new float[vectors.Count * width];
+        for (var i = 0; i < vectors.Count; i++)
+            vectors[i].CopyTo(flat, i * width);
+        using var options = Embedding.OnnxSessionOptions.Create();
+        using var session = new InferenceSession(onnxPath, options);
+        using var outputs = session.Run(
+            [NamedOnnxValue.CreateFromTensor(OnnxLinearHead.InputName, new DenseTensor<float>(flat, [vectors.Count, width]))],
+            [OnnxLinearHead.ScoreOutputName]);
+        var scores = outputs[0].AsTensor<float>();
+        var classes = scores.Dimensions[1];
+        return [.. Enumerable.Range(0, vectors.Count).Select(r => Enumerable.Range(0, classes).Select(c => scores[r, c]).ToArray())];
+    }
+
+    /// <summary>
+    /// Compares an exported head with the model it came from, starting from pictures: <paramref name="vectors"/> are the
+    /// encoder's for the pictures <paramref name="scored"/> holds the model's own answers for, in the same order;
+    /// <paramref name="classes"/> are the class names in the head's output order.
+    /// </summary>
+    public static OnnxVerificationResult CompareHead(
+        string onnxPath, IReadOnlyList<float[]> vectors, IDataView scored, IReadOnlyList<string> classes, double tolerance = DefaultTolerance)
+    {
+        ArgumentNullException.ThrowIfNull(scored);
+        ArgumentNullException.ThrowIfNull(classes);
+        var rows = vectors.Count;
+        var graph = RunHead(onnxPath, vectors);
+        var expected = ExpectedFloats(scored, "Score", rows);
+        var labels = scored.GetColumn<ReadOnlyMemory<char>>("PredictedLabel").Take(rows).Select(v => v.ToString()).ToArray();
+        var answered = graph.Select(row => classes[Array.IndexOf(row, row.Max())]).ToArray();
+        return new OnnxVerificationResult
+        {
+            Rows = rows,
+            MaxAbsDifference = new Dictionary<string, double> { ["Score"] = MaxDifference(expected, [.. graph.SelectMany(row => row)]) },
+            LabelMismatches = Mismatches(labels, answered),
+            Tolerance = tolerance,
+            Runtime = SafeVersion(),
+            Covers = FromPictures,
         };
     }
 

@@ -533,6 +533,7 @@ $.inputs[].sourceColumns: array
 $.inputs[].sourceColumns[]: string
 $.inputs[].width: number
 $.manifestPath: string
+$.manifestVersion: number
 $.model: string
 $.onnxPath: string
 $.onnxSha256: string

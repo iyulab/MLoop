@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using MLoop.Core.Embedding;
+using MLoop.Core.Export;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
 using SkiaSharp;
@@ -238,5 +239,226 @@ public sealed class ImageClassificationEncoderTests : IDisposable
         Assert.NotEqual(0, exit);
         Assert.Contains("tiny", output + error, StringComparison.Ordinal);
         Assert.Contains("weights", output + error, StringComparison.Ordinal);
+    }
+
+    private static OnnxManifest Manifest(string experiment = "exp-001") => OnnxManifest.FromJson(
+        File.ReadAllText(Path.Combine("models", "default", "staging", experiment, ExperimentLayout.OnnxManifestFileName)));
+
+    private static string Graph(string experiment = "exp-001") =>
+        Path.Combine("models", "default", "staging", experiment, ExperimentLayout.OnnxModelFileName);
+
+    [Fact]
+    public async Task Export_writes_the_head_and_names_the_encoder_and_the_graph_answers_pictures_as_predict_does()
+    {
+        await TrainAsync();
+
+        var exported = await JsonAsync("export", "onnx", "exp-001", "--verify");
+
+        // A head, said to be one: a reader that knows only version 1 must not take the graph for the whole model.
+        Assert.Equal(2, exported.GetProperty("manifestVersion").GetInt32());
+        var manifest = Manifest();
+        Assert.Equal(2, manifest.ManifestVersion);
+        Assert.Equal(("tiny", Tiny.Dimension, "first-token", "l2"),
+            (manifest.Encoder!.Id, manifest.Encoder.Dimension, manifest.Encoder.Pooling, manifest.Encoder.Normalization));
+        Assert.Equal(EncoderIdentity.Of(Tiny).Preprocessor, manifest.Encoder.Preprocessing.Revision);
+        Assert.Equal((Tiny.Preprocessing!.ShortestEdge, Tiny.Preprocessing.CropSize), (manifest.Encoder.Preprocessing.ShortestEdge, manifest.Encoder.Preprocessing.CropSize));
+        Assert.Equal(new EncoderStore().Find("tiny")!.Definition.Sha256, manifest.Encoder.Sha256);
+        Assert.Null(manifest.Encoder.Url);   // added from a file: nothing to download it from
+        Assert.Equal(Classes, manifest.Label.Classes!.Order(StringComparer.Ordinal));
+        var input = Assert.Single(manifest.Inputs);
+        Assert.Equal((OnnxLinearHead.InputName, "float32", Tiny.Dimension), (input.Name, input.ElementType, input.Width));
+        Assert.Equal(["ImagePath"], input.SourceColumns);
+
+        // Compared from pictures, every one the model trained on.
+        Assert.True(manifest.Verification!.Passed, manifest.ToJson());
+        Assert.Equal(36, manifest.Verification.Rows);
+        Assert.Equal(OnnxVerification.FromPictures, manifest.Verification.Covers);
+
+        // And on pictures it has not seen, the path the manifest describes — encoder, then this graph — gives predict's answer.
+        WriteFolder("fresh", perClass: 4, seed: 500);
+        var pictures = Directory.GetFiles("fresh", "*.png", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToList();
+        File.WriteAllText("fresh.csv", "ImagePath\n" + string.Concat(pictures.Select(p => Path.GetFullPath(p) + "\n")));
+        var predictions = (await JsonAsync("predict", "fresh.csv")).GetProperty("predictions").EnumerateArray().ToList();
+        using var pool = new EmbedderPool(new EncoderStore());
+        var (embedded, refusal) = pool.Embed("tiny", [.. pictures.Select(File.ReadAllBytes)]);
+        Assert.True(embedded is not null, refusal);
+        var scores = OnnxVerification.RunHead(Graph(), embedded!.Vectors);
+        var classes = manifest.Label.Classes!;
+        foreach (var (row, score) in predictions.Zip(scores))
+        {
+            Assert.Equal(row.GetProperty("predictedLabel").GetString(), classes[Array.IndexOf(score, score.Max())]);
+            for (var c = 0; c < classes.Count; c++)
+                Assert.Equal(row.GetProperty("probabilities").GetProperty(classes[c]).GetDouble(), score[c], tolerance: 1e-5);
+        }
+    }
+
+    [Fact]
+    public async Task The_exported_graph_uses_the_default_operator_set_and_float_tensors_only()
+    {
+        await TrainAsync();
+        await JsonAsync("export", "onnx", "exp-001");
+
+        var model = ProtoFields.Of(File.ReadAllBytes(Graph()));
+        // opset_import (8): one entry, of the default domain (a domain, field 1, is absent or empty).
+        var opset = ProtoFields.Of(Assert.Single(model, f => f.Number == 8).Bytes);
+        Assert.DoesNotContain(opset, f => f.Number == 1 && f.Bytes.Length > 0);
+        Assert.Equal(OnnxLinearHead.OperatorSetVersion, (int)Assert.Single(opset, f => f.Number == 2).Value);
+
+        var graph = ProtoFields.Of(Assert.Single(model, f => f.Number == 7).Bytes);
+        var nodes = graph.Where(f => f.Number == 1).Select(f => ProtoFields.Of(f.Bytes)).ToList();
+        Assert.Equal(["Mul", "MatMul", "Add", "Softmax"], nodes.Select(n => n.Single(f => f.Number == 4).Text));
+        Assert.All(nodes, n => Assert.DoesNotContain(n, f => f.Number == 7 && f.Bytes.Length > 0));   // no operator of another domain
+        // Every tensor the graph holds, reads or writes is float32 (1); a string tensor would be 8.
+        var initializers = graph.Where(f => f.Number == 5).Select(f => ProtoFields.Of(f.Bytes)).ToList();
+        Assert.Equal(3, initializers.Count);
+        Assert.All(initializers, t => Assert.Equal(1, (int)t.Single(f => f.Number == 2).Value));
+        foreach (var value in graph.Where(f => f.Number is 11 or 12))
+        {
+            var type = ProtoFields.Of(ProtoFields.Of(value.Bytes).Single(f => f.Number == 2).Bytes);
+            var tensor = ProtoFields.Of(type.Single(f => f.Number == 1).Bytes);
+            Assert.Equal(1, (int)tensor.Single(f => f.Number == 1).Value);
+        }
+    }
+
+    [Fact]
+    public async Task The_manifest_carries_rule_made_pictures_with_what_each_step_gives_for_them()
+    {
+        await TrainAsync();
+        await JsonAsync("export", "onnx", "exp-001");
+
+        var samples = Manifest().Encoder!.Conformance!;
+        Assert.Equal(OnnxConformancePictures.All.Select(p => p.Name), samples.Select(s => s.Name));
+        using var pool = new EmbedderPool(new EncoderStore());
+        foreach (var (sample, picture) in samples.Zip(OnnxConformancePictures.All))
+        {
+            // The rule, followed: the bytes the hash is of are the ones a PNG of the picture decodes to.
+            var rgb = picture.Rgb();
+            Assert.Equal(sample.RgbSha256, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(rgb)));
+            using var decoded = SKBitmap.Decode(picture.Png());
+            Assert.Equal((picture.Width, picture.Height), (decoded.Width, decoded.Height));
+            for (var i = 0; i < 50; i++)
+            {
+                var (x, y) = (i * 37 % picture.Width, i * 53 % picture.Height);
+                var colour = decoded.GetPixel(x, y);
+                Assert.Equal(picture.At(x, y), (colour.Red, colour.Green, colour.Blue));
+            }
+
+            // The cropped pixels are the ones the encoder's input is made of: scaled as the manifest says, they are that input.
+            var cropped = ImagePreprocessor.CroppedPixels(picture.Png(), Tiny.Preprocessing!);
+            Assert.Equal(sample.CroppedRgbSha256, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(cropped)));
+            var tensor = ImagePreprocessor.ToTensor(picture.Png(), Tiny.Preprocessing!);
+            var crop = Tiny.Preprocessing!.CropSize;
+            for (var c = 0; c < 3; c++)
+                for (var at = 0; at < crop * crop; at++)
+                    Assert.Equal((cropped[at * 3 + c] / 255f - Tiny.Preprocessing.Mean[c]) / Tiny.Preprocessing.Std[c], tensor[c * crop * crop + at], tolerance: 1e-5f);
+
+            var (embedded, refusal) = pool.Embed("tiny", [picture.Png()]);
+            Assert.True(embedded is not null, refusal);
+            // Float results of a runtime: the same to the last places, not bit for bit (two runs of one encoder differ by 1e-7).
+            Assert.Equal(embedded!.Vectors[0].Length, sample.Embedding.Count);
+            Assert.All(embedded.Vectors[0].Zip(sample.Embedding), pair => Assert.Equal(pair.First, pair.Second, tolerance: 1e-5f));
+            var score = OnnxVerification.RunHead(Graph(), [embedded.Vectors[0]])[0];
+            Assert.Equal(score.Length, sample.Score!.Count);
+            Assert.All(score.Zip(sample.Score), pair => Assert.Equal(pair.First, pair.Second, tolerance: 1e-5f));
+        }
+    }
+
+    [Fact]
+    public async Task Export_of_an_image_classifier_without_an_encoder_record_is_refused_with_the_way_that_exports()
+    {
+        var modelPath = await TrainAsync();
+        // What a TensorFlow-trained classifier looks like to the export: no encoder beside the model.
+        File.Delete(ImageEncoding.PathBeside(modelPath));
+
+        var (exit, output, error) = await CliRunner.RunAsync("export", "onnx", "exp-001");
+
+        Assert.NotEqual(0, exit);
+        Assert.Contains("trained through an image encoder exports", output + error, StringComparison.Ordinal);
+        Assert.False(File.Exists(Graph()));
+    }
+
+    [Fact]
+    public async Task Export_with_another_encoder_installed_under_the_id_is_refused_and_writes_nothing()
+    {
+        await TrainAsync();
+        var store = new EncoderStore();
+        store.Remove("tiny");
+        var other = Path.Combine(_workspace, "other.onnx");
+        File.Copy(Path.Combine(Fixtures, "tiny-patch-encoder.onnx"), other, overwrite: true);
+        store.Add(Tiny, other);
+
+        var (exit, output, error) = await CliRunner.RunAsync("export", "onnx", "exp-001");
+
+        Assert.NotEqual(0, exit);
+        Assert.Contains("weights", output + error, StringComparison.Ordinal);
+        Assert.False(File.Exists(Graph()));
+    }
+
+    [Fact]
+    public async Task Verify_names_the_folder_it_needs_when_the_pictures_are_gone()
+    {
+        await TrainAsync();
+        Directory.Delete(Path.Combine("datasets", "images"), recursive: true);
+
+        var (exit, output, error) = await CliRunner.RunAsync("export", "onnx", "exp-001", "--verify");
+
+        Assert.NotEqual(0, exit);
+        Assert.Contains("--data <folder>", output + error, StringComparison.Ordinal);
+        Assert.False(File.Exists(Graph()));
+    }
+
+    [Fact]
+    public async Task Verify_names_a_file_that_is_not_a_picture_and_leaves_no_graph()
+    {
+        await TrainAsync();
+        File.WriteAllText(Path.Combine("datasets", "images", "red", "broken.png"), "not a picture");
+
+        var (exit, output, error) = await CliRunner.RunAsync("export", "onnx", "exp-001", "--verify");
+
+        Assert.NotEqual(0, exit);
+        Assert.Contains("broken.png", output + error, StringComparison.Ordinal);
+        Assert.False(File.Exists(Graph()));
+    }
+
+    /// <summary>The fields of a protocol-buffer message, read without a schema: enough to see what an ONNX file declares.</summary>
+    private sealed record ProtoFields(int Number, ulong Value, byte[] Bytes)
+    {
+        public string Text => System.Text.Encoding.UTF8.GetString(Bytes);
+
+        public static List<ProtoFields> Of(byte[] message)
+        {
+            var fields = new List<ProtoFields>();
+            var at = 0;
+            ulong Varint()
+            {
+                ulong value = 0;
+                for (var shift = 0; ; shift += 7)
+                {
+                    var b = message[at++];
+                    value |= (ulong)(b & 0x7F) << shift;
+                    if (b < 0x80)
+                        return value;
+                }
+            }
+            while (at < message.Length)
+            {
+                var key = Varint();
+                var (number, wire) = ((int)(key >> 3), (int)(key & 7));
+                switch (wire)
+                {
+                    case 0:
+                        fields.Add(new ProtoFields(number, Varint(), []));
+                        break;
+                    case 2:
+                        var length = (int)Varint();
+                        fields.Add(new ProtoFields(number, 0, message[at..(at + length)]));
+                        at += length;
+                        break;
+                    default:
+                        throw new InvalidDataException($"Wire type {wire} is not one an exported head uses.");
+                }
+            }
+            return fields;
+        }
     }
 }

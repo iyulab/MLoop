@@ -503,7 +503,7 @@ The encoder's identity is kept beside the model (`image-encoder.json`, copied on
 `mloop serve` read every picture through the same encoder, and refuse a model whose encoder is not installed or is
 another (other weights, preprocessing or dimension) — `POST /predict` answers 409 — rather than score it with other
 vectors. `--balance` copies pictures of the smaller classes in the training split, as for the TensorFlow model. Such a
-model cannot be exported to ONNX yet.
+model exports to ONNX as its head, with a manifest that names the encoder (see `mloop export`); the TensorFlow model does not.
 
 ### Text tasks and language
 
@@ -2210,7 +2210,7 @@ n-gram step loaded from a saved model exports counting only its longest n-grams,
 differently on every row. ONNX Runtime's native library is not part of MLoop; install it once with
 `mloop runtime install onnxruntime` (about 152 MB download).
 
-Binary classification, multiclass classification and regression are supported. Numeric columns
+Of table models, binary classification, multiclass classification and regression are supported. Numeric columns
 and category columns (one-hot encoded) export; **a text column does not** — ML.NET's text
 featurization (`FeaturizeText`) has no ONNX form — unless the model was trained **portable**
 (`--portable`, see `mloop train`), which featurizes text with steps ONNX computes exactly. A model
@@ -2218,13 +2218,41 @@ that is not is refused with its string columns named, and nothing partial is wri
 actually holds codes or categories, declare it `type: categorical` under the model's `columns:` and
 retrain; otherwise retrain with `--portable`.
 
+**An image classifier trained through an image encoder** (`--encoder`) exports as its **head**: `model.onnx` reads the
+encoder's vector of a picture (`embedding`, `float32[dimension]`) and gives `Score.output`, one probability per class in
+`label.classes` order — scaling, a matrix product and a softmax, written with the default ONNX operator set only
+(`Mul`, `MatMul`, `Add`, `Softmax`, opset 13; float tensors, no strings), so runtimes that read nothing but that set can
+run it. The encoder is not in the export. The manifest says so with `manifestVersion` 2 (every other manifest is 1) and
+an `encoder` object: its id, version, the SHA-256 of its graph file and where that file is downloaded from (absent for
+an encoder added from a file), its license when its definition names one, the graph's input and output names, how a
+vector is taken from the output (`pooling`: `first-token` or `none`), `normalization` (`l2`), and `preprocessing` — the
+resize, the crop, the channel means and deviations, the name of that arithmetic (`revision`) and the steps in words.
+A reader on a device does those steps, runs the encoder's graph, and feeds the vector to `model.onnx`.
+
+So that such a reader can check its own steps, `encoder.conformance` holds two pictures made from a rule in whole
+numbers (`pixels`, with `rgbSha256` of the picture's bytes) and what each step gives for them here:
+`croppedRgbSha256` — the pixels after the resize and the crop, which are whole numbers and compare exactly —
+`embedding`, the vector the head reads, and `score`, the head's answer for it (float results of a runtime: close, not
+bit for bit). No picture of yours is in the manifest.
+[`examples/onnx-consumer/image_head.py`](../examples/onnx-consumer/image_head.py) is such a reader: Pillow, numpy and
+ONNX Runtime, nothing of MLoop.
+
+The export needs the encoder installed (the one the model was trained with — another under its id is refused) and
+ONNX Runtime, and no data. **`--verify`** starts from pictures: up to 256 of a folder (`--data <folder>`; default:
+the folder the model was trained on), taken evenly through it, are read through the encoder and scored by the graph,
+and the answers compared with the model's own — `Score` within 1e-4 and the answering class exactly. Both sides
+preprocess with MLoop's code (`verification.covers` says so); an implementation elsewhere is checked by the
+conformance samples. An image classifier trained with TensorFlow has no ONNX form and is refused.
+
 **Over HTTP.** A service that trains and promotes through `mloop serve` has no command line beside it, so the same export is a
 call: `POST /train` takes `"portable": true` (as `--portable`), and `POST /experiments/{id}/export/onnx?name=<model>` (admin)
 writes `model.onnx` and `model.onnx.json` into that experiment's directory — the one exporter `mloop export onnx` uses, so the
 files are the same. The body may be left out; `{"data": "datasets/sample.csv", "verify": true, "annotations": {"prep": "v2"}}` names a file within the project to read
 the input columns from (default: the file the experiment trained on — an upload stays until it is deleted, so an experiment
 whose file is gone is refused with `"data"` named as the field to pass) and runs `--verify`'s comparison, which needs ONNX Runtime
-on the server (`409` without it). The answer carries the SHA-256 of both files' bytes, the model's, and two URLs:
+on the server (`409` without it). For an image classifier trained through an image encoder, `"data"` names a folder of pictures
+within the project for `verify` (default: the folder it trained on), the server's own encoders are used, and an encoder that is
+not installed or is another is `409`. The answer carries `manifestVersion` (2 for such a head, 1 otherwise), the SHA-256 of both files' bytes, the model's, and two URLs:
 `GET /experiments/{id}/export/onnx/model.onnx` and `…/model.onnx.json` return the bytes. A model that cannot be exported
 (a task without an ONNX form, a text encoder, a step ONNX cannot express) is `422` with the reason, and nothing is written; a graph
 that disagrees with the model under `verify` is `422` too, and the manifest keeps the comparison. A call writes beside the experiment and

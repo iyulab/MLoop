@@ -95,6 +95,9 @@ public class EncodedImageClassifierApiTests : IClassFixture<TestWebApplicationFa
         var modelPath = Path.Combine(productionDir, "model.zip");
         ml.Model.Save(head, data.Schema, modelPath);
         new ImageEncoding("ImagePath", EncoderIdentity.Of(new EncoderStore(_factory.EncoderRoot).Find("tiny")!.Definition)).WriteBeside(modelPath);
+        // The experiment keeps its model and the record beside it, as training leaves them; production is the promoted copy.
+        File.Copy(modelPath, Path.Combine(stagingDir, "model.zip"), overwrite: true);
+        File.Copy(ImageEncoding.PathBeside(modelPath), Path.Combine(stagingDir, Path.GetFileName(ImageEncoding.PathBeside(modelPath))), overwrite: true);
 
         var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         File.WriteAllText(Path.Combine(stagingDir, "config.json"), JsonSerializer.Serialize(new
@@ -178,5 +181,61 @@ public class EncodedImageClassifierApiTests : IClassFixture<TestWebApplicationFa
         var text = await response.Content.ReadAsStringAsync();
         Assert.Contains("tiny", text, StringComparison.Ordinal);
         Assert.Contains("not installed", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_head_is_exported_with_the_servers_own_encoder_and_checked_from_pictures()
+    {
+        var name = SeedProductionModel("enc-cls-export");
+        var folder = Path.Combine(_factory.TestProjectRoot, "datasets", "enc-cls-export");
+        foreach (var (colour, c) in Classes.Select((colour, c) => (colour, c)))
+        {
+            Directory.CreateDirectory(Path.Combine(folder, colour));
+            for (var i = 0; i < 4; i++)
+                File.WriteAllBytes(Path.Combine(folder, colour, $"{colour}{i}.png"), Picture(colour, 7000 + c * 10 + i));
+        }
+
+        var response = await _client.PostAsJsonAsync($"/experiments/exp-001/export/onnx?name={name}", new { data = "datasets/enc-cls-export", verify = true });
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, body);
+        var answer = JsonDocument.Parse(body).RootElement;
+        Assert.Equal(2, answer.GetProperty("manifestVersion").GetInt32());
+        Assert.Equal(12, answer.GetProperty("verification").GetProperty("rows").GetInt32());
+        Assert.True(answer.GetProperty("verification").GetProperty("passed").GetBoolean(), body);
+        var manifest = MLoop.Core.Export.OnnxManifest.FromJson(await _client.GetStringAsync(answer.GetProperty("manifestUrl").GetString()));
+        Assert.Equal("tiny", manifest.Encoder!.Id);
+        Assert.Equal(Classes, manifest.Label.Classes!.Order(StringComparer.Ordinal));
+        Assert.Equal(2, manifest.Encoder.Conformance!.Count);
+    }
+
+    [Fact]
+    public async Task An_export_whose_encoder_is_gone_is_a_conflict_naming_it()
+    {
+        var name = SeedProductionModel("enc-cls-export-gone");
+        new EncoderStore(_factory.EncoderRoot).Remove("tiny");
+
+        var response = await _client.PostAsJsonAsync($"/experiments/exp-001/export/onnx?name={name}", new { });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("tiny", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_picture_folder_outside_the_project_is_refused()
+    {
+        var name = SeedProductionModel("enc-cls-export-outside");
+        var outside = Directory.CreateTempSubdirectory("mloop-outside-").FullName;
+        try
+        {
+            var response = await _client.PostAsJsonAsync($"/experiments/exp-001/export/onnx?name={name}", new { data = outside, verify = true });
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("within the project", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(outside, recursive: true);
+        }
     }
 }
