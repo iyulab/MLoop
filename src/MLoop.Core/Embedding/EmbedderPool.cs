@@ -27,6 +27,26 @@ public sealed record EncoderIdentity(
         ? new(definition.Id, definition.Version, definition.Sha256, definition.Dimension, Normalized: true,
             TextPreprocessor.Revision(definition.Text!.TokenIds), EncoderKind.Text, definition.TokenizerSha256)
         : new(definition.Id, definition.Version, definition.Sha256, definition.Dimension, Normalized: true, ImagePreprocessor.Revision);
+
+    /// <summary>
+    /// What makes <paramref name="installed"/> give other vectors than this encoder a model was trained with — its weights, its
+    /// tokenizer, its preprocessing or its dimension — or <see langword="null"/> when the two make the same vectors.
+    /// </summary>
+    public string? DifferenceFrom(EncoderIdentity installed)
+    {
+        ArgumentNullException.ThrowIfNull(installed);
+        if (!string.Equals(Sha256, installed.Sha256, StringComparison.OrdinalIgnoreCase))
+            return $"weights {Short(Sha256)}, but the installed one has {Short(installed.Sha256)}";
+        if (!string.Equals(TokenizerSha256, installed.TokenizerSha256, StringComparison.OrdinalIgnoreCase))
+            return $"tokenizer {Short(TokenizerSha256)}, but the installed one has {Short(installed.TokenizerSha256)}";
+        if (Preprocessor != installed.Preprocessor)
+            return $"{(Kind == EncoderKind.Text ? "text" : "image")} preprocessing {Preprocessor}, but this MLoop has {installed.Preprocessor}";
+        return Dimension != installed.Dimension
+            ? $"{Dimension} dimensions, but the installed one gives {installed.Dimension}"
+            : null;
+    }
+
+    private static string Short(string? sha) => sha is { Length: >= 12 } ? sha[..12] : sha ?? "none";
 }
 
 /// <summary>One image's patch vectors, row by row over the grid, and the part of the image the grid covers.</summary>

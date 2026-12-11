@@ -93,7 +93,7 @@ public sealed record TextEncodings(IReadOnlyList<EncodedTextColumn> Columns)
             var (embedder, refusal) = pool.GetText(column.Encoder.Id);
             if (embedder is null)
                 throw new InvalidOperationException($"Column '{column.Column}' was encoded by text encoder '{column.Encoder.Id}' for this model: {refusal}");
-            if (Mismatch(column.Encoder, EncoderIdentity.Of(embedder.Encoder)) is { } mismatch)
+            if (column.Encoder.DifferenceFrom(EncoderIdentity.Of(embedder.Encoder)) is { } mismatch)
                 throw new InvalidOperationException(
                     $"Column '{column.Column}' was encoded by text encoder '{column.Encoder.Id}' with {mismatch}; the model reads only " +
                     $"those vectors. Install the encoder it was trained with, or retrain.");
@@ -101,22 +101,6 @@ public sealed record TextEncodings(IReadOnlyList<EncodedTextColumn> Columns)
         }
         return new TextEncodingLayer(mlContext, opened);
     }
-
-    // What differs between the encoder a model was trained with and the one installed, or null when they make the same vectors.
-    private static string? Mismatch(EncoderIdentity trained, EncoderIdentity installed)
-    {
-        if (!string.Equals(trained.Sha256, installed.Sha256, StringComparison.OrdinalIgnoreCase))
-            return $"weights {Short(trained.Sha256)}, but the installed one has {Short(installed.Sha256)}";
-        if (!string.Equals(trained.TokenizerSha256, installed.TokenizerSha256, StringComparison.OrdinalIgnoreCase))
-            return $"tokenizer {Short(trained.TokenizerSha256)}, but the installed one has {Short(installed.TokenizerSha256)}";
-        if (trained.Preprocessor != installed.Preprocessor)
-            return $"text preprocessing {trained.Preprocessor}, but this MLoop has {installed.Preprocessor}";
-        return trained.Dimension != installed.Dimension
-            ? $"{trained.Dimension} dimensions, but the installed one gives {installed.Dimension}"
-            : null;
-    }
-
-    private static string Short(string? sha) => sha is { Length: >= 12 } ? sha[..12] : sha ?? "none";
 }
 
 /// <summary>A text column a model reads as the sentence vectors of <see cref="Encoder"/>.</summary>
