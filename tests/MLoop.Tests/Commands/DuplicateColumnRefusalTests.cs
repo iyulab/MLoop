@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using MLoop.CLI.Infrastructure.ML;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Commands;
 
@@ -51,10 +51,14 @@ public class DuplicateColumnRefusalTests : IDisposable
 
     [Theory]
     [InlineData("a,v,w,y\n1,2,3,yes\n")]                   // distinct
-    [InlineData("a,A,y\n1,2,yes\n")]                       // names are case-sensitive: two names
     [InlineData(",a,,y\n0,1,2,yes\n")]                     // an index column has no name, and may be there twice
     public void DistinctNames_AreNotRefused(string text) =>
         Assert.Null(TrainingInput.DuplicateColumnRefusal(Write("ok.csv", text), "binary-classification"));
+
+    /// <summary>A prediction finds its columns in either letter case, so a model trained on both cannot be given both.</summary>
+    [Fact]
+    public void NamesThatDifferOnlyInCase_AreOneName() =>
+        Assert.Contains("'a' and 'A' are columns 1, 2", TrainingInput.DuplicateColumnRefusal(Write("t.csv", "a,A,y\n1,2,yes\n"), "binary-classification"), StringComparison.Ordinal);
 
     [Fact]
     public void KoreanNamesInCp949_AreComparedAsKorean_NotAsReplacementCharacters()

@@ -70,13 +70,10 @@ public sealed class FileModelComparer : IModelComparer
 
         if (!File.Exists(metricsPath))
         {
-            throw new FileNotFoundException($"Metrics not found for experiment '{experimentId}'", metricsPath);
+            throw new FileNotFoundException($"Experiment '{experimentId}' of model '{modelName}' has no recorded metrics: it does not exist, or did not finish. List the experiments with `mloop list` or GET /experiments.", metricsPath);
         }
 
-        var json = await File.ReadAllTextAsync(metricsPath, cancellationToken).ConfigureAwait(false);
-        var metrics = JsonSerializer.Deserialize<Dictionary<string, double>>(json, JsonOptions);
-
-        return metrics ?? new Dictionary<string, double>();
+        return await MLoop.Core.Storage.JsonRecord.ReadAsync<Dictionary<string, double>>(metricsPath, JsonOptions, cancellationToken).ConfigureAwait(false);
     }
 
     // One metric decides — the one the candidate's run optimized (MetricNames.Canonical, as promotion reads it), or the

@@ -42,7 +42,7 @@ public sealed class ColumnLayoutRaggedLineTests : IDisposable
     {
         var refusal = Refusal(Write(i => i == 9 ? "9,4,18" : Row(i)));
 
-        Assert.StartsWith("Unable to split the file provided into multiple, consistent columns.", refusal.Message);
+        Assert.StartsWith("The file cannot be read as a table:", refusal.Message);
         Assert.Contains("Line 10 has 3 field(s) where the header has 4.", refusal.Message);
     }
 

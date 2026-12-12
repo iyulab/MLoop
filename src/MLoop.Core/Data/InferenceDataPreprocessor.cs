@@ -65,6 +65,8 @@ public static class InferenceDataPreprocessor
         //    data-dependent removals training runs, so predict and evaluate stay identical.
         if (trainedSchema != null)
         {
+            current = Step(HeaderSpelling.AsTrained(current, trainedSchema), current, tempFiles);
+
             // A column the caller reads itself (the weight an evaluation counts rows by) stays, though
             // it is no feature: removing it is what keeps it out of the model, not out of the file.
             var excluded = trainedSchema.Columns

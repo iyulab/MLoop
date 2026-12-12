@@ -1,5 +1,5 @@
 using MLoop.CLI.Commands.Policy;
-using MLoop.CLI.Infrastructure.Configuration;
+using MLoop.Ops.Configuration;
 
 namespace MLoop.Tests.Commands.Policy;
 

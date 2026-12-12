@@ -1,12 +1,14 @@
 using System.CommandLine;
 using System.Globalization;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Storage;
+using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -207,7 +209,7 @@ public static partial class EvaluateCommand
                     : null;
                 if (refusal is not null)
                 {
-                    ErrorConsole.Error(refusal, anomaly
+                    ErrorConsole.Error(Markup.Escape(refusal), anomaly
                         ? "Evaluate each experiment on the same folder and compare their auroc."
                         : "Evaluate without it; the confusion counts say how each class's pictures were answered.");
                     return 1;
@@ -288,7 +290,7 @@ public static partial class EvaluateCommand
                         experimentData.Config.UserColumn,
                         experimentData.Config.ItemColumn,
                         weightColumn,
-                        new MLoop.Core.Metrics.MetricEngine(projectRoot, new ConsoleLogger()),
+                        new MLoop.Core.Metrics.MetricEngine(projectRoot, new NoticeLogger()),
                         withInterval: true);
                     (testMetrics, confusion, uncertainty) = (evaluation.Metrics, evaluation.Confusion, evaluation.Uncertainty);
 
@@ -312,7 +314,10 @@ public static partial class EvaluateCommand
                     experimentStore, modelRegistry);
                 if (baseline.Error is { } error)
                 {
-                    ErrorConsole.Error(error);
+                    if (baseline.NotFound)
+                        ErrorConsole.Error(Markup.Escape(error), $"Run [blue]mloop list --name {resolvedModelName}[/] to see all experiments.");
+                    else
+                        ErrorConsole.Error(Markup.Escape(error));
                     return 1;
                 }
                 comparison = await ModelComparison.CompareAsync(new EvaluationEngine(), resolvedExperimentId, resolvedModelPath, experimentData!,

@@ -1,5 +1,5 @@
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Models;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.ML;
 
@@ -120,14 +120,16 @@ public class SchemaTypeDriftWarningTests
 
     /// <summary>
     /// The parse is the loader's, not the operator's locale — a comma decimal separator is text to
-    /// <c>TextLoader</c>, so reporting it as numeric would promise a load that will not happen.
+    /// <c>TextLoader</c>, so reporting it as numeric would promise a load that will not happen. <c>N/A</c> and <c>?</c> load as a missing number, as an empty cell does.
     /// </summary>
     [Theory]
     [InlineData("1.5", true)]
     [InlineData("-2", true)]
     [InlineData("1e3", true)]
     [InlineData("1,5", false)]
-    [InlineData("N/A", false)]
+    [InlineData("N/A", true)]
+    [InlineData("?", true)]
+    [InlineData("n.a.", false)]
     [InlineData("", true)]
     public void NumericReadabilityFollowsTheLoadersParse(string value, bool reads)
     {

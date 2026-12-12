@@ -113,7 +113,7 @@ public sealed record ForecastBandCalibration(
     public static ForecastBandCalibration? ReadBeside(string modelPath)
     {
         var path = PathBeside(modelPath);
-        return File.Exists(path) ? JsonSerializer.Deserialize<ForecastBandCalibration>(File.ReadAllText(path), Options) : null;
+        return File.Exists(path) ? MLoop.Core.Storage.JsonRecord.Read<ForecastBandCalibration>(path, Options) : null;
     }
 
     /// <summary>Writes this calibration beside <paramref name="modelPath"/>.</summary>

@@ -8,17 +8,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.ML;
 using MLoop.API.Caching;
-using MLoop.CLI.Infrastructure;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
+using MLoop.Ops.ML;
 using MLoop.Ops.Services;
 using Serilog;
 
@@ -181,7 +180,7 @@ public static class ModelEndpoints
                 // Verify experiment exists
                 if (!experimentStore.ExperimentExists(modelName, experimentId))
                 {
-                    return TypedResults.NotFound(new ErrorResponse($"Experiment '{experimentId}' not found for model '{modelName}'."));
+                    return TypedResults.NotFound(new ErrorResponse($"Experiment '{experimentId}' not found for model '{modelName}'. GET /experiments?name={modelName} lists its experiments."));
                 }
 
                 // Load and validate experiment
@@ -210,7 +209,7 @@ public static class ModelEndpoints
                 }
 
                 // The same gate `mloop promote` and training apply; `force` is the deliberate override.
-                var refusal = MLoop.CLI.Infrastructure.FileSystem.ModelRegistry.QualityGateRefusal(experiment, experiment.Config?.Metric);
+                var refusal = MLoop.Ops.FileSystem.ModelRegistry.QualityGateRefusal(experiment, experiment.Config?.Metric);
                 if (refusal != null && !request.Force)
                 {
                     return TypedResults.UnprocessableEntity(new ErrorResponse(
@@ -232,7 +231,7 @@ public static class ModelEndpoints
                 {
                     logger.LogWarning("Promoting '{ExperimentId}' despite the gate policy (force): {Refusal}", experimentId, policyRefusal);
                 }
-                var qualityWarning = MLoop.CLI.Infrastructure.FileSystem.ModelRegistry.QualityGateWarning(experiment);
+                var qualityWarning = MLoop.Ops.FileSystem.ModelRegistry.QualityGateWarning(experiment);
 
                 // Check current production for comparison
                 var currentProduction = await registry.GetProductionAsync(modelName, ct);
@@ -317,7 +316,7 @@ public static class ModelEndpoints
             var history = await promotionManager.GetHistoryAsync(modelName, ct);
             var (target, error) = MLoop.Ops.Interfaces.RollbackTarget.Resolve(history, current, request?.To?.Trim());
             if (target is null)
-                return TypedResults.Conflict(new ErrorResponse(error));
+                return TypedResults.Conflict(new ErrorResponse($"{error} {(string.IsNullOrWhiteSpace(request?.To) ? "The field 'to' names the experiment" : "POST /promote does that")}; GET /promotions?name={modelName} lists those that were in production."));
 
             if (!experimentStore.ExperimentExists(modelName, target))
                 return TypedResults.Conflict(new ErrorResponse($"'{target}' is no longer in staging, so it cannot be restored from there."));

@@ -1,11 +1,11 @@
 using System.Globalization;
 using Microsoft.ML;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.FileSystem;
 
 namespace MLoop.Tests.ML;
 

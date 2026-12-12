@@ -112,7 +112,7 @@ public sealed record DecisionThreshold(
     public static DecisionThreshold? ReadBeside(string modelPath)
     {
         var path = PathBeside(modelPath);
-        return File.Exists(path) ? JsonSerializer.Deserialize<DecisionThreshold>(File.ReadAllText(path), Options) : null;
+        return File.Exists(path) ? MLoop.Core.Storage.JsonRecord.Read<DecisionThreshold>(path, Options) : null;
     }
 
     /// <summary>Writes this threshold beside <paramref name="modelPath"/>.</summary>

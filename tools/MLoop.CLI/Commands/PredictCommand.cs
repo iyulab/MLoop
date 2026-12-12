@@ -5,9 +5,7 @@ using CsvHelper;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Transforms.TimeSeries;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
@@ -18,6 +16,9 @@ using MLoop.Core.Training;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
 using MLoop.Extensibility.Preprocessing;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 using static MLoop.Core.Prediction.CategoricalMapper;
 
@@ -292,7 +293,7 @@ public static partial class PredictCommand
 
             // Any format as a table, UTF-8, flattened, validated against the training schema, preprocessed.
             var preparedRows = await PrepareRowsAsync(
-                resolvedDataFile, records, resolvedModelName, experimentId, fileSystem, projectDiscovery);
+                resolvedDataFile, records, resolvedModelName, experimentId, taskType, fileSystem, projectDiscovery);
             if (preparedRows is null)
                 return 1;
             resolvedDataFile = preparedRows;
@@ -335,6 +336,18 @@ public static partial class PredictCommand
                 return OutputBesideJsonRefused(output)
                     ? 1
                     : await PredictAsJsonAsync(resolvedDataFile, model, logPredictions, projectRoot, resolvedModelName, strategy);
+
+            // A row with nothing to answer from is refused here as it is for --json and the server, before anything is written.
+            if (trainedSchema != null && taskType != null
+                && MLoop.Core.Prediction.InputRowCheck.RequireOfFile(
+                    PredictionEngine.ReadCsvRows(resolvedDataFile, trainedSchema, LabelColumnToExcludeFromRows(taskType, configLabelColumn)),
+                    trainedSchema, taskType) == 0)
+            {
+                // No rows have no answers, as for --json. The file is written all the same: an earlier one in its place would be read as them.
+                await File.WriteAllTextAsync(resolvedOutputPath, "");
+                WarningConsole.Warn($"The file has no rows to predict: {Path.GetRelativePath(projectRoot, resolvedOutputPath)} is empty.");
+                return 0;
+            }
 
             // Make predictions with progress
             int predictedCount = 0;

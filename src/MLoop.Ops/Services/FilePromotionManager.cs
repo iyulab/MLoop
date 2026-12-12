@@ -35,11 +35,7 @@ public sealed class FilePromotionManager : IPromotionManager
 
         var records = new List<PromotionRecord>();
         if (File.Exists(historyPath))
-        {
-            var json = await File.ReadAllTextAsync(historyPath, cancellationToken).ConfigureAwait(false);
-            records = JsonSerializer.Deserialize<List<PromotionRecord>>(json, JsonOptions)
-                ?? new List<PromotionRecord>();
-        }
+            records = await MLoop.Core.Storage.JsonRecord.ReadAsync<List<PromotionRecord>>(historyPath, JsonOptions, cancellationToken).ConfigureAwait(false);
 
         records.Add(record);
 
@@ -102,8 +98,7 @@ public sealed class FilePromotionManager : IPromotionManager
         if (!File.Exists(historyPath))
             return [];
 
-        var json = await File.ReadAllTextAsync(historyPath, cancellationToken).ConfigureAwait(false);
-        return JsonSerializer.Deserialize<List<PromotionRecord>>(json, JsonOptions) ?? [];
+        return await MLoop.Core.Storage.JsonRecord.ReadAsync<List<PromotionRecord>>(historyPath, JsonOptions, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

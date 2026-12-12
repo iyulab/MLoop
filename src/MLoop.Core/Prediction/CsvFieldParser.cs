@@ -12,7 +12,12 @@ public static class CsvFieldParser
     /// Toggling on every quote took <c>12" pipe,11,1</c> for one quoted field - the rest of the line - and every reader built on
     /// this lost the columns after it.
     /// </summary>
-    public static string[] ParseFields(string line)
+    public static string[] ParseFields(string line) => Parse(line, UnquoteField);
+
+    /// <summary>The fields of <paramref name="line"/> as <see cref="ParseFields"/> splits them, each with the white space outside its quotes.</summary>
+    internal static string[] ParseRawFields(string line) => Parse(line, field => field.Trim() is ['"', .., '"'] ? UnquoteField(field) : field);
+
+    private static string[] Parse(string line, Func<string, string> read)
     {
         var fields = new List<string>();
         bool inQuotes = false;
@@ -38,7 +43,7 @@ public static class CsvFieldParser
             }
             else if (c == ',')
             {
-                fields.Add(UnquoteField(line[fieldStart..i]));
+                fields.Add(read(line[fieldStart..i]));
                 fieldStart = i + 1;
                 atFieldStart = true;
             }
@@ -48,27 +53,35 @@ public static class CsvFieldParser
             }
         }
 
-        fields.Add(UnquoteField(line[fieldStart..]));
+        fields.Add(read(line[fieldStart..]));
         return fields.ToArray();
     }
 
     /// <summary>
     /// Formats fields into a RFC 4180 compliant CSV line.
-    /// Fields containing commas, quotes, or newlines are quoted.
+    /// Fields containing commas, quotes, newlines or white space at an end are quoted, and a first field the loader would take for the start of a note (<see cref="ReadsAsNote"/>).
     /// </summary>
     public static string FormatLine(IEnumerable<string> fields)
     {
-        return string.Join(",", fields.Select(Quote));
+        var line = string.Join(",", fields.Select(Quote));
+        if (!ReadsAsNote(line))
+            return line;
+        var end = line.IndexOf(',') is >= 0 and var comma ? comma : line.Length;
+        return $"\"{line[..end]}\"{line[end..]}";
     }
+
+    /// <summary>Whether ML.NET's loader passes over <paramref name="line"/> as a note: the header <c>#,name,price</c> and the row <c>#12,pen,3</c> too, unless their first cell is in quotes.</summary>
+    public static bool ReadsAsNote(string line) => line is ['#', ..] or ['/', '/', ..];
 
     /// <summary>
     /// One field as RFC 4180 writes it: quoted, with its quotes doubled, when it holds a comma, a quote or a
-    /// line break; as it is otherwise. The one rule every CSV writer in MLoop uses — copies of it disagreed
+    /// line break, or starts or ends with white space (read without the quotes, that is lost); as it is otherwise. The one rule every CSV writer in MLoop uses — copies of it disagreed
     /// on line breaks, and a field holding one split its row in two.
     /// </summary>
     public static string Quote(string field)
     {
-        if (field.Contains(',') || field.Contains('"') || field.Contains('\n') || field.Contains('\r'))
+        if (field.Contains(',') || field.Contains('"') || field.Contains('\n') || field.Contains('\r')
+            || (field.Length > 0 && (char.IsWhiteSpace(field[0]) || char.IsWhiteSpace(field[^1]))))
         {
             return "\"" + field.Replace("\"", "\"\"") + "\"";
         }

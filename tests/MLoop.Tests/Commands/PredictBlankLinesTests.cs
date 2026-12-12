@@ -64,6 +64,28 @@ public sealed class PredictBlankLinesTests : IDisposable
     }
 
     [Fact]
+    public async Task ARowWithoutAnyInput_IsRefusedAlike_WithAndWithoutJson()
+    {
+        // --json refused such a row while the file path answered it, at a confidence like any other row's.
+        Assert.Equal(0, (await CliRunner.RunAsync("init", "p", "--task", "binary-classification")).ExitCode);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        await File.WriteAllTextAsync("datasets/train.csv", Rows(200, labelled: true));
+        var (trained, trainOut, trainErr) = await CliRunner.RunAsync("train", "datasets/train.csv", "--label", "y", "--time", "60", "--max-trials", "10");
+        Assert.True(trained == 0, trainOut + trainErr);
+        Assert.Equal(0, (await CliRunner.RunAsync("promote", "exp-001")).ExitCode);
+        await File.WriteAllTextAsync("datasets/predict.csv", "x,z\n0.9,0.1\n,\n0.2,\n");
+
+        var file = await CliRunner.RunAsync("predict", "datasets/predict.csv", "--output", "out.csv");
+        var json = await CliRunner.RunAsync("predict", "datasets/predict.csv", "--json");
+
+        Assert.Equal((1, 1), (file.ExitCode, json.ExitCode));
+        Assert.False(File.Exists("out.csv"));
+        const string refusal = "Row 2 has no value in the model's input columns";
+        Assert.Contains(refusal, string.Join(' ', file.Stderr.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), StringComparison.Ordinal);
+        Assert.StartsWith(refusal, System.Text.Json.JsonDocument.Parse(json.Stdout).RootElement.GetProperty("error").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task IncludedFeatures_StayWithTheirOwnPrediction_WhenABlankLineSitsBetweenRows()
     {
         // The features are written beside the predictions by line number, and predict skips the blank line: every row after it

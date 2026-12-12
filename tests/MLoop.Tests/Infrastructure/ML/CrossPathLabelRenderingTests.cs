@@ -1,7 +1,7 @@
 using Microsoft.ML;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Infrastructure.ML;
 

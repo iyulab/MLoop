@@ -1,12 +1,12 @@
 using System.Threading.Channels;
 using MLoop.API;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Training;
+using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 
 /// <summary>
 /// Background service that processes training jobs from a queue.
@@ -115,12 +115,12 @@ public class TrainingJobRunner : BackgroundService
 
             // Every warning the job raises — preparing the data and training, as `mloop train` prints them — is the
             // job's to report; collected in this job's flow, so a prediction served meanwhile adds nothing to it.
-            using var warnings = WarningConsole.Collect();
+            using var warnings = Notices.Collect();
 
             // Create a scoped service provider for this job
             using var scope = _serviceProvider.CreateScope();
             var trainingEngine = scope.ServiceProvider
-                .GetRequiredService<MLoop.CLI.Infrastructure.ML.ITrainingEngine>();
+                .GetRequiredService<MLoop.Ops.ML.ITrainingEngine>();
             var registry = scope.ServiceProvider.GetRequiredService<IModelRegistry>();
 
             // The project's model definition, as `mloop train` reads it — columns, weight, the
@@ -191,8 +191,8 @@ public class TrainingJobRunner : BackgroundService
                     }
                     if (classes is { Error: null, ClassCount: <= 1 })
                         throw new InvalidOperationException($"{TrainingInput.SingleClassRefusal} {TrainingInput.SingleClassGuidance}");
-                    if (classes is { Error: null } && TrainingInput.BinaryLabelRefusal(definition.Task, definition.Label, classes.ClassDistribution.Keys) is { } binaryRefusal)
-                        throw new InvalidOperationException($"{binaryRefusal} {TrainingInput.BinaryLabelGuidance("the request's `task` field")}");
+                    if (classes is { Error: null } && TrainingInput.BinaryLabelRefusal(definition.Task, definition.Label, TrainingInput.LabelValues(trainFile, definition.Label), "the request's `task` field") is { } binaryRefusal)
+                        throw new InvalidOperationException($"{binaryRefusal.Message} {binaryRefusal.Hint}");
                     if (classes is { Error: null, NeedsAttention: true })
                         notes.Add(classes.Summary);
 

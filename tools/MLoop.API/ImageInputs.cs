@@ -19,6 +19,20 @@ public static class ImageInputs
     /// <summary>What a request with no image is told.</summary>
     public const string Expected = "send {\"images\": [\"<base64>\", …]} or image files as multipart form data";
 
+    /// <summary>The request's form.</summary>
+    /// <exception cref="UnreadableFormException">The body is not the form its Content-Type header describes.</exception>
+    public static async Task<IFormCollection> ReadFormAsync(HttpRequest request, CancellationToken ct)
+    {
+        try
+        {
+            return await request.ReadFormAsync(ct);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or (IOException and not BadHttpRequestException))
+        {
+            throw new UnreadableFormException(ex);
+        }
+    }
+
     /// <summary>A multipart form's files, in order.</summary>
     public static async Task<List<byte[]>> FromFormAsync(IFormCollection form, CancellationToken ct)
     {
@@ -78,3 +92,6 @@ public static class ImageInputs
         _ => null,
     };
 }
+
+/// <summary>A form that cannot be taken apart: no boundary in its Content-Type header, or a body cut short (<see cref="RequestBodyGuard"/> answers it).</summary>
+public sealed class UnreadableFormException(Exception cause) : Exception("The form cannot be read.", cause);

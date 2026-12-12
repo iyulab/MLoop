@@ -2,6 +2,8 @@ using System.Globalization;
 using DataLens.Models;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.CLI.Infrastructure.ML;
+using MLoop.Ops;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Infrastructure;
 
@@ -33,7 +35,7 @@ public class DataLensAnalysisLimitTests : IDisposable
 
     private static async Task<List<string>> CorrelationWarningsAsync(string csv)
     {
-        using var collected = WarningConsole.Collect();
+        using var collected = Notices.Collect();
         var result = await new DataLensAnalyzer().AnalyzeAsync(csv, DataLensAnalyzer.Only(o => o.IncludeCorrelation = true));
         Assert.NotNull(result);
         return [.. collected.Warnings];
@@ -114,7 +116,7 @@ public class DataLensAnalysisLimitTests : IDisposable
     [Fact]
     public void AWarningWithBracketsInIt_IsReportedAsText()
     {
-        using var collected = WarningConsole.Collect();
+        using var collected = Notices.Collect();
 
         DataLensAnalyzer.ReportLimits([new AnalysisWarning("FeatureImportance", WarningCategory.ComputationFailed, "features[4][0] is not a finite number")]);
 

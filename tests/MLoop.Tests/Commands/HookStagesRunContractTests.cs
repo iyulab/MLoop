@@ -4,6 +4,7 @@ using MLoop.CLI.Commands;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Hooks;
 using MLoop.Extensibility.Hooks;
+using MLoop.Ops;
 
 namespace MLoop.Tests.Commands;
 

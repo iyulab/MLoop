@@ -130,12 +130,12 @@ public class PredictLogColumnSelectionTests
     {
         // POST /predict logs the interval the row states (ScoreLowerBound · ScoreUpperBound · IntervalConfidence);
         // predict --log reads the same bounds from the CSV it wrote. One reader, so one answer.
-        var served = MLoop.CLI.Infrastructure.ML.ServedPredictionLog.StatedInterval(24.97, 27.97, 0.9);
+        var served = MLoop.Ops.ML.ServedPredictionLog.StatedInterval(24.97, 27.97, 0.9);
         var fromFile = PredictCommand.SelectInterval(
             Row(("Score", "26.47"), ("ScoreLowerBound", "24.97"), ("ScoreUpperBound", "27.97")), 0.9);
 
         Assert.Equal(served, fromFile);
-        Assert.Null(MLoop.CLI.Infrastructure.ML.ServedPredictionLog.StatedInterval(null, 27.97, 0.9));
-        Assert.Null(MLoop.CLI.Infrastructure.ML.ServedPredictionLog.StatedInterval(24.97, 27.97, null));
+        Assert.Null(MLoop.Ops.ML.ServedPredictionLog.StatedInterval(null, 27.97, 0.9));
+        Assert.Null(MLoop.Ops.ML.ServedPredictionLog.StatedInterval(24.97, 27.97, null));
     }
 }

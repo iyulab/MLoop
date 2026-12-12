@@ -170,7 +170,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         var job = await JobWait.UntilCompletedAsync(_client, jobId);
         job.GetProperty("ensemble").GetBoolean().Should().BeTrue("the job states what it was asked for");
 
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         var experiment = await store.LoadAsync("wens", "exp-001", CancellationToken.None);
         experiment.Config.Ensemble.Should().BeTrue("the request asked for a blend, as --ensemble does");
     }
@@ -192,7 +192,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
 
         await JobWait.UntilCompletedAsync(_client, jobId);
 
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         var experiment = await store.LoadAsync("tauto", "exp-001", CancellationToken.None);
         Assert.True(experiment.Config.AutoTime, "no time limit was given, so the budget is estimated");
         Assert.True(experiment.Config.TimeLimitSeconds < 300, $"granted {experiment.Config.TimeLimitSeconds}s, the fixed default");
@@ -224,7 +224,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
 
         // The runner resolves the definition again from the job: a request field that stops there trains an
         // ordinary model and still answers 202.
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         var experiment = await store.LoadAsync("wport", "exp-001", CancellationToken.None);
         experiment.Config.Portable.Should().BeTrue("the request asked for ONNX-expressible steps, as --portable does");
     }
@@ -254,7 +254,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
 
         await JobWait.UntilCompletedAsync(_client, jobId);
 
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         var experiment = await store.LoadAsync("wbin", "exp-001", CancellationToken.None);
         experiment.Config.WeightColumn.Should().Be("w");
         experiment.Config.InputSchema!.Columns.Single(c => c.Name == "z").Purpose.Should().Be("Exclude");
@@ -292,7 +292,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         merged.Should().HaveCount(1 + 200 + 3);
         merged.TakeLast(3).Should().AllSatisfy(line => line.Split(',')[2].Should().Be("1"));
 
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         var experiment = await store.LoadAsync("wmerge", "exp-001", CancellationToken.None);
         experiment.Config.WeightColumn.Should().Be("w");
         experiment.Config.InputSchema!.Columns.Single(c => c.Name == "y").CategoricalValues
@@ -321,7 +321,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
 
         await JobWait.UntilCompletedAsync(_client, jobId);
 
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         (await store.LoadAsync("wreq", "exp-001", CancellationToken.None)).Config.WeightColumn.Should().Be("w");
     }
 
@@ -446,7 +446,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
 
         job.GetProperty("status").GetString().Should().Be("Completed", job.GetRawText());
         job.GetProperty("balance").GetString().Should().Be("2");
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         var config = (await store.LoadAsync("bal", "exp-001", CancellationToken.None)).Config;
         config.DataFile.Should().EndWith("_balanced.csv");
         config.TestSplit.Should().Be(0, "the test part was split off before balancing, not split again from balanced rows");
@@ -474,7 +474,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         job.GetProperty("promoted").GetBoolean().Should().BeFalse();
         job.GetProperty("keptInStagingReason").GetString().Should().Contain("\"promote\": false");
         job.GetProperty("statusMessage").GetString().Should().Contain("kept in staging");
-        var registry = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IModelRegistry>();
+        var registry = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IModelRegistry>();
         (await registry.GetProductionAsync("nopro")).Should().BeNull("the first model of a model name would otherwise have gone in");
     }
 
@@ -533,7 +533,7 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         job.GetProperty("promoted").GetBoolean().Should().BeTrue(job.GetRawText());
         (job.TryGetProperty("keptInStagingReason", out var reason) ? reason.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null);
         // Completed is written after the decision, so production is already in place when a poller reads it.
-        var registry = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IModelRegistry>();
+        var registry = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IModelRegistry>();
         (await registry.GetProductionAsync("pro"))!.ExperimentId.Should().Be(job.GetProperty("experimentId").GetString());
     }
 

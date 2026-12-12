@@ -68,7 +68,7 @@ public sealed record AnomalyScoring(double Threshold, double Contamination, int 
     public static AnomalyScoring? ReadBeside(string modelPath)
     {
         var path = PathBeside(modelPath);
-        return File.Exists(path) ? JsonSerializer.Deserialize<AnomalyScoring>(File.ReadAllText(path), Options) : null;
+        return File.Exists(path) ? MLoop.Core.Storage.JsonRecord.Read<AnomalyScoring>(path, Options) : null;
     }
 
     /// <summary>Writes this record beside <paramref name="modelPath"/>.</summary>

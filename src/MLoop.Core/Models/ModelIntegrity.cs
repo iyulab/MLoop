@@ -94,7 +94,13 @@ public static class ModelIntegrity
     /// there is nothing to say or <see cref="Enforce"/> is about to refuse (which says it instead, once).
     /// </summary>
     public static string? Warning(string modelPath)
-        => Mismatch(modelPath) is { } changed && !RefusesChangedModel(modelPath) ? changed : null;
+        => Mismatch(modelPath) is not { } changed ? null
+            : RefusalSetting(modelPath) switch
+            {
+                true => null,
+                false => changed,
+                null => changed + $" Whether the project refuses such a model is not known: {ProjectFileName} cannot be read ('mloop validate' says where)."
+            };
 
     /// <summary>
     /// Refuses a production model that changed after its promotion when the project's mloop.yaml sets
@@ -114,7 +120,10 @@ public static class ModelIntegrity
     /// (<c>models/&lt;name&gt;/production</c> sits two levels under it) and read only here, when a mismatch exists — a matching model never
     /// pays for it. An unreadable or absent file is "not refused": a check that must not break serving does not turn a typo into an outage.
     /// </summary>
-    public static bool RefusesChangedModel(string modelPath)
+    public static bool RefusesChangedModel(string modelPath) => RefusalSetting(modelPath) == true;
+
+    /// <summary><see cref="RefusesChangedModel"/>, with <c>null</c> for a project file that cannot be read.</summary>
+    private static bool? RefusalSetting(string modelPath)
     {
         try
         {
@@ -130,7 +139,7 @@ public static class ModelIntegrity
         }
         catch (Exception)
         {
-            return false;
+            return null;
         }
     }
 

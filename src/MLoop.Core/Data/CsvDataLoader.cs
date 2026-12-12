@@ -765,11 +765,12 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
 
             if (options.Columns is null) continue;
 
-            // Check if this column is already defined individually
-            var existsIndividually = options.Columns.Any(c =>
+            // A column that has a definition of its own already (a number column with a text cell in this file) keeps it, and is still taken out
+            // of the merged range the trained layout put it back into: left in both, the vector is one slot wider than the model's.
+            var own = options.Columns.FirstOrDefault(c =>
                 c.Name.Equals(colName, StringComparison.OrdinalIgnoreCase) &&
                 c.Source.Length == 1 && c.Source[0].Min == headerIdx && c.Source[0].Max == headerIdx);
-            if (existsIndividually) continue;
+            if (own is not null && !options.Columns.Any(c => c != own && c.Source.Any(s => s.Min <= headerIdx && (s.Max ?? s.Min) >= headerIdx))) continue;
 
             // Remove this index from any existing column ranges that include it,
             // capturing the DataKind of the merged range so the split-out column
@@ -778,6 +779,8 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
             var newColumns = new List<Microsoft.ML.Data.TextLoader.Column>();
             foreach (var existingCol in options.Columns)
             {
+                if (existingCol == own)
+                    continue;
                 var newSources = new List<Microsoft.ML.Data.TextLoader.Range>();
                 foreach (var src in existingCol.Source)
                 {
@@ -815,7 +818,7 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
             }
 
             // Add as individual column, inheriting the merged range's DataKind.
-            newColumns.Add(new Microsoft.ML.Data.TextLoader.Column(colName, splitKind, headerIdx));
+            newColumns.Add(own ?? new Microsoft.ML.Data.TextLoader.Column(colName, splitKind, headerIdx));
             options.Columns = newColumns.ToArray();
         }
     }
@@ -1378,7 +1381,8 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
                 for (int i = 0; i < Math.Min(fields.Length, headers.Length); i++)
                 {
                     var value = fields[i].Trim();
-                    if (string.IsNullOrEmpty(value)) continue;
+                    // NA, N/A, ? and NaN load as missing numbers, as an empty cell does
+                    if (string.IsNullOrEmpty(value) || value is "?" || value.ToUpperInvariant() is "NA" or "N/A" or "NAN") continue;
 
                     // Try parse as number (handles "1000", "3.14", "-5", etc.)
                     if (double.TryParse(value, System.Globalization.NumberStyles.Any,

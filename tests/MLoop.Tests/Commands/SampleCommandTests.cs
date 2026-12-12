@@ -1,7 +1,7 @@
 using MLoop.CLI.Commands;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.DataStore.Interfaces;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Commands;
 

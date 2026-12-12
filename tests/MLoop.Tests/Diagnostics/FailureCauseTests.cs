@@ -1,4 +1,5 @@
 using MLoop.CLI.Infrastructure.Diagnostics;
+using MLoop.Ops;
 
 namespace MLoop.Tests.Diagnostics;
 

@@ -1,13 +1,13 @@
 using System.CommandLine;
 using System.Globalization;
 using System.Text.Json;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -83,7 +83,7 @@ public static class CalibrateCommand
                 return Fail($"No model is in production for '{name}' — name an experiment.");
             var (modelPath, refusal) = ExperimentModels.Find(store, name, id);
             if (modelPath is null)
-                return Fail(refusal!);
+                return Fail($"{refusal} Run 'mloop list --name {name}' to see all experiments.");
             var experiment = await store.LoadAsync(name, id, CancellationToken.None);
             var task = TaskTypes.Canonical(experiment.Task);
             var methods = task switch
@@ -127,8 +127,11 @@ public static class CalibrateCommand
 
             var dataPath = ProjectPaths.Resolve(data, projectRoot);
             if (!TabularDataFile.Exists(dataPath))
-                return Fail($"Data not found: {data}");
-            dataPath = await TabularDataFile.AsCsvAsync(dataPath, records);
+            {
+                ErrorConsole.Error(Markup.Escape($"Data not found: {data}"), ErrorConsole.PathNotFoundTip(projectRoot));
+                return 1;
+            }
+            dataPath = await ScoringTable.OpenAsync(dataPath, experiment.Task, WarningConsole.WarnText, records);
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experiment, dataPath);
             if (weightWarning is not null)
                 WarningConsole.Warn(Markup.Escape(weightWarning));
@@ -146,7 +149,8 @@ public static class CalibrateCommand
                     return Fail($"{id} gives no probability (its trainer is not calibrated), so there is no probability to calibrate.");
                 calibration = ProbabilityCalibration.Fit(rows, method, Path.GetFileName(data), weightColumn, DateTimeOffset.UtcNow);
                 if (calibration is null)
-                    return Fail($"{Path.GetFileName(data)} holds one class only: a calibration needs both.");
+                    return Fail($"{Path.GetFileName(data)} holds one class only: a calibration needs both. " +
+                        "A row with an empty label is left out; where empty means a class, write that class in the label column.");
             }
             else
             {

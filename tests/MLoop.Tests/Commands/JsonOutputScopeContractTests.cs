@@ -87,6 +87,78 @@ public class JsonOutputScopeContractTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Every command that takes --json, outside a project and with its arguments left out, then filled with a word that names nothing:
+    /// whichever way it fails, stdout is a document with the reason.
+    /// </summary>
+    [Fact]
+    public async Task EveryCommand_ThatFailsWithJson_SaysWhyOnStdout()
+    {
+        var outside = Path.Combine(Path.GetTempPath(), "mloop-not-a-project-" + Guid.NewGuid());
+        Directory.CreateDirectory(outside);
+        Directory.SetCurrentDirectory(outside);
+        var failed = new List<string>();
+        var silent = new List<string>();
+        try
+        {
+            foreach (var (words, arguments) in JsonCommands(MLoop.CLI.Program.BuildRootCommand(), []))
+            {
+                // It asks the network, not the arguments.
+                if (words is ["update"]) continue;
+                foreach (var filled in new[] { 0, arguments }.Distinct())
+                {
+                    string[] line = [.. words, .. Enumerable.Repeat("no-such-thing", filled), "--json"];
+                    var (exit, stdout, _) = await CliRunner.RunAsync(line);
+                    if (exit == 0) continue;
+                    failed.Add(string.Join(' ', words));
+                    if (!HasReason(stdout)) silent.Add($"mloop {string.Join(' ', line)} -> exit {exit}, stdout: '{stdout}'");
+                }
+            }
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(_testProjectRoot);
+            try { Directory.Delete(outside, recursive: true); } catch { }
+        }
+
+        Assert.Contains("analyze profile", failed);   // the two that failed with an empty stdout
+        Assert.Contains("encoder install", failed);
+        Assert.True(failed.Distinct().Count() > 25, string.Join(", ", failed));
+        Assert.Empty(silent);
+    }
+
+    private static bool HasReason(string stdout)
+    {
+        // train answers one event a line; every other command one document.
+        foreach (var text in stdout.TrimStart().StartsWith("{\"event\"", StringComparison.Ordinal) ? stdout.Trim().Split('\n') : [stdout])
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(text);
+                if (document.RootElement.TryGetProperty("error", out _) || document.RootElement.TryGetProperty("errors", out _)
+                    || (document.RootElement.TryGetProperty("event", out var kind) && kind.GetString() == "error"))
+                    return true;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static IEnumerable<(string[] Words, int Arguments)> JsonCommands(System.CommandLine.Command parent, string[] above)
+    {
+        foreach (var child in parent.Subcommands.Where(c => !c.Hidden))
+        {
+            string[] words = [.. above, child.Name];
+            if (child.Action is not null && child.Options.Any(o => o.Name == "--json"))
+                yield return (words, child.Arguments.Count);
+            foreach (var below in JsonCommands(child, words))
+                yield return below;
+        }
+    }
+
     [Fact]
     public async Task UnexpectedException_WithJson_EmitsErrorPayload()
     {
@@ -151,7 +223,7 @@ public class JsonOutputScopeContractTests : IDisposable
             Console.SetError(TextWriter.Null);
             using (new JsonOutputScope())
             {
-                var logger = new MLoop.CLI.Infrastructure.Diagnostics.ConsoleLogger();
+                var logger = new MLoop.Ops.NoticeLogger();
                 logger.Info("📊 Calculating metric: profit");
                 logger.Error("a script failed");
                 Console.WriteLine("""{"ok":true}""");

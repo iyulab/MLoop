@@ -17,9 +17,8 @@ public static class CsvPartition
     /// <summary>
     /// Writes the parts under <paramref name="directory"/> and returns them largest first. Values are
     /// compared as written, after trimming; an empty cell is its own part, named <c>(empty)</c>.
-    /// Throws <see cref="ArgumentException"/> when the column is absent, and
-    /// <see cref="InvalidOperationException"/> when it has more than <paramref name="maxParts"/> values
-    /// — a per-value table that long is not a slice report.
+    /// Throws <see cref="UnusableColumnException"/> when the column is absent or has more than
+    /// <paramref name="maxParts"/> values — a per-value table that long is not a slice report.
     /// </summary>
     public static async Task<IReadOnlyList<CsvSlice>> ByColumnAsync(
         string csvPath, string column, string directory, int maxParts = 50, CancellationToken cancellationToken = default)
@@ -37,7 +36,7 @@ public static class CsvPartition
             string[] header = [.. csv.Headers];
             var index = Array.FindIndex(header, h => h.Trim().Equals(column, StringComparison.OrdinalIgnoreCase));
             if (index < 0)
-                throw new ArgumentException(
+                throw new UnusableColumnException(
                     $"Column '{column}' is not in the data. Columns: {string.Join(", ", header)}.");
 
             var parts = new Dictionary<string, List<string[]>>(StringComparer.Ordinal);
@@ -52,7 +51,7 @@ public static class CsvPartition
                 if (!parts.TryGetValue(value, out var rows))
                 {
                     if (parts.Count == maxParts)
-                        throw new InvalidOperationException(
+                        throw new UnusableColumnException(
                             $"Column '{column}' has more than {maxParts} distinct values — slice by a column with fewer.");
                     parts[value] = rows = [];
                 }

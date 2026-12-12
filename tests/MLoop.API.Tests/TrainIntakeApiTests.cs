@@ -31,6 +31,24 @@ public class TrainIntakeApiTests : IClassFixture<TestWebApplicationFactory>
 
     private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
 
+    /// <summary>A label column the file does not have fails the job with the columns it has, as <c>mloop train</c> names them; it said only
+    /// "Label column 'zz' not found in data".</summary>
+    [Fact]
+    public async Task AJobWhoseLabelIsNoColumnOfTheFile_FailsNamingTheColumnsItHas()
+    {
+        var data = WriteTable();
+
+        var started = await _client.PostAsync("/train", Json(
+            $$"""{"dataFile":{{JsonSerializer.Serialize(data)}},"labelColumn":"zz","task":"regression","timeLimitSeconds":10}"""));
+        started.StatusCode.Should().Be(HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync());
+        var jobId = JsonDocument.Parse(await started.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
+
+        var job = await JobWait.UntilDoneAsync(_client, jobId);
+        job.GetProperty("status").GetString().Should().Be("Failed", job.GetRawText());
+        job.GetProperty("statusMessage").GetString().Should().Contain("Label column 'zz' not found in intake.csv. Available columns: x, y.")
+            .And.Contain("`labelColumn`");
+    }
+
     [Fact]
     public async Task AFieldTheRequestDoesNotKnow_IsRefusedByName_AndNoJobIsMade()
     {

@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Parsing;
 
 namespace MLoop.CLI.Infrastructure.Diagnostics;
 
@@ -44,11 +45,13 @@ public static class ParseFailureReport
         // The library's own rendering, redirected wholesale. Reusing it keeps the human-facing text
         // (usage, the suggestion list, localization) identical to every other help path instead of
         // reimplementing a second, poorer renderer that would drift from it.
+        var rendered = new StringWriter();
         var exitCode = parseResult.Invoke(new InvocationConfiguration
         {
-            Output = Console.Error,
-            Error = Console.Error
+            Output = rendered,
+            Error = rendered
         });
+        Console.Error.Write(parseResult.Errors.Aggregate(rendered.ToString(), (text, error) => text.Replace(error.Message, MessageOf(error), StringComparison.Ordinal)));
 
         if (SeveralDataFilesHint(parseResult) is { } hint)
             Console.Error.WriteLine(hint);
@@ -66,8 +69,57 @@ public static class ParseFailureReport
     /// reporting only the first would name a cause the caller cannot act on alone.
     /// </summary>
     internal static string Describe(ParseResult parseResult) =>
-        string.Join(" ", parseResult.Errors.Select(e => e.Message).Concat(
-            SeveralDataFilesHint(parseResult) is { } hint ? [hint] : Array.Empty<string>()));
+        string.Join(" ", [.. parseResult.Errors.Select(MessageOf), .. NearestOptions(parseResult),
+            .. SeveralDataFilesHint(parseResult) is { } hint ? [hint] : Array.Empty<string>()]);
+
+    /// <summary>The parser's message, except where it names a .NET type: a value of the wrong kind is told by what the option takes.</summary>
+    private static string MessageOf(ParseError error)
+    {
+        var (name, type, tokens) = error.SymbolResult switch
+        {
+            OptionResult option => (option.IdentifierToken?.Value ?? option.Option.Name, option.Option.ValueType, option.Tokens),
+            ArgumentResult { Parent: OptionResult option } => (option.IdentifierToken?.Value ?? option.Option.Name, option.Option.ValueType, option.Tokens),
+            ArgumentResult argument => ($"<{argument.Argument.Name}>", argument.Argument.ValueType, argument.Tokens),
+            _ => ("", typeof(string), [])
+        };
+        if (name.Length == 0 || tokens.Count == 0 || type.FullName is not { } typeName || !error.Message.Contains(typeName.Split('`')[0], StringComparison.Ordinal))
+            return error.Message;
+
+        var kind = Nullable.GetUnderlyingType(type) ?? type;
+        var takes = kind == typeof(int) || kind == typeof(long) ? "a whole number"
+            : kind == typeof(double) || kind == typeof(float) || kind == typeof(decimal) ? "a number"
+            : kind == typeof(DateTime) || kind == typeof(DateTimeOffset) || kind == typeof(DateOnly) ? "a date (2026-01-31)"
+            : kind == typeof(bool) ? "true or false"
+            : kind.IsEnum ? $"one of: {string.Join(", ", Enum.GetNames(kind))}"
+            : "a value of another kind";
+        return $"{name} takes {takes}, not '{string.Join(" ", tokens.Select(t => t.Value))}'.";
+    }
+
+    /// <summary>For each option the command does not have, the one of its options that is a slip of the finger away.</summary>
+    private static IEnumerable<string> NearestOptions(ParseResult parseResult)
+    {
+        var names = parseResult.CommandResult.Command.Options.Where(o => !o.Hidden).Select(o => o.Name).ToList();
+        foreach (var token in parseResult.UnmatchedTokens.Where(t => t.StartsWith("--", StringComparison.Ordinal)))
+        {
+            var nearest = names.Select(name => (name, distance: Distance(token, name))).OrderBy(n => n.distance).FirstOrDefault();
+            if (nearest is { name: not null, distance: > 0 and <= 2 })
+                yield return $"Did you mean {nearest.name} for {token}?";
+        }
+    }
+
+    /// <summary>Edits (one letter added, dropped or changed) between two words.</summary>
+    private static int Distance(string a, string b)
+    {
+        var row = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var diagonal = row[0];
+            row[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+                (diagonal, row[j]) = (row[j], Math.Min(Math.Min(row[j], row[j - 1]) + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)));
+        }
+        return row[b.Length];
+    }
 
     /// <summary>
     /// <c>mloop train a.csv b.csv</c> — a second file given as an argument. The parser only says the second is

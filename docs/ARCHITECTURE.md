@@ -615,7 +615,7 @@ MLoop/
 │   ├── MLoop.Core/                # Training runner, data loading, evaluation, prediction, storage layout, export
 │   ├── MLoop.Core.DeepLearning/   # Image and object-detection tasks (on-demand native runtimes)
 │   ├── MLoop.DataStore/           # Prediction logs, feedback, retention
-│   └── MLoop.Ops/                 # Model comparison, retraining triggers, rollback
+│   └── MLoop.Ops/                 # The model lifecycle: configuration, experiments, train/evaluate/promote, triggers, rollback
 │
 ├── tools/                         # Executables
 │   ├── MLoop.CLI/                 # The `mloop` dotnet tool
@@ -636,16 +636,17 @@ MLoop.Extensibility  ← (interfaces only, no dependencies)
         │           ↑
     MLoop.Core       ← ML.NET, FilePrepper
         ↑
-    ┌───┼───────────┐
-    │   │           │
-    │   │   ┌───────┴───────┐
-    │   │   │               │
-MLoop.CLI  MLoop.API  MLoop.DataStore  MLoop.Ops
-    │                       │              │
-    │                       └──────────────┘
-    └─── (CLI launches API via ServeCommand)
+        ├── MLoop.Core.DeepLearning
+        ├── MLoop.DataStore
+        ↑
+    MLoop.Ops        ← the model lifecycle (Core · DeepLearning · DataStore)
+        ↑
+        ├── MLoop.CLI
+        └── MLoop.API
 
-Note: DataStore/Ops are MLOps extensions (separate from core CLI)
+The CLI and the server are two hosts of the same libraries and do not reference each other: `mloop serve` starts the server as a
+process, and the packed tool carries both. What the libraries have to say while they work goes through `MLoop.Ops.Notices`; each host
+decides where it lands (consoles and `--json` documents, or the server's log).
 ```
 
 | Project | Role | Key Dependencies |
@@ -656,7 +657,7 @@ Note: DataStore/Ops are MLOps extensions (separate from core CLI)
 | MLoop.CLI | CLI tool (`mloop`) | System.CommandLine, Spectre.Console |
 | MLoop.API | REST API server | ASP.NET Core, Serilog |
 | MLoop.DataStore | Prediction logging & feedback | MLoop.Core |
-| MLoop.Ops | MLOps automation | MLoop.Core |
+| MLoop.Ops | Model lifecycle: configuration, experiment store, training and evaluation, gate and registry, triggers | MLoop.Core, MLoop.Core.DeepLearning, MLoop.DataStore |
 
 ### 6.3 User Project Structure (Multi-Model)
 

@@ -1,9 +1,10 @@
 using System.CommandLine;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Hooks;
 using MLoop.Extensibility.Hooks;
 using MLoop.Extensibility.Preprocessing;
+using MLoop.Ops;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;

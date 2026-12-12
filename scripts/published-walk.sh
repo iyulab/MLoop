@@ -12,6 +12,12 @@
 #   published-walk.sh fetch <container path> <local directory>  copy a file or folder out of the container (to look at pictures)
 #   published-walk.sh down                                      remove the container and the work directory
 #
+# Two options of `up` add what a program's walk needs (walk-extras.py), under /extra:
+#   --lower               /extra/lower: this tree as a version below the published one - a package and, on x64, the standalone binary -
+#                         so that `mloop update` has something to do (VERSION beside them says which)
+#   --mcp <file.tgz>      /extra/mcp: that packed mloop-mcp and its README; Node 22 is on the PATH
+# The same folders are in ~/.cache/mloop-published-walk (feed, extra) for a walk on this machine itself.
+#
 # With `--machine <name>` (on `up`, `exec`, `fetch` and `down`) the container runs in the Docker of another machine - a Windows
 # machine reached by command execution, which gives a native Linux x64 container where this one would have to emulate it. The
 # machine's address and key are read from the file MLOOP_WALK_WINDOWS_ENV names (walk_remote.py).
@@ -39,6 +45,7 @@ WORK="${HOME}/.cache/mloop-published-walk"
 PLATFORM="linux/arm64"
 PUBLISHED=""
 MACHINE=""
+EXTRAS=()
 TIMEOUT=3600
 IMAGE="mcr.microsoft.com/dotnet/sdk:10.0"
 
@@ -50,6 +57,8 @@ while [[ $# -gt 0 ]]; do
     --published) PUBLISHED="$2"; shift 2 ;;
     --machine) MACHINE="$2"; shift 2 ;;
     --timeout) TIMEOUT="$2"; shift 2 ;;
+    --lower) EXTRAS+=(--lower); shift ;;
+    --mcp) EXTRAS+=(--mcp "$2"); shift 2 ;;
     --) shift; REST+=("$@"); break ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) REST+=("$1"); shift ;;
@@ -103,6 +112,8 @@ case "$cmd" in
       cp docs/*.md "$WORK/docs/"
     fi
     echo "$VERSION" > "$WORK/VERSION"
+    RID=linux-x64; [[ -n "$MACHINE" || "$PLATFORM" != linux/arm64 ]] || RID=linux-arm64
+    python3 -I "$HERE/walk-extras.py" "$WORK/extra" "$RID" ${EXTRAS[@]+"${EXTRAS[@]}"}
     if [[ -n "$MACHINE" ]]; then
       echo "== container (native linux/amd64 on another machine)"
       remote up --work "$WORK" --image "$IMAGE"
@@ -111,10 +122,10 @@ case "$cmd" in
     fi
     echo "== container ($PLATFORM)"
     docker run -d --name "$NAME" --platform "$PLATFORM" \
-      -v "$WORK/feed:/feed:ro" -v "$WORK/data:/data:ro" -v "$WORK/docs:/docs:ro" -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 \
+      -v "$WORK/feed:/feed:ro" -v "$WORK/data:/data:ro" -v "$WORK/docs:/docs:ro" -v "$WORK/extra:/extra:ro" -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 \
       "$IMAGE" sleep infinity >/dev/null
     # Left as a user would find it: the SDK image does not put the global tool directory on the PATH (the README says how).
-    docker exec "$NAME" mkdir -p /root/work
+    docker exec "$NAME" sh -c 'mkdir -p /root/work; [ ! -d /extra/node ] || cp -a /extra/node/. /usr/local/'
     echo "ready: published-walk.sh exec -- '<command>'   (feed /feed, tables and pictures /data, docs /docs, version $VERSION)"
     ;;
 

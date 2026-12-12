@@ -73,7 +73,7 @@ public static class EmbedEndpoint
     internal static async Task<(List<string>? Texts, List<byte[]>? Images, string? Error)> ReadInputsAsync(HttpRequest request, CancellationToken ct)
     {
         if (request.HasFormContentType)
-            return (null, await ImageInputs.FromFormAsync(await request.ReadFormAsync(ct), ct), null);
+            return (null, await ImageInputs.FromFormAsync(await ImageInputs.ReadFormAsync(request, ct), ct), null);
 
         try
         {
@@ -94,7 +94,7 @@ public static class EmbedEndpoint
         }
         catch (JsonException ex)
         {
-            return (null, null, $"The body is not JSON of the form {{\"images\": [\"<base64>\", …]}} or {{\"texts\": [\"…\", …]}}: {ex.Message}");
+            return (null, null, $"{RequestBodyGuard.Describe(ex)} Send {{\"images\": [\"<base64>\", …]}} or {{\"texts\": [\"…\", …]}}.");
         }
     }
 

@@ -68,6 +68,25 @@ mloop train datasets/train.csv --label Churn --time 300 --json
 Through mloop-mcp the training tools turn that stream into MCP progress notifications, and cancelling a tool call
 stops the command it runs.
 
+## What a program can rely on
+
+This holds between versions for the answers of `--json`, the HTTP API and the mloop-mcp tools built on them, also while MLoop is 0.x:
+
+- **A field keeps its name, its JSON type and its meaning.** A request that was accepted is still accepted.
+- **When one has to change, the release notes say so.** Every field that goes, is renamed or changes type, and every request that is
+  newly refused, is listed under **Breaking for readers** in that version's section of the
+  [CHANGELOG](https://github.com/iyulab/MLoop/blob/main/CHANGELOG.md), with what to read or send instead. A version without that
+  heading changes none. The build fails when a recorded answer differs from the last published version and the list does not name it.
+- **New fields may appear in any version.** Read the fields you need by name and ignore the rest; do not depend on the order of
+  fields. New values may appear where a field names a kind of thing (a trainer, a condition, an event of `mloop train --json`).
+- **A project keeps working after an update.** Its models answer as before, and its experiments, promotion history, logs and feedback stay readable;
+  where a version reads something differently, its release notes say so. Going back to an older version is not promised.
+
+Not covered: the wording of messages (decide by the exit code, the HTTP status and the fields, not by the text of `error` or `warnings`),
+the text printed without `--json`, and the .NET types of the `MLoop.Core` library, whose changes are under *Changed*.
+
+After `mloop update`, read *Breaking for readers* of each version between yours and the new one; `mloop update --check --json` gives both numbers.
+
 ## See also
 
 - [ECOSYSTEM.md](ECOSYSTEM.md) — how MLoop, mloop-mcp and the data libraries fit together

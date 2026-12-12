@@ -1,5 +1,5 @@
 using System.Text;
-using MLoop.CLI.Infrastructure.ML;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Commands;
 
@@ -139,6 +139,19 @@ public sealed class TrainPrepareDataTests : IDisposable
         Assert.DoesNotContain("Dropped", stdout);
         Assert.Contains("holds 3 different values", stderr + stdout);
         Assert.False(File.Exists("datasets/train_cleaned.csv"));
+    }
+
+    [Fact]
+    public async Task ARefusalShowsNamesAndValuesWithBracketsAsTheyAreWritten()
+    {
+        await ProjectAsync();
+        await File.WriteAllLinesAsync("datasets/train.csv", Rows(40).Select((row, i) => row + (i == 0 ? ",w[kg]" : ",[/]")));
+
+        var (exit, stdout, stderr) = await TrainAsync("--weight", "w[kg]");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("'w[kg]'", stderr + stdout, StringComparison.Ordinal);
+        Assert.Contains("holds '[/]'", stderr + stdout, StringComparison.Ordinal);
     }
 
     [Fact]

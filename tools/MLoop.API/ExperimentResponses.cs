@@ -1,6 +1,6 @@
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Evaluation;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 
 namespace MLoop.API;
 
@@ -10,7 +10,10 @@ namespace MLoop.API;
 // property (JsonIgnoreCondition.WhenWritingNull), as it did for the anonymous objects these replace.
 
 /// <summary>The body of an error answer that has one message: <c>{ "error": "…" }</c>.</summary>
-public sealed record ErrorResponse(string? Error);
+public sealed record ErrorResponse(string? Error)
+{
+    public string? Error { get; init; } = Error is null ? null : MLoop.Ops.ErrorText.Plain(Error);
+}
 
 /// <summary>An error with a hint at what to do (the 401 and 403 the authentication middleware answers): <c>{ "error": "…", "hint": "…" }</c>.</summary>
 public sealed record ErrorHintResponse(string Error, string Hint);

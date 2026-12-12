@@ -76,7 +76,7 @@ public sealed class TrainingProgressTracker
         if (string.IsNullOrWhiteSpace(trainerName))
             return "(unknown)";
 
-        return Infrastructure.Display.TrainerDisplay.Short(trainerName);
+        return MLoop.Ops.Display.TrainerDisplay.Short(trainerName);
     }
 
     // The progress bar's descriptions are Spectre markup, rendered on the progress refresh thread.

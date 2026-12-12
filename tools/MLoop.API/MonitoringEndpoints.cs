@@ -8,17 +8,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.ML;
 using MLoop.API.Caching;
-using MLoop.CLI.Infrastructure;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
+using MLoop.Ops.ML;
 using MLoop.Ops.Services;
 using Serilog;
 
@@ -105,7 +104,7 @@ public static class MonitoringEndpoints
                 return TypedResults.Ok(new FeedbackListResponse(
                     feedback.Count,
                     modelName,
-                    [.. feedback.Select(f => new FeedbackEntryView(f.PredictionId, f.ModelName, f.PredictedValue, f.ActualValue, f.Source, f.Weight, f.Timestamp, f.PredictedAt))]));
+                    [.. feedback.Select(f => new FeedbackEntryView(f.PredictionId, f.ModelName, f.PredictedValue, f.ActualValue, f.Source, f.Weight, f.Timestamp, f.PredictedAt, f.ExperimentId, f.Interval))]));
             }
             catch (Exception ex)
             {
@@ -178,6 +177,9 @@ public static class MonitoringEndpoints
             CancellationToken ct) =>
         {
             var stopwatch = Stopwatch.StartNew();
+            if (string.IsNullOrWhiteSpace(request.PredictionId) || request.ActualValue is null)
+                return TypedResults.Problem(title: "Invalid feedback", statusCode: StatusCodes.Status400BadRequest,
+                    detail: "Feedback needs predictionId (from the POST /predict answer) and actualValue (the known answer, not null).");
 
             try
             {
@@ -230,7 +232,15 @@ public static class MonitoringEndpoints
                     title: "Invalid window",
                     detail: $"rows must be at least {MLoop.Ops.Services.DriftEvaluator.MinimumRows}.",
                     statusCode: StatusCodes.Status400BadRequest);
-            var check = await MLoop.Ops.Services.DriftEvaluator.CheckAsync(root.Value, predictionLogs, modelName, window, sliceBy, ct);
+            MLoop.Ops.Services.DriftCheck check;
+            try
+            {
+                check = await MLoop.Ops.Services.DriftEvaluator.CheckAsync(root.Value, predictionLogs, modelName, window, sliceBy, ct);
+            }
+            catch (MLoop.Core.Data.UnusableColumnException ex)
+            {
+                return TypedResults.Problem(title: "Invalid sliceBy", detail: ex.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
             return TypedResults.Ok(new DriftResponse(
                 modelName,
                 check.Status.ToString(),

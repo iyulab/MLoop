@@ -1,5 +1,6 @@
 using System.Text;
 using MLoop.CLI.Commands;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Commands;
 
@@ -49,7 +50,7 @@ public sealed class TrainSamplingTests : IDisposable
         => DataLines(path).GroupBy(l => l.Split(',')[^1]).ToDictionary(g => g.Key, g => g.Count());
 
     private Task<string> SampleAsync(string path, int maxRows, string task, string? label, string? strategy, int seed = 42)
-        => TrainDataValidator.ApplySamplingIfNeededAsync(path, maxRows, task, label, strategy, seed, _workspace);
+        => TrainingSample.ApplySamplingIfNeededAsync(path, maxRows, task, label, strategy, seed, _workspace);
 
     [Fact]
     public async Task AFileWithinTheLimit_IsTrainedOnAsGiven()

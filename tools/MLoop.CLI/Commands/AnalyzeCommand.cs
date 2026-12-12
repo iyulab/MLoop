@@ -2,11 +2,12 @@ using System.CommandLine;
 using DataLens;
 using DataLens.Analyzers;
 using DataLens.Models;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Data;
 using MLoop.Core.Prediction;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -103,8 +104,9 @@ public static class AnalyzeCommand
                     "Pass a file, set data.train in mloop.yaml, or create datasets/train.csv");
             }
             else if (string.IsNullOrEmpty(dataFile))
-                AnsiConsole.MarkupLine(
-                    "[red]Error:[/] No data file specified and none found. Pass [blue]<data-file>[/] or set [blue]data.train[/] in mloop.yaml.");
+                ErrorConsole.Error(
+                    "No data file was given, and this folder is not in an MLoop project that could name one.",
+                    "Pass a file: mloop analyze <aspect> <data-file>");
             else
                 ErrorConsole.Error(
                     $"File not found: {resolved ?? dataFile}",
@@ -121,7 +123,7 @@ public static class AnalyzeCommand
         }
 
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
-        return new AnalyzeContext(await TabularDataFile.AsCsvAsync(resolved, records), label);
+        return new AnalyzeContext(await ScoringTable.OpenAsync(resolved, task: null, WarningConsole.WarnText, records), label);
     }
 
     /// <summary>

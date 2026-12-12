@@ -4,10 +4,7 @@ using System.Text.Json;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Transforms.TimeSeries;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
@@ -17,6 +14,10 @@ using MLoop.Core.Training;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
 using MLoop.Extensibility.Preprocessing;
+using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 using static MLoop.Core.Prediction.CategoricalMapper;
 
@@ -73,7 +74,8 @@ public static partial class PredictCommand
                 interval = RegressionInterval.FromMetrics(experimentData?.Task, experimentData?.Metrics);
                 return true;
             }
-            catch
+            // A damaged record is said: without the training columns the rows would be scored as they read, and may score wrongly.
+            catch (Exception ex) when (ex is not System.Text.Json.JsonException)
             {
                 return false;
             }
@@ -290,11 +292,28 @@ public static partial class PredictCommand
     /// The rows the model reads: any format as a table, UTF-8, multi-line fields flattened, the schema validated against
     /// the training data, and the project's preprocessing steps applied. Null after an error was shown.
     /// </summary>
+    // The input schema of the experiment the rows are scored by, or null when its record cannot be read.
+    private static async Task<InputSchemaInfo?> TrainedSchemaAsync(
+        string modelName, string? experimentId, IFileSystemManager fileSystem, IProjectDiscovery projectDiscovery)
+    {
+        if (string.IsNullOrEmpty(experimentId))
+            return null;
+        try
+        {
+            return (await new ExperimentStore(fileSystem, projectDiscovery).LoadAsync(modelName, experimentId, CancellationToken.None))?.Config?.InputSchema;
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private static async Task<string?> PrepareRowsAsync(
-        string resolvedDataFile, string? records, string resolvedModelName, string? experimentId,
+        string resolvedDataFile, string? records, string resolvedModelName, string? experimentId, string? taskType,
         FileSystemManager fileSystem, ProjectDiscovery projectDiscovery)
     {
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
+        var shownAs = Path.GetFileName(Path.TrimEndingDirectorySeparator(resolvedDataFile));
         resolvedDataFile = await TabularDataFile.AsCsvAsync(resolvedDataFile, records);
 
         // Ensure UTF-8 encoding for prediction data (same as training)
@@ -311,11 +330,16 @@ public static partial class PredictCommand
         // Flatten multi-line quoted headers (same as training)
         resolvedDataFile = CsvDataLoader.FlattenMultiLineHeaders(resolvedDataFile, CoreNarration.Sink);
 
+        // Cells without the white space around them, and as many in a row as the header names, as every command that scores a file reads it
+        resolvedDataFile = PlainCells.Fitted(resolvedDataFile, taskType, out var uneven);
+        if (uneven is not null)
+            WarningConsole.WarnText(uneven);
+
         AnsiConsole.WriteLine();
 
         // Validate schema before prediction
         var validator = new SchemaValidator(fileSystem, projectDiscovery);
-        var validationResult = await validator.ValidateAsync(resolvedDataFile, resolvedModelName, experimentId);
+        var validationResult = await validator.ValidateAsync(resolvedDataFile, resolvedModelName, experimentId, shownAs);
 
         if (!validationResult.IsValid)
         {
@@ -333,33 +357,32 @@ public static partial class PredictCommand
         AnsiConsole.MarkupLine("[green]>[/] Schema validation passed");
         AnsiConsole.WriteLine();
 
-        // Apply YAML-defined preprocessing pipeline (same as training)
+        // Apply YAML-defined preprocessing pipeline (same as training). A file that cannot be read is an error: it says how the rows are
+        // prepared, and whether a production model that changed is refused.
+        var config = await new ConfigLoader(fileSystem, projectDiscovery).LoadUserConfigAsync();
         try
         {
-            var configLoader = new ConfigLoader(fileSystem, projectDiscovery);
-            var config = await configLoader.LoadUserConfigAsync();
-
-            if (config.Models.TryGetValue(resolvedModelName, out var modelDef) &&
-                modelDef.Prep is { Count: > 0 })
+            // The steps training applied to its file: a step the model fitted itself, on the training rows, is the model's to apply.
+            if (config.Models.TryGetValue(resolvedModelName, out var modelDef) && modelDef.Prep is { Count: > 0 }
+                && PrepRouter.ForScoring(modelDef.Prep, await TrainedSchemaAsync(resolvedModelName, experimentId, fileSystem, projectDiscovery)) is { Count: > 0 } steps)
             {
-                AnsiConsole.MarkupLine($"[green]>[/] Applying {modelDef.Prep.Count} preprocessing step(s)...");
+                AnsiConsole.MarkupLine($"[green]>[/] Applying {steps.Count} preprocessing step(s)...");
 
-                var prepLogger = new ConsoleLogger();
-                var pipelineExecutor = new DataPipelineExecutor(prepLogger);
-                var prepOutputPath = Path.Combine(
-                    Path.GetDirectoryName(resolvedDataFile)!,
-                    $"{Path.GetFileNameWithoutExtension(resolvedDataFile)}_prep{Path.GetExtension(resolvedDataFile)}");
+                var pipelineExecutor = new DataPipelineExecutor(new NoticeLogger());
+                // A copy of this run's own: beside the user's file, two runs on one file wrote and read one copy.
+                var prepOutputPath = ScratchFiles.New("mloop_prep_", ".csv");
 
-                resolvedDataFile = await pipelineExecutor.ExecuteAsync(
-                    resolvedDataFile, modelDef.Prep, prepOutputPath);
+                // Written anew, the cells may have lost the quotes that kept two names apart (PlainCells).
+                resolvedDataFile = PlainCells.Fitted(await pipelineExecutor.ExecuteAsync(
+                    resolvedDataFile, [.. steps], prepOutputPath), taskType, out _);
 
                 AnsiConsole.MarkupLine("[green]>[/] Preprocessing complete");
                 AnsiConsole.WriteLine();
             }
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
-            // Not in a project or no config — skip preprocessing
+            WarningConsole.WarnText($"The preprocessing steps of mloop.yaml were not applied, and the rows are answered as they are: {ex.Message.TrimEnd('.')}. 'mloop validate' names what a step lacks.");
         }
 
         return resolvedDataFile;

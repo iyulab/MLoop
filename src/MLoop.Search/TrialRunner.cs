@@ -265,6 +265,15 @@ public sealed class TrialRunner
         var scored = new List<Scored>();
         Scored? best = null;     // the highest score so far
 
+        // A trainer that has not scored once and keeps failing - or finishing with a metric its rows leave undefined - is retired; one that
+        // has scored is not (see FailuresToRetire).
+        void CountWithoutScore(string trainer, string schemaId)
+        {
+            if (!scored.Any(t => t.Trial.Trainer == trainer)
+                && (failuresWithoutScore[schemaId] = failuresWithoutScore.GetValueOrDefault(schemaId) + 1) >= FailuresToRetire)
+                retired.Add(schemaId);
+        }
+
         for (var trialId = 0; ; trialId++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -346,8 +355,11 @@ public sealed class TrialRunner
                 {
                     tuners[schemaId].Update(trialId, point, double.MaxValue, schema.Candidate.CostFor(classes));
                     proposer.Update(schemaId, double.NaN, schema.Candidate.CostFor(classes));
+                    CountWithoutScore(schema.Candidate.Name, schemaId);
                 }
                 _sink?.Completed(trial, _request.Metric.Name);
+                if (best is null && clock.Elapsed >= _request.Budget)
+                    break;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -371,10 +383,7 @@ public sealed class TrialRunner
                 tuners[schemaId].Update(trialId, point, double.MaxValue, schema.Candidate.CostFor(classes));
                 proposer.Update(schemaId, double.NaN, schema.Candidate.CostFor(classes));
                 _sink?.Completed(failed, _request.Metric.Name);
-                // A trainer that has not scored once and keeps failing is retired; one that has scored is not (see FailuresToRetire).
-                if (!scored.Any(t => t.Trial.Trainer == schema.Candidate.Name)
-                    && (failuresWithoutScore[schemaId] = failuresWithoutScore.GetValueOrDefault(schemaId) + 1) >= FailuresToRetire)
-                    retired.Add(schemaId);
+                CountWithoutScore(schema.Candidate.Name, schemaId);
                 if (best is null && clock.Elapsed >= _request.Budget)
                     break;
             }

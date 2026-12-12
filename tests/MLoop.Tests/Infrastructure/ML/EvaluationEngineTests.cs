@@ -1,7 +1,8 @@
 using Microsoft.ML;
 using Microsoft.ML.Data;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
+using MLoop.Ops;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Infrastructure.ML;
 
@@ -173,7 +174,7 @@ public class EvaluationEngineTests : IDisposable
         var (modelPath, _) = TrainSimpleRegressionModel();
         var testPath = CreateBomCsv("regression_degenerate.csv", BuildCsv("Feature1,Label", rows.Split(';')));
 
-        using var collected = MLoop.CLI.Infrastructure.Diagnostics.WarningConsole.Collect();
+        using var collected = MLoop.Ops.Notices.Collect();
         var metrics = (await _engine.EvaluateAsync(modelPath, testPath, "Label", "regression")).Metrics;
 
         Assert.Equal(double.MinValue, metrics["r_squared"]);

@@ -8,6 +8,9 @@ namespace MLoop.CLI.Infrastructure.Update;
 
 public record UpdateInfo(string LatestVersion, string CurrentVersion, bool UpdateAvailable);
 
+/// <summary>What asking for the latest version gave: the answer, or why there is none in words a person can act on.</summary>
+public sealed record UpdateCheck(UpdateInfo? Info, string? Failure = null, string? Tip = null);
+
 public static class UpdateChecker
 {
     /// <summary>
@@ -20,9 +23,13 @@ public static class UpdateChecker
 
     private const string GitHubReleasesUrl = "https://api.github.com/repos/iyulab/MLoop/releases?per_page=15";
 
+    /// <summary>The package's versions with whether each is listed — the plain version index names withdrawn ones too.</summary>
+    private const string NuGetRegistrationUrl = "https://api.nuget.org/v3/registration5-gz-semver2/mloop/index.json";
+
     private static readonly SocketsHttpHandler SharedHandler = new()
     {
-        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        AutomaticDecompression = System.Net.DecompressionMethods.All
     };
 
     /// <summary>
@@ -34,80 +41,87 @@ public static class UpdateChecker
     /// <summary>The executable <see cref="ReplaceExecutable"/> replaces: this process, unless a test names a copy.</summary>
     internal static string? ExecutablePath { get; set; }
 
-    public static string GetCurrentVersion()
+    /// <summary>The check after every command: a cached answer, or a quick one, or none — never a failure.</summary>
+    public static async Task<UpdateInfo?> CheckForUpdateAsync(Installation? installation = null)
     {
-        var attr = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>();
-
-        if (attr is null)
-            return "0.0.0";
-
-        var version = attr.InformationalVersion;
-
-        // Remove +commitHash suffix if present
-        var plusIndex = version.IndexOf('+');
-        if (plusIndex >= 0)
-            version = version[..plusIndex];
-
-        return version;
+        installation ??= InstallDetector.Detect();
+        if (installation.Method == InstallMethod.SourceBuild)
+            return null;
+        return ReadCache(installation) ?? (await AskForLatestAsync(installation, TimeSpan.FromSeconds(2))).Info;
     }
 
-    public static async Task<UpdateInfo?> CheckForUpdateAsync(bool forceCheck = false)
+    /// <summary>
+    /// Asks the place this installation is updated from: NuGet for a dotnet tool, the release page for a binary. Reading the release page
+    /// for both left a platform with a tool but no binary (Linux arm64, Apple silicon) without an answer.
+    /// </summary>
+    public static async Task<UpdateCheck> AskForLatestAsync(Installation installation, TimeSpan? timeout = null)
     {
+        var fromNuGet = installation.DotnetArguments is not null;
+        var source = fromNuGet ? "https://www.nuget.org/packages/mloop" : "https://github.com/iyulab/MLoop/releases";
         try
         {
-            // Check cache first
-            if (!forceCheck)
-            {
-                var cached = ReadCache();
-                if (cached is not null)
-                    return cached;
-            }
-
-            var timeout = forceCheck ? TimeSpan.FromSeconds(30) : TimeSpan.FromSeconds(2);
-
-            using var http = new HttpClient(Handler, disposeHandler: false) { Timeout = timeout };
+            using var http = new HttpClient(Handler, disposeHandler: false) { Timeout = timeout ?? TimeSpan.FromSeconds(30) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("MLoop-CLI");
 
-            var releases = await http.GetFromJsonAsync(
-                GitHubReleasesUrl, GitHubSourceGenerationContext.Default.ListGitHubRelease);
+            var latest = fromNuGet ? await LatestPackageAsync(http) : await LatestBinaryAsync(http);
+            if (latest is null)
+                return new UpdateCheck(null,
+                    fromNuGet ? $"{source} lists no version of mloop." : $"No release has a binary for {InstallDetector.GetRuntimeIdentifier()}.",
+                    "Install mloop as a .NET tool instead: dotnet tool install --global mloop");
 
-            if (releases is null || releases.Count == 0)
-                return null;
-
-            // Find the latest release that has a binary asset for our platform
-            var rid = InstallDetector.GetRuntimeIdentifier();
-            var ext = rid.StartsWith("win", StringComparison.Ordinal) ? ".exe" : "";
-            var expectedAsset = $"mloop-{rid}{ext}";
-
-            string? latestVersion = null;
-            foreach (var release in releases)
-            {
-                if (release.TagName is null) continue;
-                var hasAsset = release.Assets?.Exists(a => a.Name == expectedAsset) ?? false;
-                if (!hasAsset) continue;
-
-                var version = release.TagName.TrimStart('v');
-                if (latestVersion is null || CompareVersions(version, latestVersion) > 0)
-                    latestVersion = version;
-            }
-
-            if (latestVersion is null)
-                return null;
-
-            var currentVersion = GetCurrentVersion();
-            var updateAvailable = CompareVersions(latestVersion, currentVersion) > 0;
-
-            var info = new UpdateInfo(latestVersion, currentVersion, updateAvailable);
-            WriteCache(info);
-            return info;
+            var current = MLoop.Ops.MLoopVersion.Current;
+            var info = new UpdateInfo(latest, current, CompareVersions(latest, current) > 0);
+            WriteCache(info, installation);
+            return new UpdateCheck(info);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException)
         {
-            // Update check should never break CLI, but log for diagnostics
             Debug.WriteLine($"[MLoop] Update check failed: {ex.GetType().Name}: {ex.Message}");
-            return null;
+            var status = (ex as HttpRequestException)?.StatusCode;
+            return status is null && ex is not JsonException
+                ? new UpdateCheck(null, $"Could not reach {source} to ask for the latest version.", "Check the network connection or proxy, then run 'mloop update' again.")
+                : new UpdateCheck(null, $"{source} did not answer with its versions{(status is null ? "" : $" (HTTP {(int)status})")}.", "Run 'mloop update' again later.");
         }
+    }
+
+    private static async Task<string?> LatestPackageAsync(HttpClient http)
+    {
+        var index = await http.GetFromJsonAsync(NuGetRegistrationUrl, NuGetSourceGenerationContext.Default.NuGetRegistration);
+        string? latest = null;
+        foreach (var page in index?.Items ?? [])
+        {
+            // A short history is inlined in the index; a long one is a link per page.
+            var entries = page.Items
+                ?? (page.Id is null ? null : (await http.GetFromJsonAsync(page.Id, NuGetSourceGenerationContext.Default.NuGetPage))?.Items);
+            foreach (var entry in entries ?? [])
+            {
+                if (entry.CatalogEntry is not { Listed: not false, Version: { } version })
+                    continue;
+                version = version.Split('+')[0];
+                if (!version.Contains('-') && (latest is null || CompareVersions(version, latest) > 0))
+                    latest = version;
+            }
+        }
+        return latest;
+    }
+
+    private static async Task<string?> LatestBinaryAsync(HttpClient http)
+    {
+        var releases = await http.GetFromJsonAsync(GitHubReleasesUrl, GitHubSourceGenerationContext.Default.ListGitHubRelease);
+
+        // The latest release that has a binary for this platform
+        var rid = InstallDetector.GetRuntimeIdentifier();
+        var expectedAsset = $"mloop-{rid}{(rid.StartsWith("win", StringComparison.Ordinal) ? ".exe" : "")}";
+        string? latest = null;
+        foreach (var release in releases ?? [])
+        {
+            if (release.TagName is null || release.Assets?.Exists(a => a.Name == expectedAsset) != true)
+                continue;
+            var version = release.TagName.TrimStart('v');
+            if (latest is null || CompareVersions(version, latest) > 0)
+                latest = version;
+        }
+        return latest;
     }
 
     public static async Task DownloadLatestBinaryAsync(
@@ -140,52 +154,96 @@ public static class UpdateChecker
         }
     }
 
+    /// <summary>
+    /// Puts the downloaded file in the running executable's place. It is first copied beside the executable, so that the last step is a
+    /// rename on one volume: writing into a running program's file is refused on Linux, and an interrupted write would leave half a program.
+    /// </summary>
     public static void ReplaceExecutable(string newFilePath)
     {
         var currentPath = ExecutablePath ?? Environment.ProcessPath
             ?? throw new InvalidOperationException("Cannot determine current executable path.");
 
-        if (OperatingSystem.IsWindows())
+        var staged = currentPath + ".new";
+        File.Copy(newFilePath, staged, overwrite: true);
+        try
         {
-            // Windows: can't overwrite running exe, rename to .old first
-            var oldPath = currentPath + ".old";
-            if (File.Exists(oldPath))
+            if (OperatingSystem.IsWindows())
+            {
+                // Windows does not replace a running executable, but renames it.
+                var oldPath = currentPath + ".old";
                 File.Delete(oldPath);
-
-            File.Move(currentPath, oldPath);
-            File.Move(newFilePath, currentPath);
+                File.Move(currentPath, oldPath);
+                try { File.Move(staged, currentPath); }
+                catch { File.Move(oldPath, currentPath); throw; }
+            }
+            else
+            {
+                File.SetUnixFileMode(staged,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                    UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                File.Move(staged, currentPath, overwrite: true);
+            }
         }
-        else
+        finally
         {
-            // Unix: can overwrite running exe
-            File.Copy(newFilePath, currentPath, overwrite: true);
-            File.Delete(newFilePath);
+            File.Delete(staged);
+        }
+        File.Delete(newFilePath);
+    }
 
-            // chmod +x
-            File.SetUnixFileMode(currentPath,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
-                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+    /// <summary>Where <see cref="ReleaseRunningFiles"/> moves files in use, beside the tool's launcher (same volume).</summary>
+    internal const string AsideFolderName = ".mloop-in-use";
+
+    /// <summary>
+    /// Lets <c>dotnet tool update</c> replace a tool while it runs. Windows refuses to move or delete a folder that holds files in use, and
+    /// this process is using its own; the update ended in "The file exists". A file in use can be renamed, though: each one is
+    /// moved aside and a copy put back under its name, which leaves the same installation with nothing in it in use.
+    /// </summary>
+    internal static void ReleaseRunningFiles(string toolFolder)
+    {
+        var aside = Path.Combine(toolFolder, AsideFolderName);
+        var launcher = Path.Combine(toolFolder, "mloop.exe");
+        var files = Directory.EnumerateFiles(Path.Combine(toolFolder, ".store", "mloop"), "*", SearchOption.AllDirectories);
+        foreach (var file in files.Concat(File.Exists(launcher) ? [launcher] : []).ToList())
+        {
+            if (!IsInUse(file))
+                continue;
+            Directory.CreateDirectory(aside);
+            var moved = Path.Combine(aside, Guid.NewGuid().ToString("N"));
+            File.Move(file, moved);
+            try { File.Copy(moved, file); }
+            catch { File.Move(moved, file, overwrite: true); throw; }
         }
     }
 
-    public static void CleanupOldBinary()
+    private static bool IsInUse(string file)
     {
         try
         {
-            if (!OperatingSystem.IsWindows()) return;
-
-            var processPath = Environment.ProcessPath;
-            if (string.IsNullOrEmpty(processPath)) return;
-
-            var oldPath = processPath + ".old";
-            if (File.Exists(oldPath))
-                File.Delete(oldPath);
+            using var _ = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return false;
         }
-        catch
-        {
-            // Best-effort cleanup
-        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    /// <summary>Removes what an earlier update had to leave because it was in use (Windows). Best effort: some may still be.</summary>
+    public static void CleanupOldBinary()
+    {
+        if (!OperatingSystem.IsWindows() || Environment.ProcessPath is not { Length: > 0 } processPath)
+            return;
+        DeleteQuietly(processPath + ".old");
+        var aside = Path.Combine(Path.GetDirectoryName(processPath)!, AsideFolderName);
+        if (!Directory.Exists(aside))
+            return;
+        foreach (var file in Directory.GetFiles(aside))
+            DeleteQuietly(file);
+        try { Directory.Delete(aside); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void DeleteQuietly(string file)
+    {
+        try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>
@@ -235,7 +293,7 @@ public static class UpdateChecker
         numericParts = numericStr.Split('.').Select(s => int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0).ToArray();
     }
 
-    private static UpdateInfo? ReadCache()
+    private static UpdateInfo? ReadCache(Installation installation)
     {
         try
         {
@@ -244,15 +302,15 @@ public static class UpdateChecker
 
             var json = File.ReadAllText(CachePath);
             var cache = JsonSerializer.Deserialize(json, UpdateCacheContext.Default.UpdateCache);
-            if (cache is null)
+            if (cache is null || cache.Source != SourceOf(installation))
                 return null;
 
             // Cache valid for 24 hours
             if (DateTime.UtcNow - cache.CheckedAt > TimeSpan.FromHours(24))
                 return null;
 
-            return new UpdateInfo(cache.LatestVersion, GetCurrentVersion(),
-                CompareVersions(cache.LatestVersion, GetCurrentVersion()) > 0);
+            return new UpdateInfo(cache.LatestVersion, MLoop.Ops.MLoopVersion.Current,
+                CompareVersions(cache.LatestVersion, MLoop.Ops.MLoopVersion.Current) > 0);
         }
         catch (Exception ex)
         {
@@ -261,7 +319,10 @@ public static class UpdateChecker
         }
     }
 
-    private static void WriteCache(UpdateInfo info)
+    /// <summary>The two places publish at different moments, so one's answer is not the other's.</summary>
+    private static string SourceOf(Installation installation) => installation.DotnetArguments is null ? "github" : "nuget";
+
+    private static void WriteCache(UpdateInfo info, Installation installation)
     {
         try
         {
@@ -269,6 +330,7 @@ public static class UpdateChecker
             var cache = new UpdateCache
             {
                 LatestVersion = info.LatestVersion,
+                Source = SourceOf(installation),
                 CheckedAt = DateTime.UtcNow
             };
             var json = JsonSerializer.Serialize(cache, UpdateCacheContext.Default.UpdateCache);
@@ -285,6 +347,9 @@ internal class UpdateCache
 {
     [JsonPropertyName("latestVersion")]
     public string LatestVersion { get; set; } = "";
+
+    [JsonPropertyName("source")]
+    public string? Source { get; set; }
 
     [JsonPropertyName("checkedAt")]
     public DateTime CheckedAt { get; set; }
@@ -311,3 +376,37 @@ internal class GitHubAsset
 [JsonSerializable(typeof(GitHubRelease))]
 [JsonSerializable(typeof(List<GitHubRelease>))]
 internal partial class GitHubSourceGenerationContext : JsonSerializerContext;
+
+internal class NuGetRegistration
+{
+    [JsonPropertyName("items")]
+    public List<NuGetPage>? Items { get; set; }
+}
+
+internal class NuGetPage
+{
+    [JsonPropertyName("@id")]
+    public string? Id { get; set; }
+
+    [JsonPropertyName("items")]
+    public List<NuGetEntry>? Items { get; set; }
+}
+
+internal class NuGetEntry
+{
+    [JsonPropertyName("catalogEntry")]
+    public NuGetCatalogEntry? CatalogEntry { get; set; }
+}
+
+internal class NuGetCatalogEntry
+{
+    [JsonPropertyName("version")]
+    public string? Version { get; set; }
+
+    [JsonPropertyName("listed")]
+    public bool? Listed { get; set; }
+}
+
+[JsonSerializable(typeof(NuGetRegistration))]
+[JsonSerializable(typeof(NuGetPage))]
+internal partial class NuGetSourceGenerationContext : JsonSerializerContext;

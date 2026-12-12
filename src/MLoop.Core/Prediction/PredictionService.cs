@@ -113,16 +113,8 @@ public class PredictionService
         var schemaNames = SchemaNamesByText(schema);
         rows = Array.ConvertAll(rows, row => ByColumnName(row, schemaNames));
 
-        // Silent-GIGO guard: if the input rows share NO column with the trained schema (e.g. the
-        // caller wrapped rows in an envelope like {"rows":[...]} or posted an unrelated payload),
-        // every schema column is missing and the model scores a row of nothing — returned with 200
-        // and no warning. Fail fast instead: partial column overlap stays legitimate (a column a row
-        // leaves out is read as missing, MissingNumbers), but zero overlap is unambiguous caller error.
-        RequireSchemaColumnOverlap(rows, schema);
-
-        // A text model's text is not a feature it can do without: a row without it was answered as if it had one (a tag for
-        // a sentence of no words, an answer from a passage with no question). Refused, naming the rows and the column.
-        RequireTextOfTextModels(rows, schema, taskType);
+        // Rows of nothing are refused, not scored: no column of the model in any row, a row with none of them, a text model's row without its text.
+        InputRowCheck.Require(rows, schema, taskType);
 
         // A column a row leaves out, or a value that is not a number, is read as missing and the model answers anyway:
         // say so, so the answer is not mistaken for one made from a complete row.
@@ -183,8 +175,19 @@ public class PredictionService
 
         predictions = RestoreOriginalLabels(predictions);
 
-        var result = ExtractResults(predictions, taskType, interval, perRowSigma,
-            BinaryLabelVocabulary.Of(schema), NumericClassSpellings.Of(schema));
+        PredictionResult result;
+        try
+        {
+            result = ExtractResults(predictions, taskType, interval, perRowSigma,
+                BinaryLabelVocabulary.Of(schema), NumericClassSpellings.Of(schema));
+        }
+        catch (DegeneratePredictionException) when (UnusableNumber(rows, schema) is { } cause)
+        {
+            throw new UnusableInputValueException(cause);
+        }
+
+        if (NumberOutOfRange(rows, schema) is { } tooLarge)
+            warnings.Add($"Row {tooLarge.Row} holds a number beyond the model's range in '{tooLarge.Column}' ({tooLarge.Value}). It was read as infinite, and the row may have no answer. Send a number between -3.4e38 and 3.4e38, or leave the value out.");
 
         // the rows a series detector had no window for are not "normal" rows; they say they were not judged
         if (Models.TaskTypes.Canonical(taskType) == "time-series-anomaly")
@@ -297,6 +300,41 @@ public class PredictionService
     }
 
     /// <summary>
+    /// Why no row has an answer when a number the model cannot compute with explains it - the first value of a number column beyond what
+    /// the model's numbers hold (<see cref="float"/>), named by its row, its column and what was written - or <c>null</c>. Every way of
+    /// asking says it in these words: <c>--json</c> and the server from the rows they were sent, <c>mloop predict</c> from the rows of its file.
+    /// </summary>
+    public static string? UnusableNumber(IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(schema);
+        return NumberOutOfRange(rows, schema) is { } found
+            ? $"Row {found.Row} holds a number the model cannot compute with in '{found.Column}' ({found.Value}), so there is no answer. Send a number between -3.4e38 and 3.4e38, or leave the value out."
+            : null;
+    }
+
+    /// <summary>The first value of a number column that is beyond what the model's numbers hold (<see cref="float"/>).</summary>
+    private static (int Row, string Column, string Value)? NumberOutOfRange(IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema)
+    {
+        var i = -1;
+        foreach (var row in rows)
+        {
+            i++;
+            foreach (var column in schema.Columns)
+            {
+                if (!row.TryGetValue(column.Name, out var value) || value is null)
+                    continue;
+                var text = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                if (column.CategoricalValues is not { Count: > 0 }
+                    && double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number)
+                    && !double.IsNaN(number) && !float.IsFinite((float)number))
+                    return (i + 1, column.Name, text);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Builds TextLoader.Options from the trained schema, handling task-specific label type requirements.
     /// </summary>
     public TextLoader.Options BuildTextLoaderOptions(
@@ -357,8 +395,9 @@ public class PredictionService
         }
     }
 
-    // The last of two fields that differ only in case wins, as a JSON object's last duplicate key does.
-    private static Dictionary<string, string> SchemaNamesByText(InputSchemaInfo schema)
+    // Of fields that differ only in case, the one spelled as trained is the column; without it the last is, as a JSON object's last duplicate
+    // key. A file is read by the same rule (HeaderSpelling).
+    internal static Dictionary<string, string> SchemaNamesByText(InputSchemaInfo schema)
     {
         var byText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var column in schema.Columns)
@@ -366,80 +405,18 @@ public class PredictionService
         return byText;
     }
 
-    private static Dictionary<string, object> ByColumnName(Dictionary<string, object> row, IReadOnlyDictionary<string, string> schemaNames)
+    internal static Dictionary<string, object> ByColumnName(Dictionary<string, object> row, IReadOnlyDictionary<string, string> schemaNames)
     {
         var byName = new Dictionary<string, object>(row.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var (name, value) in row)
-            byName[schemaNames.TryGetValue(CanonicalText.Nfc(name), out var schemaName) ? schemaName : name] = value;
+        {
+            // White space around a name or a value is no part of it, as in a file (PlainCells); a model trained before that was so may have it in a name.
+            var trained = schemaNames.TryGetValue(CanonicalText.Nfc(name), out var schemaName)
+                || schemaNames.TryGetValue(CanonicalText.Nfc(name.Trim()), out schemaName) ? schemaName : name;
+            if (name == trained || !row.Keys.Contains(trained, StringComparer.Ordinal))
+                byName[trained] = value is string text ? text.Trim() : value;
+        }
         return byName;
-    }
-
-    /// <summary>The tasks whose model reads whole texts through a pretrained text model, and nothing else.</summary>
-    private static readonly HashSet<string> TextModelTasks =
-        new(StringComparer.OrdinalIgnoreCase) { "text-classification", "sentence-similarity", "ner", "question-answering" };
-
-    private static void RequireTextOfTextModels(Dictionary<string, object>[] rows, InputSchemaInfo schema, string taskType)
-    {
-        if (!TextModelTasks.Contains(taskType))
-            return;
-        foreach (var column in schema.Columns.Where(c =>
-                     string.Equals(c.Purpose, "Feature", StringComparison.OrdinalIgnoreCase)
-                     && string.Equals(c.DataType, "Text", StringComparison.OrdinalIgnoreCase)))
-        {
-            var without = new List<int>();
-            for (var i = 0; i < rows.Length; i++)
-            {
-                if (!rows[i].TryGetValue(column.Name, out var value) || string.IsNullOrWhiteSpace(value?.ToString()))
-                    without.Add(i + 1);
-            }
-            if (without.Count == 0)
-                continue;
-            var which = without.Count == 1
-                ? $"Row {without[0]} has"
-                : $"{without.Count} rows have ({string.Join(", ", without.Take(10))}{(without.Count > 10 ? ", …" : "")})";
-            throw new ArgumentException(
-                $"{which} no text in '{column.Name}': a {taskType} model reads that text and cannot answer without it. " +
-                $"Send every row with its '{column.Name}' text, or leave the row out.");
-        }
-    }
-
-    private static bool IsBlank(object? value) => value is null || (value is string text && string.IsNullOrWhiteSpace(text));
-
-    private static void RequireSchemaColumnOverlap(Dictionary<string, object>[] rows, InputSchemaInfo schema)
-    {
-        // The columns the model reads: not the label, and not the ones training left out (a timestamp, an identifier) —
-        // listing those as "expected" sends the caller to supply what the model would drop.
-        var inputColumns = schema.Columns
-            .Where(c => string.Equals(c.Purpose, "Feature", StringComparison.OrdinalIgnoreCase))
-            .Select(c => c.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (inputColumns.Count == 0)
-            return;
-
-        if (rows.Any(r => r.Keys.Any(inputColumns.Contains)))
-        {
-            // Some rows carry the model's columns; a row that carries none of them is still a row of nothing, scored as
-            // the model's answer to an empty input (a text classifier with an encoder answered one at confidence 1.0).
-            // Each row stands for itself: refused by number. A row that carries some of the columns is read as before.
-            var empty = Enumerable.Range(0, rows.Length)
-                .Where(i => !rows[i].Any(field => inputColumns.Contains(field.Key) && !IsBlank(field.Value)))
-                .Select(i => i + 1)
-                .ToList();
-            if (empty.Count == 0)
-                return;
-            var which = empty.Count == 1
-                ? $"Row {empty[0]} carries"
-                : $"{empty.Count} rows carry ({string.Join(", ", empty.Take(10))}{(empty.Count > 10 ? ", …" : "")})";
-            throw new ArgumentException(
-                $"{which} none of the model's input columns [{string.Join(", ", inputColumns.Take(8))}]: there is nothing in it to answer from. " +
-                "Send every row with the model's columns, or leave the row out.");
-        }
-
-        var provided = rows.SelectMany(r => r.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList();
-        throw new ArgumentException(
-            $"Input rows contain none of the model's input columns. " +
-            $"Expected columns like [{string.Join(", ", inputColumns.Take(8))}] but got [{string.Join(", ", provided)}]. " +
-            $"If calling the API, POST a bare JSON array of row objects (e.g. [{{\"col\":1}}]) — not an envelope like {{\"rows\":[...]}}.");
     }
 
     private static DataKind ResolveDataKind(ColumnSchema col, string taskType, string? labelColumn)
@@ -489,7 +466,8 @@ public class PredictionService
     {
         var rows = ExtractRows(predictions, taskType, interval, perRowSigma, labelVocabulary, classSpellings);
 
-        RequireNonDegenerateOutput(rows, taskType);
+        RequireNonDegenerateOutput(rows, taskType, predictions);
+        var unseen = UnseenEntityWarning(predictions);
 
         // Single authority for the normalized per-row confidence — computed once here so every consumer
         // of PredictionService (serve, CLI) gets the same value and none re-derives it (ConfidencePolicy).
@@ -498,7 +476,8 @@ public class PredictionService
         return new PredictionResult
         {
             TaskType = taskType,
-            Rows = rows
+            Rows = rows,
+            Warnings = unseen is null ? null : [unseen],
         };
     }
 
@@ -532,8 +511,87 @@ public class PredictionService
     /// <see cref="InvalidOperationException"/> when EVERY row's defining output is null/non-finite;
     /// a partially-degenerate result passes through untouched.
     /// </summary>
-    public static void RequireNonDegenerateScoredView(IDataView predictions, string taskType, RegressionInterval? interval = null)
-        => RequireNonDegenerateOutput(ExtractRows(predictions, taskType, interval), taskType);
+    /// <param name="predictions">The scored view the answers are read from.</param>
+    /// <param name="taskType">The model's task.</param>
+    /// <param name="interval">The regression band, when the model has one.</param>
+    /// <param name="scored">The whole scored view, when <paramref name="predictions"/> keeps only the answer columns: what it says about
+    /// the rows (a user the model was not trained on) is read there.</param>
+    /// <returns>What to say beside the rows: the rows of a recommendation model whose user or item it was not trained on.</returns>
+    /// <remarks>A view does not say which written value a number came from; a caller with the rows names an unusable number itself
+    /// (<see cref="UnusableNumber"/>).</remarks>
+    public static IReadOnlyList<string> RequireNonDegenerateScoredView(IDataView predictions, string taskType, RegressionInterval? interval = null, IDataView? scored = null)
+    {
+        RequireNonDegenerateOutput(ExtractRows(predictions, taskType, interval), taskType, scored ?? predictions);
+        return UnseenEntityWarning(scored ?? predictions) is { } unseen ? [unseen] : [];
+    }
+
+    // The key columns a recommendation model maps its user and item to (TrainingRunner's pipeline); a value it was not trained on
+    // maps to key 0, the missing key, and matrix factorization scores it NaN.
+    private static readonly (string Column, string Entity)[] RecommendationKeys = [("UserKey", "user"), ("ItemKey", "item")];
+
+    /// <summary>
+    /// The rows of a scored recommendation view whose user or item the model was not trained on, by row number (1-based), with what was
+    /// not seen. Empty for any other view.
+    /// </summary>
+    private static List<(int Row, string Entity)> UnseenEntities(IDataView scored)
+    {
+        var found = new List<(int, string)>();
+        var keys = RecommendationKeys
+            .Select(k => (k.Entity, Column: scored.Schema.GetColumnOrNull(k.Column)))
+            .Where(k => k.Column is { Type: KeyDataViewType { RawType: var raw } } && raw == typeof(uint))
+            .Select(k => (k.Entity, Column: k.Column!.Value))
+            .ToList();
+        if (keys.Count == 0)
+            return found;
+        using var cursor = scored.GetRowCursor(keys.Select(k => k.Column));
+        var getters = keys.Select(k => (k.Entity, Get: cursor.GetGetter<uint>(k.Column))).ToList();
+        var row = 0;
+        while (cursor.MoveNext())
+        {
+            row++;
+            foreach (var (entity, get) in getters)
+            {
+                uint key = 0;
+                get(ref key);
+                if (key == 0)
+                    found.Add((row, entity));
+            }
+        }
+        return found;
+    }
+
+    private static string? UnseenEntityWarning(IDataView scored)
+    {
+        var unseen = UnseenEntities(scored);
+        if (unseen.Count == 0)
+            return null;
+        var rows = unseen.Select(u => u.Row).Distinct().ToList();
+        return $"{Rows(rows)} {(rows.Count == 1 ? "has" : "have")} no answer: {UnseenWhat(unseen)} not in the data the model was trained on. " +
+            "A recommendation model answers only for users and items it was trained on; train again with rows for them.";
+    }
+
+    private static string Rows(IReadOnlyList<int> rows)
+        => (rows.Count == 1 ? "Row " : "Rows ") + string.Join(", ", rows.Take(10)) + (rows.Count > 10 ? $" and {rows.Count - 10} more" : "");
+
+    private static string UnseenWhat(List<(int Row, string Entity)> unseen)
+    {
+        var entities = unseen.Select(u => u.Entity).Distinct().ToList();
+        return (entities.Count == 1 ? "its " + entities[0] + " is" : "its user or item is");
+    }
+
+    /// <summary>
+    /// What the scored view itself says about why no row has an answer, as a sentence for the caller, or <c>null</c> when it says
+    /// nothing: a recommendation model asked only about users or items it was not trained on.
+    /// </summary>
+    private static string? CauseOfNoAnswers(IDataView scored)
+    {
+        var unseen = UnseenEntities(scored);
+        if (unseen.Count == 0)
+            return null;
+        var rows = unseen.Select(u => u.Row).Distinct().ToList();
+        return $"No row could be answered: in {Rows(rows).ToLowerInvariant()} {UnseenWhat(unseen)} not in the data the model was trained on. " +
+            "A recommendation model answers only for users and items it was trained on; ask about those, or train again with rows for these.";
+    }
 
     /// <summary>Fills each row's <see cref="PredictionRow.Confidence"/> via the single ConfidencePolicy authority.</summary>
     private static void ApplyConfidence(List<PredictionRow> rows, string taskType, RegressionInterval? interval, double? anomalyThreshold = null)
@@ -590,7 +648,7 @@ public class PredictionService
     /// trips when EVERY row is degenerate — a genuine "no anomalies"/"cluster 0 for everyone" result has
     /// non-null (if boring) values and passes through untouched.
     /// </summary>
-    private static void RequireNonDegenerateOutput(List<PredictionRow> rows, string taskType)
+    private static void RequireNonDegenerateOutput(List<PredictionRow> rows, string taskType, IDataView scored)
     {
         if (rows.Count == 0) return;
 
@@ -606,6 +664,10 @@ public class PredictionService
         };
 
         if (!allDegenerate) return;
+
+        // A caller's input that explains it is the caller's to change, and is said as such - not as a broken model.
+        if (CauseOfNoAnswers(scored) is { } cause)
+            throw new UnusableInputValueException(cause);
 
         throw new DegeneratePredictionException(
             $"Prediction for task '{taskType}' produced {rows.Count} row(s) but every defining output " +

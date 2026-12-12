@@ -17,6 +17,18 @@ public class ErrorSuggestionsTests
         Assert.Contains(suggestions, s => s.Contains("file path"));
     }
 
+    public static TheoryData<Exception> FaultsThatNameTheirFile => new()
+    {
+        new MLoop.Core.Storage.DamagedRecordException("models/default/staging/exp-001/config.json"),
+        new MLoop.Core.Storage.UnreadableStateFileException("mloop.yaml.state", "not JSON", "Restore it."),
+        new MLoop.Core.Models.ChangedModelException("The production model changed after its promotion (integrity: refuse_changed_model in mloop.yaml)."),
+    };
+
+    [Theory]
+    [MemberData(nameof(FaultsThatNameTheirFile), DisableDiscoveryEnumeration = true)]
+    public void GetSuggestions_AFaultThatSaysItsWayBack_GetsNoGuess(Exception fault)
+        => Assert.Empty(ErrorSuggestions.GetSuggestions(new InvalidOperationException(fault.Message, fault), "evaluation"));
+
     [Fact]
     public void GetSuggestions_AFailedDownloadIsNotAMissingModel()
     {
@@ -406,6 +418,14 @@ public class ErrorSuggestionsTests
     }
 
     [Fact]
+    public void GetSuggestions_NoLabelInAnyRow_IsNotAdviceAboutHowToWriteNumbers()
+    {
+        var suggestions = ErrorSuggestions.GetSuggestions(new MissingLabelsException("No row has a value in the label column 'kind'."), "evaluation");
+
+        Assert.Contains("mloop predict", Assert.Single(suggestions), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void GetSuggestions_AGapInATimeSeries_IsNotAdviceAboutColumnNames()
     {
         // The message names the series, the rows and the fill (`--columns value`). The keyword rule that reads "column" answered with
@@ -442,4 +462,31 @@ public class ErrorSuggestionsTests
         Assert.Contains(ErrorSuggestions.GetSuggestions(ex, "training", "forecasting"),
             s => s.Contains("columns", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public void TheMachineError_KeepsANameInBrackets_AsThePersonsLineDoes()
+    {
+        var previous = Console.Out;
+        var stdout = new StringWriter();
+        Console.SetOut(stdout);
+        try
+        {
+            using (new JsonOutputScope())
+                ErrorSuggestions.DisplayError(new InvalidOperationException("Row 3 has no text in [Text].", new FormatException("column [Other] too")), "predict");
+        }
+        finally
+        {
+            Console.SetOut(previous);
+        }
+
+        var error = System.Text.Json.JsonDocument.Parse(stdout.ToString()).RootElement.GetProperty("error").GetString();
+        Assert.Contains("no text in [Text].", error, StringComparison.Ordinal);
+        Assert.Contains("column [Other] too", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("[cyan]", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rows_without_any_input_get_no_advice_about_column_names() =>
+        Assert.Empty(ErrorSuggestions.GetSuggestions(new MLoop.Core.Prediction.EmptyInputRowException(
+            "Row 3 has no value in the model's input columns [Text], so there is nothing to answer from."), "prediction"));
 }

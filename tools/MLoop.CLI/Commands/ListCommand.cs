@@ -1,12 +1,12 @@
 using System.CommandLine;
 using System.Text.Json;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.Display;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.Display;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -464,7 +464,7 @@ public static class ListCommand
     /// <summary>
     /// The metric value, and its name when the caller has not already put that in the heading.
     /// </summary>
-    internal static string FormatMetric(Infrastructure.FileSystem.ExperimentSummary exp, bool nameInHeading = false)
+    internal static string FormatMetric(MLoop.Ops.FileSystem.ExperimentSummary exp, bool nameInHeading = false)
     {
         if (!exp.BestMetric.HasValue)
             return "[grey]-[/]";

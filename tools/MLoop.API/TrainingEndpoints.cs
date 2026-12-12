@@ -8,17 +8,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.ML;
 using MLoop.API.Caching;
-using MLoop.CLI.Infrastructure;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
+using MLoop.Ops.ML;
 using MLoop.Ops.Services;
 using Serilog;
 
@@ -105,7 +104,7 @@ public static class TrainingEndpoints
                     if (Directory.Exists(resolvedDataFile))
                         return TypedResults.BadRequest(new ErrorResponse($"Data file is a directory: {file}. '{trainDefinition.Task}' trains on a table (a file)."));
                     if (!File.Exists(resolvedDataFile))
-                        return TypedResults.BadRequest(new ErrorResponse($"Data file not found: {file}"));
+                        return TypedResults.BadRequest(new ErrorResponse($"Data file not found: {file}. A path is read from the project directory; POST /datasets uploads a file and answers the path to send."));
                 }
                 dataFile = InProject(request.DataFile);
             }
@@ -170,7 +169,7 @@ public static class TrainingEndpoints
         {
             var job = jobStore.GetJob(id);
             if (job == null)
-                return TypedResults.NotFound(new ErrorResponse($"Job '{id}' not found."));
+                return TypedResults.NotFound(new ErrorResponse($"Job '{id}' not found. GET /jobs lists the jobs of this server."));
 
             return TypedResults.Ok(Detail(job, projectRootPath.Value));
         })
@@ -188,7 +187,7 @@ public static class TrainingEndpoints
             var outcome = runner.Cancel(id);
             var job = jobStore.GetJob(id);
             if (outcome == CancelOutcome.NotFound || job is null)
-                return TypedResults.NotFound(new ErrorResponse($"Job '{id}' not found."));
+                return TypedResults.NotFound(new ErrorResponse($"Job '{id}' not found. GET /jobs lists the jobs of this server."));
             return outcome switch
             {
                 // Running: the job stops at its next safe point; GET /jobs/{id} reads Cancelled when it has.

@@ -438,9 +438,9 @@ public class PredictionServiceTests : IDisposable
         };
         Dictionary<string, object>[] rows = [new() { ["X"] = 1.5 }, new() { ["Wrong"] = "x" }, new() { ["X"] = "" }];
 
-        var ex = Assert.Throws<ArgumentException>(() => new PredictionService(_mlContext).Predict(rows, schema, model, "regression", "Y"));
+        var ex = Assert.Throws<EmptyInputRowException>(() => new PredictionService(_mlContext).Predict(rows, schema, model, "regression", "Y"));
 
-        Assert.Contains("2 rows carry (2, 3) none of the model's input columns [X]", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("2 rows (2, 3) have no value in the model's input columns [X]", ex.Message, StringComparison.Ordinal);
     }
 
     // A text model's rows used to be answered without their text when another row of the batch had it: a tag for a sentence
@@ -470,7 +470,7 @@ public class PredictionServiceTests : IDisposable
             new() { ["context"] = "Bob works at Hooli." },
         ];
 
-        var ex = Assert.Throws<ArgumentException>(() => new PredictionService(_mlContext).Predict(rows, schema, model, task, "answer"));
+        var ex = Assert.Throws<EmptyInputRowException>(() => new PredictionService(_mlContext).Predict(rows, schema, model, task, "answer"));
 
         Assert.Contains("Row 2 has no text in 'question'", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("answer_start", ex.Message, StringComparison.Ordinal);   // a number the model does not read at prediction
@@ -1186,6 +1186,37 @@ public class PredictionServiceTests : IDisposable
             () => service.Predict(rows, schema, model, "multiclass-classification", "Y"));
         Assert.Contains("multiclass-classification", ex.Message);
         Assert.Contains("every defining output", ex.Message);
+    }
+
+    [Fact]
+    public void Predict_ANumberTheModelCannotComputeWith_IsNamedWithItsRowAndColumn()
+    {
+        var data = _mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, 20).Select(i => new OutOfRangeRow { X = i, Y = 2 * i }));
+        var model = _mlContext.Transforms.Concatenate("Features", "X")
+            .Append(_mlContext.Regression.Trainers.SingleThreadSdca(labelColumnName: "Y")).Fit(data);
+        var schema = new InputSchemaInfo
+        {
+            Columns =
+            [
+                new() { Name = "X", DataType = "Numeric", Purpose = "Feature" },
+                new() { Name = "Y", DataType = "Numeric", Purpose = "Label" },
+            ],
+            CapturedAt = DateTime.UtcNow
+        };
+        Dictionary<string, object> Row(object x) => new() { ["X"] = x };
+        var service = new PredictionService(_mlContext);
+
+        var refusal = Assert.Throws<UnusableInputValueException>(() => service.Predict([Row("1e400")], schema, model, "regression", "Y"));
+        var beside = service.Predict([Row(1.0), Row("1e400")], schema, model, "regression", "Y");
+
+        Assert.Contains("Row 1 holds a number the model cannot compute with in 'X' (1e400)", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains(beside.Warnings!, w => w.StartsWith("Row 2 holds a number beyond the model's range in 'X' (1e400)", StringComparison.Ordinal));
+    }
+
+    private sealed class OutOfRangeRow
+    {
+        public float X { get; set; }
+        public float Y { get; set; }
     }
 
     [Fact]

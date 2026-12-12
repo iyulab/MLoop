@@ -52,7 +52,7 @@ public class SuggestedCommandContractTests
     }
 
     private static IEnumerable<(string File, string Command)> SuggestedCommands() =>
-        from file in RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI"))
+        from file in RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI"), Path.Combine("src", "MLoop.Ops"))
         from Match m in CommandSpan.Matches(File.ReadAllText(file))
         select (Path.GetRelativePath(RepoSourceTree.RepoRoot, file), m.Groups[1].Value);
 

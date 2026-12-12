@@ -25,18 +25,18 @@ public class PromoteQualityGateApiTests : IClassFixture<TestWebApplicationFactor
     {
         // The gate training and `mloop promote` apply: a model answering one class to every row
         // (accuracy 0.993 on 0.6% positives, F1 0) is refused with the reason; force overrides.
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         var path = store.GetExperimentPath("gate", "exp-001");
         Directory.CreateDirectory(path);
         await File.WriteAllTextAsync(Path.Combine(path, "model.zip"), "model");
-        await store.SaveAsync("gate", new MLoop.CLI.Infrastructure.FileSystem.ExperimentData
+        await store.SaveAsync("gate", new MLoop.Ops.FileSystem.ExperimentData
         {
             ModelName = "gate",
             ExperimentId = "exp-001",
             Timestamp = DateTime.UtcNow,
             Status = "Completed",
             Task = "binary-classification",
-            Config = new MLoop.CLI.Infrastructure.FileSystem.ExperimentConfig
+            Config = new MLoop.Ops.FileSystem.ExperimentConfig
             {
                 DataFile = "train.csv",
                 LabelColumn = "y",
@@ -66,18 +66,18 @@ public class PromoteQualityGateApiTests : IClassFixture<TestWebApplicationFactor
     {
         // Ranks well (AUC 0.968) but answers one class at its default threshold: not refused on a
         // ranking metric, and the response says what its predicted labels are worth.
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         var path = store.GetExperimentPath("ranks", "exp-001");
         Directory.CreateDirectory(path);
         await File.WriteAllTextAsync(Path.Combine(path, "model.zip"), "model");
-        await store.SaveAsync("ranks", new MLoop.CLI.Infrastructure.FileSystem.ExperimentData
+        await store.SaveAsync("ranks", new MLoop.Ops.FileSystem.ExperimentData
         {
             ModelName = "ranks",
             ExperimentId = "exp-001",
             Timestamp = DateTime.UtcNow,
             Status = "Completed",
             Task = "binary-classification",
-            Config = new MLoop.CLI.Infrastructure.FileSystem.ExperimentConfig
+            Config = new MLoop.Ops.FileSystem.ExperimentConfig
             {
                 DataFile = "train.csv",
                 LabelColumn = "y",
@@ -99,20 +99,20 @@ public class PromoteQualityGateApiTests : IClassFixture<TestWebApplicationFactor
     {
         // Training keeps a model that does not beat production in staging and names the metric; an explicit promote used to
         // make the same comparison silently. The response carries the reason (the field is omitted when the candidate is better, as `qualityWarning` is).
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         async Task SaveAsync(string id, Dictionary<string, double> metrics)
         {
             var path = store.GetExperimentPath("beat", id);
             Directory.CreateDirectory(path);
             await File.WriteAllTextAsync(Path.Combine(path, "model.zip"), "model");
-            await store.SaveAsync("beat", new MLoop.CLI.Infrastructure.FileSystem.ExperimentData
+            await store.SaveAsync("beat", new MLoop.Ops.FileSystem.ExperimentData
             {
                 ModelName = "beat",
                 ExperimentId = id,
                 Timestamp = DateTime.UtcNow,
                 Status = "Completed",
                 Task = "binary-classification",
-                Config = new MLoop.CLI.Infrastructure.FileSystem.ExperimentConfig
+                Config = new MLoop.Ops.FileSystem.ExperimentConfig
                 {
                     DataFile = "train.csv",
                     LabelColumn = "y",
@@ -147,20 +147,20 @@ public class PromoteQualityGateApiTests : IClassFixture<TestWebApplicationFactor
     {
         // On accuracy the model answering one class for every row outranks the one that learned; `mloop compare` holds it
         // back with the gate's reason, and `GET /compare` said "Promote" for a model `POST /promote` then refused.
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         async Task SaveAsync(string id, Dictionary<string, double> metrics)
         {
             var path = store.GetExperimentPath("cmp", id);
             Directory.CreateDirectory(path);
             await File.WriteAllTextAsync(Path.Combine(path, "model.zip"), "model");
-            await store.SaveAsync("cmp", new MLoop.CLI.Infrastructure.FileSystem.ExperimentData
+            await store.SaveAsync("cmp", new MLoop.Ops.FileSystem.ExperimentData
             {
                 ModelName = "cmp",
                 ExperimentId = id,
                 Timestamp = DateTime.UtcNow,
                 Status = "Completed",
                 Task = "binary-classification",
-                Config = new MLoop.CLI.Infrastructure.FileSystem.ExperimentConfig
+                Config = new MLoop.Ops.FileSystem.ExperimentConfig
                 {
                     DataFile = "train.csv",
                     LabelColumn = "y",
@@ -195,20 +195,20 @@ public class PromoteQualityGateApiTests : IClassFixture<TestWebApplicationFactor
     [Fact]
     public async Task RollbackEndpoint_ReturnsProductionToWhatItReplaced()
     {
-        var store = _factory.Services.GetRequiredService<MLoop.CLI.Infrastructure.FileSystem.IExperimentStore>();
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
         foreach (var id in new[] { "exp-001", "exp-002" })
         {
             var path = store.GetExperimentPath("rb", id);
             Directory.CreateDirectory(path);
             await File.WriteAllTextAsync(Path.Combine(path, "model.zip"), "model");
-            await store.SaveAsync("rb", new MLoop.CLI.Infrastructure.FileSystem.ExperimentData
+            await store.SaveAsync("rb", new MLoop.Ops.FileSystem.ExperimentData
             {
                 ModelName = "rb",
                 ExperimentId = id,
                 Timestamp = DateTime.UtcNow,
                 Status = "Completed",
                 Task = "binary-classification",
-                Config = new MLoop.CLI.Infrastructure.FileSystem.ExperimentConfig
+                Config = new MLoop.Ops.FileSystem.ExperimentConfig
                 {
                     DataFile = "train.csv",
                     LabelColumn = "y",
@@ -228,6 +228,7 @@ public class PromoteQualityGateApiTests : IClassFixture<TestWebApplicationFactor
 
         var refused = await _client.PostAsJsonAsync("/rollback", new { name = "rb", to = "exp-009" });
         refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("POST /promote").And.Contain("GET /promotions?name=rb");
 
         // Every change is in the history, with how it happened and what the gate said.
         var history = System.Text.Json.JsonDocument.Parse(await _client.GetStringAsync("/promotions?name=rb")).RootElement

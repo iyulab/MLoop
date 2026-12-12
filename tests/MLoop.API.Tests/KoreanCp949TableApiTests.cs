@@ -96,6 +96,28 @@ public class KoreanCp949TableApiTests : IClassFixture<TestWebApplicationFactory>
         body.TryGetProperty("warnings", out var warnings).Should().BeFalse($"nothing to warn about, got {warnings}");
     }
 
+    // Not specific to the table: this class has a trained one, and what is refused here is refused only after the model is known.
+    [Theory]
+    [InlineData("", "The request has no body")]
+    [InlineData("5", "The request body is a number, not a row")]
+    [InlineData("null", "The request body is null, not a row")]
+    [InlineData("\"x\"", "The request body is a text, not a row")]
+    [InlineData("[1]", "Row 1 of the request body is a number, not a row")]
+    [InlineData("[{\"엑스\":0.5},null]", "Row 2 of the request body is null, not a row")]
+    [InlineData("[{\"엑스\":0.5},{\"엑스\":\"\"}]", "Row 2 has no value in the model's input columns")]
+    public async Task ABodyThatIsNoRow_IsTheCallersError_AndSaysWhatToSend(string body, string says)
+    {
+        await TrainedAsync();
+
+        var response = await _client.PostAsync($"/predict?name={Model}", new StringContent(body, Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        var answer = await JsonOf(response);
+        answer.GetProperty("error").GetString().Should().StartWith(says);
+        answer.GetProperty("detail").GetString().Should().Be(answer.GetProperty("error").GetString());
+        answer.TryGetProperty("traceId", out _).Should().BeFalse();
+    }
+
     [Fact]
     public async Task AHeldOutFileInTheSameShape_IsEvaluatedAsTheTableItHolds()
     {
@@ -106,5 +128,22 @@ public class KoreanCp949TableApiTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         var body = await JsonOf(response);
         body.GetProperty("metrics").GetProperty("accuracy").GetDouble().Should().BeGreaterThan(0.7, body.ToString());
+    }
+
+    /// <summary>A file that holds no table - a zip of other files - is the caller's error (400), named by its file name: it was a 500 that
+    /// carried the library's name and the server's full path.</summary>
+    [Fact]
+    public async Task AZipThatHoldsNoTable_IsTheCallersError()
+    {
+        await TrainedAsync();
+        var zip = Path.Combine(_factory.TestProjectRoot, "datasets", "pictures.zip");
+        using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            archive.CreateEntry("a.txt");
+
+        var response = await _client.PostAsJsonAsync("/evaluate", new { name = Model, testDataPath = "datasets/pictures.zip" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = (await JsonOf(response)).GetProperty("error").GetString();
+        error.Should().Contain("pictures.zip is a zip file that holds no workbook").And.NotContain("FilePrepper").And.NotContain(_factory.TestProjectRoot);
     }
 }

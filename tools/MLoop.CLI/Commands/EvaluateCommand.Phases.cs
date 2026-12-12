@@ -1,12 +1,12 @@
 using System.CommandLine;
 using System.Globalization;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Storage;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -182,10 +182,10 @@ public static partial class EvaluateCommand
         // under datasets/).
         var shownAs = ShownFromProjectRoot(resolvedTestDataFile, projectDiscovery.FindRoot());
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
-        resolvedTestDataFile = await TabularDataFile.AsCsvAsync(resolvedTestDataFile, records);
+        resolvedTestDataFile = await ScoringTable.OpenAsync(resolvedTestDataFile, experimentData.Task, WarningConsole.WarnText, records);
 
         var validator = new SchemaValidator(fileSystem, projectDiscovery);
-        var validationResult = await validator.ValidateAsync(resolvedTestDataFile, resolvedModelName, resolvedExperimentId);
+        var validationResult = await validator.ValidateAsync(resolvedTestDataFile, resolvedModelName, resolvedExperimentId, shownAs);
 
         if (!validationResult.IsValid)
         {
@@ -204,7 +204,7 @@ public static partial class EvaluateCommand
         var label = experimentData!.Config.LabelColumn;
         if (MLoop.Core.Training.TrainingRunner.LabelColumnMustBeNamed(experimentData.Task) && !string.IsNullOrWhiteSpace(label)
             && SchemaValidator.HeaderOf(EncodingDetector.ConvertToUtf8WithBom(resolvedTestDataFile).convertedPath) is { } header
-            && !header.Any(name => string.Equals(CanonicalText.Nfc(name), CanonicalText.Nfc(label), StringComparison.Ordinal)))
+            && !header.Any(name => string.Equals(CanonicalText.Nfc(name), CanonicalText.Nfc(label), StringComparison.OrdinalIgnoreCase)))
         {
             ErrorConsole.Error(
                 $"{shownAs} has no column '{label}', the label {resolvedExperimentId} was trained to answer: evaluate scores each row's answer against its label.",

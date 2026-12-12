@@ -1,5 +1,5 @@
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.ML;
 

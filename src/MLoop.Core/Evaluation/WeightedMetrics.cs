@@ -127,6 +127,8 @@ public static class WeightedMetrics
                     scored.Add((y[i], s[i], w[i]));
             if (Auc(scored) is { } auc)
                 metrics["auc"] = auc;
+            if (Auprc(scored) is { } auprc)
+                metrics["auprc"] = auprc;
 
             if (hasProbability)
             {
@@ -355,6 +357,39 @@ public static class WeightedMetrics
             negativesBelow += groupNegative;
         }
         return concordant / (positive * negative);
+    }
+
+    /// <summary>
+    /// The area under the precision-recall curve with each row counting by its weight — ML.NET's "lower trapezoid" estimator
+    /// (<c>AreaUnderPrecisionRecallCurve</c>), stepping down the scores one tie group at a time. With distinct scores it is the
+    /// evaluator's number; rows that tie are one step here, where the evaluator steps through them in the order it read them, so a
+    /// row of weight k counts as k copies of it. <c>null</c> when the rows have weight in one class only — as <see cref="Auc"/>,
+    /// a ranking with nothing to rank against is left out rather than reported as perfect.
+    /// </summary>
+    public static double? Auprc(IReadOnlyList<(bool Positive, double Score, double Weight)> rows)
+    {
+        var positive = rows.Where(r => r.Positive).Sum(r => r.Weight);
+        if (positive <= 0 || rows.Where(r => !r.Positive).Sum(r => r.Weight) <= 0)
+            return null;
+
+        double truePositive = 0, falsePositive = 0, recall = 0, precision = 1, area = 0;
+        foreach (var group in rows.GroupBy(r => r.Score).OrderByDescending(g => g.Key))
+        {
+            var groupPositive = group.Where(r => r.Positive).Sum(r => r.Weight);
+            truePositive += groupPositive;
+            falsePositive += group.Where(r => !r.Positive).Sum(r => r.Weight);
+            if (truePositive + falsePositive <= 0)
+                continue;
+            var nextPrecision = truePositive / (truePositive + falsePositive);
+            if (groupPositive > 0)
+            {
+                var nextRecall = truePositive / positive;
+                area += (nextRecall - recall) * (precision + nextPrecision) / 2;
+                recall = nextRecall;
+            }
+            precision = nextPrecision;
+        }
+        return area;
     }
 
     /// <summary>

@@ -18,7 +18,7 @@ public class CommandErrorChannelContractTests
 {
     /// <summary>A red line written to stdout — the shape an error line takes when it misses the error channel.</summary>
     private static readonly Regex StdoutRedLine =
-        new(@"AnsiConsole\.(MarkupLine|Markup|MarkupLineInterpolated|WriteLine)\(\$?@?""\[(bold )?red\]", RegexOptions.Compiled);
+        new(@"AnsiConsole\.(MarkupLine|Markup|MarkupLineInterpolated|WriteLine)\(\s*\$?@?""\[(bold )?red\]", RegexOptions.Compiled);
 
     /// <summary>stderr written past the error channel.</summary>
     private static readonly Regex DirectStderr = new(@"Console\.Error\.Write", RegexOptions.Compiled);
@@ -38,11 +38,12 @@ public class CommandErrorChannelContractTests
             .Where(f => Path.GetFileName(f).EndsWith("Command.cs", StringComparison.Ordinal))
             .ToList();
 
+    /// <summary>Whole files, not lines: a call whose text starts on the next line is the same call.</summary>
     private static IEnumerable<string> Offenders(Regex shape, IEnumerable<string> files) =>
         from file in files
-        from line in File.ReadAllLines(file).Select((text, i) => (text, number: i + 1))
-        where !line.text.TrimStart().StartsWith("//", StringComparison.Ordinal) && shape.IsMatch(line.text)
-        select $"{Path.GetFileName(file)}:{line.number}: {line.text.Trim()}";
+        let source = string.Join('\n', File.ReadAllLines(file).Select(line => line.TrimStart().StartsWith("//", StringComparison.Ordinal) ? "" : line))
+        from Match match in shape.Matches(source)
+        select $"{Path.GetFileName(file)}:{source.AsSpan(0, match.Index).Count('\n') + 1}: {match.Value}";
 
     [Fact]
     public void TheScanSeesTheCommands()
@@ -56,6 +57,7 @@ public class CommandErrorChannelContractTests
     [Theory]
     [InlineData(@"AnsiConsole.MarkupLine(""[red]File is empty[/]"");")]
     [InlineData(@"AnsiConsole.MarkupLine($""[red]Model '{name}' not found.[/]"");")]
+    [InlineData("AnsiConsole.MarkupLine(\n        \"[red]Error:[/] No data file.\");")]
     [InlineData(@"Console.Error.WriteLine(message);")]
     [InlineData(@"JsonError.Emit(message);")]
     [InlineData(@"    JsonError.EmitMarkup(cause, tip);")]
@@ -93,7 +95,7 @@ public class CommandErrorChannelContractTests
     [Fact]
     public void NoCliCodeNarratesToTheRawConsole()
     {
-        var files = RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI")).ToList();
+        var files = RepoSourceTree.ProductionSourceFiles(Path.Combine("tools", "MLoop.CLI"), Path.Combine("src", "MLoop.Ops")).ToList();
         Assert.Contains(files, f => Path.GetFileName(f) == "TrainingEngine.cs");
 
         Assert.Empty(Offenders(RawNarration, files));

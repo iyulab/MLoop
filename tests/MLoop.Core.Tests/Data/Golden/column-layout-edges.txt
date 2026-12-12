@@ -332,10 +332,10 @@ numeric: v
 ignored: code
 
 ## ragged-rows (label: label)
-throws: Unable to split the file provided into multiple, consistent columns. Readable formats include delimited files such as CSV/TSV. Check for a consistent number of columns and proper escaping and quoting. Line 52 has 4 field(s) where the header has 3.
+throws: The file cannot be read as a table: its lines do not have the same number of columns, or have only one. Separate the columns with commas, and put a value with a comma, a quote or a line break in it in double quotes. Line 52 has 4 field(s) where the header has 3.
 
 ## semicolons (label: label)
-throws: Unable to split the file provided into multiple, consistent columns. Readable formats include delimited files such as CSV/TSV. Check for a consistent number of columns and proper escaping and quoting.
+throws: The file cannot be read as a table: its lines do not have the same number of columns, or have only one. Separate the columns with commas, and put a value with a comma, a quote or a line break in it in double quotes.
 
 ## missing-label (label: nope)
 throws: Specified label column 'nope' was not found.

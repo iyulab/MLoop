@@ -1,5 +1,5 @@
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.ML;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.ML;
 
 /// <summary>
 /// The model definition a <c>POST /train</c> job trains under: the project's mloop.yaml for that

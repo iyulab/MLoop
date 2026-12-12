@@ -27,7 +27,7 @@ internal class Program
         // get DL support; tabular-only consumers never pull it in.
         MLoop.Core.Training.DeepLearningRegistry.Register(new MLoop.Core.DeepLearning.DeepLearningModule());
 
-        // Cleanup .old binary from previous standalone update (Windows only)
+        // Remove what an earlier update had to leave behind because it was running (Windows only)
         UpdateChecker.CleanupOldBinary();
 
         // Load .env file from the project root, when one is present.
@@ -61,7 +61,7 @@ internal class Program
         {
             try
             {
-                var checkTask = Task.Run(() => UpdateChecker.CheckForUpdateAsync(forceCheck: false));
+                var checkTask = Task.Run(() => UpdateChecker.CheckForUpdateAsync());
                 if (checkTask.Wait(TimeSpan.FromSeconds(2)))
                 {
                     var info = checkTask.Result;
@@ -100,13 +100,22 @@ internal class Program
         return 1;
     }
 
+    /// <summary>What no command caught: its message, as every other failure is told. A run that was stopped says nothing more.</summary>
+    private static int ReportUnexpected(Exception ex)
+    {
+        if (ex is not OperationCanceledException)
+            Infrastructure.Diagnostics.ErrorSuggestions.DisplayError(ex);
+        return 1;
+    }
+
     /// <summary>
     /// How the command is run: `train` is given time to record its experiment after Ctrl-C; every other command keeps the library's two
     /// seconds, which a command that does not watch for the stop would otherwise only sit out.
     /// </summary>
     private static InvocationConfiguration InvocationFor(ParseResult parseResult)
     {
-        var configuration = new InvocationConfiguration();
+        // The library's own handler prints a stack trace, and --json would have no reason in its document.
+        var configuration = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
         if (parseResult.CommandResult.Command.Name == "train")
             configuration.ProcessTerminationTimeout = TrainCommand.StopGrace;
         return configuration;
@@ -124,13 +133,18 @@ internal class Program
 
         if (ReportIfUnrunnable(parseResult, args) is { } refused)
             return refused;
+        using var document = JsonDocumentFor(args);
         try
         {
-            return parseResult.Invoke(InvocationFor(parseResult));
+            return JsonOutputScope.Ended(document, parseResult.Invoke(InvocationFor(parseResult)));
         }
         catch (MLoop.Core.Storage.InvalidModelNameException ex)
         {
             return ReportInvalidModelName(ex);
+        }
+        catch (Exception ex)
+        {
+            return ReportUnexpected(ex);
         }
     }
 
@@ -146,15 +160,26 @@ internal class Program
 
         if (ReportIfUnrunnable(parseResult, args) is { } refused)
             return refused;
+        using var document = JsonDocumentFor(args);
         try
         {
-            return await parseResult.InvokeAsync(InvocationFor(parseResult));
+            return JsonOutputScope.Ended(document, await parseResult.InvokeAsync(InvocationFor(parseResult)));
         }
         catch (MLoop.Core.Storage.InvalidModelNameException ex)
         {
             return ReportInvalidModelName(ex);
         }
+        catch (Exception ex)
+        {
+            return ReportUnexpected(ex);
+        }
     }
+
+    /// <summary>
+    /// With <c>--json</c>, every failure a command reports reaches stdout as a document, also one it reports before opening a scope
+    /// of its own (an unknown id, no data file). A command that wrote a document of its own is left as it is.
+    /// </summary>
+    private static JsonOutputScope? JsonDocumentFor(string[] args) => JsonError.WasRequested(args) ? new JsonOutputScope() : null;
 
     /// <summary>
     /// The exits decided before any command action starts: a line the parser rejected, and a line
@@ -238,7 +263,7 @@ internal class Program
                 .LeftJustified()
                 .Color(Color.Blue));
 
-        AnsiConsole.MarkupLine($"[grey]v{UpdateChecker.GetCurrentVersion()} - ML.NET CLI Tool[/]");
+        AnsiConsole.MarkupLine($"[grey]v{MLoop.Ops.MLoopVersion.Current} - ML.NET CLI Tool[/]");
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[yellow]Clean Data In, Trained Model Out - That's It.[/]");
         AnsiConsole.WriteLine();

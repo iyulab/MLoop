@@ -1,12 +1,12 @@
 using System.CommandLine;
 using System.Globalization;
 using System.Text.Json;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Storage;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -109,7 +109,7 @@ public static class ExplainCommand
                 return Fail($"No model is in production for '{name}' — name an experiment.");
             var (modelPath, refusal) = ExperimentModels.Find(store, name, id);
             if (modelPath is null)
-                return Fail(refusal!);
+                return Fail($"{refusal} Run 'mloop list --name {name}' to see all experiments.");
             var experiment = await store.LoadAsync(name, id, CancellationToken.None);
             if (!ModelExplanation.Supports(experiment.Task))
                 return Fail($"Permutation importance explains binary-classification, multiclass-classification and regression models; {id} is {experiment.Task}.");
@@ -120,9 +120,11 @@ public static class ExplainCommand
             {
                 dataPath = ProjectPaths.Resolve(data, projectRoot);
                 if (!TabularDataFile.Exists(dataPath))
-                    return Fail($"Data not found: {data}");
+                {
+                    ErrorConsole.Error(Markup.Escape($"Data not found: {data}"), ErrorConsole.PathNotFoundTip(projectRoot));
+                    return 1;
+                }
                 reportedDataPath = dataPath;
-                dataPath = await TabularDataFile.AsCsvAsync(dataPath, records);
             }
             else if (ProjectDataFiles.Resolve(
                          DatasetRole.Test, await new ConfigLoader(fileSystem, discovery).LoadUserConfigAsync(), projectRoot, new DatasetDiscovery(fileSystem)).Path is { } discovered)
@@ -131,6 +133,7 @@ public static class ExplainCommand
             }
             if (dataPath is null)
                 return Fail("Give the labeled file to score the model on with --data (or keep one as datasets/test.csv, or name it as data.test in mloop.yaml).");
+            dataPath = await ScoringTable.OpenAsync(dataPath, experiment.Task, WarningConsole.WarnText, string.IsNullOrWhiteSpace(data) ? null : records);
 
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experiment, dataPath);
             if (weightWarning is not null)

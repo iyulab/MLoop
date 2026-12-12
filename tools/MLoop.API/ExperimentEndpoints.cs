@@ -8,17 +8,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.ML;
 using MLoop.API.Caching;
-using MLoop.CLI.Infrastructure;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
+using MLoop.Ops.ML;
 using MLoop.Ops.Services;
 using Serilog;
 
@@ -85,7 +84,7 @@ public static class ExperimentEndpoints
                 if (!experimentStore.ExperimentExists(modelName, id))
                 {
                     logger.LogWarning("Experiment '{ExperimentId}' not found for model '{ModelName}'", id, modelName);
-                    return TypedResults.NotFound(new ErrorResponse($"Experiment '{id}' not found for model '{modelName}'."));
+                    return TypedResults.NotFound(new ErrorResponse($"Experiment '{id}' not found for model '{modelName}'. GET /experiments?name={modelName} lists its experiments."));
                 }
 
                 var experiment = await experimentStore.LoadAsync(modelName, id, ct);
@@ -175,7 +174,7 @@ public static class ExperimentEndpoints
                     productionDict.TryGetValue(modelName, out var prodModel);
 
                     // Ranked by metric direction, among experiments measured alike (one metric, one weighting).
-                    var bestPick = MLoop.CLI.Infrastructure.FileSystem.ExperimentRanking.SelectBest(modelExps);
+                    var bestPick = MLoop.Ops.FileSystem.ExperimentRanking.SelectBest(modelExps);
 
                     return new ModelStatus(
                         modelName,
@@ -214,7 +213,10 @@ public static class ExperimentEndpoints
                         kvp.Value.Training?.TimeLimitSeconds,
                         kvp.Value.Training?.Metric ?? ConfigDefaults.DefaultMetric)).ToList();
                 }
-                catch { /* Config not available */ }
+                catch (Exception ex)
+                {
+                    logger.LogWarning("The status is answered without the configured models: {Reason}", ex.Message);
+                }
 
                 logger.LogInformation("Project status retrieved in {ElapsedMs}ms", stopwatch.ElapsedMilliseconds);
 
@@ -354,7 +356,7 @@ public static class ExperimentEndpoints
                 // experiment's id must be that experiment's measurement.
                 var (modelPath, refusal) = ExperimentModels.Find(experimentStore, modelName, experimentId);
                 if (modelPath is null)
-                    return TypedResults.NotFound(new ErrorResponse(refusal));
+                    return TypedResults.NotFound(new ErrorResponse($"{refusal} GET /experiments?name={modelName} lists its experiments."));
 
                 var experiment = await experimentStore.LoadAsync(modelName, experimentId, ct);
 
@@ -397,7 +399,7 @@ public static class ExperimentEndpoints
                         return TypedResults.BadRequest(new ErrorResponse($"{unreadable} {MLoop.Core.Data.PictureFiles.UnreadableHint}"));
                 }
                 else if (!TabularDataFile.Exists(resolvedTestPath))
-                    return TypedResults.BadRequest(new ErrorResponse($"Test data file not found: {testDataPath}"));
+                    return TypedResults.BadRequest(new ErrorResponse($"Test data file not found: {testDataPath}. A relative path is read from the project's folder; POST /datasets puts a file there and answers with its path."));
 
                 // What `mloop evaluate` does before it measures: the file read as a table (Parquet, Excel, JSON, TSV),
                 // then checked against the experiment's schema — a refused file is the caller's to fix, not a 500.
@@ -406,8 +408,17 @@ public static class ExperimentEndpoints
                 if (!pictures)
                 {
                     var trainingDataWarning = await ModelComparison.TrainingDataWarningAsync(experiment, resolvedTestPath, ct);
-                    resolvedTestPath = await TabularDataFile.AsCsvAsync(resolvedTestPath);
-                    var validation = await new SchemaValidator(fileSystem, projectDiscovery).ValidateAsync(resolvedTestPath, modelName, experimentId);
+                    try
+                    {
+                        resolvedTestPath = await ScoringTable.OpenAsync(resolvedTestPath, experiment.Task, warnings.Add);
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or FormatException or NotSupportedException)
+                    {
+                        // No table can be read from what the request named (a folder of unlike files, a damaged workbook): the caller's to change.
+                        logger.LogInformation("Evaluation refused the test data: {Reason}", ex.Message);
+                        return TypedResults.BadRequest(new ErrorResponse($"{testDataPath} cannot be read as a table: {ex.Message}"));
+                    }
+                    var validation = await new SchemaValidator(fileSystem, projectDiscovery).ValidateAsync(resolvedTestPath, modelName, experimentId, shownAs: testDataPath);
                     if (!validation.IsValid)
                         return TypedResults.BadRequest(new SchemaRefusalResponse(
                             "Schema validation failed. " + (validation.ErrorMessage
@@ -437,7 +448,7 @@ public static class ExperimentEndpoints
                         experimentStore, registry, ct);
                     if (baseline.Error is { } error)
                     {
-                        if (baseline.NotFound) return TypedResults.NotFound(new ErrorResponse(error));
+                        if (baseline.NotFound) return TypedResults.NotFound(new ErrorResponse($"{error} GET /experiments?name={modelName} lists its experiments."));
                         return TypedResults.BadRequest(new ErrorResponse(error));
                     }
                 }
@@ -446,7 +457,7 @@ public static class ExperimentEndpoints
                     modelPath, resolvedTestPath, labelColumn, taskType, ct,
                     experiment.Config.InputSchema, experiment.Config.GroupColumn,
                     experiment.Config.UserColumn, experiment.Config.ItemColumn, weightColumn,
-                    new MLoop.Core.Metrics.MetricEngine(projectRootPath.Value, new MLoop.CLI.Infrastructure.Diagnostics.ConsoleLogger()),
+                    new MLoop.Core.Metrics.MetricEngine(projectRootPath.Value, new MLoop.Ops.NoticeLogger()),
                     withInterval: true);
                 var (metrics, confusion) = evaluation;
 
@@ -476,7 +487,7 @@ public static class ExperimentEndpoints
                     warnings.Count == 0 ? null : warnings,
                     evaluation.Uncertainty));
             }
-            catch (Exception ex) when (ex is MLoop.Core.Training.UnreadableLabelException or MLoop.Core.Data.ColumnLayoutException or MLoop.Core.Data.EmptyTableFileException or MLoop.Core.Data.UnterminatedQuoteException)
+            catch (Exception ex) when (ex is MLoop.Core.Training.UnreadableLabelException or MLoop.Core.Training.MissingLabelsException or MLoop.Core.Data.ColumnLayoutException or MLoop.Core.Data.UnusableColumnException or MLoop.Core.Data.EmptyTableFileException or MLoop.Core.Data.UnterminatedQuoteException)
             {
                 // The file's own fault, as the schema check above: a label written as numbers for people, a file that does not split into
                 // columns. `mloop evaluate` says the same and exits 1; a 500 told the caller the server was broken.

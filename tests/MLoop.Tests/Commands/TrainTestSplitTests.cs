@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using MLoop.CLI.Infrastructure.Configuration;
+using MLoop.Ops.Configuration;
 
 namespace MLoop.Tests.Commands;
 
@@ -61,6 +61,23 @@ public sealed class TrainTestSplitTests : IDisposable
     [InlineData("clustering")]
     public void ATaskThatHoldsNothingOut_IsLeftAlone(string task)
         => Assert.Null(ModelTrainingConfig.TestSplitConflict(Definition(task, 0)));
+
+    /// <summary>
+    /// Clustering and anomaly detection hold out a share too: one of every row left nothing to train on, and the job failed with ML.NET's
+    /// own text ("testFraction must be between 0 and 1 (exclusive). (Parameter 'testFraction')").
+    /// </summary>
+    [Theory]
+    [InlineData("clustering", 1)]
+    [InlineData("anomaly-detection", 1)]
+    [InlineData("clustering", -0.1)]
+    public void AnUnsupervisedTask_RefusesAShareThatLeavesNothingToTrainOn(string task, double share)
+    {
+        var message = ModelTrainingConfig.TestSplitConflict(Definition(task, share));
+
+        Assert.NotNull(message);
+        Assert.Contains("at least 0 and below 1", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("testFraction", message, StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData("0")]

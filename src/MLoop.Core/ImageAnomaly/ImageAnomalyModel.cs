@@ -60,7 +60,7 @@ public sealed record ImageAnomalyModel(
     public static ImageAnomalyModel? ReadBeside(string modelPath)
     {
         var path = PathBeside(modelPath);
-        return File.Exists(path) ? JsonSerializer.Deserialize<ImageAnomalyModel>(File.ReadAllText(path), Options) : null;
+        return File.Exists(path) ? MLoop.Core.Storage.JsonRecord.Read<ImageAnomalyModel>(path, Options) : null;
     }
 
     /// <summary>Writes this record beside <paramref name="modelPath"/>.</summary>

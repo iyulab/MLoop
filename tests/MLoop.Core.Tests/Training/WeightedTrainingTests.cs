@@ -180,7 +180,7 @@ public class WeightedResamplingTests
         var ml = new MLContext(seed: 1);
         var data = ml.Data.LoadFromEnumerable(new[] { new R { V = 1, W = 1 }, new R { V = 2, W = bad } });
 
-        var ex = Assert.Throws<InvalidOperationException>(() => RowWeights.Read(data, "W"));
+        var ex = Assert.Throws<UnusableColumnException>(() => RowWeights.Read(data, "W"));
         Assert.Contains(expected, ex.Message);
         Assert.Contains("row 2", ex.Message);
     }
@@ -191,10 +191,10 @@ public class WeightedResamplingTests
         var ml = new MLContext(seed: 1);
         var data = ml.Data.LoadFromEnumerable(new[] { new R { V = 1, W = 0, T = "x" } });
 
-        Assert.Contains("is 0", Assert.Throws<InvalidOperationException>(() => RowWeights.Read(data, "W")).Message);
-        Assert.Contains("not in the data", Assert.Throws<InvalidOperationException>(() => RowWeights.Read(data, "Q")).Message);
+        Assert.Contains("is 0", Assert.Throws<UnusableColumnException>(() => RowWeights.Read(data, "W")).Message);
+        Assert.Contains("not in the data", Assert.Throws<UnusableColumnException>(() => RowWeights.Read(data, "Q")).Message);
         // A text column whose values are not numbers: named with the row, like any missing weight.
-        Assert.Contains("row 1", Assert.Throws<InvalidOperationException>(() => RowWeights.Read(data, "T")).Message);
+        Assert.Contains("row 1", Assert.Throws<UnusableColumnException>(() => RowWeights.Read(data, "T")).Message);
     }
 
     [Fact]

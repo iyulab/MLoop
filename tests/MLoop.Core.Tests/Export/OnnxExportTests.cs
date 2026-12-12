@@ -65,6 +65,36 @@ public sealed class OnnxExportTests : IDisposable
     }
 
     [Fact]
+    public void AColumnSetAsideForItsSpelling_IsNoInputOfTheGraph()
+    {
+        var rng = new Random(3);
+        var path = WriteCsv("x1,x2,label,\"LABEL (not read, column 4)\"", Enumerable.Range(0, 200).Select(_ =>
+        {
+            double a = rng.NextDouble(), b = rng.NextDouble();
+            return Row(a, b, a + b > 1 ? "true" : "false", "true");
+        }));
+        var loader = new TextLoader.Options
+        {
+            HasHeader = true,
+            Separators = [','],
+            AllowQuoting = true,
+            Columns =
+            [
+                new TextLoader.Column("Features", DataKind.Single, 0, 1),
+                new TextLoader.Column("label", DataKind.Boolean, 2),
+                new TextLoader.Column("LABEL (not read, column 4)", DataKind.Boolean, 3),
+            ],
+        };
+        var data = _ml.Data.CreateTextLoader(loader).Load(path);
+        var model = _ml.BinaryClassification.Trainers.SingleThreadSdcaLogisticRegression("label").Fit(data);
+
+        using var graph = new MemoryStream();
+        var result = OnnxExport.Write(_ml, model, data, loader, ["x1", "x2", "label", "LABEL (not read, column 4)"], "label", graph);
+
+        Assert.Equal("Features", Assert.Single(result.Inputs).Name);
+    }
+
+    [Fact]
     public void Multiclass_OneHotCategory_GraphMatchesModel_LabelIsDeclaredUnused()
     {
         var rng = new Random(5);

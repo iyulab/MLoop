@@ -6,6 +6,7 @@ guides of the version under test. A reader who knows only the README follows it 
 pushed; the machine gets one work folder and the tool, and `down` removes both.
 
     published-walk-windows.py up (--published <version> | --packed) --machine <name> [--ko-folder] [--fresh-profile]
+                                 [--lower] [--mcp <file.tgz>]
     published-walk-windows.py exec --machine <name> [--ps] [--timeout <seconds>] -- <command ...>
     published-walk-windows.py fetch --machine <name> <path under the work folder> <local directory>
     published-walk-windows.py down --machine <name>
@@ -20,6 +21,9 @@ reader sees tables and pictures, whoever checks the answers compares them with t
 `--fresh-profile` gives the reader a machine with no mloop runtimes or encoders: the account's `%USERPROFILE%\\.mloop` (which cannot be
 redirected for one process) is moved aside, and `down` removes the one the walk made and moves the account's own back. `up` refuses
 when a moved-aside folder is already there - an earlier walk was not taken down.
+
+`--lower` and `--mcp` add an `extra` folder (walk-extras.py): `lower`, this tree as a version below the published one (a package and the
+standalone binary) for `mloop update`; `mcp`, that packed mloop-mcp and its README, with Node 22 in `node`, on the PATH of `exec --ps`.
 
 The machine is reached by command execution only (walk_remote.py says how, and where its address and key are read from). `exec --ps`
 runs the command in Windows PowerShell from the work folder, with `mloop` of the walk's own tool folder first on PATH, the walk's own
@@ -95,13 +99,17 @@ def up(args):
     with open(os.path.join(WORK, "VERSION"), "w") as f:
         f.write(version + "\n")
 
+    extra = os.path.join(WORK, "extra")
+    subprocess.run([sys.executable, "-I", os.path.join(HERE, "walk-extras.py"), extra, "win-x64"]
+                   + (["--lower"] if args.lower else []) + (["--mcp", args.mcp] if args.mcp else []), check=True)
+
     m = args.machine
     root = home(m) + "\\mloop-walk"
     must(m, 'rmdir /s /q "%s" 2>nul & mkdir "%s\\work" & mkdir "%s\\with space"' % (root, root, root), "making the work folder")
     with tempfile.TemporaryDirectory() as scratch:
         bundle = os.path.join(scratch, "walk.tar.gz")
         with tarfile.open(bundle, "w:gz") as tar:  # tar keeps the empty folders some of the wrong picture sets consist of
-            for folder, name in ((data, "data"), (docs, "docs"), (feed, "feed"), (pictures, "pictures"), (texts, "texts")):
+            for folder, name in ((data, "data"), (docs, "docs"), (feed, "feed"), (pictures, "pictures"), (texts, "texts"), (extra, "extra")):
                 tar.add(folder, arcname=name)
         upload(m, bundle, root + "\\walk.tar.gz")
     # tar ships with Windows; Expand-Archive of Windows PowerShell 5.1 fails on some current builds
@@ -141,7 +149,7 @@ $OutputEncoding = [Console]::OutputEncoding
 $walk = Join-Path $env:USERPROFILE 'mloop-walk'
 if (-not $env:DOTNET_ROOT -and -not (Test-Path (Join-Path $env:ProgramFiles 'dotnet\\dotnet.exe'))) { $env:DOTNET_ROOT = Join-Path $env:LOCALAPPDATA 'Microsoft\\dotnet' }
 $env:NUGET_PACKAGES = Join-Path $walk 'nuget'
-$env:PATH = (Join-Path $walk 'tools') + ';' + $env:PATH
+$env:PATH = (Join-Path $walk 'tools') + ';' + (Join-Path $walk 'extra\\node') + ';' + $env:PATH
 Set-Location $walk
 """
 
@@ -219,6 +227,8 @@ def main():
     u.add_argument("--machine", required=True)
     u.add_argument("--ko-folder", action="store_true", help="also put the CP949 spreadsheet tables in a folder with a Korean name")
     u.add_argument("--fresh-profile", action="store_true", help="move the account's .mloop (runtimes, encoders) aside until `down`")
+    u.add_argument("--lower", action="store_true", help="also this tree packed as a version below the published one")
+    u.add_argument("--mcp", help="also this packed mloop-mcp (.tgz), with Node 22")
     f = sub.add_parser("fetch")
     f.add_argument("--machine", required=True)
     f.add_argument("source", help="a file or folder under the work folder on the machine")

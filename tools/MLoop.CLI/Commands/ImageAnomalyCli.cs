@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Embedding;
 using MLoop.Core.ImageAnomaly;
 using MLoop.Core.Storage;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;

@@ -1,9 +1,9 @@
 using System.Globalization;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.ML;
 
@@ -77,10 +77,67 @@ public class UnlabeledRowsSeamTests : IDisposable
         var empty = Path.Combine(_tempDir, "empty.csv");
         File.WriteAllLines(empty, ["a,b,site,label", "0.1,0.2,s1,", "0.9,0.2,s2,"]);
 
-        var refusal = await Assert.ThrowsAsync<UnreadableLabelException>(() => new EvaluationEngine().EvaluateAsync(
+        var refusal = await Assert.ThrowsAsync<MissingLabelsException>(() => new EvaluationEngine().EvaluateAsync(
             modelPath, empty, "label", "binary-classification", trainedSchema: experiment.Config.InputSchema));
 
         Assert.Contains("'label'", refusal.Message);
+    }
+
+    /// <summary>A value that is no class of the model is not counted as one, also when the file holds only it and one class.</summary>
+    [Theory]
+    [InlineData("no", "yes")]
+    [InlineData("NG", "OK")]
+    public async Task AValueThatIsNoClassIsRefused_AndAnotherCaseOfTheHeaderIsNot(string negative, string positive)
+    {
+        var (labeled, mixed) = WriteTables([negative, positive]);
+        var (modelPath, experiment) = await TrainAsync(labeled, "binary-classification");
+        var lines = File.ReadAllLines(labeled);
+        var file = Path.Combine(_tempDir, "other.csv");
+        async Task<Dictionary<string, double>> Evaluate() => new((await new EvaluationEngine().EvaluateAsync(
+            modelPath, file, "label", "binary-classification", trainedSchema: experiment.Config.InputSchema)).Metrics);
+
+        File.WriteAllLines(file, lines.Select(l => l.EndsWith("," + negative, StringComparison.Ordinal) ? l[..^negative.Length] + "maybe" : l));
+        var refusal = await Assert.ThrowsAsync<UnreadableLabelException>(Evaluate);
+        Assert.Contains("'maybe'", refusal.Message);
+        Assert.Contains($"({negative}, {positive})", refusal.Message);
+
+        File.WriteAllLines(file, lines.Select(l => string.Join(',', l.Split(',')[1..])));
+        Assert.Contains("the model reads: a.", (await Assert.ThrowsAsync<MLoop.Core.Data.ColumnLayoutException>(Evaluate)).Message);
+
+        File.WriteAllLines(file, File.ReadAllLines(mixed).Select((l, i) => i == 0 ? "A,b,site,Label" : l));
+        var expected = await new EvaluationEngine().EvaluateAsync(
+            modelPath, mixed, "label", "binary-classification", trainedSchema: experiment.Config.InputSchema);
+        Assert.Equal(expected.Metrics.OrderBy(m => m.Key), (await Evaluate()).OrderBy(m => m.Key));
+        Assert.Contains($"{Unlabeled} row(s)", await LabeledRows.NoteAsync(file, "label", "binary-classification"));
+    }
+
+    /// <summary>The same classes written another way score as they do written as in training; nothing is matched by the order of the values.</summary>
+    [Theory]
+    [InlineData("0", "1", "0", "1.0")]
+    [InlineData("0", "1", "0.00", "1")]
+    [InlineData("1", "2", "1.0", "2")]
+    [InlineData("no", "yes", "no ", "yes ")]
+    [InlineData("bad", "good", "BAD", " Good")]
+    public async Task AClassWrittenAnotherWayIsTheClass(string negative, string positive, string negativeAs, string positiveAs)
+    {
+        var (labeled, _) = WriteTables([negative, positive]);
+        var (modelPath, experiment) = await TrainAsync(labeled, "binary-classification");
+        var lines = File.ReadAllLines(labeled);
+        var file = Path.Combine(_tempDir, "other.csv");
+        string As(string line, string no, string yes) => line.EndsWith("," + negative, StringComparison.Ordinal)
+            ? line[..^negative.Length] + no : line[..^positive.Length] + yes;
+        async Task<Dictionary<string, double>> Evaluate(string path) => new((await new EvaluationEngine().EvaluateAsync(
+            modelPath, path, "label", "binary-classification", trainedSchema: experiment.Config.InputSchema)).Metrics);
+
+        // One row in three as in training: the two ways stand in one file.
+        File.WriteAllLines(file, lines.Select((l, i) => i == 0 || i % 3 == 0 ? l : As(l, negativeAs, positiveAs)));
+        Assert.Equal((await Evaluate(labeled)).OrderBy(m => m.Key), (await Evaluate(file)).OrderBy(m => m.Key));
+
+        File.WriteAllLines(file, lines.Select((l, i) => i == 0 ? l : As(l, "cancelled", "active")));
+        Assert.Contains("'active'", (await Assert.ThrowsAsync<UnreadableLabelException>(() => Evaluate(file))).Message);
+
+        File.WriteAllLines(file, lines.Select(l => l[..l.LastIndexOf(',')]));
+        Assert.Contains("no label column 'label'", (await Assert.ThrowsAsync<MissingLabelsException>(() => Evaluate(file))).Message);
     }
 
     /// <summary>A series keeps its rows: one left out would close up the time between its neighbours.</summary>

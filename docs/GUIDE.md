@@ -794,8 +794,8 @@ production` to compare the two on the same rows.
 A limit reads the confusion matrix — of the rows labeled with one of `actual`, the share answered
 with one of `predicted`. A refused model stays in staging with the rule that held it, `--force`
 promotes it anyway, and the history records the promotion as `forced` with that rule. A rule that
-cannot be judged — no `data`, a missing file, a class limit on a regressor, a production model
-trained for another label — refuses: a policy that passed whenever its data went missing would be
+cannot be judged — no `data`, a missing file, a class limit on a regressor or on a class the data has
+no labeled row of, a production model trained for another label — refuses: a policy that passed whenever its data went missing would be
 no policy. `mloop validate` checks the policy and its file. Class limits apply to every model that
 answers with a class — binary, multiclass, text and image classification. An image classifier's `data`
 is a folder of pictures laid out like its training folder (a subfolder per class); a folder has no column,
@@ -1674,6 +1674,9 @@ curl -X POST http://localhost:5000/predict \
   or the environment: `Serve:Datasets:MaxUploadBytes` (2 GiB), `MaxExpandedBytes` (8 GiB, counted as a zip unpacks —
   its declared sizes are the sender's word), `MaxEntries` (100,000), and `MaxTotalBytes` (32 GiB — what the stored uploads add up to; an upload that would pass it is refused with the room that is left, and `DELETE /datasets/{id}` or the retention below frees some; it is a ceiling judged as each upload begins, not a quota between uploads in flight at once). `DELETE /datasets/{id}` refuses (`409`) while a queued or
   running job trains on the upload. Uploads are kept until deleted, unless `Serve:Datasets:RetentionDays` is set: then the server removes, once a day, the uploads older than that many days (by the time in their id; never one a queued or running job reads).
+- **Errors are JSON**: every refusal (`4xx`) and failure (`5xx`) has a JSON body, also for a path that does not exist (`404`), a
+  method (`405`) or content type (`415`) the endpoint does not take, a body that is not JSON (`400`, with the line and position), and
+  a field the endpoint does not have (`400`, naming it: a misspelt field is refused, not ignored). The reason is always in `error`
 - Swagger/OpenAPI documentation at `/swagger`
 - Single and batch predictions
 - JSON request/response format
@@ -1781,6 +1784,10 @@ reading `.mloop/` at all, which is why it pairs with `--json`. The file is an ar
 mloop compare --metrics-file candidates.json --json     # → {"metric": "macro_accuracy", "best": "b", "ranking": [...], ...}
 ```
 
+With `--json`, what could not be ranked is in `excluded` with its `reason`, and the exit code stays 0: an experiment that does not
+exist (`not-found`) or one that has no value for the metric (`metric-missing`). When nothing could be ranked, `best` is `null`.
+`GET /compare` compares exactly two, so it has no answer without one of them: an experiment that does not exist is a 404.
+
 ---
 
 ### `mloop logs`
@@ -1852,6 +1859,15 @@ name is not a day are left alone. Logs and feedback share the period, since a re
 feedback is matched to its logged prediction, so the period is also how late feedback can arrive. Without `retention:` (or with `days` below 1, which `mloop validate` reports) nothing is removed.
 
 Retention reaches only those two stores (`.mloop/logs/` and `.mloop/feedback/`). The experiments under `models/` — each run's metrics, `report.md`, data fingerprint, the promotion history (`mloop promote --history`) and the drift profile — are never removed by it, so keeping a record of how a model was trained, judged and promoted does not depend on this setting. If a deployment must keep its prediction logs for a fixed period, leave `retention:` unset or set `days` to at least that period.
+
+Two things this setting does not decide for you. A removed day-file is deleted the way the file system deletes any
+file (`File.Delete`); nothing is overwritten first, so where the logs must be erased beyond recovery, that is the
+storage's job (an encrypted volume, a wiping tool), not this one. And the logs hold what each answer was made from
+(each input row's values as given; a picture sent to `serve`
+by its SHA-256, not its content): when those inputs include personal data that the deployment no longer needs, a period is how it is removed —
+and when the deployment relies on these files as its record for an oversight or record-keeping duty of its own, the
+period has to cover what that duty requires, and keeping such data apart from other records is the operator's to
+arrange. MLoop cannot tell which of these applies; the default (no `retention:`) keeps everything.
 
 ---
 
@@ -2421,8 +2437,26 @@ mount of the host's encoders. The image carries neither the runtime nor any enco
 
 ```bash
 mloop update --check   # is a newer version published?
-mloop update           # install it (runs `dotnet tool update --global mloop`; its exit code is passed through)
+mloop update           # install it
 ```
+
+The update keeps the kind of installation you have:
+
+| Installed with | The latest version is read from | `mloop update` |
+|---|---|---|
+| `dotnet tool install --global mloop` | nuget.org | runs `dotnet tool update --global mloop` |
+| `dotnet tool install --tool-path <folder> mloop` | nuget.org | runs `dotnet tool update --tool-path <folder> mloop` |
+| the single-file binary of a release | the GitHub releases | downloads this platform's binary and puts it in place of the running one |
+| a tool manifest (`dotnet tool install mloop`) | nuget.org | changes nothing and names the command to run beside the manifest |
+
+It ends with a non-zero exit code when the version could not be asked for or the new one is not in place afterwards; a failed
+`dotnet tool update` passes its own exit code through.
+
+With `--json` both forms answer one document — `currentVersion`, `latestVersion`, `updateAvailable`, `install` (`dotnet-tool`,
+`dotnet-tool-path`, `dotnet-local-tool` or `binary`), `command` (what updates this copy) and, without `--check`, `updated`.
+
+A project made by the earlier version needs no change. What a program that reads MLoop's answers can rely on across an update is in
+[AI-AGENTS.md](AI-AGENTS.md#what-a-program-can-rely-on).
 
 ---
 
@@ -2915,6 +2949,7 @@ output to learn whether something worked.
 |------|---------|
 | `0` | The command did what was asked. |
 | `1` | The command failed. A cause is on **stderr**. |
+| `130` | `mloop train` was stopped with Ctrl-C; the experiment is kept as a failed one, with the trials it finished. |
 | other | Only from `mloop serve` and `mloop update`, which pass through the exit code of the process they launched (the API server, `dotnet tool update`). |
 
 Two rules hold across every command:

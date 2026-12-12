@@ -1,6 +1,6 @@
 using MLoop.CLI.Commands;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.Core.Preprocessing;
+using MLoop.Ops.Configuration;
 
 namespace MLoop.Tests.Commands;
 

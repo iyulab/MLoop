@@ -1,9 +1,6 @@
 using System.CommandLine;
 using Microsoft.ML;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.DataQuality;
 using MLoop.Core.Diagnostics;
@@ -13,6 +10,10 @@ using MLoop.Core.Preprocessing;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
 using MLoop.Extensibility;
+using MLoop.Ops;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -124,7 +125,7 @@ public static partial class TrainCommand
              ?? TrainingInput.BalanceConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.WeightConflict(effectiveDefinition, balance)) is { } weightError)
         {
-            ErrorConsole.Error(weightError);
+            ErrorConsole.Error(Markup.Escape(weightError));
             return null;
         }
 
@@ -137,14 +138,14 @@ public static partial class TrainCommand
             effectiveDefinition.Portable = true;
         if (ModelTrainingConfig.PortableConflict(effectiveDefinition) is { } portableError)
         {
-            ErrorConsole.Error(portableError);
+            ErrorConsole.Error(Markup.Escape(portableError));
             return null;
         }
         if (ensemble)
             effectiveDefinition.Ensemble = true;
         if (ModelTrainingConfig.EnsembleConflict(effectiveDefinition) is { } ensembleError)
         {
-            ErrorConsole.Error(ensembleError);
+            ErrorConsole.Error(Markup.Escape(ensembleError));
             return null;
         }
 
@@ -170,12 +171,13 @@ public static partial class TrainCommand
         return new TrainSetup(projectRoot, resolvedModelName, configLoader, userConfig, effectiveDefinition, requiresLabel);
     }
 
+    // The message names files, columns and values of the user's, which may hold brackets.
     private static void ShowRefusal(TrainingInput.Refusal refusal)
     {
         if (refusal.Hint is null)
-            ErrorConsole.Error(refusal.Message);
+            ErrorConsole.Error(Markup.Escape(refusal.Message));
         else
-            ErrorConsole.Error(refusal.Message, refusal.Hint);
+            ErrorConsole.Error(Markup.Escape(refusal.Message), Markup.Escape(refusal.Hint));
     }
 
     /// <summary>
@@ -231,8 +233,7 @@ public static partial class TrainCommand
             }
             if (TrainingInput.DirectoryDatasetRefusal(effectiveDefinition.Task, resolvedDataFile) is { } wrongLayout)
             {
-                // The message names files and folders of the user's, which may hold brackets.
-                ShowRefusal(new TrainingInput.Refusal(Markup.Escape(wrongLayout.Message), wrongLayout.Hint is { } hint ? Markup.Escape(hint) : null));
+                ShowRefusal(wrongLayout);
                 return null;
             }
         }
@@ -438,7 +439,7 @@ public static partial class TrainCommand
         // Auto-sampling for large datasets (--max-rows)
         if (maxRows.HasValue && maxRows.Value > 0)
         {
-            resolvedDataFile = await TrainDataValidator.ApplySamplingIfNeededAsync(
+            resolvedDataFile = await TrainingSample.ApplySamplingIfNeededAsync(
                 resolvedDataFile,
                 maxRows.Value,
                 effectiveDefinition.Task,
@@ -480,15 +481,15 @@ public static partial class TrainCommand
             }
             catch (Exception ex)
             {
-                ErrorConsole.Out.MarkupLine("[red]Preprocessing pipeline failed:[/]");
-                ErrorConsole.Out.WriteLine(ex.Message);
+                ErrorConsole.Error(Markup.Escape($"Preprocessing pipeline failed: {ex.Message}"),
+                    "Fix the step under prep: in mloop.yaml (mloop validate names what it lacks), or drop it: mloop prep plan --remove <type>");
                 return PreparedData.Exit(1);
             }
         }
 
         if (TrainingInput.LabelColumnRefusal(resolvedDataFile, effectiveDefinition.Task, effectiveDefinition.Label, reportedAs: namedDataFile) is { } labelRefusal)
         {
-            ErrorConsole.Error(labelRefusal, TrainingInput.LabelColumnGuidance);
+            ErrorConsole.Error(Markup.Escape(labelRefusal), TrainingInput.LabelColumnGuidance);
             return PreparedData.Exit(1);
         }
 
@@ -498,9 +499,15 @@ public static partial class TrainCommand
             return PreparedData.Exit(1);
         }
 
+        if (TrainingInput.WeightColumnRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } weightRefusal)
+        {
+            ShowRefusal(weightRefusal);
+            return PreparedData.Exit(1);
+        }
+
         if (TrainingInput.DuplicateColumnRefusal(resolvedDataFile, effectiveDefinition.Task, reportedAs: namedDataFile) is { } duplicateRefusal)
         {
-            ErrorConsole.Error(duplicateRefusal, TrainingInput.DuplicateColumnGuidance);
+            ErrorConsole.Error(Markup.Escape(duplicateRefusal), TrainingInput.DuplicateColumnGuidance);
             return PreparedData.Exit(1);
         }
 
@@ -527,7 +534,7 @@ public static partial class TrainCommand
         if (shouldDropMissingLabels && !string.IsNullOrEmpty(effectiveDefinition.Label))
         {
             var csvHelper = new CsvHelperImpl();
-            var labelHandler = new LabelValueHandler(csvHelper, new ConsoleLogger());
+            var labelHandler = new LabelValueHandler(csvHelper, new NoticeLogger());
 
             var labelAnalysis = await labelHandler.AnalyzeLabelColumnAsync(
                 resolvedDataFile,
@@ -588,9 +595,9 @@ public static partial class TrainCommand
                     return PreparedData.Exit(1);
                 }
 
-                if (TrainingInput.BinaryLabelRefusal(effectiveDefinition.Task, effectiveDefinition.Label, distributionResult.ClassDistribution.Keys) is { } binaryRefusal)
+                if (TrainingInput.BinaryLabelRefusal(effectiveDefinition.Task, effectiveDefinition.Label, TrainingInput.LabelValues(resolvedDataFile, effectiveDefinition.Label), "`--task regression` (or `--task multiclass-classification`) on this command") is { } binaryRefusal)
                 {
-                    ErrorConsole.Error(binaryRefusal, TrainingInput.BinaryLabelGuidance("`--task regression` (or `--task multiclass-classification`) on this command"));
+                    ShowRefusal(binaryRefusal);
                     return PreparedData.Exit(1);
                 }
             }
@@ -603,7 +610,7 @@ public static partial class TrainCommand
         // Data quality analysis if requested
         if (analyzeData || !string.IsNullOrEmpty(generateScript))
         {
-            var analyzer = new DataQualityAnalyzer(new ConsoleLogger());
+            var analyzer = new DataQualityAnalyzer(new NoticeLogger());
             var issues = await analyzer.AnalyzeAsync(resolvedDataFile, effectiveDefinition.Label);
 
             // What training would refuse is the first thing a preflight owes: the same judgment, on the same exclusions.
@@ -619,7 +626,7 @@ public static partial class TrainCommand
             // Generate preprocessing script if requested
             if (!string.IsNullOrEmpty(generateScript))
             {
-                var scriptGenerator = new PreprocessingScriptGenerator(new ConsoleLogger());
+                var scriptGenerator = new PreprocessingScriptGenerator(new NoticeLogger());
                 var generated = await scriptGenerator.AnalyzeAndGenerateAsync(
                     resolvedDataFile,
                     generateScript,
@@ -653,7 +660,7 @@ public static partial class TrainCommand
         // Execute preprocessing scripts if available (Roslyn .cs scripts)
         var preprocessingEngine = new PreprocessingEngine(
             projectRoot,
-            new ConsoleLogger());
+            new NoticeLogger());
 
         if (preprocessingEngine.HasPreprocessingScripts())
         {

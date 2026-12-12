@@ -5,17 +5,31 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>MLoop.Ops</RootNamespace>
+    <!-- A doc comment may explain the one parameter that needs it. -->
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
 
     <!-- NuGet Package Metadata (retained for future use) -->
     <PackageId>MLoop.Ops</PackageId>
-    <Description>MLoop Ops - MLOps automation for model comparison, retraining triggers, and promotion</Description>
+    <Description>MLoop Ops - the model lifecycle: project configuration, experiments, training and evaluation, the promotion gate and registry, retraining triggers</Description>
     <PackageTags>mlops;automation;retraining;triggers;model-comparison</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\MLoop.Core\MLoop.Core.csproj" />
+    <ProjectReference Include="..\MLoop.Core.DeepLearning\MLoop.Core.DeepLearning.csproj" />
     <ProjectReference Include="..\MLoop.DataStore\MLoop.DataStore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CsvHelper" />
+    <PackageReference Include="Microsoft.ML" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MLoop.Tests" />
+    <InternalsVisibleTo Include="MLoop.API.Tests" />
   </ItemGroup>
 
   <ItemGroup>

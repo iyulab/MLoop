@@ -2,6 +2,8 @@ using System.Globalization;
 using DataLens.Models;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.CLI.Infrastructure.ML;
+using MLoop.Ops;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Infrastructure;
 
@@ -28,7 +30,7 @@ public class DataLensSkipWarningTests : IDisposable
     [Fact]
     public async Task ASkippedAnalysis_IsReportedAsAWarning_AndTheOutlierFactorIsAbsent()
     {
-        using var collected = WarningConsole.Collect();
+        using var collected = Notices.Collect();
 
         var result = await new DataLensAnalyzer().AnalyzeAsync(_csv, DataLensAnalyzer.Only(o =>
         {
@@ -46,7 +48,7 @@ public class DataLensSkipWarningTests : IDisposable
     [Fact]
     public async Task AnAnalysisThatRan_RaisesNoWarning()
     {
-        using var collected = WarningConsole.Collect();
+        using var collected = Notices.Collect();
 
         var result = await new DataLensAnalyzer().AnalyzeAsync(_csv, DataLensAnalyzer.Only(o => o.IncludeOutliers = true));
 

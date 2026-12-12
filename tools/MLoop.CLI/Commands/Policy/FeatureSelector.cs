@@ -1,4 +1,4 @@
-using MLoop.CLI.Infrastructure.Configuration;
+using MLoop.Ops.Configuration;
 
 namespace MLoop.CLI.Commands.Policy;
 

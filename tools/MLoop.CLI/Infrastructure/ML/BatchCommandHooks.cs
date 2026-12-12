@@ -3,6 +3,7 @@ using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Hooks;
 using MLoop.Extensibility.Hooks;
 using MLoop.Extensibility.Preprocessing;
+using MLoop.Ops;
 
 namespace MLoop.CLI.Infrastructure.ML;
 
@@ -29,7 +30,7 @@ internal static class BatchCommandHooks
         string modelPath,
         object? metrics = null)
     {
-        var hooks = new HookEngine(projectRoot, new ConsoleLogger());
+        var hooks = new HookEngine(projectRoot, new NoticeLogger());
         if (!hooks.HasHooks(stage))
             return null;
 
@@ -58,7 +59,7 @@ internal static class BatchCommandHooks
             ExperimentResult = null,
             Metrics = metrics,
             ProjectRoot = projectRoot,
-            Logger = new ConsoleLogger(),
+            Logger = new NoticeLogger(),
             Metadata = metadata
         };
 

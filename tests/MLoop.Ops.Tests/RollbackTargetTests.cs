@@ -29,7 +29,7 @@ public class RollbackTargetTests
 
         Assert.Null(target);
         Assert.Contains("never been in production", error);
-        Assert.Contains("mloop promote exp-003", error);
+        Assert.Contains("Promote it", error);
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public class RollbackTargetTests
         var (target, error) = RollbackTarget.Resolve(History, "exp-001");
 
         Assert.Null(target);
-        Assert.Contains("--to", error);
+        Assert.Contains("Name the experiment to go back to", error);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public class RollbackTargetTests
         var (target, error) = RollbackTarget.Resolve(history, "exp-001");
 
         Assert.Null(target);
-        Assert.Contains("--to", error);
+        Assert.Contains("Name the experiment to go back to", error);
     }
 
     [Fact]

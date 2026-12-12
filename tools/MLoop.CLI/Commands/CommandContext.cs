@@ -1,6 +1,6 @@
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -51,8 +51,8 @@ public sealed class CommandContext
         {
             // Qualified: this type's own ProjectDiscovery property shadows the class name here.
             ErrorConsole.Error(
-                Infrastructure.FileSystem.ProjectDiscovery.NotInsideProjectCause,
-                Infrastructure.FileSystem.ProjectDiscovery.NotInsideProjectGuidance);
+                MLoop.Ops.FileSystem.ProjectDiscovery.NotInsideProjectCause,
+                MLoop.Ops.FileSystem.ProjectDiscovery.NotInsideProjectGuidance);
             return null;
         }
 

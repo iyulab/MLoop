@@ -22,21 +22,25 @@ public static partial class ErrorSuggestions
         // non-zero exit code, so this one routing decision is what makes "exit != 0 ⇒ stderr has a
         // cause" true CLI-wide. See ErrorConsole for the full rationale.
         var err = ErrorConsole.Out;
+        var message = MLoop.Ops.ErrorText.Plain(ex.Message);
+        var inner = ex.InnerException is null || MLoop.Ops.ErrorText.IsOwn(ex) ? null : MLoop.Ops.ErrorText.Plain(ex.InnerException.Message);
 
         err.Markup("[red]Error:[/] ");
-        err.WriteLine(ex.Message);
+        err.WriteLine(message);
 
         // Collected as we go and reported once at the end — the machine channel used to receive
         // only ex.Message, dropping the inner exception and the whole Suggestions block that
         // follows it on stderr. A --json consumer got the cause with none of what resolves it,
         // the exact defect class ErrorConsole.Error(cause, tip) exists to close, just at the
         // scale of every command's top-level catch rather than one call site.
-        var machineParts = new List<string> { ex.Message };
+        // Each part is markup, which the machine streams strip: an exception's text is escaped, or "[Text]" in it would be
+        // taken for a tag and the error would lose the name of the column.
+        var machineParts = new List<string> { Markup.Escape(message) };
 
-        if (ex.InnerException != null && AddsInformation(ex.Message, ex.InnerException.Message))
+        if (inner is not null && AddsInformation(message, inner))
         {
-            err.MarkupLine($"[grey]  Inner: {Markup.Escape(ex.InnerException.Message)}[/]");
-            machineParts.Add($"Inner: {ex.InnerException.Message}");
+            err.MarkupLine($"[grey]  Inner: {Markup.Escape(inner)}[/]");
+            machineParts.Add($"Inner: {Markup.Escape(inner)}");
         }
 
         // Get and display suggestions
@@ -58,7 +62,7 @@ public static partial class ErrorSuggestions
 
         // Always show version for diagnostics
         err.WriteLine();
-        err.MarkupLine($"[grey]mloop v{GetVersion()}[/]");
+        err.MarkupLine($"[grey]mloop v{MLoop.Ops.MLoopVersion.Current}[/]");
     }
 
     /// <summary>
@@ -136,9 +140,15 @@ public static partial class ErrorSuggestions
         var suggestions = new List<string>();
 
         // The values are named in the message; advice about column names (the keyword rules below) would point away from them.
+        if (HasInChain<MissingLabelsException>(ex))
+        {
+            suggestions.Add("Answer rows without labels: [cyan]mloop predict <data-file>[/]");
+            return suggestions;
+        }
         if (HasInChain<UnreadableLabelException>(ex))
         {
-            suggestions.Add("Write the label column as plain numbers in the file you score (1234.5, a point for a decimal mark), or empty where unknown");
+            if (ex is not UnreadableLabelException { OfClass: true })
+                suggestions.Add("Write the label column as plain numbers in the file you score (1234.5, a point for a decimal mark), or empty where unknown");
             suggestions.Add("See what MLoop reads from the file: [cyan]mloop info <data-file>[/]");
             return suggestions;
         }
@@ -146,6 +156,19 @@ public static partial class ErrorSuggestions
         // "column" (the fill's --columns option), which the keyword rules below answer with advice about column names.
         // The message is the whole answer, so there is nothing to add (the screen's "Diagnostic commands" already offers `mloop info`).
         if (HasInChain<SeriesGapException>(ex))
+            return suggestions;
+        // A configuration that cannot be read: the message has the line and what belongs there; the data is not the matter.
+        if (HasInChain<MLoop.Ops.Configuration.UnreadableConfigException>(ex))
+        {
+            suggestions.Add("Check the file after the change: [cyan]mloop validate[/]");
+            return suggestions;
+        }
+        // A damaged file or a changed model: the message names it and the way back; the words in it ("model", "config", "mloop.yaml") are no clue to anything else.
+        if (HasInChain<MLoop.Core.Storage.DamagedRecordException>(ex) || HasInChain<MLoop.Core.Storage.UnreadableStateFileException>(ex)
+            || HasInChain<MLoop.Core.Models.ChangedModelException>(ex))
+            return suggestions;
+        // Rows without any input: the same — the columns are there, and advice about their names would point away from the empty cells.
+        if (HasInChain<MLoop.Core.Prediction.EmptyInputRowException>(ex) || HasInChain<MLoop.Core.Prediction.UnusableInputValueException>(ex))
             return suggestions;
         // The time-series native library is missing: the message already names it and the way out, and advice about the data
         // (the keyword rules below) would point away from the cause. The one thing worth adding is what does not need it.
@@ -423,21 +446,6 @@ public static partial class ErrorSuggestions
     }
 
     /// <summary>
-    /// Gets the current mloop CLI version string (semver without commit hash).
-    /// </summary>
-    internal static string GetVersion()
-    {
-        var attr = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>();
-
-        if (attr is null) return "unknown";
-
-        var version = attr.InformationalVersion;
-        var plusIndex = version.IndexOf('+');
-        return plusIndex >= 0 ? version[..plusIndex] : version;
-    }
-
-    /// <summary>
     /// Displays a training-specific error with enhanced diagnostics.
     /// </summary>
     public static void DisplayTrainingError(Exception ex, string modelName, string? dataFile = null, string? task = null)
@@ -449,21 +457,23 @@ public static partial class ErrorSuggestions
         err.WriteLine();
 
         err.MarkupLine("[red]Error:[/]");
-        err.WriteLine($"  {ex.Message}");
+        var message = MLoop.Ops.ErrorText.Plain(ex.Message);
+        err.WriteLine($"  {message}");
 
         // Same combine-then-report shape as DisplayError: nothing here reached the machine
         // channel at all until this fix, not even the cause — a --json train run that failed
         // through this path reported no error event whatsoever.
-        var machineParts = new List<string> { $"Training failed for model '{modelName}': {ex.Message}" };
+        var machineParts = new List<string> { Markup.Escape($"Training failed for model '{modelName}': {message}") };
 
         // The training engine wraps its failure with the inner message in it — repeating it says the
         // same sentence twice (the same rule DisplayError applies).
-        if (ex.InnerException != null && AddsInformation(ex.Message, ex.InnerException.Message))
+        if (ex.InnerException is { } cause && !MLoop.Ops.ErrorText.IsOwn(ex)
+            && MLoop.Ops.ErrorText.Plain(cause.Message) is var inner && AddsInformation(message, inner))
         {
             err.WriteLine();
             err.MarkupLine("[grey]Inner exception:[/]");
-            err.WriteLine($"  {ex.InnerException.Message}");
-            machineParts.Add($"Inner: {ex.InnerException.Message}");
+            err.WriteLine($"  {inner}");
+            machineParts.Add($"Inner: {Markup.Escape(inner)}");
         }
 
         var suggestions = GetSuggestions(ex, "training", task);

@@ -1,5 +1,5 @@
 using System.Globalization;
-using MLoop.CLI.Infrastructure.ML;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Commands;
 

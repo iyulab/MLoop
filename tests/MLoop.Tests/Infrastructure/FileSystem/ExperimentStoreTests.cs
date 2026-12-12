@@ -1,7 +1,7 @@
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 
 namespace MLoop.Tests.Infrastructure.FileSystem;
 
@@ -224,7 +224,7 @@ public class ExperimentStoreTests : IDisposable
             _experimentStore.GetExperimentPath(DefaultModelName, experimentId), "metadata.json");
         var metadataText = await File.ReadAllTextAsync(metadataPath);
 
-        var expected = MLoop.CLI.Infrastructure.Update.UpdateChecker.GetCurrentVersion();
+        var expected = MLoop.Ops.MLoopVersion.Current;
         Assert.Contains($"\"{expected}\"", metadataText);
         Assert.DoesNotContain("\"0.2.0\"", metadataText);
     }

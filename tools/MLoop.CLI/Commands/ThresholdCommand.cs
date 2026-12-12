@@ -1,13 +1,13 @@
 using System.CommandLine;
 using System.Globalization;
 using System.Text.Json;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -106,7 +106,7 @@ public static class ThresholdCommand
                 return Fail($"No model is in production for '{name}' — name an experiment.");
             var (modelPath, refusal) = ExperimentModels.Find(store, name, id);
             if (modelPath is null)
-                return Fail(refusal!);
+                return Fail($"{refusal} Run 'mloop list --name {name}' to see all experiments.");
             var experiment = await store.LoadAsync(name, id, CancellationToken.None);
             if (TaskTypes.Canonical(experiment.Task) != "binary-classification")
                 return Fail($"A decision threshold is a binary classifier's; {id} is {experiment.Task}.");
@@ -132,8 +132,11 @@ public static class ThresholdCommand
 
             var dataPath = ProjectPaths.Resolve(data!, projectRoot);
             if (!TabularDataFile.Exists(dataPath))
-                return Fail($"Data not found: {data}");
-            dataPath = await TabularDataFile.AsCsvAsync(dataPath, records);
+            {
+                ErrorConsole.Error(Markup.Escape($"Data not found: {data}"), ErrorConsole.PathNotFoundTip(projectRoot));
+                return 1;
+            }
+            dataPath = await ScoringTable.OpenAsync(dataPath, experiment.Task, WarningConsole.WarnText, records);
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experiment, dataPath);
             if (weightWarning is not null)
                 WarningConsole.Warn(Markup.Escape(weightWarning));
@@ -148,6 +151,9 @@ public static class ThresholdCommand
                 experiment.Config.InputSchema, weightColumn);
             if (rows is null)
                 return Fail($"{id} gives no probability (its trainer is not calibrated), and a decision threshold is a probability.");
+            if (rows.All(r => r.Positive != ofPositive))
+                return Fail($"{Path.GetFileName(data)} has no row labeled {className ?? vocabulary?.Positive ?? "with the positive class"}, so no precision of it can be measured. " +
+                    "A row with an empty label is left out; where empty means a class, write that class in the label column.");
             (double Threshold, double Precision, double Recall) chosen;
             DecisionGuarantee? certificate = null;
             if (guarantee is { } delta)

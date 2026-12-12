@@ -7,10 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MLoop.API;
-using MLoop.CLI.Infrastructure;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
 using MLoop.Ops.Services;
 
@@ -30,7 +29,7 @@ public class TestWebApplicationFactory : WebApplicationFactory<ProgramTests>
 
     /// <summary>What <c>POST /train</c> is told the machine lacks. Null by default: intake tests judge the request, whatever
     /// runtimes the machine running them has installed.</summary>
-    public MLoop.CLI.Infrastructure.ML.TrainingInput.Refusal? MissingPrerequisite { get; set; }
+    public MLoop.Ops.ML.TrainingInput.Refusal? MissingPrerequisite { get; set; }
 
     /// <summary>
     /// The server claims its project as a deployment does (<see cref="MLoop.API.ServeInstance"/>). Off by default: tests start a second host over
@@ -82,7 +81,7 @@ public class TestWebApplicationFactory : WebApplicationFactory<ProgramTests>
             ReplaceService<IPredictionLogger>(services, new FilePredictionLogger(_testProjectRoot));
             ReplaceService<IFeedbackCollector>(services, new FileFeedbackCollector(_testProjectRoot));
             ReplaceService<IPromotionManager>(services, new FilePromotionManager(_testProjectRoot));
-            ReplaceService<MLoop.CLI.Infrastructure.ML.TrainingPrerequisites>(services, (_, _) => MissingPrerequisite);
+            ReplaceService<MLoop.Ops.ML.TrainingPrerequisites>(services, (_, _) => MissingPrerequisite);
             if (!ClaimsProject)
                 ReplaceService(services, MLoop.API.ServeInstance.WithoutClaim());
             // Encoders live outside any project; the test's own directory, so a test can install one and others see none.

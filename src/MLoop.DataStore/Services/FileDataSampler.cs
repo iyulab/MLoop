@@ -355,7 +355,7 @@ public sealed class FileDataSampler : IDataSampler
                                  || string.Equals(kv.Key, columns.Weight, StringComparison.OrdinalIgnoreCase)
                                  || string.Equals(kv.Key, columns.Label, StringComparison.OrdinalIgnoreCase))
                     .GroupBy(kv => spelling.GetValueOrDefault(kv.Key, kv.Key))
-                    .ToDictionary(g => g.Key, g => g.First().Value)
+                    .ToDictionary(g => g.Key, g => g.OrderBy(kv => kv.Key == g.Key).Last().Value) // the field the answer was read from
             })
             .ToList();
     }

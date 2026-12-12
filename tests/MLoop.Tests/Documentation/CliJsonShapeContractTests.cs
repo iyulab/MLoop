@@ -1,8 +1,8 @@
 using System.CommandLine;
 using System.Text.Json;
 using MLoop.CLI;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Embedding;
+using MLoop.Ops.FileSystem;
 using MLoop.Tests.Commands;
 using MLoop.Tests.Common;
 
@@ -44,6 +44,7 @@ public sealed class CliJsonShapeContractTests : IClassFixture<EveryCommandRunsCo
         ["embed"] = ("needs an installed image encoder", typeof(EmbedCommandTests)),
         ["encoder install"] = ("downloads an encoder", typeof(EmbedCommandTests)),
         ["analyze series"] = ("needs a time-series file", typeof(AnalyzeCommandTests)),
+        ["update"] = ("asks the network for a newer release", typeof(Infrastructure.Update.UpdateNetworkTests)),
         ["prep run"] = ("runs what 'prep plan' declared on its own file", typeof(PrepRunCommandTests)),
     };
 

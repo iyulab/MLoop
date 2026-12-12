@@ -554,7 +554,7 @@ mloop promote -- --lastest     # '--lastest' is the experiment id
 
 ### Getting Started
 - **[User Guide](docs/GUIDE.md)** - Complete usage guide with concurrent job management
-- **[Using MLoop from AI agents](docs/AI-AGENTS.md)** - MCP (mloop-mcp), CLI `--json` and HTTP
+- **[Using MLoop from AI agents](docs/AI-AGENTS.md)** - MCP (mloop-mcp), CLI `--json` and HTTP, and [what a program can rely on between versions](docs/AI-AGENTS.md#what-a-program-can-rely-on)
 - **[Examples](examples/)** - Sample workflows
 - **[Job Management Scripts](examples/scripts/)** - Sequential and parallel execution tools
 

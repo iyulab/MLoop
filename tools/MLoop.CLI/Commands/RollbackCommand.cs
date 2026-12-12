@@ -1,9 +1,9 @@
 using System.CommandLine;
 using System.Text.Json;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.Display;
-using MLoop.CLI.Infrastructure.FileSystem;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.Display;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
 using MLoop.Ops.Services;
 using Spectre.Console;
@@ -88,7 +88,10 @@ public static class RollbackCommand
             var (target, error) = RollbackTarget.Resolve(history, current, to?.Trim());
             if (target is null)
             {
-                ErrorConsole.Error(Markup.Escape(error!));
+                var lists = $"[blue]mloop promote --history --name {resolvedModelName}[/] lists those that were in production.";
+                ErrorConsole.Error(Markup.Escape(error!), string.IsNullOrWhiteSpace(to)
+                    ? $"--to names the experiment; {lists}"
+                    : $"[blue]mloop promote {Markup.Escape(to.Trim())} --name {resolvedModelName}[/] makes it production; {lists}");
                 return 1;
             }
 

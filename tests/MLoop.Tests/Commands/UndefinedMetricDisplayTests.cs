@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using MLoop.CLI.Infrastructure.FileSystem;
+using MLoop.Ops.FileSystem;
 
 namespace MLoop.Tests.Commands;
 

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using DataLens;
 using MLoop.CLI.Infrastructure.ML;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Documentation;
 

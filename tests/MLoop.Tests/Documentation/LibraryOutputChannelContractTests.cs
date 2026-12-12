@@ -24,7 +24,7 @@ namespace MLoop.Tests.Documentation;
 /// what keeps the next such default from being written.
 /// </para>
 /// <para>
-/// Scoped to <c>MLoop.Core</c>: the CLI and the API <i>are</i> hosts and own their streams, and
+/// Scoped to <c>MLoop.Core</c> and <c>MLoop.Ops</c> (which speaks through <c>Notices</c>): the CLI and the API <i>are</i> hosts and own their streams, and
 /// <c>MLoop.Core.Tests</c> legitimately captures console output to assert on it.
 /// </para>
 /// </remarks>
@@ -51,7 +51,7 @@ public class LibraryOutputChannelContractTests
     public void CoreNarratesThroughAnInjectedSinkRatherThanTheProcessConsole()
     {
         var offenders =
-            (from file in RepoSourceTree.ProductionSourceFiles(Path.Combine("src", "MLoop.Core"))
+            (from file in RepoSourceTree.ProductionSourceFiles(Path.Combine("src", "MLoop.Core"), Path.Combine("src", "MLoop.Ops"))
              from line in File.ReadAllLines(file).Select((Text, Number) => (Text, Number))
              where !IsDocumentation(line.Text)
              from write in ProcessConsoleWrites
@@ -62,7 +62,7 @@ public class LibraryOutputChannelContractTests
 
         Assert.True(
             offenders.Count == 0,
-            "MLoop.Core must narrate through the Action<string> sink its host injects, defaulting to "
+            "A library must narrate through the sink its host injects (MLoop.Ops: Notices), defaulting to "
             + "CsvDataLoader.NoLog when the host passes none. A write here goes underneath whatever "
             + "channel the host installed — which is how [Info] lines landed on the stdout that "
             + "--json reserves for its document:"
@@ -74,9 +74,10 @@ public class LibraryOutputChannelContractTests
     {
         // Negative control: the assertion above passes if the scan finds no files at all, so pin
         // that it reads a real tree and that its tokens match the shape they are meant to catch.
-        var files = RepoSourceTree.ProductionSourceFiles(Path.Combine("src", "MLoop.Core")).ToList();
+        var files = RepoSourceTree.ProductionSourceFiles(Path.Combine("src", "MLoop.Core"), Path.Combine("src", "MLoop.Ops")).ToList();
 
         Assert.Contains(files, f => Path.GetFileName(f) == "CsvDataLoader.cs");
+        Assert.Contains(files, f => Path.GetFileName(f) == "TrainingEngine.cs");
         Assert.True(files.Count > 20, $"Expected the Core source tree, found {files.Count} files.");
 
         const string wouldOffend = "        var write = log ?? Console.WriteLine;";

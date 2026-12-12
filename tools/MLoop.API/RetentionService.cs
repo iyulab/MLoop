@@ -1,6 +1,6 @@
 using MLoop.API;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.DataStore.Services;
+using MLoop.Ops.Configuration;
 
 /// <summary>
 /// Applies <c>retention.days</c> from mloop.yaml while the server runs: at start and then once a day,

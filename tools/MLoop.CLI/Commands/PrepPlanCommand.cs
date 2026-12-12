@@ -1,9 +1,9 @@
 using System.CommandLine;
 using MLoop.CLI.Commands.Policy;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Preprocessing;
 using MLoop.Core.Training;
+using MLoop.Ops.Configuration;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -77,6 +77,12 @@ public static class PrepPlanCommand
             if (!string.IsNullOrEmpty(set))
             {
                 var (type, method) = PrepPlanEditor.ParseSet(set);
+                // Recorded, it would fail the next training run instead.
+                if (PrepStepRules.Canonical(type) is null)
+                {
+                    ErrorConsole.Error(Markup.Escape(PrepStepRules.UnknownType(type)));
+                    return 1;
+                }
                 var step = new PrepStep { Type = type, Method = method, Columns = columns };
                 PrepPlanEditor.SetStep(model.Prep, step);
                 if (model.Prep.Count == 0) model.Prep = null;

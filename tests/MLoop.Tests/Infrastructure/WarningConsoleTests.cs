@@ -1,4 +1,5 @@
 using MLoop.CLI.Infrastructure.Diagnostics;
+using MLoop.Ops;
 
 namespace MLoop.Tests.Infrastructure;
 
@@ -12,7 +13,7 @@ public class WarningConsoleTests
     [InlineData("No sign at all", "No sign at all")]
     [InlineData("A ⚠ inside stays", "A ⚠ inside stays")]
     public void TheSeamsOwnPrefix_ReplacesAWarningSignTheMessageCarried(string message, string expected)
-        => Assert.Equal(expected, WarningConsole.WithoutOwnWarningSign(message));
+        => Assert.Equal(expected, Notices.WithoutOwnWarningSign(message));
 
     /// <summary>
     /// A collection keeps the warnings of its own async flow — the tasks it starts included — and nothing raised in
@@ -25,7 +26,7 @@ public class WarningConsoleTests
 
         async Task<IReadOnlyList<string>> Job(string name)
         {
-            using var collected = WarningConsole.Collect();
+            using var collected = Notices.Collect();
             await gate.Task;
             WarningConsole.Warn($"[bold]{name}[/] in the flow");
             await Task.Run(() => WarningConsole.Warn($"{name} in a task it started"));
@@ -43,8 +44,8 @@ public class WarningConsoleTests
     [Fact]
     public void ACollection_StopsCollecting_WhenDisposed_AndAnOuterOneSeesTheInnersWarnings()
     {
-        using var outer = WarningConsole.Collect();
-        using (var inner = WarningConsole.Collect())
+        using var outer = Notices.Collect();
+        using (var inner = Notices.Collect())
         {
             WarningConsole.Warn("inner");
             Assert.Equal(["inner"], inner.Warnings);

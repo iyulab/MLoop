@@ -7,17 +7,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.ML;
 using MLoop.API.Caching;
-using MLoop.CLI.Infrastructure;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using MLoop.Ops.Interfaces;
+using MLoop.Ops.ML;
 using MLoop.Ops.Services;
 using Serilog;
 
@@ -54,7 +53,7 @@ public static class PredictEndpoint
             List<byte[]>? images = null;
             if (request.HasFormContentType)
             {
-                images = await ImageInputs.FromFormAsync(await request.ReadFormAsync(ct), ct);
+                images = await ImageInputs.FromFormAsync(await ImageInputs.ReadFormAsync(request, ct), ct);
             }
             else
             {
@@ -68,7 +67,7 @@ public static class PredictEndpoint
                     }
                     catch (JsonException ex)
                     {
-                        return Results.BadRequest(new ErrorResponse($"The body is not JSON: {ex.Message}"));
+                        return Results.BadRequest(new ErrorResponse(RequestBodyGuard.Describe(ex)));
                     }
                     if (ImageInputs.TryGetImages(input, out var encoded))
                     {
@@ -114,7 +113,7 @@ public static class PredictEndpoint
                     answeringId = experiment.Trim();
                     var (candidatePath, refusal) = ExperimentModels.Find(experimentStore, modelName, answeringId);
                     if (candidatePath is null)
-                        return Results.NotFound(new ErrorResponse(refusal));
+                        return Results.NotFound(new ErrorResponse($"{refusal} GET /experiments?name={modelName} lists its experiments."));
                     modelPath = candidatePath;
                     taskOfModel = (await experimentStore.LoadAsync(modelName, answeringId, ct))?.Task;
                 }
@@ -358,6 +357,15 @@ public static class PredictEndpoint
         app.MapEmbed();
     }
 
+    private static string KindOf(JsonValueKind kind) => kind switch
+    {
+        JsonValueKind.Null => "null",
+        JsonValueKind.Array => "an array",
+        JsonValueKind.String => "a text",
+        JsonValueKind.Number => "a number",
+        _ => "true or false"
+    };
+
     // The single value a logged prediction records as its answer — what feedback is compared against.
     static Dictionary<string, object>[] ParseJsonInput(JsonElement input)
     {
@@ -367,8 +375,15 @@ public static class PredictEndpoint
         else
             items.Add(input);
 
-        return items.Select(item =>
+        return items.Select((item, index) =>
         {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                var found = item.ValueKind == JsonValueKind.Undefined
+                    ? "The request has no body"
+                    : $"{(input.ValueKind == JsonValueKind.Array ? $"Row {index + 1} of the request body" : "The request body")} is {KindOf(item.ValueKind)}, not a row";
+                throw new ArgumentException($"{found}. Send a row as a JSON object of column names and values ({{\"col\": 1}}), or an array of such rows.");
+            }
             var row = new Dictionary<string, object>();
             foreach (var prop in item.EnumerateObject())
             {

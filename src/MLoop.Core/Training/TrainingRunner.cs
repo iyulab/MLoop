@@ -341,6 +341,14 @@ public partial class TrainingRunner
         if (NumericLabelCheck.Refusal(trainSet, config.Task, config.LabelColumn) is { } labelRefusal)
             throw new InvalidOperationException(labelRefusal);
 
+        // A prep step fitted with the model reads its columns by name; one the table does not have fails every trainer the same opaque way.
+        if (config.PreFeaturizer is not null
+            && (config.PreFeaturizerColumns ?? []).Where(c => trainSet.Schema.GetColumnOrNull(c) is null).ToList() is { Count: > 0 } absent)
+            throw new InvalidOperationException(
+                $"A prep step reads {string.Join(", ", absent.Select(c => $"'{c}'"))}, which is not among the columns the model is trained on" +
+                (absent.Any(CsvDataLoader.IsLikelyIndexColumn) ? " (a table's index column is left out)" : "") +
+                ". Take it out of the step's columns under `prep` in mloop.yaml, or correct its name.");
+
         // Weighted training: the search gives the trainers the weights and scores its folds by them.
         if (!string.IsNullOrEmpty(config.WeightColumn))
             CheckWeightedTask(testSet, config);

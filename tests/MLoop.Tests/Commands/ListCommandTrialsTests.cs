@@ -1,8 +1,8 @@
 using System.CommandLine;
 using MLoop.CLI;
-using MLoop.CLI.Infrastructure.Configuration;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Models;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.Tests.Commands;

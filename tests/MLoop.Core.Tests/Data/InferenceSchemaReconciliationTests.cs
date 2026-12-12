@@ -91,6 +91,22 @@ public class InferenceSchemaReconciliationTests : IDisposable
     }
 
     [Fact]
+    public void ReconcileInferredSchema_AGroupColumnWithATextCell_IsNotAlsoInTheVector()
+    {
+        // The text cell makes inference read the number column as text of its own; the trained layout puts it back into the vector, and the
+        // group column must still come out of it, or the vector is one slot wider than the model's.
+        var csvPath = WriteCsv("grouptext.csv", "F1,F2,QueryId,Label\n0.1,0.2,0,1\n0.3,0.4,Total,2\n0.5,0.6,1,3\n");
+        var inference = ColumnLayoutInference.Infer(_mlContext, csvPath, "Label").Options;
+        var trainedSchema = MakeSchema(("F1", "Numeric", "Feature"), ("F2", "Numeric", "Feature"), ("QueryId", "Numeric", "Feature"), ("Label", "Numeric", "Label"));
+
+        CsvDataLoader.ReconcileInferredSchemaForInference(inference, trainedSchema, "Label", csvPath, ["QueryId"]);
+
+        var covering = inference.Columns!.Where(c => c.Source.Any(s => s.Min <= 2 && 2 <= (s.Max ?? s.Min))).ToList();
+        Assert.Equal("QueryId", Assert.Single(covering).Name);
+        Assert.Equal(DataKind.Single, covering[0].DataKind);
+    }
+
+    [Fact]
     public void ReconcileInferredSchema_PreservesGroupColumn_SplitsOutOfMergedRange()
     {
         // a numeric group/user/item column adjacent to features gets merged into the

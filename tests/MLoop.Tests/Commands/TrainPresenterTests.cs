@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using MLoop.CLI.Commands;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.Core.Models;
+using MLoop.Ops.Configuration;
 using Spectre.Console;
 
 namespace MLoop.Tests.Commands;

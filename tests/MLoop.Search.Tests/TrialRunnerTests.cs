@@ -477,6 +477,20 @@ public sealed class TrialRunnerTests
         Assert.Equal("LbfgsLogisticRegression", result.Best.Trainer);
     }
 
+    /// <summary>A trial that finishes with an undefined metric is no more a score than one that fails, and the search must end on either.</summary>
+    [Fact]
+    public void WhenNoTrialsMetricIsDefined_TheSearchEnds()
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, roles) = Data(ml);
+        var request = Request(ml, TimeSpan.FromMinutes(5), maxTrials: 1, CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").ToList());
+
+        var ex = Assert.Throws<SearchFailedException>(() => new TrialRunner(request with { Metric = new Auc("undefined") }).Run(data, roles));
+
+        Assert.Equal(TrialRunner.FailuresToRetire, ex.Trials.Count);
+        Assert.True(ex.AllTrainersRetired);
+    }
+
     [Fact]
     public void WhenEveryTrainerIsRetired_TheSearchEndsAtOnce_NotAtTheEndOfTheBudget()
     {

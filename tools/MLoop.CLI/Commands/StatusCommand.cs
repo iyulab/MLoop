@@ -1,10 +1,10 @@
 using System.CommandLine;
-using MLoop.CLI.Infrastructure.Configuration;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.Display;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Storage;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.Display;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -372,6 +372,10 @@ public static class StatusCommand
 
             AnsiConsole.Write(configTable);
             AnsiConsole.WriteLine();
+        }
+        catch (UnreadableConfigException ex)
+        {
+            WarningConsole.WarnText(ex.Message);
         }
         catch (Exception)
         {

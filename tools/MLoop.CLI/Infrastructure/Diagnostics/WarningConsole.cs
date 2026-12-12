@@ -1,3 +1,4 @@
+using MLoop.Ops;
 using Spectre.Console;
 
 namespace MLoop.CLI.Infrastructure.Diagnostics;
@@ -24,58 +25,6 @@ namespace MLoop.CLI.Infrastructure.Diagnostics;
 /// </remarks>
 public static class WarningConsole
 {
-    // The collection open in this async flow, if any — flows into Task.Run and awaits, and not into another
-    // request's flow, which is what lets a server keep one job's warnings apart from the rest of its traffic.
-    private static readonly AsyncLocal<WarningCollection?> CurrentCollection = new();
-
-    /// <summary>
-    /// Collects every warning raised from here on in this async flow — the work it awaits and the tasks it starts
-    /// included — until the collection is disposed. <see cref="JsonOutputScope"/> keeps a command's warnings for its
-    /// document, and is one per process as a CLI command is; a server running a training job beside other requests
-    /// needs the job's own, and this is them.
-    /// </summary>
-    public static WarningCollection Collect()
-    {
-        var collection = new WarningCollection(CurrentCollection.Value);
-        CurrentCollection.Value = collection;
-        return collection;
-    }
-
-    /// <summary>The warnings raised while a <see cref="Collect"/> was open, plain text, in order.</summary>
-    public sealed class WarningCollection : IDisposable
-    {
-        private readonly List<string> _warnings = [];
-        private readonly WarningCollection? _outer;
-        private bool _disposed;
-
-        internal WarningCollection(WarningCollection? outer) => _outer = outer;
-
-        public IReadOnlyList<string> Warnings
-        {
-            get
-            {
-                lock (_warnings)
-                    return [.. _warnings];
-            }
-        }
-
-        internal void Add(string warning)
-        {
-            lock (_warnings)
-                _warnings.Add(warning);
-            _outer?.Add(warning);
-        }
-
-        public void Dispose()
-        {
-            if (_disposed)
-                return;
-            _disposed = true;
-            if (ReferenceEquals(CurrentCollection.Value, this))
-                CurrentCollection.Value = _outer;
-        }
-    }
-
     /// <summary>
     /// <see cref="Warn(string)"/> from <c>$"…"</c>: the literal is markup, each interpolated value is text
     /// (<see cref="MarkupText"/>) — a path or name with brackets is shown as given.
@@ -96,34 +45,22 @@ public static class WarningConsole
     /// </summary>
     public static void Warn(string markup)
     {
-        markup = WithoutOwnWarningSign(markup);
+        markup = Notices.WithoutOwnWarningSign(markup);
+        Show(markup);
+        Notices.Record(Plain(markup));
+    }
+
+    /// <summary>The warning as this process's reader gets it: where <see cref="Notices"/> sends what the libraries warn of.</summary>
+    internal static void Show(string markup)
+    {
         AnsiConsole.MarkupLine($"[yellow]Warning:[/] {markup}");
         MachineOutputScope.ReportWarning(markup);
         JsonOutputScope.ReportWarning(markup);
-        if (CurrentCollection.Value is { } collection)
-            collection.Add(Plain(markup));
     }
 
     private static string Plain(string markup)
     {
         try { return Markup.Remove(markup); }
         catch (InvalidOperationException) { return markup; } // not valid markup — kept verbatim
-    }
-
-    /// <summary>
-    /// The message without a warning sign of its own at the start (<c>⚠</c>, <c>⚠️</c>): this seam already
-    /// says «Warning:», and the many messages written with a sign read <c>Warning: ⚠ …</c> — two layers
-    /// adding the same decoration, which the release walk counts as a defect. Other leading symbols
-    /// (a severity colour) say something the prefix does not and stay.
-    /// </summary>
-    internal static string WithoutOwnWarningSign(string message)
-    {
-        var trimmed = message.TrimStart();
-        if (!trimmed.StartsWith('⚠'))
-            return message;
-        trimmed = trimmed[1..];
-        if (trimmed.StartsWith('\uFE0F'))
-            trimmed = trimmed[1..];
-        return trimmed.TrimStart();
     }
 }

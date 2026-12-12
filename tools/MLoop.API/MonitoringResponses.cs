@@ -33,7 +33,9 @@ public sealed record FeedbackEntryView(
     string? Source,
     double? Weight,
     DateTimeOffset Timestamp,
-    DateTimeOffset? PredictedAt = null);
+    DateTimeOffset? PredictedAt = null,
+    string? ExperimentId = null,
+    PredictionInterval? Interval = null);
 
 /// <summary><c>POST /feedback</c>.</summary>
 public sealed record FeedbackRecordedResponse(string PredictionId, bool Recorded, DateTime Timestamp);

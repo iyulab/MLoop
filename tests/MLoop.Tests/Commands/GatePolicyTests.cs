@@ -2,10 +2,10 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.ML;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
+using MLoop.Ops.FileSystem;
 
 namespace MLoop.Tests.Commands;
 
@@ -99,6 +99,16 @@ public sealed class GatePolicyTests : IDisposable
     }
 
     [Fact]
+    public void ALimitWithoutRowsOfItsClass_IsNotAPass_ButASliceWithoutThemIs()
+    {
+        var confusion = new MLoop.Core.Evaluation.ConfusionCounts(["no", "yes"], [[0, 0], [2, 40]]);
+        MLoop.Ops.Configuration.GateLimit[] limits = [new() { Actual = ["no"], Predicted = ["yes"], Max = 0.001 }];
+
+        Assert.Contains("rows labeled no cannot be judged", Assert.Single(MLoop.Ops.ML.GatePolicyCheck.Exceeded(limits, confusion, scope: null)));
+        Assert.Empty(MLoop.Ops.ML.GatePolicyCheck.Exceeded(limits, confusion, "site=a"));
+    }
+
+    [Fact]
     public async Task APolicyWhoseEvaluationSetIsMissing_Refuses_AndValidateSaysSo()
     {
         Assert.Equal(0, (await CliRunner.RunAsync("init", "p", "--task", "binary-classification")).ExitCode);
@@ -121,6 +131,22 @@ public sealed class GatePolicyTests : IDisposable
         Assert.Contains("gate.data", validateOut);
         Assert.Equal(1, promoteExit);
         Assert.Contains("evaluation set was not found", promoteOut);
+
+        // A set that cannot be scored is a refusal like the others, not a failure.
+        await File.WriteAllTextAsync("datasets/gone.csv", (await File.ReadAllTextAsync("datasets/train.csv")).Split('\n')[0] + "\n");
+        Assert.Equal(0, (await CliRunner.RunAsync("promote", "exp-001", "--force")).ExitCode);
+        Assert.Equal(0, (await CliRunner.RunAsync("train", "datasets/train.csv", "--label", "y", "--time", "60", "--max-trials", "3", "--no-promote")).ExitCode);
+        var (unscoredExit, unscoredOut, _) = await CliRunner.RunAsync("promote", "exp-002", "--json");
+        Assert.Equal(1, unscoredExit);
+        Assert.Contains("cannot be scored", unscoredOut);
+
+        // A history that cannot be read stops the promotion before production changes.
+        await File.WriteAllTextAsync("models/default/promotion-history.json", "{oops");
+        var (damagedExit, damagedOut, _) = await CliRunner.RunAsync("promote", "exp-002", "--force", "--json");
+        Assert.Equal(1, damagedExit);
+        Assert.Contains("promotion-history.json", damagedOut);
+        Assert.DoesNotContain("BytePosition", damagedOut);
+        Assert.Contains("exp-001", await File.ReadAllTextAsync("models/default/production/metadata.json"));
     }
 
     // ---- no_worse_than_production, on deterministic regression models ----
@@ -356,13 +382,13 @@ public sealed class GatePolicyTests : IDisposable
                 TestSplit = 0.2,
             },
         };
-        var policy = new MLoop.CLI.Infrastructure.Configuration.GatePolicy
+        var policy = new MLoop.Ops.Configuration.GatePolicy
         {
             Data = "datasets/recheck.csv",
-            Limits = [new MLoop.CLI.Infrastructure.Configuration.GateLimit { Actual = ["defect"], Predicted = ["ok"], Max = 0.05 }],
+            Limits = [new MLoop.Ops.Configuration.GateLimit { Actual = ["defect"], Predicted = ["ok"], Max = 0.05 }],
         };
 
-        var refusal = await MLoop.CLI.Infrastructure.ML.GatePolicyCheck.RefusalAsync(
+        var refusal = await MLoop.Ops.ML.GatePolicyCheck.RefusalAsync(
             policy, _workspace, "default", "exp-001", candidate, null!, null!);
 
         Assert.Equal("the gate policy's evaluation set was not found: datasets/recheck.csv (a model for image-classification is judged on a folder of pictures)", refusal);

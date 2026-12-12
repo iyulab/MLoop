@@ -5,9 +5,9 @@ using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using MLoop.CLI.Infrastructure.FileSystem;
-using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Models;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 
 namespace MLoop.API.Tests;
 
@@ -94,6 +94,28 @@ public class EvaluateApiTests : IClassFixture<TestWebApplicationFactory>, IAsync
 
         status.Should().Be(HttpStatusCode.NotFound, body.ToString());
         body.GetProperty("error").GetString().Should().Contain("no trained model");
+    }
+
+    [Fact]
+    public async Task AColumnTheFileLacks_AndFeedbackWithoutItsParts_AreTheCallersErrors()
+    {
+        foreach (var request in new object[]
+        {
+            new { name = Model, experimentId = "exp-001", testDataPath = _withWeight, weight = "nope" },
+            new { name = Model, experimentId = "exp-001", testDataPath = _withWeight, sliceBy = "nope" },
+        })
+        {
+            var (status, body) = await EvaluateAsync(request);
+            status.Should().Be(HttpStatusCode.BadRequest, body.ToString());
+            body.GetProperty("error").GetString().Should().Contain("'nope'");
+        }
+        foreach (var feedback in new[] { "{}", "{\"predictionId\":\"a\"}", "{\"actualValue\":1}" })
+        {
+            var response = await _client.PostAsync("/feedback", new StringContent(feedback, Encoding.UTF8, "application/json"));
+            var text = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+            text.Should().NotContain("Parameter");
+        }
     }
 
     [Fact]

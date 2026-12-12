@@ -56,7 +56,7 @@ public static class RollbackTarget
             return history.Any(r => r.ExperimentId.Equals(requested, StringComparison.OrdinalIgnoreCase))
                 ? (requested, null)
                 : (null, $"'{requested}' has never been in production, so there is nothing to roll back to. "
-                         + $"Use 'mloop promote {requested}' to make it production.");
+                         + "Promote it to make it production.");
         }
 
         // The arrival is the last record that made production *change* to this experiment: a forced re-promotion of the experiment
@@ -66,7 +66,7 @@ public static class RollbackTarget
         return arrival?.PreviousExperimentId is { } previous
             ? (previous, null)
             : (null, $"The promotion history does not record what production held before '{currentProduction}'. "
-                     + "Name the experiment with --to.");
+                     + "Name the experiment to go back to.");
     }
 }
 

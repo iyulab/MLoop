@@ -75,6 +75,7 @@ public class WeightedMetricsTests
         Assert.Equal(rows.Count(r => !r.PredictedLabel) / (double)rows.Count, metrics["accuracy"], 9);
         Assert.Equal(metrics["accuracy"], metrics["negative_recall"], 9);
         Assert.False(metrics.ContainsKey("auc"));
+        Assert.False(metrics.ContainsKey("auprc"));
         Assert.False(metrics.ContainsKey("recall"));
     }
 
@@ -93,6 +94,43 @@ public class WeightedMetricsTests
         Assert.Equal(expected.F1Score, weighted["f1_score"], 9);
         Assert.Equal(expected.AreaUnderRocCurve, weighted["auc"], 6);
         Assert.Equal(CalibrationError.Binary(view, "Label")!.Value, weighted["ece"], 9);
+    }
+
+    /// <summary>
+    /// The weighted AUPRC is the evaluator's estimator: equal to it when the scores are distinct (with ties the evaluator's
+    /// number depends on the order it read the rows).
+    /// </summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(9)]
+    public void Auprc_UnitWeights_OnDistinctScores_MatchTheEvaluator(int seed)
+    {
+        var rng = new Random(seed);
+        var rows = new List<BinaryRow>();
+        for (var i = 0; i < 300; i++)
+        {
+            var y = rng.NextDouble() < 0.4;
+            var score = (float)((y ? 0.6 : -0.6) + rng.NextDouble() * 2 - 1);
+            rows.Add(new BinaryRow { Label = y, Score = score, PredictedLabel = score > 0, Probability = 1 / (1 + MathF.Exp(-score)), W = 1 });
+        }
+        Assert.Equal(rows.Count, rows.Select(r => r.Score).Distinct().Count());
+        var view = _ml.Data.LoadFromEnumerable(rows);
+
+        var weighted = WeightedMetrics.Binary(view, "Label", "W")!;
+
+        Assert.Equal(_ml.BinaryClassification.Evaluate(view, "Label").AreaUnderPrecisionRecallCurve, weighted["auprc"], 9);
+    }
+
+    [Fact]
+    public void Auprc_IsZero_WhenEveryPositiveIsRankedBelowEveryNegative_AndOne_WhenAbove()
+    {
+        (bool, double, double)[] below = [(false, 0.9, 1), (false, 0.8, 2), (true, 0.2, 1), (true, 0.1, 3)];
+        (bool, double, double)[] above = [(true, 0.9, 1), (true, 0.8, 2), (false, 0.2, 1), (false, 0.1, 3)];
+
+        Assert.Equal(1.0, WeightedMetrics.Auprc(above)!.Value, 12);
+        Assert.True(WeightedMetrics.Auprc(below) < 0.5);
+        Assert.Null(WeightedMetrics.Auprc([(false, 0.5, 1)]));
+        Assert.Null(WeightedMetrics.Auprc([(true, 0.5, 1), (true, 0.2, 2)]));
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.Display;
 using MLoop.Core.Data;
 using MLoop.Core.Storage;
+using MLoop.Ops.Display;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;

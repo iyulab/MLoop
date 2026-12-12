@@ -1,11 +1,11 @@
 using System.CommandLine;
 using MLoop.CLI.Infrastructure.Diagnostics;
-using MLoop.CLI.Infrastructure.FileSystem;
 using MLoop.CLI.Infrastructure.Update;
 using MLoop.Core.Embedding;
 using MLoop.Core.ImageAnomaly;
 using MLoop.Core.Models;
 using MLoop.Core.Storage;
+using MLoop.Ops.FileSystem;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -193,7 +193,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 # The name deliberately stays out of the MLOOP_ namespace: this is a build argument docker consumes
 # while assembling the image, not a variable the running product reads — and every MLOOP_ variable a
 # generated file mentions is one the product honours (GeneratedArtifactContractTests).
-ARG CLI_VERSION={UpdateChecker.GetCurrentVersion()}
+ARG CLI_VERSION={MLoop.Ops.MLoopVersion.Current}
 RUN dotnet tool install --global mloop --version ""$CLI_VERSION""
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
