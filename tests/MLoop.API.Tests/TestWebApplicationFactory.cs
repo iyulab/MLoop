@@ -56,6 +56,11 @@ public class TestWebApplicationFactory : WebApplicationFactory<ProgramTests>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // The test server listens on no address, but the API refuses to start with the default key when its configuration
+        // names one another machine could reach — and the machine running the tests may name one (the .NET container
+        // images set ASPNETCORE_HTTP_PORTS). A loopback address, given here, is what every test server is held to.
+        builder.UseSetting("urls", "http://localhost");
+
         builder.ConfigureServices(services =>
         {
             // Remove existing ProjectDiscovery and related services
