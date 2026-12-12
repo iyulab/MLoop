@@ -35,7 +35,14 @@ public static partial class PredictCommand
         string? LabelColumn,
         string? TaskType,
         List<string>? PreserveColumns,
-        RegressionInterval? Interval);
+        RegressionInterval? Interval)
+    {
+        /// <summary>The production slot the model was resolved from; null for a model named by experiment or file.</summary>
+        public string? ProductionSlot { get; init; }
+
+        /// <summary>The slot's pointer before anything of it was read (<see cref="ProductionMoved"/>).</summary>
+        public string? SlotPointer { get; init; }
+    }
 
     /// <summary>The model named by <c>--experiment</c>, <c>--model</c> or production — null after an error was shown.</summary>
     private static async Task<PredictModel?> ResolveModelAsync(
@@ -58,6 +65,8 @@ public static partial class PredictCommand
         // ② regression wave: the stored conformal band, surfaced as [ScoreLowerBound, ScoreUpperBound]
         // in the CSV for regression models (same single source the serve /predict path uses).
         RegressionInterval? interval = null;
+        string? productionSlot = null;
+        string? slotPointer = null;
 
         // What the model was trained on (schema · label · task · band) comes from its experiment
         // record, whichever way the model was named. A record that does not load leaves these
@@ -120,6 +129,11 @@ public static partial class PredictCommand
         }
         else if (string.IsNullOrEmpty(modelPath))
         {
+            // The slot's pointer before anything of it is read: the model is loaded only after the rows were read and checked, and a
+            // promotion in between would answer with one experiment's model under another's name and schema (ProductionMoved).
+            productionSlot = modelRegistry.GetProductionPath(resolvedModelName);
+            slotPointer = ProductionSlot.Pointer(productionSlot);
+
             // Auto-load production model for the specified model name
             var productionModel = await modelRegistry.GetProductionAsync(resolvedModelName, CancellationToken.None);
 
@@ -177,7 +191,27 @@ public static partial class PredictCommand
             }
         }
 
-        return new PredictModel(resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval);
+        return new PredictModel(resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval)
+        {
+            ProductionSlot = productionSlot,
+            SlotPointer = slotPointer,
+        };
+    }
+
+    /// <summary>
+    /// Whether production was replaced since <paramref name="model"/> was resolved — said, and then nothing of this run may be given:
+    /// its experiment, schema and name were read at the start and its model file later, so they may be of two promotions. Asked after
+    /// the model was loaded and before any answer is written or logged. Always false for a model named by experiment or file.
+    /// </summary>
+    private static bool ProductionMoved(PredictModel model)
+    {
+        if (model.ProductionSlot is not { } slot || ProductionSlot.Pointer(slot) == model.SlotPointer)
+            return false;
+        ErrorConsole.Error(
+            $"Production changed while this run predicted (it started with {model.ExperimentId ?? "no experiment"}): its answers " +
+            "could be one experiment's model under another's name and schema, so none are given.",
+            "Run it again, or predict with --experiment <exp-id> to name the model.");
+        return true;
     }
 
     /// <summary>The file to predict over: the argument, or datasets/predict.csv; for a classifier of pictures, a folder of pictures
@@ -419,6 +453,10 @@ public static partial class PredictCommand
             return 1;
         }
 
+        var modelSha256 = ModelFingerprint.Of(resolvedModelPath).Sha256;
+        if (ProductionMoved(model))
+            return 1;
+
         // --log under --json logs as `POST /predict` does, and each row carries the id it was logged
         // under — the id `mloop feedback add` takes. Before, this branch returned before logging.
         var jsonPredictions = jsonResult.Rows;
@@ -440,7 +478,7 @@ public static partial class PredictCommand
             // the two documents by it.
             experimentId,
             // The same model beyond this project: an experiment id is unique only inside it.
-            modelSha256 = ModelFingerprint.Of(resolvedModelPath).Sha256,
+            modelSha256,
             task = jsonResult.TaskType,
             count = jsonPredictions.Count,
             predictions = jsonPredictions,

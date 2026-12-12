@@ -144,6 +144,12 @@ public static class PredictEndpoint
                 // row-based — PredictionService.Predict rejects it outright. Body is an optional
                 // {"horizon":N}; omitted (or a non-object/no body) uses the model's trained horizon.
                 // Bypasses InputSchema/row-parsing entirely — neither applies to a horizon replay.
+                // Which experiment answers, asked again inside each whole read of the slot below: production's pointer can be replaced
+                // between reading it here and loading the model, and the answer must name the experiment whose model gave it.
+                async Task<string> AnsweringIdNowAsync() => string.IsNullOrWhiteSpace(experiment)
+                    ? (await registry.GetProductionAsync(modelName, ct))?.ExperimentId ?? answeringId
+                    : answeringId;
+
                 if (string.Equals(taskType, "forecasting", StringComparison.OrdinalIgnoreCase))
                 {
                     int? requestedHorizon = null;
@@ -154,8 +160,13 @@ public static class PredictEndpoint
                         requestedHorizon = horizonProp.GetInt32();
                     }
 
-                    var (forecast, forecastError) = await ForecastReplayService.ComputeForecastAsync(
-                        mlContext, modelPath, answeringId, changed => logger.LogWarning("{Integrity}", changed), requestedHorizon);
+                    var (forecastId, (forecast, forecastError), forecastSha256) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
+                    {
+                        var id = await AnsweringIdNowAsync();
+                        return (id, await ForecastReplayService.ComputeForecastAsync(
+                            mlContext, modelPath, id, changed => logger.LogWarning("{Integrity}", changed), requestedHorizon),
+                            ModelFingerprint.Of(modelPath).Sha256);
+                    }, ct);
 
                     if (forecast is null)
                     {
@@ -173,8 +184,8 @@ public static class PredictEndpoint
 
                     return Results.Ok(PredictResponse.Create(
                         modelName,
-                        answeringId,
-                        ModelFingerprint.Of(modelPath).Sha256,
+                        forecastId,
+                        forecastSha256,
                         DateTime.UtcNow,
                         "forecasting",
                         forecastRows,
@@ -195,7 +206,7 @@ public static class PredictEndpoint
                     if (thresholdError is not null)
                         return Results.BadRequest(new ErrorResponse(thresholdError));
                     return await ObjectDetectionPredictions.RespondAsync(
-                        images!, imageFiles, modelName, answeringId, modelPath, mlContext, modelCache, experimentStore,
+                        images!, imageFiles, modelName, AnsweringIdNowAsync, modelPath, mlContext, modelCache, experimentStore,
                         predictionLogger, configuration, logger, stopwatch, ct, scoreThreshold);
                 }
 
@@ -204,11 +215,36 @@ public static class PredictEndpoint
                 if (pictureTask == "image-anomaly")
                 {
                     return await ImageAnomalyPredictions.RespondAsync(
-                        images!, modelName, answeringId, modelPath, embedderPool, predictionLogger, configuration, logger, stopwatch, ct);
+                        images!, modelName, AnsweringIdNowAsync, modelPath, embedderPool, predictionLogger, configuration, logger, stopwatch, ct);
                 }
 
-                // Load experiment data to get InputSchema
-                var expData = await experimentStore.LoadAsync(modelName, answeringId, ct);
+                // DL tasks need their native runtime loaded before the cache deserializes the model.
+                MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForTask(taskType);
+
+                // What answers - which experiment production is, that experiment's record (its input schema, its band) and the model
+                // in the slot with its hash - is read as one: a promotion between the reads would answer with one experiment's model
+                // under another's name and schema (ProductionSlot.ReadWholeAsync). A candidate's folder is not replaced; it is read once.
+                var answering = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
+                {
+                    var id = await AnsweringIdNowAsync();
+                    var record = await experimentStore.LoadAsync(modelName, id, ct);
+                    var model = modelCache.GetOrLoad(modelPath);
+                    // ② regression wave: surface the conformal prediction interval around each Score when the
+                    // model stored a band at train time (regression only, primary 90% level). Heteroscedastic
+                    // models also carry a sibling σ-model (residual-model.zip) for per-row widths — load it through
+                    // the same cache so the band narrows/widens per prediction.
+                    var band = RegressionInterval.FromMetrics(taskType, record?.Metrics);
+                    ITransformer? residual = null;
+                    if (band?.IsHeteroscedastic == true)
+                    {
+                        var residualPath = MLoop.Core.Models.ScoringModel.ResidualPathBeside(modelPath);
+                        if (File.Exists(residualPath))
+                            residual = modelCache.GetOrLoad(residualPath);
+                    }
+                    return (Id: id, Record: record, Model: model, Residual: residual, Band: band, Sha256: ModelFingerprint.Of(modelPath).Sha256);
+                }, ct);
+                answeringId = answering.Id;
+                var expData = answering.Record;
                 var schema = expData?.Config?.InputSchema;
 
                 if (schema == null)
@@ -254,25 +290,7 @@ public static class PredictEndpoint
                 logger.LogDebug("Running prediction for '{ModelName}' with task '{TaskType}', label '{LabelColumn}'",
                     modelName, taskType, labelColumn);
 
-                // DL tasks need their native runtime loaded before the cache deserializes the model.
-                MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForTask(taskType);
-
-                var transformer = modelCache.GetOrLoad(modelPath);
-
-                // ② regression wave: surface the conformal prediction interval around each Score when the
-                // model stored a band at train time (regression only, primary 90% level). Heteroscedastic
-                // models also carry a sibling σ-model (residual-model.zip) for per-row widths — load it through
-                // the same cache so the band narrows/widens per prediction.
-                var interval = RegressionInterval.FromMetrics(taskType, expData?.Metrics);
-                ITransformer? residualModel = null;
-                if (interval?.IsHeteroscedastic == true)
-                {
-                    var residualPath = MLoop.Core.Models.ScoringModel.ResidualPathBeside(modelPath);
-                    if (File.Exists(residualPath))
-                        residualModel = modelCache.GetOrLoad(residualPath);
-                }
-
-                var result = predictionService.Predict(rows, schema, transformer, taskType, labelColumn, interval, residualModel);
+                var result = predictionService.Predict(rows, schema, answering.Model, taskType, labelColumn, answering.Band, answering.Residual);
 
                 logger.LogInformation("Predictions completed for '{ModelName}': {Count} predictions in {ElapsedMs}ms (avg: {AvgMs}ms/prediction)",
                     modelName, result.Rows.Count, stopwatch.ElapsedMilliseconds,
@@ -300,7 +318,7 @@ public static class PredictEndpoint
                 return Results.Ok(PredictResponse.Create(
                     modelName,
                     answeringId,
-                    ModelFingerprint.Of(modelPath).Sha256,
+                    answering.Sha256,
                     DateTime.UtcNow,
                     result.TaskType,
                     predictions,

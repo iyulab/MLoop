@@ -34,7 +34,7 @@ internal static class ImageAnomalyCli
     /// <summary><c>mloop predict &lt;images&gt;</c> for an image-anomaly model.</summary>
     internal static async Task<int> PredictAsync(
         string projectRoot, string modelPath, string? experimentId, string? dataFile, string? output, string modelName,
-        bool json, FileSystemManager fileSystem, string? saveImages = null)
+        bool json, FileSystemManager fileSystem, string? saveImages = null, Func<bool>? productionMoved = null)
     {
         if (string.IsNullOrWhiteSpace(dataFile))
         {
@@ -84,6 +84,11 @@ internal static class ImageAnomalyCli
             return 1;
         }
 
+        // The bank was opened after production was read: if production moved in between, nothing of this run is given.
+        var modelSha256 = MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256;
+        if (productionMoved?.Invoke() == true)
+            return 1;
+
         var grid = scorer.Model.Grid;
         copies?.Save("heat maps", (i, target) => MLoop.Core.Data.PictureOverlay.SaveHeatMap(
             images[i], scores[i].Distances, grid.Rows, grid.Columns, scores[i].Crop, scorer.Model.Baseline?.Max, target));
@@ -91,7 +96,7 @@ internal static class ImageAnomalyCli
         {
             Model = modelName,
             ExperimentId = experimentId,
-            ModelSha256 = MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256,
+            ModelSha256 = modelSha256,
             Encoder = new { scorer.Model.Encoder.Id, scorer.Model.Encoder.Sha256, scorer.Model.Encoder.Preprocessor },
             Grid = new { grid.Rows, grid.Columns, grid.PatchSize, grid.CropSize },
             Baseline = scorer.Model.Baseline,

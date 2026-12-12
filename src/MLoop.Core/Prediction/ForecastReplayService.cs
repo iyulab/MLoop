@@ -43,14 +43,21 @@ public static class ForecastReplayService
     public static async Task<(ForecastOutput? Forecast, string? Error)> ComputeForecastAsync(
         MLContext mlContext, string modelPath, string? experimentId, Action<string> warn, int? requestedHorizon = null)
     {
-        var model = Models.ScoringModel.Load(mlContext, modelPath, warn, out var modelSchema);
-
         // SSA model needs data with the correct value column to transform.
         // The record the model was trained under says which file and column: it is found from the model file itself
         // (the experiment's own folder, or the one a production slot points at) — the folder two levels above a
         // candidate's model.zip is `staging`, and building the record's path from there looked for it in
         // `staging/staging/<id>`, so a candidate could not be forecast with at all.
-        var record = await ExperimentRecordLocation.FindAsync(modelPath).ConfigureAwait(false);
+        // The model and the record are read as one: a promotion between the two would replay one experiment's series through
+        // another's model (ProductionSlot.ReadWholeAsync). What the load has to say is said once, for the read that counts.
+        var said = new List<string>();
+        var (model, modelSchema, record) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
+        {
+            said.Clear();
+            var loaded = Models.ScoringModel.Load(mlContext, modelPath, said.Add, out var schema);
+            return (loaded, schema, await ExperimentRecordLocation.FindAsync(modelPath).ConfigureAwait(false));
+        }).ConfigureAwait(false);
+        said.ForEach(warn);
         var modelBaseDir = Path.GetDirectoryName(Path.GetDirectoryName(modelPath))!; // models/default/
         var configPath = record is not null
             ? Path.Combine(record.Directory, ExperimentLayout.ConfigFileName)

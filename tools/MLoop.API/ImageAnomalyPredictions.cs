@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using MLoop.Core.Embedding;
 using MLoop.Core.ImageAnomaly;
+using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 
 namespace MLoop.API;
@@ -19,7 +20,7 @@ public static class ImageAnomalyPredictions
     public static async Task<IResult> RespondAsync(
         IReadOnlyList<byte[]> images,
         string modelName,
-        string experimentId,
+        Func<Task<string>> answeringId,
         string modelPath,
         EmbedderPool pool,
         IPredictionLogger predictionLogger,
@@ -28,7 +29,14 @@ public static class ImageAnomalyPredictions
         Stopwatch stopwatch,
         CancellationToken ct)
     {
-        var (scorer, refusal) = ImageAnomalyScorer.Open(modelPath, changed => logger.LogWarning("{Integrity}", changed), pool);
+        // Which experiment answers, its bank and the bank's hash are read as one: a promotion between them would score with one
+        // experiment's bank under another's name (ProductionSlot.ReadWholeAsync).
+        var (experimentId, scorer, refusal, modelSha256) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
+        {
+            var id = await answeringId();
+            var (opened, refused) = ImageAnomalyScorer.Open(modelPath, changed => logger.LogWarning("{Integrity}", changed), pool);
+            return (id, opened, refused, MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256);
+        }, ct);
         if (scorer is null)
             return Results.Conflict(new ErrorResponse(refusal));
 
@@ -75,7 +83,7 @@ public static class ImageAnomalyPredictions
         return Results.Ok(new ImageAnomalyResponse(
             modelName,
             experimentId,
-            MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256,
+            modelSha256,
             "image-anomaly",
             DateTime.UtcNow,
             scores.Count,
