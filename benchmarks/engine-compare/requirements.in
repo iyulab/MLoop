@@ -4,3 +4,5 @@ xgboost
 scikit-learn
 pandas
 numpy
+# reads the parquet file OpenML keeps for tables whose ARFF it no longer serves (run.py load_parquet)
+pyarrow
