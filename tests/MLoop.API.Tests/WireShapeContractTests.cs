@@ -265,6 +265,13 @@ public class WireShapeContractTests : IClassFixture<TestWebApplicationFactory>
         WireShape.Unclaimed(["GET /a", "GET /b"], new HashSet<string> { "GET /a" }).Should().Equal("GET /b");
     }
 
+    /// <summary>
+    /// When the seeded experiments were trained: further back than the default retraining interval on any day the suite runs, so
+    /// <c>GET /trigger</c> always meets its time condition and answers <c>recommendedAction</c>. A recent fixed date met it only once
+    /// the calendar passed it by the interval, and the answer's shape changed on that day without any change to the code.
+    /// </summary>
+    private static readonly DateTime TrainedLongAgo = new(2020, 1, 1, 9, 0, 0, DateTimeKind.Utc);
+
     private async Task SeedAsync()
     {
         var store = _factory.Services.GetRequiredService<IExperimentStore>();
@@ -277,7 +284,7 @@ public class WireShapeContractTests : IClassFixture<TestWebApplicationFactory>
             {
                 ModelName = model,
                 ExperimentId = id,
-                Timestamp = new DateTime(2026, 11, 12, 9, 0, 0, DateTimeKind.Utc),
+                Timestamp = TrainedLongAgo,
                 Status = "Completed",
                 Task = "binary-classification",
                 Config = new ExperimentConfig

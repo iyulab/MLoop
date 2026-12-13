@@ -249,6 +249,7 @@ $.conditions[].threshold: number
 $.conditions[].type: string
 $.evaluatedAt: string
 $.modelName: string
+$.recommendedAction: string
 $.shouldRetrain: boolean
 ## drift | GET /drift -> 200
 $: object
