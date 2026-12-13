@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-14
+
 ### Breaking for readers
 
 No field of an answer was removed, renamed or given another type. These requests are newly refused, or answered from other rows or columns than before. **What an entry says about a file holds for every command and endpoint that reads a table** (`mloop train`, `predict`, `evaluate`, `threshold`, `calibrate`, `explain`, `info`, `analyze`, `prep run`, `sample create --from` and `export onnx`, `gate:` and `data.test` files, `POST /train` and `POST /evaluate`), unless the entry names fewer. A refusal is exit code 1 on the command line, 400 over HTTP, a failed job after `POST /train`, and a refused promotion (exit code 1 · 422) for `gate:` data.
@@ -3357,7 +3359,10 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.55.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.56.0...HEAD
+[0.56.0]: https://github.com/iyulab/MLoop/compare/v0.55.2...v0.56.0
+[0.55.2]: https://github.com/iyulab/MLoop/compare/v0.55.1...v0.55.2
+[0.55.1]: https://github.com/iyulab/MLoop/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/iyulab/MLoop/compare/v0.54.1...v0.55.0
 [0.54.1]: https://github.com/iyulab/MLoop/compare/v0.54.0...v0.54.1
 [0.54.0]: https://github.com/iyulab/MLoop/compare/v0.53.1...v0.54.0
