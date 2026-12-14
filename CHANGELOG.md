@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Build**: the repository builds with the .NET 11 SDK (`global.json`). The `mloop` tool, the server and the packages keep targeting `net10.0` — installing and running them still needs only .NET 10 — and CI tests them on the .NET 10 runtime.
+
 ## [0.56.0] - 2026-12-14
 
 ### Breaking for readers
