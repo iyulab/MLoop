@@ -251,10 +251,13 @@ public static class PictureOverlay
         var typeface = text.Where(c => !BitmapFont.Has(c)).Select(c => SKFontManager.Default.MatchCharacter(c)).FirstOrDefault(t => t is not null);
         if (typeface is not null)
         {
-            var paint = new SKPaint { Typeface = typeface, TextSize = unit * 10, Color = SKColors.White, IsAntialias = true };
-            if (paint.ContainsGlyphs(text))
-                return (paint.MeasureText(text) + unit * 2, unit * 12, (canvas, x, y) => canvas.DrawText(text, x + unit, y + unit * 10, paint));
-            paint.Dispose();
+            var font = new SKFont(typeface, unit * 10);
+            if (font.ContainsGlyphs(text))
+            {
+                var paint = new SKPaint { Color = SKColors.White, IsAntialias = true };
+                return (font.MeasureText(text) + unit * 2, unit * 12, (canvas, x, y) => canvas.DrawText(text, x + unit, y + unit * 10, SKTextAlign.Left, font, paint));
+            }
+            font.Dispose();
         }
 
         // No font here has them: what the built-in one can draw is kept, and each other character becomes '?'.

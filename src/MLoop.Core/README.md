@@ -58,7 +58,7 @@ the CLI prints.
 ## Requirements
 
 - .NET 10.0+
-- ML.NET 5.0+
+- ML.NET 6.0+
 - Time-series tasks (forecasting, time-series anomaly detection) need ML.NET's MKL native library,
   which has no osx-arm64 build; `TimeSeriesNativeSupport.IsAvailable` says whether it loaded.
 

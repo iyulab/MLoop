@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **ML.NET 5.0.1 → 6.0.0** (`Microsoft.ML.*` 6.0.0, the experimental line 0.24.0, `Microsoft.ML.Tokenizers` 3.0.0) **and, as it requires, SkiaSharp 2.88.8 → 3.119.2.** The TorchSharp, TensorFlow and LightGBM native versions are the same, so runtimes already installed with `mloop runtime install` stay valid. An in-process consumer of `MLoop.Core` that calls SkiaSharp itself moves to its 3.x API.
+
 ## [0.56.0] - 2026-12-14
 
 ### Breaking for readers
