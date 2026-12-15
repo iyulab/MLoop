@@ -29,6 +29,10 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- Starts on a newer major .NET when 10 is not installed, and on 10 when it is (LatestMajor would leave 10 for the newer one).
+         Set here, not in a runtimeconfig.template.json: what that file holds lands inside runtimeOptions, so a "runtimeOptions" written
+         in it is nested one level too deep and the host does not read it. -->
+    <RollForward>Major</RollForward>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
 
