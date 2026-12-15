@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A recommendation request whose rows all lack the user or the item says which column has no value** (`POST /predict`: 400 · `mloop predict`: exit code 1), and names a key of the request the model has no column for. It said the item "is not in the data the model was trained on", though none was given. Beside rows that are answered, a row without one is no longer called unseen either.
+
 ## [0.56.0] - 2026-12-14
 
 ### Breaking for readers

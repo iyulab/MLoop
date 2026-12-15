@@ -76,4 +76,53 @@ public sealed class NoAnswerCauseTests
         var warning = Assert.Single(result.Warnings ?? []);
         Assert.StartsWith("Row 2 has no answer: its item is not", warning, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Itm")]
+    public void Rows_without_the_item_are_told_the_column_is_missing_not_that_the_value_is_unseen(string? misspelled)
+    {
+        var (ml, model) = Recommender();
+        var row = new Dictionary<string, object> { ["User"] = "u1" };
+        if (misspelled is not null)
+            row[misspelled] = "i2";
+
+        var error = Assert.Throws<EmptyInputRowException>(() =>
+            new PredictionService(ml).Predict([row], Schema, model, "recommendation"));
+
+        Assert.Contains("Row 1 has no value in 'Item'", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("trained on", error.Message, StringComparison.Ordinal);
+        Assert.Equal(misspelled is not null, error.Message.Contains("The model has no column named 'Itm'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_row_without_the_item_beside_answered_rows_is_not_called_unseen()
+    {
+        var (ml, model) = Recommender();
+
+        var result = new PredictionService(ml).Predict(
+            [Row("u1", "i2"), new Dictionary<string, object> { ["User"] = "u2" }], Schema, model, "recommendation");
+
+        Assert.NotNull(result.Rows[0].Score);
+        Assert.Null(result.Rows[1].Score);
+        var warning = Assert.Single(result.Warnings ?? []);
+        Assert.Contains("Column 'Item' is missing from 1 of 2 row(s)", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_key_columns_are_the_ones_read_by_name_when_the_table_has_others()
+    {
+        var (ml, model) = Recommender();
+        var schema = new InputSchemaInfo
+        {
+            CapturedAt = DateTime.UtcNow,
+            Columns = [.. Schema.Columns, new ColumnSchema { Name = "Note", DataType = "Categorical", Purpose = "Feature" }],
+        }.WithReadByName(["User", "Item"]);
+
+        // Only a column the model does not answer from is missing: the unseen user stays the cause.
+        var error = Assert.Throws<UnusableInputValueException>(() =>
+            new PredictionService(ml).Predict([Row("nobody", "i2")], schema, model, "recommendation"));
+
+        Assert.Contains("its user is not in the data", error.Message, StringComparison.Ordinal);
+    }
 }
