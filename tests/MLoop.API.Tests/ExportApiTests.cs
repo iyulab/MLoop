@@ -112,7 +112,7 @@ public class ExportApiTests : IClassFixture<TestWebApplicationFactory>
         var answer = JsonDocument.Parse(await (await _client.PostAsync($"/experiments/{id}/export/onnx?name={Model}", null)).Content.ReadAsStringAsync()).RootElement;
 
         answer.EnumerateObject().Select(p => p.Name).Should().Equal(
-            "modelName", "experimentId", "task", "onnxSha256", "manifestSha256", "sourceModelSha256", "onnxUrl", "manifestUrl", "portable");
+            "modelName", "experimentId", "task", "onnxSha256", "manifestSha256", "sourceModelSha256", "onnxUrl", "manifestUrl", "portable", "manifestVersion");
     }
 
     [Fact]

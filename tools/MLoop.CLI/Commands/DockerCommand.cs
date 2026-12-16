@@ -145,7 +145,8 @@ public static class DockerCommand
     /// <summary>
     /// The encoders the models under <paramref name="projectRoot"/> need to run — the text encoders a model was trained with
     /// (<see cref="TextEncodings"/> beside each experiment and production model) and the encoder an image-anomaly model's bank
-    /// was made with (<see cref="ImageAnomalyModel"/>) — one per id. The image copies every model, so any of them can be served.
+    /// was made with (<see cref="ImageAnomalyModel"/>) and the encoder an image classifier reads its pictures through
+    /// (<see cref="ImageEncoding"/>) — one per id. The image copies every model, so any of them can be served.
     /// </summary>
     internal static IReadOnlyList<EncoderIdentity> EncodersUnder(string projectRoot)
     {
@@ -162,7 +163,11 @@ public static class DockerCommand
             .Select(path => ImageAnomalyModel.ReadBeside(ModelBeside(path)))
             .OfType<ImageAnomalyModel>()
             .Select(model => model.Encoder);
-        return text.Concat(pictures)
+        var classifiers = Directory.EnumerateFiles(models, ExperimentLayout.ImageEncoderFileName, SearchOption.AllDirectories)
+            .Select(path => ImageEncoding.ReadBeside(ModelBeside(path)))
+            .OfType<ImageEncoding>()
+            .Select(encoding => encoding.Encoder);
+        return text.Concat(pictures).Concat(classifiers)
             .DistinctBy(encoder => encoder.Id, StringComparer.OrdinalIgnoreCase)
             .OrderBy(encoder => encoder.Id, StringComparer.Ordinal)
             .ToList();

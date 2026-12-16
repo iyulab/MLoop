@@ -228,10 +228,14 @@ public class DockerCommandTests
                     .WriteBeside(Path.Combine(dir, ExperimentLayout.ModelFileName));
             }
             Directory.CreateDirectory(Path.Combine(models, ExperimentLayout.StagingDirectory, "exp-001"));
+            // an image classifier read through an image encoder, in another model's slot
+            var pictures = Path.Combine(root, ExperimentLayout.ModelsDirectory, "photos", ExperimentLayout.ProductionDirectory);
+            Directory.CreateDirectory(pictures);
+            new MLoop.Core.Models.ImageEncoding("ImagePath", ImageEncoder).WriteBeside(Path.Combine(pictures, ExperimentLayout.ModelFileName));
 
             var found = DockerCommand.EncodersUnder(root);
 
-            Assert.Equal("multilingual-minilm", Assert.Single(found).Id);
+            Assert.Equal(["dinov2-small", "multilingual-minilm"], found.Select(e => e.Id));
             Assert.Empty(DockerCommand.EncodersUnder(Path.Combine(root, "nowhere")));
         }
         finally

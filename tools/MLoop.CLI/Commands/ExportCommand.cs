@@ -43,7 +43,7 @@ public static class ExportCommand
 
         var dataOption = new Option<string?>("--data")
         {
-            Description = "A data file with the model's input columns, read for the input schema (default: the experiment's training file)"
+            Description = "A data file with the model's input columns, read for the input schema (default: the experiment's training file); for an image model, a folder of pictures for --verify (default: the folder it trained on)"
         };
 
         var outputOption = new Option<string?>("--output", "-o")
@@ -58,7 +58,7 @@ public static class ExportCommand
 
         var verifyOption = new Option<bool>("--verify")
         {
-            Description = $"Run the graph in ONNX Runtime on up to {OnnxVerification.DefaultRows} rows of the data and compare it with the model — and the manifest's decision rule (calibration, threshold) with mloop predict's answer; a graph that disagrees is not kept (needs: mloop runtime install onnxruntime)"
+            Description = $"Run the graph in ONNX Runtime on up to {OnnxVerification.DefaultRows} rows of the data and compare it with the model (an image model: up to {OnnxExporter.MaxVerifiedPictures} pictures of the folder, read through its encoder) — and the manifest's decision rule (calibration, threshold) with mloop predict's answer; a graph that disagrees is not kept (needs: mloop runtime install onnxruntime)"
         };
 
         var annotationOption = new Option<string[]>("--annotation")
@@ -153,6 +153,7 @@ public static class ExportCommand
                     OnnxPath = onnxPath,
                     ManifestPath = manifestPath,
                     export.Manifest.OnnxSha256,
+                    export.Manifest.ManifestVersion,
                     Inputs = result.Inputs,
                     Outputs = result.Outputs,
                     Verification = verification,
@@ -169,9 +170,17 @@ public static class ExportCommand
                         $"  input  [cyan]{tensor.Name}[/] {tensor.ElementType}[[{tensor.Width}]] ← {string.Join(", ", tensor.SourceColumns)}");
                 foreach (var tensor in result.Outputs)
                     AnsiConsole.MarkupLineInterpolated($"  output [cyan]{tensor.Name}[/] {tensor.ElementType}[[{tensor.Width}]]");
+                if (export.Manifest.Encoder is { } encoder)
+                {
+                    // The graph is the head: say so where the files are named, not only in the manifest.
+                    AnsiConsole.MarkupLineInterpolated(
+                        $"[green]>[/] The graph is the model's head: it reads the vectors of image encoder [cyan]{encoder.Id}[/], which is not in the export.");
+                    AnsiConsole.MarkupLineInterpolated(
+                        $"  The manifest names the encoder ({(encoder.Sha256 is { Length: >= 12 } sha ? "sha256 " + sha[..12] : "no hash pinned")}) and every step from a picture to the vector.");
+                }
                 if (verification is not null)
                     AnsiConsole.MarkupLineInterpolated(
-                        $"[green]>[/] Verified on {verification.Rows} rows with {verification.Runtime ?? "ONNX Runtime"}: {OnnxExporter.Describe(verification)}");
+                        $"[green]>[/] Verified on {verification.Rows} {(export.Manifest.Encoder is null ? "rows" : "pictures")} with {verification.Runtime ?? "ONNX Runtime"}: {OnnxExporter.Describe(verification)}");
                 foreach (var tensor in result.UnusedInputs)
                     AnsiConsole.MarkupLineInterpolated(
                         $"  [grey]input  {tensor.Name} {tensor.ElementType}[[{tensor.Width}]] is not used by any output; feed any value[/]");
@@ -218,6 +227,7 @@ public static class ExportCommand
         OnnxExportRefusalKind.NoDataFile when refusal.Message.StartsWith("Data file not found", StringComparison.Ordinal)
             => $"{refusal.Message} Pass one with the model's input columns: --data <file>",
         OnnxExportRefusalKind.NoDataFile => $"{refusal.Message} Pass one: --data <file>",
+        OnnxExportRefusalKind.NoPictures => $"{refusal.Message} Pass a folder of pictures: --data <folder>",
         OnnxExportRefusalKind.GraphDisagrees => $"{refusal.Message} The comparison is in {refusal.ManifestPath}.",
         _ => refusal.Message,
     };

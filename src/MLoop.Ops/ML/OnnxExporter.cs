@@ -14,7 +14,10 @@ namespace MLoop.Ops.ML;
 /// <param name="ProjectRoot">The project the experiment belongs to; relative paths are the project's.</param>
 /// <param name="ModelName">The model whose experiment is exported.</param>
 /// <param name="ExperimentId">The experiment to export.</param>
-/// <param name="DataFile">A data file with the model's input columns (read for the input schema); null: the file the experiment trained on.</param>
+/// <param name="DataFile">
+/// A data file with the model's input columns (read for the input schema); null: the file the experiment trained on. For an image
+/// model, the folder of pictures a verification scores; null: the folder it trained on.
+/// </param>
 /// <param name="OutputDirectory">Where <c>model.onnx</c> and its manifest are written; null: the experiment's own directory.</param>
 /// <param name="Verify">Run the graph in ONNX Runtime and compare it with the model; a graph that disagrees is not kept.</param>
 /// <param name="Annotations">Opaque pairs written into the manifest (see <see cref="OnnxAnnotations"/>); null: none.</param>
@@ -45,10 +48,14 @@ public enum OnnxExportRefusalKind
     TextEncoder,
     /// <summary>There is no data file to read the model's input columns from.</summary>
     NoDataFile,
+    /// <summary>There is no folder of pictures to compare an image model's graph with the model on.</summary>
+    NoPictures,
     /// <summary>The data file lies outside the project and the request keeps data inside it.</summary>
     DataOutsideProject,
     /// <summary>Verification was asked for and ONNX Runtime cannot run here; the message is why, and how to make it run.</summary>
     VerifyUnavailable,
+    /// <summary>The model reads its pictures through an encoder that cannot be used here; the message says which and what to install.</summary>
+    EncoderUnavailable,
     /// <summary>The model has a step with no ONNX form.</summary>
     NotConvertible,
     /// <summary>The graph answers differently from the model on the checked rows; it was not kept.</summary>
@@ -77,7 +84,7 @@ public sealed record OnnxExportOutcome(OnnxExportOutput? Output, OnnxExportRefus
 /// executables, edge agents, other languages). The one place the export is done: <c>mloop export onnx</c> and
 /// <c>POST /experiments/{id}/export/onnx</c> both call it, so a graph is the same whichever surface asked for it.
 /// </summary>
-public sealed class OnnxExporter
+public sealed partial class OnnxExporter
 {
     /// <summary>Tasks whose models the export has been verified for.</summary>
     public static readonly IReadOnlySet<string> SupportedTasks =
@@ -91,10 +98,14 @@ public sealed class OnnxExporter
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> DirectoryLocks = new(StringComparer.Ordinal);
 
     private readonly IExperimentStore _experiments;
+    private readonly Core.Embedding.EmbedderPool? _encoders;
 
-    public OnnxExporter(IExperimentStore experiments)
+    /// <param name="experiments">Where the experiments live.</param>
+    /// <param name="encoders">The encoders an image model's export runs — a server's own; null: this user's (<see cref="Core.Embedding.EmbedderPool.Shared"/>).</param>
+    public OnnxExporter(IExperimentStore experiments, Core.Embedding.EmbedderPool? encoders = null)
     {
         _experiments = experiments ?? throw new ArgumentNullException(nameof(experiments));
+        _encoders = encoders;
     }
 
     public async Task<OnnxExportOutcome> ExportAsync(OnnxExportRequest request, CancellationToken cancellationToken = default)
@@ -116,9 +127,11 @@ public sealed class OnnxExporter
 
         var experiment = await _experiments.LoadAsync(modelName, experimentId, cancellationToken);
         var task = TaskTypes.Canonical(experiment.Task) ?? experiment.Task ?? "unknown";
+        if (ImageEncoding.Tasks.Contains(task, StringComparer.OrdinalIgnoreCase))
+            return await ExportImageHeadAsync(request, experiment, task, modelPath, cancellationToken);
         if (!SupportedTasks.Contains(task))
             return Refused(OnnxExportRefusalKind.UnsupportedTask,
-                $"ONNX export supports {string.Join(", ", SupportedTasks.Order(StringComparer.Ordinal))} models; '{experimentId}' is {task}.");
+                $"ONNX export supports {string.Join(", ", SupportedTasks.Order(StringComparer.Ordinal))} models, and image-classification models trained through an image encoder; '{experimentId}' is {task}.");
 
         var experimentPath = _experiments.GetExperimentPath(modelName, experimentId);
         if (TextEncodings.ReadBeside(modelPath) is { Columns.Count: > 0 } encodings)

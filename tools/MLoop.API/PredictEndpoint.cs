@@ -241,9 +241,6 @@ public static class PredictEndpoint
                         images!, modelName, AnsweringNowAsync, modelPath, embedderPool, predictionLogger, configuration, logger, stopwatch, ct);
                 }
 
-                // DL tasks need their native runtime loaded before the cache deserializes the model.
-                MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForTask(taskType);
-
                 // What answers - which experiment production is, that experiment's record (its input schema, its band) and the model
                 // in the slot with its hash - is read as one: a promotion between the reads would answer with one experiment's model
                 // under another's name and schema (ProductionSlot.ReadWholeAsync). A candidate's folder is not replaced; it is read once.
@@ -251,6 +248,9 @@ public static class PredictEndpoint
                 {
                     var id = await AnsweringIdNowAsync();
                     var record = await RecordOfAsync(id);
+                    // A DL model needs its native runtime loaded before the cache deserializes it. Which one is the model's own matter
+                    // (one trained through an image encoder needs none), so it is asked of the model in the slot now.
+                    MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForModel(taskType, modelPath);
                     var model = modelCache.GetOrLoad(modelPath);
                     // ② regression wave: surface the conformal prediction interval around each Score when the
                     // model stored a band at train time (regression only, primary 90% level). Heteroscedastic
@@ -357,6 +357,16 @@ public static class PredictEndpoint
                 logger.LogError(ex, "Prediction refused for '{ModelName}': the production model changed after it was promoted", modelName);
                 return Results.Problem(
                     title: "Production model refused",
+                    detail: ex.Message,
+                    statusCode: StatusCodes.Status409Conflict
+                );
+            }
+            catch (MLoop.Core.Embedding.EncoderUnavailableException ex)
+            {
+                // The model reads its input through an encoder this server cannot use — its state, as for an image-anomaly bank.
+                logger.LogError(ex, "Prediction refused for '{ModelName}': its encoder cannot be used here", modelName);
+                return Results.Problem(
+                    title: "Encoder unavailable",
                     detail: ex.Message,
                     statusCode: StatusCodes.Status409Conflict
                 );

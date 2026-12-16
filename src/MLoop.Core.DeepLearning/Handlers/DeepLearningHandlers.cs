@@ -29,6 +29,10 @@ internal static class DeepLearningHandlers
         IDataView trainSet, IDataView testSet, TrainingConfig config,
         IProgress<TrainingProgress>? progress, CancellationToken cancellationToken)
     {
+        // Trained through an image encoder (--encoder): a linear head on the encoder's vectors, no TensorFlow.
+        if (MLoop.Core.Runtime.RuntimeManager.TrainsThroughImageEncoder(config.Task, config.ImageEncoder))
+            return await EncodedImageClassification.RunAsync(mlContext, log, trainSet, testSet, config, progress, cancellationToken).ConfigureAwait(false);
+
         return await Task.Run(() =>
         {
             log($"Image classification: label='{config.LabelColumn}', TensorFlow transfer learning");

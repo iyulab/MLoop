@@ -22,6 +22,7 @@ public static class ExportEndpoints
             [FromBody] OnnxExportBody? body,
             IExperimentStore experimentStore,
             ProjectRootPath projectRootPath,
+            MLoop.Core.Embedding.EmbedderPool encoders,
             ILogger<Program> logger,
             CancellationToken ct) =>
         {
@@ -33,7 +34,7 @@ public static class ExportEndpoints
             try
             {
                 // Written beside the experiment and nowhere else: a caller names an experiment, not a place on the server.
-                var outcome = await new OnnxExporter(experimentStore).ExportAsync(
+                var outcome = await new OnnxExporter(experimentStore, encoders).ExportAsync(
                     new OnnxExportRequest(root, modelName, id, body?.Data, OutputDirectory: null, body?.Verify ?? false, DataWithinProject: true, Annotations: body?.Annotations), ct);
 
                 if (outcome.Refusal is { } refusal)
@@ -46,6 +47,9 @@ public static class ExportEndpoints
                             $"{message} GET /experiments lists the experiments of '{modelName}'.")),
                         OnnxExportRefusalKind.NoDataFile => TypedResults.BadRequest(new ErrorResponse(
                             $"{message} Pass \"data\": a file within the project with the model's input columns.")),
+                        OnnxExportRefusalKind.NoPictures => TypedResults.BadRequest(new ErrorResponse(
+                            $"{message} Pass \"data\": a folder of pictures within the project.")),
+                        OnnxExportRefusalKind.EncoderUnavailable => TypedResults.Conflict(new ErrorResponse(message)),
                         OnnxExportRefusalKind.DataOutsideProject or OnnxExportRefusalKind.InvalidAnnotations
                             => TypedResults.BadRequest(new ErrorResponse(message)),
                         OnnxExportRefusalKind.VerifyUnavailable => TypedResults.Conflict(new ErrorResponse(
@@ -70,6 +74,7 @@ public static class ExportEndpoints
                     OnnxUrl: Url(ExperimentLayout.OnnxModelFileName),
                     ManifestUrl: Url(ExperimentLayout.OnnxManifestFileName),
                     Portable: export.Manifest.Portable,
+                    ManifestVersion: export.Manifest.ManifestVersion,
                     Verification: export.Verification));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

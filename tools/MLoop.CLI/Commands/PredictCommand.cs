@@ -271,7 +271,7 @@ public static partial class PredictCommand
 
             // A deep-learning task needs its native runtime. Whether it is there is asked here; it is loaded later, once the
             // input has been read — some libraries write to the console as they load, and a refusal's screen is the refusal alone.
-            if (MLoop.Core.Runtime.RuntimeManager.ObstacleFor(taskType) is { } obstacle)
+            if (MLoop.Core.Runtime.RuntimeManager.ObstacleForModel(taskType, resolvedModelPath) is { } obstacle)
             {
                 ErrorConsole.Error($"{obstacle.Message} {obstacle.Hint}");
                 return 1;
@@ -336,8 +336,7 @@ public static partial class PredictCommand
             }
 
             // Every model load from here on deserializes native parameters. No-op for tasks with no native runtime.
-            if (taskType != null)
-                MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForTask(taskType);
+            MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForModel(taskType, resolvedModelPath);
 
             // pre-predict hooks see the table this run is about to score, and a refusal means nothing is scored.
             if (await BatchCommandHooks.RefusalAsync(MLoop.Extensibility.Hooks.HookType.PrePredict, projectRoot, resolvedModelName,

@@ -12,7 +12,7 @@ namespace MLoop.Core.Models;
 /// The text columns a model also reads through a text encoder (<see cref="EncoderKind.Text"/>): each is a text column
 /// of the data, featurized as any text column is, and the model was trained on its sentence vector too — a column
 /// beside it (<see cref="VectorColumnOf"/>). It lives beside the model
-/// (<see cref="ExperimentLayout.TextEncodersFileName"/>) and <see cref="ScoringModel.Load(MLContext, string, Action{string}, string?, ScoringLayers)"/>
+/// (<see cref="ExperimentLayout.TextEncodersFileName"/>) and <see cref="ScoringModel.Load(MLContext, string, Action{string}, string?, ScoringLayers, MLoop.Core.Embedding.EmbedderPool?)"/>
 /// puts the same encoding in front of the model, so predict, serve and evaluate give the model the vectors it was
 /// trained on from the text a row carries — and refuse when the installed encoder is not the one it was trained with.
 /// </summary>
@@ -68,7 +68,7 @@ public sealed record TextEncodings(IReadOnlyList<EncodedTextColumn> Columns)
     /// <paramref name="model"/> with the encodings beside <paramref name="modelPath"/> in front of it, when there are
     /// any — the encoders opened from <paramref name="pool"/> (<see cref="EmbedderPool.Shared"/> when not given).
     /// </summary>
-    /// <exception cref="InvalidOperationException">
+    /// <exception cref="EncoderUnavailableException">
     /// An encoder the model was trained with is not installed, is another (other weights, tokenizer or preprocessing),
     /// or cannot run here — the message says which and what to install.
     /// </exception>
@@ -83,7 +83,7 @@ public sealed record TextEncodings(IReadOnlyList<EncodedTextColumn> Columns)
     /// <summary>
     /// The encoding of these columns, from the encoders in <paramref name="pool"/> — each checked to be the one recorded.
     /// </summary>
-    /// <exception cref="InvalidOperationException">An encoder is missing, another, or cannot run here.</exception>
+    /// <exception cref="EncoderUnavailableException">An encoder is missing, another, or cannot run here.</exception>
     public TextEncodingLayer Open(MLContext mlContext, EmbedderPool pool)
     {
         ArgumentNullException.ThrowIfNull(pool);
@@ -92,31 +92,15 @@ public sealed record TextEncodings(IReadOnlyList<EncodedTextColumn> Columns)
         {
             var (embedder, refusal) = pool.GetText(column.Encoder.Id);
             if (embedder is null)
-                throw new InvalidOperationException($"Column '{column.Column}' was encoded by text encoder '{column.Encoder.Id}' for this model: {refusal}");
-            if (Mismatch(column.Encoder, EncoderIdentity.Of(embedder.Encoder)) is { } mismatch)
-                throw new InvalidOperationException(
+                throw new EncoderUnavailableException($"Column '{column.Column}' was encoded by text encoder '{column.Encoder.Id}' for this model: {refusal}");
+            if (column.Encoder.DifferenceFrom(EncoderIdentity.Of(embedder.Encoder)) is { } mismatch)
+                throw new EncoderUnavailableException(
                     $"Column '{column.Column}' was encoded by text encoder '{column.Encoder.Id}' with {mismatch}; the model reads only " +
                     $"those vectors. Install the encoder it was trained with, or retrain.");
             opened.Add((column.Column, embedder));
         }
         return new TextEncodingLayer(mlContext, opened);
     }
-
-    // What differs between the encoder a model was trained with and the one installed, or null when they make the same vectors.
-    private static string? Mismatch(EncoderIdentity trained, EncoderIdentity installed)
-    {
-        if (!string.Equals(trained.Sha256, installed.Sha256, StringComparison.OrdinalIgnoreCase))
-            return $"weights {Short(trained.Sha256)}, but the installed one has {Short(installed.Sha256)}";
-        if (!string.Equals(trained.TokenizerSha256, installed.TokenizerSha256, StringComparison.OrdinalIgnoreCase))
-            return $"tokenizer {Short(trained.TokenizerSha256)}, but the installed one has {Short(installed.TokenizerSha256)}";
-        if (trained.Preprocessor != installed.Preprocessor)
-            return $"text preprocessing {trained.Preprocessor}, but this MLoop has {installed.Preprocessor}";
-        return trained.Dimension != installed.Dimension
-            ? $"{trained.Dimension} dimensions, but the installed one gives {installed.Dimension}"
-            : null;
-    }
-
-    private static string Short(string? sha) => sha is { Length: >= 12 } ? sha[..12] : sha ?? "none";
 }
 
 /// <summary>A text column a model reads as the sentence vectors of <see cref="Encoder"/>.</summary>

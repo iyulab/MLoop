@@ -99,6 +99,13 @@ public static class ExperimentLayout
     public const string TextEncodersFileName = "text-encoders.json";
 
     /// <summary>
+    /// The picture column an image classifier reads through an image encoder, with the encoder's identity
+    /// (<c>MLoop.Core.Models.ImageEncoding</c>) — the model beside it is a head over the encoder's vectors. Put in front of
+    /// the model by every path that loads it, and copied on promote. Absent: the model reads no picture through an encoder.
+    /// </summary>
+    public const string ImageEncoderFileName = "image-encoder.json";
+
+    /// <summary>
     /// An image-anomaly model's record (<c>MLoop.Core.ImageAnomaly.ImageAnomalyModel</c>): the encoder whose vectors the bank
     /// holds, the patch grid, how the bank was chosen and how far held-out normal images scored. Beside
     /// <see cref="ModelFileName"/> (which is only that experiment's header), copied on promote with

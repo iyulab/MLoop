@@ -12,7 +12,11 @@ namespace MLoop.Core.Export;
 /// </summary>
 public sealed record OnnxManifest
 {
-    /// <summary>Version of this manifest's shape. Raised when a field changes meaning.</summary>
+    /// <summary>
+    /// Version of this manifest's shape. Raised when a field changes meaning: 2 is a manifest with <see cref="Encoder"/> —
+    /// the graph beside it is a head that reads an encoder's vectors, not a whole model, and a reader that knows only 1
+    /// must not take it for one.
+    /// </summary>
     public int ManifestVersion { get; init; } = 1;
 
     /// <summary>The graph file, relative to the manifest.</summary>
@@ -42,6 +46,12 @@ public sealed record OnnxManifest
     public IReadOnlyList<OnnxTensorSpec> UnusedInputs { get; init; } = [];
 
     public required IReadOnlyList<OnnxOutputSpec> Outputs { get; init; }
+
+    /// <summary>
+    /// The encoder whose vectors the graph reads, with the rules that take a picture to them; null when the graph reads
+    /// the data's columns itself (<see cref="ManifestVersion"/> 1).
+    /// </summary>
+    public OnnxEncoderInfo? Encoder { get; init; }
 
     /// <summary>How to read the answer: label column, classes and decision rule.</summary>
     public required OnnxLabelInfo Label { get; init; }

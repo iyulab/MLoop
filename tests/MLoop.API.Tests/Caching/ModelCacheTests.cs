@@ -50,7 +50,7 @@ public sealed class ModelCacheTests : IDisposable
 
     private static ModelCache NewCache(int maxModels = 8)
         => new(Options.Create(new ModelCacheOptions { MaxCachedModels = maxModels }),
-               NullLogger<ModelCache>.Instance);
+               NullLogger<ModelCache>.Instance, MLoop.Core.Embedding.EmbedderPool.Shared);
 
     [Fact]
     public void GetOrLoad_FirstCall_IsMiss_SubsequentCall_IsHit()

@@ -221,6 +221,8 @@ public class TrainingEngine : ITrainingEngine
             trained.AnomalyScoring?.WriteBeside(modelPath);
             // The encoders of the text columns it reads as vectors — every loading path puts them in front of it.
             trained.TextEncodings?.WriteBeside(modelPath);
+            // The encoder an image classifier reads its pictures through — the model saved is a head over its vectors.
+            trained.ImageEncoding?.WriteBeside(modelPath);
             // An image-anomaly model is its bank: the header above is only the experiment's.
             trained.ImageAnomaly?.WriteBeside(modelPath);
 

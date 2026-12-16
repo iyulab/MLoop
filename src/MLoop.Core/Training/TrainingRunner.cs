@@ -377,8 +377,10 @@ public partial class TrainingRunner
             textEncodings = layer.Encodings;
         }
 
-        // Ensure the task's on-demand native runtime is installed and loaded (no-op for tabular tasks).
-        Runtime.RuntimeManager.EnsureRuntimeForTask(config.Task);
+        // Ensure the task's on-demand native runtime is installed and loaded (no-op for tabular tasks) — an image classifier
+        // trained through an image encoder is a head over the encoder's vectors and needs none.
+        if (!Runtime.RuntimeManager.TrainsThroughImageEncoder(config.Task, config.ImageEncoder))
+            Runtime.RuntimeManager.EnsureRuntimeForTask(config.Task);
 
         // Run the task's training path
         var result = config.Task.ToLowerInvariant() switch
@@ -2849,6 +2851,13 @@ public record TrainedModel
     /// experiment's header). Null for every other task.
     /// </summary>
     public ImageAnomaly.ImageAnomalyArtifacts? ImageAnomaly { get; init; }
+
+    /// <summary>
+    /// The picture column an image classifier reads through an image encoder, with the encoder's identity — saved beside it
+    /// (<see cref="Models.ImageEncoding.WriteBeside"/>), where every loading path puts the same encoding in front of the model.
+    /// <see cref="Model"/> is then a head over the encoder's vectors. Null for every other model.
+    /// </summary>
+    public Models.ImageEncoding? ImageEncoding { get; init; }
 
     /// <summary><see cref="Model"/> as it answers once saved — with <see cref="Calibration"/> applied when there is one.</summary>
     public ITransformer ScoringModel(MLContext mlContext) => Calibration?.Apply(mlContext, Model) ?? Model;
