@@ -110,6 +110,23 @@ public class ImageAnomalyApiTests : IClassFixture<TestWebApplicationFactory>
         Assert.True(images[1].GetProperty("crop").GetProperty("x1").GetDouble() > images[1].GetProperty("crop").GetProperty("x0").GetDouble());
     }
 
+    /// <summary>The slot carries everything this task answers with. A record that is gone has no contract to compare, and the answer says so.</summary>
+    [Theory]
+    [InlineData("metadata.json")]
+    [InlineData("config.json")]
+    public async Task A_model_whose_experiment_record_is_gone_still_answers(string lost)
+    {
+        var name = SeedProductionModel("anom-lost-" + Path.GetFileNameWithoutExtension(lost));
+        File.Delete(Path.Combine(_factory.TestProjectRoot, "models", name, "staging", "exp-001", lost));
+
+        var response = await _client.PostAsJsonAsync($"/predict?name={name}&inputContract=v1", new { images = new[] { Convert.ToBase64String(Picture(3, false)) } });
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, body);
+        using var doc = JsonDocument.Parse(body);
+        Assert.Equal("v1", doc.RootElement.GetProperty("inputContractUnchecked").GetProperty("requested").GetString());
+    }
+
     [Fact]
     public async Task TheAnswerNamesTheBank_AndEachImageIsLoggedByItsHash_UnderTheIdFeedbackTakes()
     {
