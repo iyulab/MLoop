@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - **Build**: the repository builds with the .NET 11 SDK (`global.json`). The `mloop` tool, the server and the packages keep targeting `net10.0` — installing and running them still needs only .NET 10 — and CI tests them on the .NET 10 runtime.
+- **ML.NET 5.0.1 → 6.0.0** (`Microsoft.ML.*` 6.0.0, the experimental line 0.24.0, `Microsoft.ML.Tokenizers` 3.0.0) **and, as it requires, SkiaSharp 2.88.8 → 3.119.2.** The TorchSharp, TensorFlow and LightGBM native versions are the same, so runtimes already installed with `mloop runtime install` stay valid. An in-process consumer of `MLoop.Core` that calls SkiaSharp itself moves to its 3.x API.
 
 ### Fixed
 

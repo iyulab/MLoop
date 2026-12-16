@@ -50,7 +50,7 @@ public static class PortableTextFeaturizer
         // exported graph silently drops the shorter n-grams: every row of a reloaded model
         // disagreed with ML.NET, while the same transformer exported before saving agreed.
         // TODO(upstream: https://github.com/dotnet/machinelearning/issues/7824) — return to one
-        // useAllLengths extractor once a fixed converter ships.
+        // useAllLengths extractor once a fixed converter ships (still wrong in 6.0.0).
         IEstimator<ITransformer> steps = mlContext.Transforms.Text.TokenizeIntoCharactersAsKeys(KeysColumn(textColumn), textColumn);
         var lengths = Enumerable.Range(1, NgramLength).Select(n => LengthColumn(textColumn, n)).ToArray();
         for (var n = 1; n <= NgramLength; n++)

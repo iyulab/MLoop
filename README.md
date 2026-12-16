@@ -573,7 +573,7 @@ mloop promote -- --lastest     # '--lastest' is the experiment id
 
 With the ML.NET CLI discontinued, MLoop provides:
 
-- ✅ **Active Development** - Modern tooling with latest ML.NET 5.0
+- ✅ **Active Development** - Modern tooling with latest ML.NET 6.0
 - ✅ **Production Ready** - From prototyping to deployment
 - ✅ **Git Friendly** - All state as files, no database
 - ✅ **Extensible** - Hooks and custom metrics
