@@ -118,6 +118,22 @@ public class CsvDialectTests
     }
 
     [Fact]
+    public void A_first_value_that_reads_as_a_note_is_quoted_and_the_same_value_further_on_is_not()
+    {
+        var text = Write(csv =>
+        {
+            foreach (var row in new[] { new[] { "# id", "x" }, ["//srv", "//srv"], ["#12", "#12"], ["/a", "b"] })
+            {
+                foreach (var field in row)
+                    csv.WriteField(field);
+                csv.EndRecord();
+            }
+        });
+
+        Assert.Equal("\"# id\",x\r\n\"//srv\",//srv\r\n\"#12\",#12\r\n/a,b\r\n", text);
+    }
+
+    [Fact]
     public void A_value_that_looks_like_a_formula_is_written_as_it_is()
     {
         var text = Write(csv =>

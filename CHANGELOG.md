@@ -29,6 +29,7 @@ No field of an answer was removed, renamed or given another type. These requests
 
 - **`mloop`, and the server `mloop serve` starts, run on a machine that has only a newer major .NET than 10.** The setting that allows it was written one level too deep in the runtime configuration and was not read, so on a machine with only .NET 11 the tool installed and then said ".NET must be installed or updated". Where .NET 10 is installed it is still the one used.
 - **A recommendation request whose rows all lack the user or the item says which column has no value** (`POST /predict`: 400 · `mloop predict`: exit code 1), and names a key of the request the model has no column for. It said the item "is not in the data the model was trained on", though none was given. Beside rows that are answered, a row without one is no longer called unseen either, and `mloop predict` writing a file names its row and the column (`--json` and the server name the column).
+- **`mloop evaluate --slice-by` and `POST /evaluate` with `sliceBy` score every row of a slice.** A row whose first value starts with `//` or `#` in double quotes was counted in the slice's `rows` but left out of its metrics, without a word; a file whose first column name starts so failed. The figures of the whole file were right. Files written by `preprocess` scripts (`ctx.Csv`) keep those quotes too.
 
 ## [0.56.0] - 2026-12-14
 

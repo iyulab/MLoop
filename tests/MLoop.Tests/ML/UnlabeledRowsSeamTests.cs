@@ -140,6 +140,29 @@ public class UnlabeledRowsSeamTests : IDisposable
         Assert.Contains("no label column 'label'", (await Assert.ThrowsAsync<MissingLabelsException>(() => Evaluate(file))).Message);
     }
 
+    /// <summary>A slice scores every row it counts, also one whose first value is a quoted <c>//…</c>, which without the quotes is a note.</summary>
+    [Theory]
+    [InlineData("owner", 7)]
+    [InlineData("owner", 1)]
+    [InlineData("# owner", 7)]
+    [InlineData("//owner", 7)]
+    public async Task ASliceScoresTheRowsWhoseFirstValueIsQuoted(string column, int every)
+    {
+        var (labeled, _) = WriteTables(["no", "yes"]);
+        var (modelPath, experiment) = await TrainAsync(labeled, "binary-classification");
+        var file = Path.Combine(_tempDir, "quoted.csv");
+        File.WriteAllLines(file, File.ReadLines(labeled).Select((l, i) => i == 0 ? $"\"{column}\",{l}" : i % every == 0 ? $"\"//srv\",{l}" : $"web,{l}"));
+
+        var engine = new EvaluationEngine();
+        var expected = await EvaluationSlices.EvaluateAsync(engine, "site", labeled, modelPath, experiment, weightColumn: null);
+        var answered = await EvaluationSlices.EvaluateAsync(engine, "site", file, modelPath, experiment, weightColumn: null);
+
+        Assert.All(answered, slice => Assert.Null(slice.Error));
+        Assert.Equal(expected.Select(s => (s.Value, s.Rows, s.Confusion!.Counts.Sum(r => r.Sum()))),
+            answered.Select(s => (s.Value, s.Rows, s.Confusion!.Counts.Sum(r => r.Sum()))));
+        Assert.Equal(expected.SelectMany(s => s.Metrics!.OrderBy(m => m.Key)), answered.SelectMany(s => s.Metrics!.OrderBy(m => m.Key)));
+    }
+
     /// <summary>A series keeps its rows: one left out would close up the time between its neighbours.</summary>
     [Fact]
     public async Task ASeriesKeepsItsRows()

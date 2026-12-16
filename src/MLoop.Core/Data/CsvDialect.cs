@@ -31,7 +31,8 @@ public static class CsvDialect
 
     /// <summary>
     /// Options for writing a table: comma separated, a value quoted when it needs it or when it starts or ends with a space or
-    /// a tab, and a record of any width accepted — the rows written are the rows given, as they are.
+    /// a tab, and a record of any width accepted — the rows written are the rows given, as they are. A first value the loader would
+    /// take for the start of a note (<see cref="Prediction.CsvFieldParser.ReadsAsNote"/>) is quoted too: without the quotes the whole row is lost.
     /// </summary>
     public static CsvWriterOptions Writer(char separator = ',')
     {
@@ -40,6 +41,7 @@ public static class CsvDialect
             Separator = separator,
             Quoting = CsvQuoting.WhenNeededOrWhitespace,
             ValidateFieldCount = false,
+            ShouldQuote = static (text, _, index, _) => index == 0 && (text is ['#', ..] or ['/', '/', ..]),
         };
     }
 
