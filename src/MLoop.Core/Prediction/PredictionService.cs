@@ -179,7 +179,7 @@ public class PredictionService
         try
         {
             result = ExtractResults(predictions, taskType, interval, perRowSigma,
-                BinaryLabelVocabulary.Of(schema), NumericClassSpellings.Of(schema));
+                BinaryLabelVocabulary.Of(schema), NumericClassSpellings.Of(schema), InputRowCheck.RowsWithoutAKey(rows, schema, taskType));
         }
         catch (DegeneratePredictionException) when (UnusableNumber(rows, schema) is { } cause)
         {
@@ -462,12 +462,12 @@ public class PredictionService
     /// <summary>
     /// Eagerly materializes all prediction rows from the IDataView using cursor iteration.
     /// </summary>
-    internal static PredictionResult ExtractResults(IDataView predictions, string taskType, RegressionInterval? interval = null, IReadOnlyList<double>? perRowSigma = null, (string Negative, string Positive)? labelVocabulary = null, NumericClassSpellings? classSpellings = null)
+    internal static PredictionResult ExtractResults(IDataView predictions, string taskType, RegressionInterval? interval = null, IReadOnlyList<double>? perRowSigma = null, (string Negative, string Positive)? labelVocabulary = null, NumericClassSpellings? classSpellings = null, IReadOnlySet<int>? rowsWithoutAKey = null)
     {
         var rows = ExtractRows(predictions, taskType, interval, perRowSigma, labelVocabulary, classSpellings);
 
-        RequireNonDegenerateOutput(rows, taskType, predictions);
-        var unseen = UnseenEntityWarning(predictions);
+        RequireNonDegenerateOutput(rows, taskType, predictions, rowsWithoutAKey);
+        var unseen = UnseenEntityWarning(predictions, rowsWithoutAKey);
 
         // Single authority for the normalized per-row confidence — computed once here so every consumer
         // of PredictionService (serve, CLI) gets the same value and none re-derives it (ConfidencePolicy).
@@ -516,13 +516,29 @@ public class PredictionService
     /// <param name="interval">The regression band, when the model has one.</param>
     /// <param name="scored">The whole scored view, when <paramref name="predictions"/> keeps only the answer columns: what it says about
     /// the rows (a user the model was not trained on) is read there.</param>
-    /// <returns>What to say beside the rows: the rows of a recommendation model whose user or item it was not trained on.</returns>
+    /// <param name="keylessRows">The rows of the file without a user or an item, and the columns that lack a value. Asked for only when a
+    /// row has no key the model knows: the view reads a value that was not given and one it has not seen as the same.</param>
+    /// <returns>What to say beside the rows: the rows of a recommendation model without a user or an item, and the ones whose user or
+    /// item it was not trained on.</returns>
     /// <remarks>A view does not say which written value a number came from; a caller with the rows names an unusable number itself
     /// (<see cref="UnusableNumber"/>).</remarks>
-    public static IReadOnlyList<string> RequireNonDegenerateScoredView(IDataView predictions, string taskType, RegressionInterval? interval = null, IDataView? scored = null)
+    public static IReadOnlyList<string> RequireNonDegenerateScoredView(IDataView predictions, string taskType, RegressionInterval? interval = null, IDataView? scored = null,
+        Func<(IReadOnlySet<int> Rows, IReadOnlyList<string> Columns)>? keylessRows = null)
     {
-        RequireNonDegenerateOutput(ExtractRows(predictions, taskType, interval), taskType, scored ?? predictions);
-        return UnseenEntityWarning(scored ?? predictions) is { } unseen ? [unseen] : [];
+        var view = scored ?? predictions;
+        var (keyless, columns) = keylessRows is not null && UnseenEntities(view, null).Count > 0 ? keylessRows() : (new HashSet<int>(), []);
+        RequireNonDegenerateOutput(ExtractRows(predictions, taskType, interval), taskType, view, keyless);
+
+        var said = new List<string>();
+        if (keyless.Count > 0)
+        {
+            int[] rows = [.. keyless.Order()];
+            said.Add($"{Rows(rows)} {(rows.Length == 1 ? "has no answer: it has" : "have no answer: they have")} no value in " +
+                $"{string.Join(" or ", columns.Select(c => $"'{c}'"))}. A recommendation model answers for a user and an item together.");
+        }
+        if (UnseenEntityWarning(view, keyless) is { } unseen)
+            said.Add(unseen);
+        return said;
     }
 
     // The key columns a recommendation model maps its user and item to (TrainingRunner's pipeline); a value it was not trained on
@@ -531,9 +547,10 @@ public class PredictionService
 
     /// <summary>
     /// The rows of a scored recommendation view whose user or item the model was not trained on, by row number (1-based), with what was
-    /// not seen. Empty for any other view.
+    /// not seen. Empty for any other view. <paramref name="rowsWithoutAKey"/> are left out: a value that was not given is the missing
+    /// key too, and is not a value the model has not seen.
     /// </summary>
-    private static List<(int Row, string Entity)> UnseenEntities(IDataView scored)
+    private static List<(int Row, string Entity)> UnseenEntities(IDataView scored, IReadOnlySet<int>? rowsWithoutAKey)
     {
         var found = new List<(int, string)>();
         var keys = RecommendationKeys
@@ -549,6 +566,8 @@ public class PredictionService
         while (cursor.MoveNext())
         {
             row++;
+            if (rowsWithoutAKey?.Contains(row) == true)
+                continue;
             foreach (var (entity, get) in getters)
             {
                 uint key = 0;
@@ -560,9 +579,9 @@ public class PredictionService
         return found;
     }
 
-    private static string? UnseenEntityWarning(IDataView scored)
+    private static string? UnseenEntityWarning(IDataView scored, IReadOnlySet<int>? rowsWithoutAKey = null)
     {
-        var unseen = UnseenEntities(scored);
+        var unseen = UnseenEntities(scored, rowsWithoutAKey);
         if (unseen.Count == 0)
             return null;
         var rows = unseen.Select(u => u.Row).Distinct().ToList();
@@ -583,9 +602,9 @@ public class PredictionService
     /// What the scored view itself says about why no row has an answer, as a sentence for the caller, or <c>null</c> when it says
     /// nothing: a recommendation model asked only about users or items it was not trained on.
     /// </summary>
-    private static string? CauseOfNoAnswers(IDataView scored)
+    private static string? CauseOfNoAnswers(IDataView scored, IReadOnlySet<int>? rowsWithoutAKey)
     {
-        var unseen = UnseenEntities(scored);
+        var unseen = UnseenEntities(scored, rowsWithoutAKey);
         if (unseen.Count == 0)
             return null;
         var rows = unseen.Select(u => u.Row).Distinct().ToList();
@@ -648,7 +667,7 @@ public class PredictionService
     /// trips when EVERY row is degenerate — a genuine "no anomalies"/"cluster 0 for everyone" result has
     /// non-null (if boring) values and passes through untouched.
     /// </summary>
-    private static void RequireNonDegenerateOutput(List<PredictionRow> rows, string taskType, IDataView scored)
+    private static void RequireNonDegenerateOutput(List<PredictionRow> rows, string taskType, IDataView scored, IReadOnlySet<int>? rowsWithoutAKey = null)
     {
         if (rows.Count == 0) return;
 
@@ -666,7 +685,7 @@ public class PredictionService
         if (!allDegenerate) return;
 
         // A caller's input that explains it is the caller's to change, and is said as such - not as a broken model.
-        if (CauseOfNoAnswers(scored) is { } cause)
+        if (CauseOfNoAnswers(scored, rowsWithoutAKey) is { } cause)
             throw new UnusableInputValueException(cause);
 
         throw new DegeneratePredictionException(

@@ -230,7 +230,9 @@ public class PredictionEngine
             {
                 try
                 {
-                    foreach (var warning in MLoop.Core.Prediction.PredictionService.RequireNonDegenerateScoredView(outputData, taskType, interval, predictions))
+                    foreach (var warning in MLoop.Core.Prediction.PredictionService.RequireNonDegenerateScoredView(outputData, taskType, interval, predictions,
+                        trainedSchema is null ? null : () => MLoop.Core.Prediction.InputRowCheck.KeylessRowsOfFile(
+                            ReadCsvRows(inputDataPath, trainedSchema, labelColumnOverride), trainedSchema, taskType)))
                         Notices.Warn(warning);
                 }
                 // No row has an answer and the file says why: a number the model cannot compute with, named as `--json` names it - by the
