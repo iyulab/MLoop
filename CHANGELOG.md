@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Breaking for readers
 
+No field of an answer was removed, renamed or given another type. These requests are newly refused, or answered by another model than before. A refusal is exit code 1 on the command line and, over HTTP, the status the entry names.
+
 - **`--encoder` (and `encoder:` under a model in `mloop.yaml`) is refused for a task other than image-anomaly and image-classification** (exit code 1 · `POST /train`: 400). It was ignored. A text column is read through a text encoder with `encoder:` under that column.
 - **An image-classification model with `encoder:` under it in `mloop.yaml` (or trained with `--encoder`) is now trained through that encoder**, a linear head on its vectors, not with TensorFlow: the option was ignored for this task. Remove it to train with TensorFlow.
 - **`POST /predict` answers 409 when the model reads its input through an encoder the server cannot use** — a text encoder or an image encoder that is not installed or is another — as it does for an image-anomaly model. It answered 500. The text still names the encoder and what to install.
