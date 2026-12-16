@@ -145,10 +145,7 @@ public static class PredictEndpoint
 
                 // Rows prepared under another input contract than the answering experiment's would be answered wrongly
                 // without an error: refused. When only one side names a contract, answered, and the answer says so.
-                // A slot whose experiment folder is gone has no record, so no contract to compare.
-                async Task<ExperimentData?> RecordOfAsync(string id) => experimentStore.ExperimentExists(modelName, id)
-                    ? await experimentStore.LoadAsync(modelName, id, ct)
-                    : null;
+                Task<ExperimentData?> RecordOfAsync(string id) => RecordOrNullAsync(experimentStore, modelName, id, ct);
                 InputContractCheck ContractOf(ExperimentData? record) => InputContract.Compare(inputContract, record?.Config?.InputContract);
                 // Refused here before a model or a runtime is loaded, and again by each branch on what its whole read of the slot found.
                 if (PredictContractNotes.Refused(ContractOf(await RecordOfAsync(answeringId)), answeringId) is { } contractRefusal)
@@ -410,6 +407,23 @@ public static class PredictEndpoint
         .RequireAuthorization();
 
         app.MapEmbed();
+    }
+
+    /// <summary>
+    /// The record of the experiment that answers, or null when its folder or a file of it is gone: the production slot answers without it
+    /// where the task needs no input schema (a forecast, pictures) - there is then no contract to compare, which the answer says when the
+    /// request names one - and rows are refused for want of a schema.
+    /// </summary>
+    private static async Task<ExperimentData?> RecordOrNullAsync(IExperimentStore store, string modelName, string experimentId, CancellationToken ct)
+    {
+        try
+        {
+            return await store.LoadAsync(modelName, experimentId, ct);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
     }
 
     private static string KindOf(JsonValueKind kind) => kind switch
