@@ -34,6 +34,7 @@ public static class PredictEndpoint
             HttpRequest request,
             [FromQuery] string? name,
             [FromQuery] string? experiment,
+            [FromQuery] string? inputContract,
             IModelRegistry registry,
             IExperimentStore experimentStore,
             MLContext mlContext,
@@ -46,6 +47,8 @@ public static class PredictEndpoint
         {
             var stopwatch = Stopwatch.StartNew();
             var modelName = MLoop.Core.Storage.ModelName.Resolve(name);
+            if (MLoop.Core.Models.InputContract.Refusal(inputContract, "inputContract") is { } contractError)
+                return Results.BadRequest(new ErrorResponse(contractError));
 
             // The body: rows as JSON, or — for an image model — images by their contents, as POST /embed takes them
             // (base64 under "images", or files in a multipart form). An empty body is no rows: forecasting needs none.
@@ -140,15 +143,32 @@ public static class PredictEndpoint
 
                 var taskType = taskOfModel ?? "regression";
 
+                // Rows prepared under another input contract than the answering experiment's would be answered wrongly
+                // without an error: refused. When only one side names a contract, answered, and the answer says so.
+                // A slot whose experiment folder is gone has no record, so no contract to compare.
+                async Task<ExperimentData?> RecordOfAsync(string id) => experimentStore.ExperimentExists(modelName, id)
+                    ? await experimentStore.LoadAsync(modelName, id, ct)
+                    : null;
+                InputContractCheck ContractOf(ExperimentData? record) => InputContract.Compare(inputContract, record?.Config?.InputContract);
+                // Refused here before a model or a runtime is loaded, and again by each branch on what its whole read of the slot found.
+                if (PredictContractNotes.Refused(ContractOf(await RecordOfAsync(answeringId)), answeringId) is { } contractRefusal)
+                    return contractRefusal;
+
                 // Forecasting is horizon-based (stateful SSA replaying its training series), not
                 // row-based — PredictionService.Predict rejects it outright. Body is an optional
                 // {"horizon":N}; omitted (or a non-object/no body) uses the model's trained horizon.
                 // Bypasses InputSchema/row-parsing entirely — neither applies to a horizon replay.
-                // Which experiment answers, asked again inside each whole read of the slot below: production's pointer can be replaced
-                // between reading it here and loading the model, and the answer must name the experiment whose model gave it.
+                // Which experiment answers and how its contract stands against the request's, asked again inside each whole read of the
+                // slot below: production's pointer can be replaced between reading it here and loading the model, and the answer must name
+                // the experiment whose model gave it and be checked against that one's contract.
                 async Task<string> AnsweringIdNowAsync() => string.IsNullOrWhiteSpace(experiment)
                     ? (await registry.GetProductionAsync(modelName, ct))?.ExperimentId ?? answeringId
                     : answeringId;
+                async Task<(string Id, InputContractCheck Contract)> AnsweringNowAsync()
+                {
+                    var id = await AnsweringIdNowAsync();
+                    return (id, ContractOf(await RecordOfAsync(id)));
+                }
 
                 if (string.Equals(taskType, "forecasting", StringComparison.OrdinalIgnoreCase))
                 {
@@ -160,14 +180,16 @@ public static class PredictEndpoint
                         requestedHorizon = horizonProp.GetInt32();
                     }
 
-                    var (forecastId, (forecast, forecastError), forecastSha256) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
+                    var ((forecastId, forecastContract), (forecast, forecastError), forecastSha256) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
                     {
-                        var id = await AnsweringIdNowAsync();
-                        return (id, await ForecastReplayService.ComputeForecastAsync(
-                            mlContext, modelPath, id, changed => logger.LogWarning("{Integrity}", changed), requestedHorizon),
+                        var now = await AnsweringNowAsync();
+                        return (now, await ForecastReplayService.ComputeForecastAsync(
+                            mlContext, modelPath, now.Id, changed => logger.LogWarning("{Integrity}", changed), requestedHorizon),
                             ModelFingerprint.Of(modelPath).Sha256);
                     }, ct);
 
+                    if (PredictContractNotes.Refused(forecastContract, forecastId) is { } forecastRefusal)
+                        return forecastRefusal;
                     if (forecast is null)
                     {
                         logger.LogWarning("Forecast failed for '{ModelName}': {Error}", modelName, forecastError);
@@ -189,7 +211,8 @@ public static class PredictEndpoint
                         DateTime.UtcNow,
                         "forecasting",
                         forecastRows,
-                        ForecastRequestNotes.Of(input)));
+                        ForecastRequestNotes.Of(input),
+                        forecastContract));
                 }
 
                 // A model that reads pictures answers pictures sent by their contents only. A row would name its input column,
@@ -206,7 +229,7 @@ public static class PredictEndpoint
                     if (thresholdError is not null)
                         return Results.BadRequest(new ErrorResponse(thresholdError));
                     return await ObjectDetectionPredictions.RespondAsync(
-                        images!, imageFiles, modelName, AnsweringIdNowAsync, modelPath, mlContext, modelCache, experimentStore,
+                        images!, imageFiles, modelName, AnsweringNowAsync, modelPath, mlContext, modelCache, experimentStore,
                         predictionLogger, configuration, logger, stopwatch, ct, scoreThreshold);
                 }
 
@@ -215,7 +238,7 @@ public static class PredictEndpoint
                 if (pictureTask == "image-anomaly")
                 {
                     return await ImageAnomalyPredictions.RespondAsync(
-                        images!, modelName, AnsweringIdNowAsync, modelPath, embedderPool, predictionLogger, configuration, logger, stopwatch, ct);
+                        images!, modelName, AnsweringNowAsync, modelPath, embedderPool, predictionLogger, configuration, logger, stopwatch, ct);
                 }
 
                 // DL tasks need their native runtime loaded before the cache deserializes the model.
@@ -227,7 +250,7 @@ public static class PredictEndpoint
                 var answering = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
                 {
                     var id = await AnsweringIdNowAsync();
-                    var record = await experimentStore.LoadAsync(modelName, id, ct);
+                    var record = await RecordOfAsync(id);
                     var model = modelCache.GetOrLoad(modelPath);
                     // ② regression wave: surface the conformal prediction interval around each Score when the
                     // model stored a band at train time (regression only, primary 90% level). Heteroscedastic
@@ -245,6 +268,9 @@ public static class PredictEndpoint
                 }, ct);
                 answeringId = answering.Id;
                 var expData = answering.Record;
+                var contract = ContractOf(expData);
+                if (PredictContractNotes.Refused(contract, answeringId) is { } answeringRefusal)
+                    return answeringRefusal;
                 var schema = expData?.Config?.InputSchema;
 
                 if (schema == null)
@@ -322,7 +348,8 @@ public static class PredictEndpoint
                     DateTime.UtcNow,
                     result.TaskType,
                     predictions,
-                    warnings));
+                    warnings,
+                    contract));
             }
             catch (MLoop.Core.Models.ChangedModelException ex)
             {

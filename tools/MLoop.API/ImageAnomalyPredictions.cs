@@ -20,7 +20,7 @@ public static class ImageAnomalyPredictions
     public static async Task<IResult> RespondAsync(
         IReadOnlyList<byte[]> images,
         string modelName,
-        Func<Task<string>> answeringId,
+        Func<Task<(string Id, MLoop.Core.Models.InputContractCheck Contract)>> answering,
         string modelPath,
         EmbedderPool pool,
         IPredictionLogger predictionLogger,
@@ -31,12 +31,14 @@ public static class ImageAnomalyPredictions
     {
         // Which experiment answers, its bank and the bank's hash are read as one: a promotion between them would score with one
         // experiment's bank under another's name (ProductionSlot.ReadWholeAsync).
-        var (experimentId, scorer, refusal, modelSha256) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
+        var (experimentId, inputContract, scorer, refusal, modelSha256) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
         {
-            var id = await answeringId();
+            var (id, contract) = await answering();
             var (opened, refused) = ImageAnomalyScorer.Open(modelPath, changed => logger.LogWarning("{Integrity}", changed), pool);
-            return (id, opened, refused, MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256);
+            return (id, contract, opened, refused, MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256);
         }, ct);
+        if (PredictContractNotes.Refused(inputContract, experimentId) is { } contractRefusal)
+            return contractRefusal;
         if (scorer is null)
             return Results.Conflict(new ErrorResponse(refusal));
 
@@ -91,6 +93,7 @@ public static class ImageAnomalyPredictions
             new GridView(model.Grid.Rows, model.Grid.Columns, model.Grid.PatchSize, model.Grid.CropSize),
             model.Baseline,
             answers,
-            warnings));
+            PredictContractNotes.Warnings(warnings, inputContract, experimentId) ?? [],
+            inputContract.AsUnchecked));
     }
 }

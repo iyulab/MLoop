@@ -58,6 +58,7 @@ public class TrainingJobStore
             Epochs = request.Epochs,
             Ensemble = request.Ensemble,
             Portable = request.Portable,
+            InputContract = MLoop.Core.Models.InputContract.Normalize(request.InputContract),
             AllowUnreadText = request.AllowUnreadText,
             Metric = request.Metric,
             TestSplit = request.TestSplit,
@@ -285,6 +286,8 @@ public class TrainingJob
     public int? Epochs { get; set; }
     public bool Ensemble { get; set; }
     public bool Portable { get; set; }
+    /// <summary>The caller's input contract, kept with the experiment (<see cref="MLoop.Core.Models.InputContract"/>); null when none.</summary>
+    public string? InputContract { get; set; }
     public bool AllowUnreadText { get; set; }
     public string Metric { get; set; } = "auto";
     public double? TestSplit { get; set; }
@@ -356,6 +359,11 @@ public class TrainingJob
 /// <c>true</c> trains a text task on text its model cannot read (mostly letters above Latin-1, such as Korean), as
 /// <c>mloop train --allow-unread-text</c>; absent or <c>false</c>: the job fails before an experiment is made, saying what reads it instead.
 /// </param>
+/// <param name="InputContract">
+/// Your name for how the training rows were prepared, as <c>mloop train --input-contract</c> — kept with the experiment and
+/// returned by <c>GET /experiments</c> and <c>GET /info</c>. <c>POST /predict?inputContract=</c> is refused (409) when it names
+/// another one, and answered with <c>inputContractUnchecked</c> when only one side names one. MLoop compares it and reads nothing in it.
+/// </param>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public record TrainingJobRequest(
     string? DataFile,
@@ -374,7 +382,8 @@ public record TrainingJobRequest(
     int? Epochs = null,
     bool Ensemble = false,
     bool Portable = false,
-    bool AllowUnreadText = false)
+    bool AllowUnreadText = false,
+    string? InputContract = null)
 {
     /// <summary>The model the job trains into — a method, not a property: a property would be a field of the request body
     /// (the schema listed <c>modelName</c> as an input the binder then ignored): the name through the model-name gate - it becomes a directory, and a name with

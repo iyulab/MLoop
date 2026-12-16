@@ -305,6 +305,7 @@ public class TrainingEngine : ITrainingEngine
                     ItemColumn = config.ItemColumn,
                     WeightColumn = config.WeightColumn,
                     Portable = config.Portable,
+                    InputContract = config.InputContract,
                     Ensemble = config.Ensemble,
                     Search = trained.Search
                 },
@@ -378,6 +379,7 @@ public class TrainingEngine : ITrainingEngine
                     ItemColumn = config.ItemColumn,
                     WeightColumn = config.WeightColumn,
                     Portable = config.Portable,
+                    InputContract = config.InputContract,
                     Ensemble = config.Ensemble
                 },
                 Result = new ExperimentResult

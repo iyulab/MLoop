@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.ML;
 using MLoop.Core.Models;
@@ -32,6 +33,61 @@ public sealed class PredictDuringPromotionApiTests : IClassFixture<TestWebApplic
     {
         public float X { get; set; }
         public float Y { get; set; }
+    }
+
+    /// <summary>
+    /// exp-001 is trained under input contract "v1" and exp-002 under "v2". A request naming "v1" passes against exp-001, and production
+    /// becomes exp-002 right after its record was read: the contract holds against the model that answers, so it is refused.
+    /// </summary>
+    [Fact]
+    public async Task A_contract_is_compared_with_the_model_that_answers_when_production_moves_after_the_first_look()
+    {
+        var registry = _factory.Services.GetRequiredService<IModelRegistry>();
+        var store = _factory.Services.GetRequiredService<IExperimentStore>();
+        await SeedAsync(store, "exp-001", slope: 10f);
+        await SeedAsync(store, "exp-002", slope: -10f);
+        await registry.PromoteAsync(Model, "exp-001", TestContext.Current.CancellationToken);
+
+        using var moving = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton(StoreThatPromotesAfterTheFirstLoad.Over(store, () => registry.PromoteAsync(Model, "exp-002", CancellationToken.None)))));
+        using var client = moving.CreateClient();
+
+        var first = await client.PostAsJsonAsync($"/predict?name={Model}&inputContract=v1", new[] { new { X = 5.0 } }, TestContext.Current.CancellationToken);
+        var body = await first.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(first.StatusCode == System.Net.HttpStatusCode.Conflict, body);
+        Assert.Contains("exp-002 was trained under", body, StringComparison.Ordinal);
+    }
+
+    /// <summary>The store, with a promotion run once, right after the first experiment record is read from it.</summary>
+    public class StoreThatPromotesAfterTheFirstLoad : System.Reflection.DispatchProxy
+    {
+        private IExperimentStore _store = null!;
+        private Func<Task> _promote = null!;
+        private int _loads;
+
+        public static IExperimentStore Over(IExperimentStore store, Func<Task> promote)
+        {
+            var proxy = Create<IExperimentStore, StoreThatPromotesAfterTheFirstLoad>();
+            ((StoreThatPromotesAfterTheFirstLoad)(object)proxy)._store = store;
+            ((StoreThatPromotesAfterTheFirstLoad)(object)proxy)._promote = promote;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            var result = method!.Invoke(_store, args);
+            return method.Name == nameof(IExperimentStore.LoadAsync) && Interlocked.Increment(ref _loads) == 1
+                ? ThenPromoteAsync((Task<ExperimentData>)result!)
+                : result;
+        }
+
+        private async Task<ExperimentData> ThenPromoteAsync(Task<ExperimentData> loading)
+        {
+            var record = await loading;
+            await _promote();
+            return record;
+        }
     }
 
     [Fact]
@@ -130,6 +186,7 @@ public sealed class PredictDuringPromotionApiTests : IClassFixture<TestWebApplic
                 TimeLimitSeconds = 10,
                 Metric = "r_squared",
                 TestSplit = 0.2,
+                InputContract = id == "exp-001" ? "v1" : "v2",
                 InputSchema = new InputSchemaInfo
                 {
                     CapturedAt = DateTime.UtcNow,

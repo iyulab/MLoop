@@ -86,6 +86,12 @@ public static partial class PredictCommand
                           "on it — the boxes with their labels and scores, or a heat map of how far each part of the picture is from normal, the farthest part outlined"
         };
 
+        var inputContractOption = new Option<string?>("--input-contract")
+        {
+            Description = "How the rows were prepared, by the name given to 'mloop train --input-contract'. Refused when the model was trained under another one; " +
+                          "answered with a warning when only one of the two names a contract"
+        };
+
         var jsonOption = new Option<bool>("--json")
         {
             Description = "Emit structured predictions as JSON to stdout (same schema as the /predict API, incl. normalized confidence) instead of writing a CSV. Progress goes to stderr."
@@ -106,6 +112,7 @@ public static partial class PredictCommand
         command.Options.Add(jsonOption);
         command.Options.Add(scoreThresholdOption);
         command.Options.Add(saveImagesOption);
+        command.Options.Add(inputContractOption);
         var recordsOption = DataFileOptions.Records();
         command.Options.Add(recordsOption);
 
@@ -119,7 +126,7 @@ public static partial class PredictCommand
             var logPredictions = parseResult.GetValue(logOption);
             var includeFeatures = parseResult.GetValue(includeFeaturesOption);
             var json = parseResult.GetValue(jsonOption);
-            return ExecuteAsync(dataFile, name, modelPath, output, unknownStrategy, logPredictions, includeFeatures, json, parseResult.GetValue(recordsOption), parseResult.GetValue(experimentOption), parseResult.GetValue(scoreThresholdOption), parseResult.GetValue(saveImagesOption));
+            return ExecuteAsync(dataFile, name, modelPath, output, unknownStrategy, logPredictions, includeFeatures, json, parseResult.GetValue(recordsOption), parseResult.GetValue(experimentOption), parseResult.GetValue(scoreThresholdOption), parseResult.GetValue(saveImagesOption), parseResult.GetValue(inputContractOption));
         });
 
         return command;
@@ -173,7 +180,8 @@ public static partial class PredictCommand
         string? records = null,
         string? experiment = null,
         double? scoreThreshold = null,
-        string? saveImages = null)
+        string? saveImages = null,
+        string? inputContract = null)
     {
         // In --json mode stdout must be pure JSON, so narration routes to stderr for the
         // duration — and the scope guarantees stdout still carries a document on an exit
@@ -186,6 +194,11 @@ public static partial class PredictCommand
             if (UnknownValueStrategies.Refusal(unknownStrategy) is { } unknownStrategyRefusal)
             {
                 ErrorConsole.Error(Markup.Escape(unknownStrategyRefusal));
+                return 1;
+            }
+            if (InputContract.Refusal(inputContract, "--input-contract") is { } contractError)
+            {
+                ErrorConsole.Error(Markup.Escape(contractError));
                 return 1;
             }
 
@@ -217,7 +230,20 @@ public static partial class PredictCommand
             var model = await ResolveModelAsync(modelPath, experiment, resolvedModelName, projectRoot, fileSystem, projectDiscovery);
             if (model is null)
                 return 1;
-            var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval) = model;
+
+            // Rows prepared under another input contract than the model's would be answered wrongly without an error: refused.
+            // When only one side names a contract, answered with a warning — as POST /predict does.
+            var contract = InputContract.Compare(inputContract, model.InputContract);
+            var answering = model.ExperimentId is { } answeringId ? $"experiment {answeringId}" : $"model '{Path.GetFileName(model.ModelPath)}'";
+            if (contract.RefusalFor(answering) is { } contractRefusal)
+            {
+                ErrorConsole.Error(Markup.Escape(contractRefusal));
+                return 1;
+            }
+            if (contract.WarningFor(answering) is { } contractWarning)
+                WarningConsole.WarnText(contractWarning);
+            model = model with { Unchecked = contract.AsUnchecked };
+            var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval, _) = model;
             // Every answer below is given only if production did not move while this run read it (ProductionMoved).
             bool productionMoved() => ProductionMoved(model);
 
@@ -237,7 +263,7 @@ public static partial class PredictCommand
                 if (json)
                     return OutputBesideJsonRefused(output)
                         ? 1
-                        : await PredictForecastingJsonAsync(resolvedModelPath, resolvedModelName, experimentId, productionMoved);
+                        : await PredictForecastingJsonAsync(resolvedModelPath, resolvedModelName, experimentId, productionMoved, model.Unchecked);
 
                 var forecastOutputPath = ForecastOutputPath(output, projectRoot, resolvedModelName, DateTimeOffset.Now);
                 return await PredictForecastingAsync(resolvedModelPath, forecastOutputPath, experimentId, productionMoved);
@@ -267,7 +293,7 @@ public static partial class PredictCommand
 
                 return await PredictObjectDetectionAsync(
                     projectRoot, resolvedModelPath, dataFile, output, resolvedModelName, configLabelColumn, fileSystem,
-                    scoreThreshold ?? DetectionScoreThreshold.Default, json, experimentId, saveImages, productionMoved);
+                    scoreThreshold ?? DetectionScoreThreshold.Default, json, experimentId, saveImages, productionMoved, model.Unchecked);
             }
 
             if (scoreThreshold is not null)
@@ -863,7 +889,8 @@ public static partial class PredictCommand
     /// its bounds instead of a silently ignored flag — the CLI-side half of that gap.
     /// </summary>
     private static async Task<int> PredictForecastingJsonAsync(
-        string modelPath, string modelName, string? experimentId, Func<bool> productionMoved)
+        string modelPath, string modelName, string? experimentId, Func<bool> productionMoved,
+        UncheckedInputContract? uncheckedContract = null)
     {
         var (forecast, error) = await ForecastReplayService.ComputeForecastAsync(new MLContext(), modelPath, experimentId, WarningConsole.WarnText);
         if (forecast is null)
@@ -885,6 +912,7 @@ public static partial class PredictCommand
             count = forecast.ForecastedValues.Length,
             predictions = ForecastReplayService.BuildForecastRows(forecast),
             warnings = JsonOutputScope.Warnings ?? [],
+            inputContractUnchecked = uncheckedContract,
         };
         StreamedJson.WriteLine(Console.Out, payload, PredictJsonOptions);
         return 0;
@@ -975,7 +1003,8 @@ public static partial class PredictCommand
         bool json = false,
         string? experimentId = null,
         string? saveImages = null,
-        Func<bool>? productionMoved = null)
+        Func<bool>? productionMoved = null,
+        UncheckedInputContract? uncheckedContract = null)
     {
         // Resolve the input dataset directory (or a direct COCO .json).
         string resolvedDataDir;
@@ -1086,6 +1115,7 @@ public static partial class PredictCommand
                 count = detections.Count,
                 predictions = detections,
                 warnings = JsonOutputScope.Warnings ?? [],
+                inputContractUnchecked = uncheckedContract,
             };
             StreamedJson.WriteLine(Console.Out, payload, PredictJsonOptions);
             return 0;

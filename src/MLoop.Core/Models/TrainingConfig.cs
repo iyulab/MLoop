@@ -193,6 +193,12 @@ public record TrainingConfig
     public bool Portable { get; init; }
 
     /// <summary>
+    /// The caller's name for how the training rows were prepared (<see cref="InputContract"/>), recorded with the
+    /// experiment so a prediction can be checked against it. Training does not read it. Null when none was given.
+    /// </summary>
+    public string? InputContract { get; init; }
+
+    /// <summary>
     /// Number of clusters for clustering task (0 = auto-select via silhouette search)
     /// </summary>
     public int NumClusters { get; init; } = 0;

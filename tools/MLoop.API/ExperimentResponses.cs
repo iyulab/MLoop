@@ -50,7 +50,8 @@ public sealed record ExperimentConfigView(
     string Metric,
     double TestSplit,
     string? GroupColumn,
-    bool HasSchema);
+    bool HasSchema,
+    string? InputContract = null);
 
 /// <summary>What a finished training run found.</summary>
 public sealed record ExperimentResultView(string BestTrainer, double TrainingTimeSeconds);

@@ -35,13 +35,17 @@ public static partial class PredictCommand
         string? LabelColumn,
         string? TaskType,
         List<string>? PreserveColumns,
-        RegressionInterval? Interval)
+        RegressionInterval? Interval,
+        string? InputContract = null)
     {
         /// <summary>The production slot the model was resolved from; null for a model named by experiment or file.</summary>
         public string? ProductionSlot { get; init; }
 
         /// <summary>The slot's pointer before anything of it was read (<see cref="ProductionMoved"/>).</summary>
         public string? SlotPointer { get; init; }
+
+        /// <summary>The input contract the answer could not check (<see cref="InputContractCheck.AsUnchecked"/>), for the <c>--json</c> answer.</summary>
+        public UncheckedInputContract? Unchecked { get; init; }
     }
 
     /// <summary>The model named by <c>--experiment</c>, <c>--model</c> or production — null after an error was shown.</summary>
@@ -67,6 +71,7 @@ public static partial class PredictCommand
         RegressionInterval? interval = null;
         string? productionSlot = null;
         string? slotPointer = null;
+        string? inputContract = null;
 
         // What the model was trained on (schema · label · task · band) comes from its experiment
         // record, whichever way the model was named. A record that does not load leaves these
@@ -81,6 +86,7 @@ public static partial class PredictCommand
                 taskType = experimentData?.Task;
                 preserveColumns = BuildPreserveColumns(experimentData?.Config);
                 interval = RegressionInterval.FromMetrics(experimentData?.Task, experimentData?.Metrics);
+                inputContract = experimentData?.Config?.InputContract;
                 return true;
             }
             // A damaged record is said: without the training columns the rows would be scored as they read, and may score wrongly.
@@ -191,7 +197,7 @@ public static partial class PredictCommand
             }
         }
 
-        return new PredictModel(resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval)
+        return new PredictModel(resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval, inputContract)
         {
             ProductionSlot = productionSlot,
             SlotPointer = slotPointer,
@@ -430,7 +436,7 @@ public static partial class PredictCommand
         string resolvedDataFile, PredictModel model, bool logPredictions, string projectRoot, string resolvedModelName,
         UnknownValueStrategy unknownStrategy)
     {
-        var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, _, interval) = model;
+        var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, _, interval, _) = model;
 
         if (trainedSchema is null || string.IsNullOrEmpty(taskType))
         {
@@ -483,6 +489,7 @@ public static partial class PredictCommand
             count = jsonPredictions.Count,
             predictions = jsonPredictions,
             warnings = JsonOutputScope.Warnings is { } reported ? [.. reported, .. jsonResult.Warnings ?? []] : jsonResult.Warnings,
+            inputContractUnchecked = model.Unchecked,
         };
         StreamedJson.WriteLine(Console.Out, payload, PredictJsonOptions);
         return 0;

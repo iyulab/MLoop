@@ -48,7 +48,7 @@ public static class ObjectDetectionPredictions
         IReadOnlyList<byte[]> images,
         List<string> imageFiles,
         string modelName,
-        Func<Task<string>> answeringId,
+        Func<Task<(string Id, MLoop.Core.Models.InputContractCheck Contract)>> answering,
         string modelPath,
         MLContext mlContext,
         IModelCache modelCache,
@@ -71,12 +71,15 @@ public static class ObjectDetectionPredictions
         MLoop.Core.Runtime.RuntimeManager.EnsureRuntimeForTask("object-detection");
         // Which experiment answers, its model, its label column and its hash are read as one: a promotion between them would answer
         // with one experiment's detector under another's name (ProductionSlot.ReadWholeAsync).
-        var (experimentId, model, labelColumn, modelSha256) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
+        var (experimentId, inputContract, model, labelColumn, modelSha256) = await ProductionSlot.ReadWholeAsync(modelPath, async () =>
         {
-            var id = await answeringId();
-            return (id, modelCache.GetOrLoad(modelPath), (await experimentStore.LoadAsync(modelName, id, ct))?.Config?.LabelColumn,
+            var (id, contract) = await answering();
+            return (id, contract, modelCache.GetOrLoad(modelPath), (await experimentStore.LoadAsync(modelName, id, ct))?.Config?.LabelColumn,
                 MLoop.Core.Models.ModelFingerprint.Of(modelPath).Sha256);
         }, ct);
+
+        if (PredictContractNotes.Refused(inputContract, experimentId) is { } contractRefusal)
+            return contractRefusal;
 
         var found = ObjectDetectionPredictor.Detect(mlContext, model, imageFiles, labelColumn, scoreThreshold);
         var predictions = found
@@ -121,6 +124,7 @@ public static class ObjectDetectionPredictions
             DateTime.UtcNow,
             "object-detection",
             predictions,
-            warnings));
+            warnings,
+            inputContract));
     }
 }

@@ -168,6 +168,8 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               scores better out of fold (binary, regression). Same as `ensemble: true`
 #   --allow-unread-text         Train a text task on text its model cannot read (more than half of a
 #                               column above Latin-1, such as Korean) — refused without it
+#   --input-contract <name>     Your name for how the rows were prepared (your preprocessing's
+#                               version), kept with the experiment; see "Input contract" below
 
 # Before and after training:
 #   --analyze-data              Analyze data quality and print preprocessing recommendations
@@ -271,6 +273,17 @@ members answered in about 11 ms against 2.3 ms for the single model; scoring a 2
 request (absent: `mloop.yaml` decides; refused with 400 for another task or with `portable`). The experiment records
 `ensemble: true` in `config.json` and, under `result.ensemble` in `metadata.json`, the members, their
 weights and the out-of-fold score of the blend and of the best trial.
+
+**Input contract** (`--input-contract <name>`; `POST /train` takes `"inputContract"`). A model answers rows prepared
+another way — a text column normalized differently, a token replaced by a placeholder — without an error, and answers
+them wrongly. When your application prepares rows itself, name that preparation (`prep-v2`) when you train; the name is
+kept in the experiment's `config.json` and returned by `mloop list --json`, `GET /experiments`, `GET /experiments/{id}`,
+`GET /info` and the ONNX manifest. Name it again when you predict (`mloop predict --input-contract`,
+`POST /predict?inputContract=`): rows named under another contract than the answering experiment's are refused (exit 1;
+409 from the server) with both names, before anything is scored. When only one side names a contract — a model trained
+before you started naming them, or a request that names none — the rows are answered, and the answer says the contract
+was not checked: a warning, and `inputContractUnchecked` (`requested` · `trained`) in `--json` and the server's answer.
+MLoop compares the two names exactly and reads nothing in them; at most 200 characters, no control characters.
 
 **Automatic Features**:
 - **Data File Formats**: besides CSV, `train`, `predict`, `evaluate`, `info`, `analyze` and `detect`
@@ -620,6 +633,9 @@ mloop predict [data-file] [options]
 #                                its rows under its own id, so `mloop drift` (production's rows)
 #                                and feedback keep the two apart
 #   --model <path>               Predict with a model file (its experiment record - beside it, or the experiment of a production slot - gives the training schema)
+#   --input-contract <name>      How the rows were prepared, by the name given to `train --input-contract`:
+#                                refused when the model was trained under another one, answered with a
+#                                warning when only one of the two names a contract
 #   --json                       Emit pure JSON to stdout (progress on stderr) — use this for
 #                                machine/automation consumption. The default output mixes a
 #                                human-readable summary into stdout.
@@ -1602,7 +1618,9 @@ mloop serve --detach
 # GET  /info                - Production model information
 # GET  /models              - List all models
 # POST /predict             - Make predictions (?experiment=<exp-id>: a candidate answers instead
-#                              of production — a shadow prediction; production does not move).
+#                              of production — a shadow prediction; production does not move;
+#                              ?inputContract=<name>: refused with 409 when the answering experiment
+#                              was trained under another one — see "Input contract").
 #                              An image-classification model takes the images themselves, as /embed does:
 #                              {"images": ["<base64>", …]} or files as multipart form data (at most 64)
 # POST /embed               - Images to vectors with a pretrained encoder (see `mloop embed`)

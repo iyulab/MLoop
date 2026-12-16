@@ -41,6 +41,7 @@ public static class ModelEndpoints
         app.MapGet("/info", async Task<Results<Ok<ModelInfoResponse>, NotFound<ErrorResponse>, ProblemHttpResult>> (
             [FromQuery] string? name,
             IModelRegistry registry,
+            IExperimentStore experimentStore,
             ILogger<Program> logger,
             CancellationToken ct) =>
         {
@@ -72,6 +73,9 @@ public static class ModelEndpoints
                 logger.LogInformation("Model information retrieved for '{ModelName}' experiment {ExperimentId} in {ElapsedMs}ms",
                     modelName, productionModel.ExperimentId, stopwatch.ElapsedMilliseconds);
 
+                // The contract production answers under is its experiment's: what POST /predict?inputContract= is compared with.
+                var experiment = await experimentStore.LoadAsync(modelName, productionModel.ExperimentId, ct);
+
                 return TypedResults.Ok(new ModelInfoResponse(
                     modelName,
                     productionModel.ExperimentId,
@@ -79,7 +83,8 @@ public static class ModelEndpoints
                     productionModel.Metrics,
                     productionModel.Task,
                     productionModel.BestTrainer,
-                    metadata));
+                    metadata,
+                    experiment?.Config?.InputContract));
             }
             catch (Exception ex)
             {

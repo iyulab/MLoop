@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **A model carries the name of how its input was prepared, and a prediction naming another one is refused.** `mloop train --input-contract <name>` (`POST /train` `"inputContract"`) keeps your name for your own preparation of the rows — the version of a normalization, a token replaced by a placeholder — with the experiment (`config.json`), and `mloop list --json`, `GET /experiments`, `GET /experiments/{id}`, `GET /info` and the ONNX manifest return it. `mloop predict --input-contract <name>` and `POST /predict?inputContract=<name>` are refused (exit 1; `409`) when the answering experiment was trained under another one, naming both, before anything is scored: such rows were answered without an error, and wrongly. When only one side names a contract — a model trained before you named them, or a request that names none — the rows are answered and the answer says so: a warning and `inputContractUnchecked` (`requested` · `trained`). MLoop compares the names exactly and reads nothing in them. `MLoop.Core`: `InputContract.Compare` · `Refusal` · `Normalize`, and `TrainingConfig.InputContract`.
+
 ### Changed
 
 - **Build**: the repository builds with the .NET 11 SDK (`global.json`). The `mloop` tool, the server and the packages keep targeting `net10.0` — installing and running them still needs only .NET 10 — and CI tests them on the .NET 10 runtime.
