@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Build**: the repository builds with the .NET 11 SDK (`global.json`). The `mloop` tool, the server and the packages keep targeting `net10.0` — installing and running them still needs only .NET 10 — and CI tests them on the .NET 10 runtime.
+
 ### Fixed
 
 - **`mloop`, and the server `mloop serve` starts, run on a machine that has only a newer major .NET than 10.** The setting that allows it was written one level too deep in the runtime configuration and was not read, so on a machine with only .NET 11 the tool installed and then said ".NET must be installed or updated". Where .NET 10 is installed it is still the one used.
