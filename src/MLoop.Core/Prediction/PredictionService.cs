@@ -516,13 +516,29 @@ public class PredictionService
     /// <param name="interval">The regression band, when the model has one.</param>
     /// <param name="scored">The whole scored view, when <paramref name="predictions"/> keeps only the answer columns: what it says about
     /// the rows (a user the model was not trained on) is read there.</param>
-    /// <returns>What to say beside the rows: the rows of a recommendation model whose user or item it was not trained on.</returns>
+    /// <param name="keylessRows">The rows of the file without a user or an item, and the columns that lack a value. Asked for only when a
+    /// row has no key the model knows: the view reads a value that was not given and one it has not seen as the same.</param>
+    /// <returns>What to say beside the rows: the rows of a recommendation model without a user or an item, and the ones whose user or
+    /// item it was not trained on.</returns>
     /// <remarks>A view does not say which written value a number came from; a caller with the rows names an unusable number itself
     /// (<see cref="UnusableNumber"/>).</remarks>
-    public static IReadOnlyList<string> RequireNonDegenerateScoredView(IDataView predictions, string taskType, RegressionInterval? interval = null, IDataView? scored = null)
+    public static IReadOnlyList<string> RequireNonDegenerateScoredView(IDataView predictions, string taskType, RegressionInterval? interval = null, IDataView? scored = null,
+        Func<(IReadOnlySet<int> Rows, IReadOnlyList<string> Columns)>? keylessRows = null)
     {
-        RequireNonDegenerateOutput(ExtractRows(predictions, taskType, interval), taskType, scored ?? predictions);
-        return UnseenEntityWarning(scored ?? predictions) is { } unseen ? [unseen] : [];
+        var view = scored ?? predictions;
+        var (keyless, columns) = keylessRows is not null && UnseenEntities(view, null).Count > 0 ? keylessRows() : (new HashSet<int>(), []);
+        RequireNonDegenerateOutput(ExtractRows(predictions, taskType, interval), taskType, view, keyless);
+
+        var said = new List<string>();
+        if (keyless.Count > 0)
+        {
+            int[] rows = [.. keyless.Order()];
+            said.Add($"{Rows(rows)} {(rows.Length == 1 ? "has no answer: it has" : "have no answer: they have")} no value in " +
+                $"{string.Join(" or ", columns.Select(c => $"'{c}'"))}. A recommendation model answers for a user and an item together.");
+        }
+        if (UnseenEntityWarning(view, keyless) is { } unseen)
+            said.Add(unseen);
+        return said;
     }
 
     // The key columns a recommendation model maps its user and item to (TrainingRunner's pipeline); a value it was not trained on

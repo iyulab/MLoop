@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **A recommendation request whose rows all lack the user or the item says which column has no value** (`POST /predict`: 400 · `mloop predict`: exit code 1), and names a key of the request the model has no column for. It said the item "is not in the data the model was trained on", though none was given. Beside rows that are answered, a row without one is no longer called unseen either.
+- **A recommendation request whose rows all lack the user or the item says which column has no value** (`POST /predict`: 400 · `mloop predict`: exit code 1), and names a key of the request the model has no column for. It said the item "is not in the data the model was trained on", though none was given. Beside rows that are answered, a row without one is no longer called unseen either, and `mloop predict` writing a file names its row and the column (`--json` and the server name the column).
 
 ## [0.56.0] - 2026-12-14
 

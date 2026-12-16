@@ -124,6 +124,33 @@ public static class InputRowCheck
         return found;
     }
 
+    /// <summary>
+    /// What a file's rows say about the ones without a value for the user or the item: which rows (1-based), and the columns that have
+    /// none in them. Both empty when every row has both, and for any other task.
+    /// </summary>
+    public static (IReadOnlySet<int> Rows, IReadOnlyList<string> Columns) KeylessRowsOfFile(
+        IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema, string taskType)
+    {
+        var names = PredictionService.SchemaNamesByText(schema);
+        var keys = KeyColumns([.. schema.Columns.Where(c => string.Equals(c.Purpose, "Feature", StringComparison.OrdinalIgnoreCase))], taskType);
+        var found = new HashSet<int>();
+        var absent = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (keys.Count == 0)
+            return (found, []);
+        var number = 0;
+        foreach (var read in rows)
+        {
+            number++;
+            var row = PredictionService.ByColumnName(read, names);
+            foreach (var key in keys.Where(k => !row.TryGetValue(k, out var value) || IsBlank(value)))
+            {
+                found.Add(number);
+                absent.Add(key);
+            }
+        }
+        return (found, [.. keys.Where(absent.Contains)]);
+    }
+
     // The user and item columns of a recommendation model: the two it reads by name, or the only two it has. Empty when the schema
     // does not tell them from other columns, and for every other task.
     private static List<string> KeyColumns(List<ColumnSchema> features, string taskType)
