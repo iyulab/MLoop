@@ -125,4 +125,28 @@
     <Message Importance="high" Text="D11: bundled MLoop.API delta into the mloop tool: @(_ApiDeltaRel)" />
   </Target>
 
+  <!-- nuget.org refuses a package over 250 MB, and says so only to the push: the version is then half published. A package that comes near it
+       fails here, where nothing has been sent yet. -->
+  <UsingTask TaskName="CheckFileSize" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <File Required="true" />
+      <Limit ParameterType="System.Int64" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var file = new FileInfo(File);
+        if (!file.Exists) Log.LogError("The packed tool was not found at {0}, so its size was not checked.", File);
+        else if (file.Length > Limit) Log.LogError("{0} is {1} bytes, over {2}; nuget.org refuses a package over 250 MB.", File, file.Length, Limit);
+        else Log.LogMessage(MessageImportance.High, "The tool package is {0} bytes (limit {1}).", file.Length, Limit);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="CheckToolPackageSize" AfterTargets="Pack">
+    <PropertyGroup>
+      <ToolPackageSizeLimit Condition="'$(ToolPackageSizeLimit)' == ''">240000000</ToolPackageSizeLimit>
+    </PropertyGroup>
+    <CheckFileSize File="$([MSBuild]::EnsureTrailingSlash($(PackageOutputAbsolutePath)))$(PackageId).$(PackageVersion).nupkg" Limit="$(ToolPackageSizeLimit)" />
+  </Target>
+
 </Project>

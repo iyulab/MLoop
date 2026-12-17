@@ -1,0 +1,13 @@
+<Project>
+  <!-- Debug symbols of native libraries are not shipped. Some packages carry them beside the library for each platform (SkiaSharp's Windows
+       ones are 85 MB apiece), nothing reads them at run time, and they alone put the `mloop` tool package over the registry's size limit.
+       Taken out where a package's files are resolved, so that the output, the packed tool and the .deps.json agree: a file the .deps.json
+       lists and the folder lacks is an error at start. -->
+  <Target Name="LeaveOutNativeSymbols" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(RuntimeTargetsCopyLocalItems.AssetType)' == 'native' and ('%(Extension)' == '.pdb' or '%(Extension)' == '.dbg')" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '.pdb' or '%(Extension)' == '.dbg'" />
+    </ItemGroup>
+  </Target>
+</Project>

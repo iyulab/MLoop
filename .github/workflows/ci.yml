@@ -86,6 +86,12 @@ jobs:
     - name: Build
       run: dotnet build MLoop.slnx --configuration Release --no-restore
 
+    - name: Pack the tool
+      # The pack checks the package's size (CheckToolPackageSize): a dependency that grows it past what nuget.org
+      # takes shows here, not in a release.
+      if: matrix.os == 'ubuntu-latest'
+      run: dotnet pack tools/MLoop.CLI/MLoop.CLI.csproj --configuration Release -o "$RUNNER_TEMP/nupkg"
+
     - name: Run tests (CI - excludes heavy tests)
       # Coverage is read from the ubuntu leg only (see the summary step): instrumenting on
       # windows/macOS would slow those legs for a result nobody reads.

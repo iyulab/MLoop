@@ -149,8 +149,9 @@ jobs:
         path: ./publish/mloop-*
         retention-days: 1
 
+  # After the packages: a version nuget.org refused has no tag and no release, so it can be published again once the cause is fixed.
   create-release:
-    needs: [build, publish-binaries]
+    needs: [build, publish-tool, publish-binaries]
     runs-on: ubuntu-latest
     if: needs.build.outputs.tag_exists == 'false'
     permissions:
