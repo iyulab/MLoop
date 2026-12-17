@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-21
+
 ### Breaking for readers
 
 No field of an answer was removed, renamed or given another type. These requests are newly refused, or answered by another model than before. A refusal is exit code 1 on the command line and, over HTTP, the status the entry names.
@@ -3384,7 +3386,8 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.56.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.57.0...HEAD
+[0.57.0]: https://github.com/iyulab/MLoop/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/iyulab/MLoop/compare/v0.55.2...v0.56.0
 [0.55.2]: https://github.com/iyulab/MLoop/compare/v0.55.1...v0.55.2
 [0.55.1]: https://github.com/iyulab/MLoop/compare/v0.55.0...v0.55.1
