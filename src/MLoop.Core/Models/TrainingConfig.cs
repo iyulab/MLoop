@@ -141,6 +141,12 @@ public record TrainingConfig
     public List<string>? PreFeaturizerColumns { get; init; }
 
     /// <summary>
+    /// The <c>prep:</c> steps the caller applied to <see cref="DataFile"/> before handing it over, as they are to be applied to rows
+    /// scored later. Recorded with the experiment (<see cref="InputSchemaInfo.PrepSteps"/>).
+    /// </summary>
+    public List<Preprocessing.PrepStep>? AppliedPrepSteps { get; init; }
+
+    /// <summary>
     /// Columns featurization drops (DateTime / sparse / constant / identifier), decided once for the whole run by
     /// <see cref="Data.CsvDataLoader.DetermineExcludedColumns"/> and applied to every slice — the
     /// train partition, the test partition, and the saved input schema that predict and evaluate

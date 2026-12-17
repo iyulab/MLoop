@@ -3,6 +3,7 @@ using CsvHelper;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
+using MLoop.Core.Preprocessing;
 using MLoop.Ops.FileSystem;
 
 namespace MLoop.Ops.ML;
@@ -159,6 +160,8 @@ public static class ModelExplanation
             .Where(c => !string.IsNullOrWhiteSpace(c)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var read = experiment.Config.InputSchema?.Columns
             .Where(c => c.Purpose == "Feature").Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // The file is as it was before preparation, and is prepared after each shuffle: a column a prep step reads is one the model depends on.
+        read?.UnionWith(ScoringPrep.SourceColumns(experiment.Config.InputSchema));
         var features = new List<(string, int)>();
         notShuffled = [];
         for (var i = 0; i < header.Count; i++)

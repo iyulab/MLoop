@@ -22,7 +22,7 @@ public class TrainPrepRoutingIntegrationTests
         };
 
         var ctx = new MLContext(seed: 42);
-        var (dataFile, preFeaturizer, warnings, preFeaturizerColumns) =
+        var (dataFile, preFeaturizer, warnings, preFeaturizerColumns, _) =
             await TrainCommand.ApplyPrepAsync(input, prep, ctx, "binary-classification");
 
         var outText = await File.ReadAllTextAsync(dataFile);
@@ -51,7 +51,7 @@ public class TrainPrepRoutingIntegrationTests
         };
 
         var ctx = new MLContext(seed: 42);
-        var (dataFile, preFeaturizer, warnings, preFeaturizerColumns) =
+        var (dataFile, preFeaturizer, warnings, preFeaturizerColumns, _) =
             await TrainCommand.ApplyPrepAsync(input, prep, ctx, "clustering");
 
         var outText = await File.ReadAllTextAsync(dataFile);

@@ -20,12 +20,14 @@ public class DataPipelineExecutor
 
     /// <summary>
     /// Executes preprocessing steps defined in mloop.yaml on the input CSV file.
-    /// Returns the path to the preprocessed output file.
+    /// Returns the path to the preprocessed output file. <paramref name="learned"/>, when given, receives the steps as
+    /// they are to be applied to rows scored later (<see cref="ScoringPrep.Learned"/>).
     /// </summary>
     public async Task<string> ExecuteAsync(
         string inputPath,
         List<PrepStep> steps,
-        string outputPath)
+        string outputPath,
+        ICollection<PrepStep>? learned = null)
     {
         _logger.Info($"Running {steps.Count} preprocessing step(s) via DataPipeline...");
 
@@ -37,7 +39,10 @@ public class DataPipelineExecutor
             var step = steps[i];
             _logger.Info($"  [{i + 1}/{steps.Count}] {step.Type}");
 
-            pipeline = ApplyStep(pipeline, step);
+            if (learned is not null)
+                foreach (var asLearned in ScoringPrep.Learned(pipeline, step))
+                    learned.Add(asLearned);
+            pipeline = Apply(pipeline, step);
         }
 
         await pipeline.ToCsvAsync(outputPath).ConfigureAwait(false);
@@ -46,7 +51,8 @@ public class DataPipelineExecutor
         return outputPath;
     }
 
-    private DataPipeline ApplyStep(DataPipeline pipeline, PrepStep step)
+    /// <summary><paramref name="pipeline"/> after <paramref name="step"/>.</summary>
+    internal static DataPipeline Apply(DataPipeline pipeline, PrepStep step)
     {
         return PrepStepRules.Canonical(step.Type) switch
         {
@@ -70,7 +76,7 @@ public class DataPipelineExecutor
         };
     }
 
-    private DataPipeline ApplyFillMissing(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyFillMissing(DataPipeline pipeline, PrepStep step)
     {
         var columns = ResolveColumns(step);
         var method = ParseFillMethod(step.Method ?? "mean");
@@ -79,7 +85,7 @@ public class DataPipelineExecutor
         return pipeline;
     }
 
-    private DataPipeline ApplyNormalize(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyNormalize(DataPipeline pipeline, PrepStep step)
     {
         var columns = ResolveColumns(step);
         var method = ParseNormalizationMethod(step.Method ?? "min-max");
@@ -88,14 +94,14 @@ public class DataPipelineExecutor
         return pipeline;
     }
 
-    private DataPipeline ApplyRemoveColumns(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyRemoveColumns(DataPipeline pipeline, PrepStep step)
     {
         var columns = ResolveColumns(step);
         pipeline.RemoveColumns(columns);
         return pipeline;
     }
 
-    private DataPipeline ApplyRenameColumns(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyRenameColumns(DataPipeline pipeline, PrepStep step)
     {
         if (step.Mapping == null || step.Mapping.Count == 0)
         {
@@ -115,7 +121,7 @@ public class DataPipelineExecutor
         return pipeline.DropDuplicates(keyColumns, step.KeepFirst);
     }
 
-    private DataPipeline ApplyExtractDate(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyExtractDate(DataPipeline pipeline, PrepStep step)
     {
         var column = step.Column
             ?? throw new InvalidOperationException("extract-date step requires 'column' parameter");
@@ -126,7 +132,7 @@ public class DataPipelineExecutor
         return pipeline;
     }
 
-    private DataPipeline ApplyParseDatetime(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyParseDatetime(DataPipeline pipeline, PrepStep step)
     {
         var column = step.Column
             ?? throw new InvalidOperationException("parse-datetime step requires 'column' parameter");
@@ -138,7 +144,7 @@ public class DataPipelineExecutor
         return pipeline;
     }
 
-    private DataPipeline ApplyFilterRows(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyFilterRows(DataPipeline pipeline, PrepStep step)
     {
         var column = step.Column
             ?? throw new InvalidOperationException("filter-rows step requires 'column' parameter");
@@ -174,7 +180,7 @@ public class DataPipelineExecutor
         return pipeline.FilterRows(predicate);
     }
 
-    private DataPipeline ApplyAddColumn(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyAddColumn(DataPipeline pipeline, PrepStep step)
     {
         var columnName = step.Column
             ?? throw new InvalidOperationException("add-column step requires 'column' parameter");
@@ -187,7 +193,7 @@ public class DataPipelineExecutor
         }
         else if (!string.IsNullOrEmpty(step.Expression))
         {
-            // Simple expression: "concat:col1,col2,separator" or "copy:col_name"
+            // Simple expression: "concat:col1,col2,separator" or "copy:col_name" (ColumnsRead names the same columns)
             var expr = step.Expression;
             if (expr.StartsWith("copy:", StringComparison.Ordinal))
             {
@@ -219,7 +225,20 @@ public class DataPipelineExecutor
         return pipeline;
     }
 
-    private DataPipeline ApplyParseKoreanTime(DataPipeline pipeline, PrepStep step)
+    /// <summary>The columns an <c>add-column</c> expression reads; none for a constant.</summary>
+    internal static IReadOnlyList<string> ColumnsRead(PrepStep step)
+    {
+        if (!string.IsNullOrEmpty(step.Value) || step.Expression is not { Length: > 0 } expression)
+            return [];
+        if (expression.StartsWith("copy:", StringComparison.Ordinal))
+            return [expression["copy:".Length..]];
+        if (!expression.StartsWith("concat:", StringComparison.Ordinal))
+            return [];
+        var parts = expression["concat:".Length..].Split(',');
+        return [.. (parts.Length > 2 ? parts[..^1] : parts).Select(c => c.Trim())];
+    }
+
+    private static DataPipeline ApplyParseKoreanTime(DataPipeline pipeline, PrepStep step)
     {
         var column = step.Column
             ?? throw new InvalidOperationException("parse-korean-time step requires 'column' parameter");
@@ -229,7 +248,7 @@ public class DataPipelineExecutor
         return pipeline;
     }
 
-    private DataPipeline ApplyParseExcelDate(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyParseExcelDate(DataPipeline pipeline, PrepStep step)
     {
         var column = step.Column
             ?? throw new InvalidOperationException("parse-excel-date step requires 'column' parameter");
@@ -239,7 +258,7 @@ public class DataPipelineExecutor
         return pipeline;
     }
 
-    private DataPipeline ApplyRolling(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyRolling(DataPipeline pipeline, PrepStep step)
     {
         if (step.WindowSize < 1)
             throw new InvalidOperationException("rolling step requires 'window_size' > 0");
@@ -252,7 +271,7 @@ public class DataPipelineExecutor
         return pipeline;
     }
 
-    private DataPipeline ApplyResample(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplyResample(DataPipeline pipeline, PrepStep step)
     {
         var timeColumn = step.TimeColumn
             ?? throw new InvalidOperationException("resample step requires 'time_column' parameter");
@@ -265,7 +284,7 @@ public class DataPipelineExecutor
         return pipeline.Resample(timeColumn, window, method, columns);
     }
 
-    private DataPipeline ApplySample(DataPipeline pipeline, PrepStep step)
+    private static DataPipeline ApplySample(DataPipeline pipeline, PrepStep step)
     {
         var count = step.Count;
         if (count <= 0)
@@ -327,7 +346,7 @@ public class DataPipelineExecutor
         }
     }
 
-    private string[] ResolveColumns(PrepStep step)
+    private static string[] ResolveColumns(PrepStep step)
     {
         if (step.Columns is { Count: > 0 })
             return step.Columns.ToArray();

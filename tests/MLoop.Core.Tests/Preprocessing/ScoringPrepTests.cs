@@ -1,0 +1,162 @@
+using FilePrepper.Pipeline;
+using MLoop.Core.Data;
+using MLoop.Core.Models;
+using MLoop.Core.Preprocessing;
+using MLoop.Extensibility.Preprocessing;
+
+namespace MLoop.Core.Tests.Preprocessing;
+
+/// <summary>
+/// The rows a model scores are prepared as its training rows were (<see cref="ScoringPrep"/>): with the values training learned, on the columns that
+/// are there, one answer for each row asked about.
+/// </summary>
+public class ScoringPrepTests
+{
+    private static InputSchemaInfo Schema(params PrepStep[] steps) => new()
+    {
+        CapturedAt = default,
+        PrepSteps = [.. steps],
+        Columns = [Column("x", "Feature"), Column("c", "Feature"), Column("y", "Label")],
+    };
+
+    private static ColumnSchema Column(string name, string purpose) => new() { Name = name, DataType = "Numeric", Purpose = purpose };
+
+    private static string[] Prepared(string csv, InputSchemaInfo schema, params string[] keep)
+    {
+        var path = ScratchFiles.New("mloop_test_", ".csv");
+        File.WriteAllText(path, csv);
+        var prepared = ScoringPrep.Apply(path, schema, "regression", keep);
+        try
+        {
+            return File.ReadAllText(prepared).TrimStart('\uFEFF').ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
+        }
+        finally
+        {
+            if (prepared != path) ScratchFiles.Release(prepared);
+            ScratchFiles.Release(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("median", "20")]
+    [InlineData("mode", "10")]
+    public async Task A_fill_by_a_statistic_is_recorded_as_the_value_the_training_file_had(string method, string value)
+    {
+        var input = ScratchFiles.New("mloop_test_", ".csv");
+        var output = ScratchFiles.New("mloop_test_", ".csv");
+        File.WriteAllText(input, "x,c,y\n1,10,1\n2,10,1\n3,20,1\n4,30,1\n5,40,1\n6,,1\n");
+        var learned = new List<PrepStep>();
+
+        await new DataPipelineExecutor(new TestLogger()).ExecuteAsync(
+            input, [new PrepStep { Type = "fill-missing", Method = method, Columns = ["c"] }], output, learned);
+
+        var step = Assert.Single(learned);
+        Assert.Equal(("constant", value), (step.Method, step.Value));
+        // The other rows of the file do not move it.
+        Assert.Equal($"2,{value},1", Prepared("x,c,y\n1,900,1\n2,,1\n", Schema(step))[2]);
+    }
+
+    [Fact]
+    public void A_step_that_chooses_rows_is_not_applied_every_row_is_answered()
+    {
+        var schema = Schema(
+            new PrepStep { Type = "filter-rows", Column = "x", Operator = "gt", Value = "1" },
+            new PrepStep { Type = "drop-duplicates", KeyColumns = ["x"] },
+            new PrepStep { Type = "sample", Count = 1 });
+
+        Assert.Equal(["x,c,y", "1,5,1", "1,5,1", "2,5,1"], Prepared("x,c,y\n1,5,1\n1,5,1\n2,5,1\n", schema));
+    }
+
+    [Theory]
+    [InlineData("utf-8")]
+    [InlineData("ks_c_5601-1987")]
+    public void A_step_finds_its_column_whatever_the_encoding_and_however_many_lines_its_name_takes(string encoding)
+    {
+        var schema = Schema(new PrepStep { Type = "rename-columns", Mapping = new() { ["온도 평균"] = "x" } });
+        var path = ScratchFiles.New("mloop_test_", ".csv");
+        File.WriteAllText(path, "\"온도\n평균\",c,y,비고\n1,5,1,가나다라마바사\n", System.Text.CodePagesEncodingProvider.Instance.GetEncoding(encoding) ?? System.Text.Encoding.UTF8);
+
+        var prepared = ScoringPrep.Apply(path, schema, "regression");
+
+        Assert.Equal(["x,c,y,비고", "1,5,1,가나다라마바사"], File.ReadAllLines(prepared));
+        ScratchFiles.Release(prepared);
+        ScratchFiles.Release(path);
+    }
+
+    [Fact]
+    public void Rows_already_prepared_are_read_as_they_are()
+    {
+        var rename = Schema(new PrepStep { Type = "rename-columns", Mapping = new() { ["raw"] = "x" } });
+
+        Assert.Equal("x,c,y", Prepared("raw,c,y\n1,5,1\n", rename)[0]);
+        Assert.Equal("x,c,y", Prepared("x,c,y\n1,5,1\n", rename)[0]);
+    }
+
+    [Fact]
+    public void A_missing_answer_is_not_filled_and_a_kept_column_is_not_removed()
+    {
+        var schema = Schema(
+            new PrepStep { Type = "fill-missing", Method = "constant", Value = "0", Columns = ["c", "y"] },
+            new PrepStep { Type = "remove-columns", Columns = ["w", "z"] });
+
+        var rows = Prepared("x,c,y,w,z\n1,,,3,4\n", schema, "w");
+
+        Assert.Equal(["x,c,y,w", "1,0,,3"], rows);
+    }
+
+    [Fact]
+    public void A_step_that_cannot_be_applied_says_so()
+    {
+        var schema = Schema(new PrepStep { Type = "rename-columns", Mapping = new() { ["raw"] = "x" } }, new PrepStep { Type = "no-such-step", Columns = ["x"] });
+
+        var error = Assert.Throws<InvalidDataException>(() => Prepared("raw,c,y\n1,5,1\n", schema));
+
+        Assert.Contains("no-such-step", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_served_row_is_prepared_and_a_column_it_leaves_out_is_filled()
+    {
+        var schema = Schema(
+            new PrepStep { Type = "rename-columns", Mapping = new() { ["raw"] = "x" } },
+            new PrepStep { Type = "fill-missing", Method = "constant", Value = "7", Columns = ["c"] });
+        var warnings = new List<string>();
+
+        var rows = ScoringPrep.Apply([new() { ["RAW"] = 1.5 }, new() { ["raw"] = 2, ["c"] = 3 }], schema, warnings);
+
+        Assert.Equal([("1.5", "7"), ("2", "3")], rows.Select(r => ((string)r["x"], (string)r["c"])));
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public void A_step_that_reads_the_other_rows_is_not_applied_to_served_rows_and_is_named()
+    {
+        var schema = Schema(new PrepStep { Type = "normalize", Method = "min-max", Columns = ["x"] });
+        var warnings = new List<string>();
+
+        var row = Assert.Single(ScoringPrep.Apply([new() { ["x"] = 5, ["c"] = 1 }], schema, warnings));
+
+        Assert.Equal("5", row["x"]);
+        Assert.Contains("normalize", Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_served_row_that_names_no_column_stays_empty()
+    {
+        var schema = Schema(new PrepStep { Type = "fill-missing", Method = "constant", Value = "7", Columns = ["c"] });
+
+        var rows = ScoringPrep.Apply([new() { ["x"] = 1 }, new() { ["other"] = 1 }], schema, []);
+
+        Assert.Equal("7", rows[0]["c"]);
+        Assert.Equal(["other"], rows[1].Keys);
+    }
+
+    private sealed class TestLogger : ILogger
+    {
+        public void Debug(string message) { }
+        public void Info(string message) { }
+        public void Warning(string message) { }
+        public void Error(string message) { }
+        public void Error(string message, Exception exception) { }
+    }
+}

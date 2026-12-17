@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MLoop.Core.Models;
 using MLoop.Core.Monitoring;
+using MLoop.Core.Preprocessing;
 using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 
@@ -99,13 +101,13 @@ public static class DriftEvaluator
 
         var trained = profile.Features.Select(f => f.Column).ToHashSet(StringComparer.Ordinal);
         // Only what this model answered: another experiment's predictions describe another model's traffic.
-        var entries = (await logs.GetLogsAsync(modelName, limit: Math.Max(windowRows, 1) * 2, cancellationToken: cancellationToken).ConfigureAwait(false))
+        var answered = (await logs.GetLogsAsync(modelName, limit: Math.Max(windowRows, 1) * 2, cancellationToken: cancellationToken).ConfigureAwait(false))
             .Where(e => string.Equals(e.ExperimentId, experimentId, StringComparison.OrdinalIgnoreCase))
             .Take(windowRows)
-            .Select(e => new Logged(
-                AsRead(e.Input, trained),
-                e.Output))
             .ToList();
+        // The profile is of the rows training read, which were prepared; the server logs a row as it was sent.
+        var inputs = await PreparedAsync(answered.Select(e => new Dictionary<string, object>(e.Input, StringComparer.Ordinal)), Path.Combine(production, ExperimentLayout.ModelFileName), cancellationToken).ConfigureAwait(false);
+        var entries = answered.Select((e, i) => new Logged(AsRead(inputs[i], trained), e.Output)).ToList();
         if (entries.Count < MinimumRows)
             return new DriftCheck(DriftCheckStatus.TooFewRows, experimentId, entries.Count, null, null,
                 $"{entries.Count} logged predictions of {experimentId}; at least {MinimumRows} are needed to compare. "
@@ -141,6 +143,34 @@ public static class DriftEvaluator
         if (DescribeTrend(report) is { } trend)
             message += " " + trend;
         return new DriftCheck(DriftCheckStatus.Measured, experimentId, entries.Count, report, slices, message);
+    }
+
+    private sealed record SchemaRecord(InputSchemaInfo? InputSchema);
+
+    // The logged rows with the prep steps of the model's experiment applied, and the columns they were sent with. As they are when the experiment recorded no steps.
+    private static async Task<IReadOnlyList<Dictionary<string, object>>> PreparedAsync(
+        IEnumerable<Dictionary<string, object>> logged, string modelFile, CancellationToken cancellationToken)
+    {
+        Dictionary<string, object>[] rows = [.. logged];
+        try
+        {
+            if (await ExperimentRecordLocation.FindAsync(modelFile, cancellationToken).ConfigureAwait(false) is not { } record)
+                return rows;
+            var schema = (await JsonRecord.ReadAsync<SchemaRecord>(
+                Path.Combine(record.Directory, ExperimentLayout.ConfigFileName), Options, cancellationToken).ConfigureAwait(false)).InputSchema;
+            if (schema?.PrepSteps is not { Count: > 0 })
+                return rows;
+            var prepared = ScoringPrep.Apply(rows, schema, []);
+            foreach (var (sent, row) in rows.Zip(prepared))
+                foreach (var (name, value) in sent)
+                    row.TryAdd(name, value);
+            return prepared;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // Drift is measured on what there is: a column the preparation would have made then reads as missing, and is named.
+            return rows;
+        }
     }
 
     /// <summary>A logged row with one value per column: of fields that differ only in case, the one the answer was read from.</summary>

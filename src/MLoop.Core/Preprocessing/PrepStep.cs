@@ -123,4 +123,18 @@ public class PrepStep
     [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
     [DefaultValue(42)]
     public int Seed { get; set; } = 42;
+
+    /// <summary>This step on <paramref name="columns"/> (or renaming by <paramref name="mapping"/>) instead of its own.</summary>
+    internal PrepStep For(IReadOnlyList<string>? columns = null, Dictionary<string, string>? mapping = null)
+    {
+        var step = (PrepStep)MemberwiseClone();
+        if (mapping is not null)
+            step.Mapping = mapping;
+        if (columns is null)
+            return step;
+        // A step that names one column is told one; every other reads the list.
+        step.Column = string.IsNullOrEmpty(Column) || Columns is { Count: > 0 } ? Column : columns[0];
+        step.Columns = string.IsNullOrEmpty(Column) || Columns is { Count: > 0 } ? [.. columns] : null;
+        return step;
+    }
 }

@@ -37,9 +37,10 @@ public static partial class TrainCommand
         List<string> AllDataFilesUsed,
         IEstimator<ITransformer>? PreFeaturizer,
         List<string> PreFeaturizerColumns,
+        List<PrepStep> AppliedPrepSteps,
         int? ExitCode)
     {
-        public static PreparedData Exit(int code) => new("", null, [], null, [], code);
+        public static PreparedData Exit(int code) => new("", null, [], null, [], [], code);
     }
 
     /// <summary>Project, model name, configuration and the validated effective definition — null after an error was shown.</summary>
@@ -393,6 +394,7 @@ public static partial class TrainCommand
         string? testDataFile = null;
         IEstimator<ITransformer>? preFeaturizer = null;
         List<string> preFeaturizerColumns = new();
+        List<PrepStep> appliedPrepSteps = new();
 
         // A file with nothing in it is said to be empty before any reader gets to it: the conversion below reports its parser's state.
         if (TrainingInput.EmptyDataFileRefusal(resolvedDataFile, effectiveDefinition.Task) is { } emptyRefusal)
@@ -463,7 +465,7 @@ public static partial class TrainCommand
             {
                 var mlCtxForPrep = new MLContext(seed: 42);
                 List<string> prepWarnings;
-                (resolvedDataFile, preFeaturizer, prepWarnings, preFeaturizerColumns) =
+                (resolvedDataFile, preFeaturizer, prepWarnings, preFeaturizerColumns, appliedPrepSteps) =
                     await ApplyPrepAsync(resolvedDataFile, effectiveDefinition.Prep, mlCtxForPrep, effectiveDefinition.Task);
 
                 allDataFilesUsed.Add(resolvedDataFile);
@@ -726,7 +728,7 @@ public static partial class TrainCommand
             resolvedDataFile = balanced.TrainFile;
         }
 
-        return new PreparedData(resolvedDataFile, testDataFile, allDataFilesUsed, preFeaturizer, preFeaturizerColumns, null);
+        return new PreparedData(resolvedDataFile, testDataFile, allDataFilesUsed, preFeaturizer, preFeaturizerColumns, appliedPrepSteps, null);
     }
 
     /// <summary>Fits under the progress display and returns the result; null when training produced none.</summary>

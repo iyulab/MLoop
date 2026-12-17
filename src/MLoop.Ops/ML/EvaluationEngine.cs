@@ -3,6 +3,7 @@ using Microsoft.ML.Data;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
+using MLoop.Core.Preprocessing;
 using MLoop.Core.Training;
 using MLoop.Ops;
 using MLoop.Ops.FileSystem;
@@ -396,7 +397,11 @@ public class EvaluationEngine
                 + ". Only one of them could be the model's input, and which would be a guess. "
                 + TrainingInput.DuplicateColumnGuidance);
 
-        string loadPath = InferenceDataPreprocessor.Prepare(testDataPath, labelColumn, trainedSchema, out tempFiles, keepColumns: keepColumns);
+        // The steps training applied to its file, on this one: without them the model is measured on columns and values it never saw.
+        var prepared = ScoringPrep.Apply(testDataPath, trainedSchema, taskType, keepColumns);
+        string loadPath = InferenceDataPreprocessor.Prepare(prepared, labelColumn, trainedSchema, out tempFiles, keepColumns: keepColumns);
+        if (prepared != testDataPath)
+            tempFiles.Add(prepared);
 
         // evaluate and predict check the file against the schema before they come here; threshold, calibrate, explain and the gate do not,
         // and the model's own refusal speaks of vectors.

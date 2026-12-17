@@ -11,6 +11,24 @@ public class InputSchemaInfo
     public required DateTime CapturedAt { get; init; }
 
     /// <summary>
+    /// The <c>prep:</c> steps training applied to its file before the model read it (<see cref="Preprocessing.ScoringPrep"/>), a fill by a statistic
+    /// kept as the value it came to. Empty when there were none; null on an experiment recorded before the field existed.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Preprocessing.PrepStep>? PrepSteps { get; set; }
+
+    /// <summary>
+    /// For an experiment that recorded no steps (<see cref="PrepSteps"/> is null): the steps its project declares now, the nearest there is to what
+    /// training applied. Set when the record is loaded, never written.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<Preprocessing.PrepStep>? DeclaredPrepSteps { get; set; }
+
+    /// <summary>The steps to apply to rows the model scores.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<Preprocessing.PrepStep> StepsForScoring => PrepSteps ?? DeclaredPrepSteps ?? [];
+
+    /// <summary>
     /// This schema with <paramref name="columns"/> recorded as <c>Ignore</c>: columns the trainer read,
     /// like the label, that a prediction does not supply — a question-answering answer's start position.
     /// Left as <c>Feature</c>, prediction refused every file without them.
@@ -18,6 +36,8 @@ public class InputSchemaInfo
     public InputSchemaInfo WithTrainingOnly(IReadOnlyCollection<string> columns) => new()
     {
         CapturedAt = CapturedAt,
+        PrepSteps = PrepSteps,
+        DeclaredPrepSteps = DeclaredPrepSteps,
         Columns = Columns
             .Select(c => columns.Contains(c.Name, StringComparer.OrdinalIgnoreCase) && c.Purpose == "Feature"
                 ? new ColumnSchema
@@ -43,6 +63,8 @@ public class InputSchemaInfo
     public InputSchemaInfo WithReadByName(IReadOnlyCollection<string> columns) => new()
     {
         CapturedAt = CapturedAt,
+        PrepSteps = PrepSteps,
+        DeclaredPrepSteps = DeclaredPrepSteps,
         Columns = Columns
             .Select(c => columns.Contains(c.Name, StringComparer.OrdinalIgnoreCase) && c.Purpose == "Feature"
                 ? new ColumnSchema

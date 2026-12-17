@@ -24,7 +24,8 @@ public static class ModelTrainingConfig
         string? testDataFile = null,
         bool useAutoTime = false,
         IEstimator<ITransformer>? preFeaturizer = null,
-        List<string>? preFeaturizerColumns = null)
+        List<string>? preFeaturizerColumns = null,
+        List<MLoop.Core.Preprocessing.PrepStep>? appliedPrepSteps = null)
         => new()
         {
             ModelName = modelName,
@@ -53,6 +54,7 @@ public static class ModelTrainingConfig
             ItemColumn = definition.ItemColumn,
             PreFeaturizer = preFeaturizer,
             PreFeaturizerColumns = preFeaturizerColumns ?? [],
+            AppliedPrepSteps = appliedPrepSteps,
             WeightColumn = string.IsNullOrWhiteSpace(definition.Weight) ? null : definition.Weight.Trim(),
             Portable = definition.Portable == true,
             Ensemble = definition.Ensemble == true,

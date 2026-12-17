@@ -10,6 +10,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - ***Breaking*: the gate rule against production asks for a clearly better model, and is named for it — `gate.better_than_production`.** `gate.no_worse_than_production` refused a model only when the gate data proved production better, so a worse model the rows could not tell apart was promoted. The new rule promotes a model only when the whole 95% interval of the row-by-row difference is on its side, as automatic promotion already does without a gate. **To move**: rename the key in `mloop.yaml`. A file that still has the old key is refused by name — an error of `mloop validate`, and every promotion is refused until it is renamed (`--force` overrides) — because a key that is merely ignored would leave a gate that judges nothing.
 
+- ***Breaking for readers*: `mloop predict` answers every row of the file.** A `filter-rows`, `sample` or `drop-duplicates` step of `prep:` chose the rows to learn from and, at `predict`, also dropped rows that were asked about. Such a step no longer runs when a model scores. A prep step that cannot be applied to the rows is now an error that names it (exit code 1); `predict` warned and answered the rows unprepared.
+
+### Fixed
+
+- **`evaluate`, `threshold`, `calibrate`, `explain`, `promote` with a gate, `export onnx --verify` and `mloop serve` prepare the rows as training did.** `mloop train` applies the `prep:` steps of `mloop.yaml` to its file, and only `mloop predict` applied them again when the model was used. Everywhere else the model read the unprepared rows: after a `fill-missing` with a constant, a median or a mode, it met missing values where it had learned from filled ones, and the metrics - and the server's answers - were wrong with no warning; after a `rename-columns`, a file that `predict` answers was refused. Every version with `prep:` is concerned, for a step that `mloop prep plan --list` shows as `csv-stage`, or as `leak`. An experiment now records the steps it was trained after (`inputSchema.prepSteps` of its `config.json`; a median or a mode as the value it came to in the training file), and every command and endpoint that scores applies the record. An experiment made by an earlier version goes by the steps `mloop.yaml` declares now; evaluate it again to replace metrics measured before. Give the data as it is before preparation: rows that were already renamed are read as they are, but a step such as `normalize` would be applied twice.
+- **`drift` compares the rows the server logged as training prepared them.** They are logged as they were sent, so a column that a prep step renames read as missing from the traffic, and a filled one as having gaps.
+- **`explain` measures a column that a prep step renames or reads**, under the name it has in the file.
+
+### Added
+
+- **The ONNX manifest lists the `prep:` steps** (`prepSteps`) to apply to a row before it is given to the graph, when there are any.
+
 ## [0.57.2] - 2026-12-17
 
 ### Fixed

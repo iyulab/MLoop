@@ -313,7 +313,9 @@ public static class PredictEndpoint
                 logger.LogDebug("Running prediction for '{ModelName}' with task '{TaskType}', label '{LabelColumn}'",
                     modelName, taskType, labelColumn);
 
-                var result = predictionService.Predict(rows, schema, answering.Model, taskType, labelColumn, answering.Band, answering.Residual);
+                var prepNotes = new List<string>();
+                var prepared = MLoop.Core.Preprocessing.ScoringPrep.Apply(rows, schema, prepNotes);
+                var result = predictionService.Predict(prepared, schema, answering.Model, taskType, labelColumn, answering.Band, answering.Residual);
 
                 logger.LogInformation("Predictions completed for '{ModelName}': {Count} predictions in {ElapsedMs}ms (avg: {AvgMs}ms/prediction)",
                     modelName, result.Rows.Count, stopwatch.ElapsedMilliseconds,
@@ -323,7 +325,7 @@ public static class PredictEndpoint
                 // retraining triggers see the traffic the model actually answers. Each row carries the id it
                 // was logged under — the id feedback names. A failure to log never fails the prediction.
                 var predictions = result.Rows;
-                var warnings = result.Warnings;
+                var warnings = prepNotes.Count > 0 ? [.. prepNotes, .. result.Warnings ?? []] : result.Warnings;
                 if (configuration.GetValue("Serve:LogPredictions", true) && predictions.Count == rows.Length)
                 {
                     try

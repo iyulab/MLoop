@@ -75,6 +75,13 @@ public sealed record OnnxManifest
     public string? InputContract { get; init; }
 
     /// <summary>
+    /// The <c>prep:</c> steps training applied to its file, in order, a fill by a statistic written as the value it came to. The graph does not
+    /// hold them: a consumer applies those that change a row (not <c>filter-rows</c>, <c>sample</c>, <c>drop-duplicates</c>) before it
+    /// scores the row. Null when there were none.
+    /// </summary>
+    public IReadOnlyList<Preprocessing.PrepStep>? PrepSteps { get; init; }
+
+    /// <summary>
     /// The binary model's decision threshold, when one was chosen (<c>mloop threshold</c>): the graph does
     /// not apply it — its <c>PredictedLabel</c> is the trainer's own — so a consumer answering as the model
     /// does compares the probability with it, after <see cref="Calibration"/> when there is one

@@ -256,6 +256,23 @@ public class ExperimentStore : IExperimentStore
         return await LoadFromDirectoryAsync(experimentPath, resolvedName, experimentId, cancellationToken);
     }
 
+    private async Task<IReadOnlyList<MLoop.Core.Preprocessing.PrepStep>?> DeclaredPrepStepsAsync(
+        string modelName, InputSchemaInfo schema, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var config = await new Configuration.ConfigLoader(_fileSystem, _projectDiscovery).LoadUserConfigAsync(cancellationToken, warnUnknownKeys: false);
+            return config.Models.TryGetValue(modelName, out var model) && model.Prep is { Count: > 0 } prep
+                ? MLoop.Core.Preprocessing.PrepRouter.ForScoring(prep, schema)
+                : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A command that needs mloop.yaml reads it itself and says what is wrong with it.
+            return null;
+        }
+    }
+
     /// <summary>
     /// The experiment record in <paramref name="experimentPath"/>, wherever that folder is - this project's staging folder
     /// (<see cref="LoadAsync"/>), or a copy of an experiment folder kept elsewhere
@@ -283,6 +300,10 @@ public class ExperimentStore : IExperimentStore
         // group, user or item id as a feature, and every reader that builds the feature vector from the schema widens it.
         if (config.InputSchema is not null && config.KeyColumns is { Count: > 0 } keys)
             config.InputSchema = config.InputSchema.WithReadByName(keys.ToList());
+
+        // Trained before the steps were recorded: the project's declaration is what is left to go by.
+        if (config.InputSchema is { PrepSteps: null } schema)
+            schema.DeclaredPrepSteps = await DeclaredPrepStepsAsync(resolvedName, schema, cancellationToken);
 
         // Reconstruct the training result (D5). SaveAsync persists a "result" block
         // (bestTrainer + trainingTimeSeconds), but LoadAsync previously dropped it, leaving

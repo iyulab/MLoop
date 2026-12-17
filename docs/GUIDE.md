@@ -2570,6 +2570,13 @@ The **Leakage** column says where a step runs. A statistic learned from the data
 keeps a leak (`⚠ leak`). Steps that learn nothing (renames, filters, date parts) run on the CSV
 (`ℹ csv-stage`). `POST /train` refuses a model whose `prep:` it would have to skip.
 
+**When the model is used**, the same steps are applied to the rows it scores, by every command and by the server: give the data as it is before
+preparation, not the output of `prep run`. The experiment records the steps it was trained after, so a later change of `mloop.yaml` does not
+change how an earlier model reads its rows, and a fill by median or mode uses the value it had in the training file. Steps that choose rows
+(`filter-rows`, `sample`, `drop-duplicates`) shape what is learned and are not applied here: every row asked about is answered. A row sent to
+`POST /predict` is prepared on its own, so a step that reads the other rows of a file (`rolling`, `resample`, `explode`, or a `normalize` applied
+to the whole file) is left out there, with a warning in the answer.
+
 You do not need `normalize` or `scale` for the model's sake: the trainer search already scales the features ahead of
 its linear trainers, and its trees do not need it. Declare them when the scaled values themselves matter to you.
 

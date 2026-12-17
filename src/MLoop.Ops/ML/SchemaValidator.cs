@@ -64,7 +64,25 @@ public class SchemaValidator
             // If we have saved schema, use it for validation
             if (savedSchema != null)
             {
-                return ValidateWithSavedSchema(savedSchema, readPath, shownAs ?? Path.GetFileName(inputDataPath));
+                // Checked as the model reads it: a column a prep step renames or makes is not missing from the file.
+                string preparedPath;
+                try
+                {
+                    preparedPath = MLoop.Core.Preprocessing.ScoringPrep.Apply(readPath, savedSchema, task: null);
+                }
+                catch (InvalidDataException ex)
+                {
+                    return new SchemaValidationResult { IsValid = false, ErrorMessage = ex.Message };
+                }
+                try
+                {
+                    return ValidateWithSavedSchema(savedSchema, preparedPath, shownAs ?? Path.GetFileName(inputDataPath));
+                }
+                finally
+                {
+                    if (preparedPath != readPath)
+                        MLoop.Core.Data.ScratchFiles.Release(preparedPath);
+                }
             }
 
             // No saved schema: the only honest answer is that nothing was checked.

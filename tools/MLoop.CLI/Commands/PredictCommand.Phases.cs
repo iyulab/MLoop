@@ -332,24 +332,8 @@ public static partial class PredictCommand
     /// The rows the model reads: any format as a table, UTF-8, multi-line fields flattened, the schema validated against
     /// the training data, and the project's preprocessing steps applied. Null after an error was shown.
     /// </summary>
-    // The input schema of the experiment the rows are scored by, or null when its record cannot be read.
-    private static async Task<InputSchemaInfo?> TrainedSchemaAsync(
-        string modelName, string? experimentId, IFileSystemManager fileSystem, IProjectDiscovery projectDiscovery)
-    {
-        if (string.IsNullOrEmpty(experimentId))
-            return null;
-        try
-        {
-            return (await new ExperimentStore(fileSystem, projectDiscovery).LoadAsync(modelName, experimentId, CancellationToken.None))?.Config?.InputSchema;
-        }
-        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
     private static async Task<string?> PrepareRowsAsync(
-        string resolvedDataFile, string? records, string resolvedModelName, string? experimentId, string? taskType,
+        string resolvedDataFile, string? records, string resolvedModelName, string? experimentId, string? taskType, InputSchemaInfo? trainedSchema,
         FileSystemManager fileSystem, ProjectDiscovery projectDiscovery)
     {
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
@@ -397,32 +381,28 @@ public static partial class PredictCommand
         AnsiConsole.MarkupLine("[green]>[/] Schema validation passed");
         AnsiConsole.WriteLine();
 
-        // Apply YAML-defined preprocessing pipeline (same as training). A file that cannot be read is an error: it says how the rows are
-        // prepared, and whether a production model that changed is refused.
+        // The steps training applied to its file. A file that cannot be read as mloop.yaml is an error: it says whether a production model
+        // that changed is refused.
         var config = await new ConfigLoader(fileSystem, projectDiscovery).LoadUserConfigAsync();
+        // A model file without its experiment's record: the steps the project declares for the model are what is left to go by.
+        var schema = trainedSchema ?? new InputSchemaInfo
+        {
+            Columns = [],
+            CapturedAt = default,
+            DeclaredPrepSteps = config.Models.TryGetValue(resolvedModelName, out var modelDef) && modelDef.Prep is { Count: > 0 } prep
+                ? PrepRouter.ForScoring(prep, null) : null,
+        };
         try
         {
-            // The steps training applied to its file: a step the model fitted itself, on the training rows, is the model's to apply.
-            if (config.Models.TryGetValue(resolvedModelName, out var modelDef) && modelDef.Prep is { Count: > 0 }
-                && PrepRouter.ForScoring(modelDef.Prep, await TrainedSchemaAsync(resolvedModelName, experimentId, fileSystem, projectDiscovery)) is { Count: > 0 } steps)
-            {
-                AnsiConsole.MarkupLine($"[green]>[/] Applying {steps.Count} preprocessing step(s)...");
-
-                var pipelineExecutor = new DataPipelineExecutor(new NoticeLogger());
-                // A copy of this run's own: beside the user's file, two runs on one file wrote and read one copy.
-                var prepOutputPath = ScratchFiles.New("mloop_prep_", ".csv");
-
-                // Written anew, the cells may have lost the quotes that kept two names apart (PlainCells).
-                resolvedDataFile = PlainCells.Fitted(await pipelineExecutor.ExecuteAsync(
-                    resolvedDataFile, [.. steps], prepOutputPath), taskType, out _);
-
-                AnsiConsole.MarkupLine("[green]>[/] Preprocessing complete");
-                AnsiConsole.WriteLine();
-            }
+            var prepared = ScoringPrep.Apply(resolvedDataFile, schema, taskType);
+            if (prepared != resolvedDataFile)
+                AnsiConsole.MarkupLine("[green]>[/] Prepared as the training data was (prep steps)");
+            resolvedDataFile = prepared;
         }
-        catch (InvalidOperationException ex)
+        catch (InvalidDataException ex)
         {
-            WarningConsole.WarnText($"The preprocessing steps of mloop.yaml were not applied, and the rows are answered as they are: {ex.Message.TrimEnd('.')}. 'mloop validate' names what a step lacks.");
+            ErrorConsole.Error(Markup.Escape(ex.Message));
+            return null;
         }
 
         return resolvedDataFile;

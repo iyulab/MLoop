@@ -73,6 +73,26 @@ public class DriftEvaluatorTests : IDisposable
     }
 
     [Fact]
+    public async Task RowsLoggedAsTheyWereSent_AreReadAsTrainingPreparedThem()
+    {
+        // The model was trained after a step that renames raw to x: the server logs raw.
+        Promote("exp-001", task: "regression");
+        var experiment = Path.Combine(Production, "..", ExperimentLayout.StagingDirectory, "exp-001");
+        Directory.CreateDirectory(experiment);
+        File.WriteAllText(Path.Combine(experiment, ExperimentLayout.MetadataFileName), "{}");
+        File.WriteAllText(Path.Combine(experiment, ExperimentLayout.ConfigFileName),
+            """{"inputSchema":{"capturedAt":"2026-01-01T00:00:00Z","columns":[{"name":"x","dataType":"Numeric","purpose":"Feature"}],"prepSteps":[{"type":"rename-columns","mapping":{"raw":"x"}}]}}""");
+        for (var i = 0; i < DriftEvaluator.MinimumRows; i++)
+            await _logs.LogPredictionAsync("m", "exp-001", new Dictionary<string, object> { ["raw"] = (double)(i % 100), ["site"] = "a" }, "1");
+
+        var check = await DriftEvaluator.CheckAsync(_root, _logs, "m", sliceColumn: "site");
+
+        check.Report!.Judged.Should().ContainSingle(f => f.Column == "x");
+        check.Report.Level.Should().Be(DriftLevel.None);
+        check.Slices.Should().ContainSingle(s => s.Value == "a");
+    }
+
+    [Fact]
     public async Task ATableModelsMissingColumnInTheTraffic_StillReadsAsTheLargestDrift()
     {
         // The same profile and the same traffic for a model that does read feature columns: the column vanished, and that is drift.

@@ -280,6 +280,10 @@ public class TrainingEngine : ITrainingEngine
             if (inputSchema is not null && readByName.Count > 0)
                 inputSchema = inputSchema.WithReadByName(readByName);
 
+            // What was done to the file before this engine read it, so every row scored later is prepared alike.
+            if (inputSchema is not null)
+                inputSchema.PrepSteps = config.AppliedPrepSteps ?? [];
+
             // What the search validated the kept model at: recorded with the experiment and handed to the caller, one reading.
             var validated = ValidatedScore.OfWinner(trained.Trials, trained.RankingMetric);
 

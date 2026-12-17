@@ -182,7 +182,8 @@ public sealed partial class OnnxExporter
         var tempFiles = new List<string>();
         try
         {
-            dataPath = await ScoringTable.OpenAsync(dataPath, experiment.Task, Notices.Warn);
+            dataPath = MLoop.Core.Preprocessing.ScoringPrep.Apply(
+                await ScoringTable.OpenAsync(dataPath, experiment.Task, Notices.Warn), experiment.Config?.InputSchema, experiment.Task);
 
             var labelColumn = string.IsNullOrEmpty(experiment.Config?.LabelColumn) ? null : experiment.Config.LabelColumn;
             var engine = new PredictionEngine();
@@ -258,6 +259,7 @@ public sealed partial class OnnxExporter
                 WeightColumn = experiment.Config?.WeightColumn,
                 Portable = experiment.Config?.Portable == true,
                 InputContract = experiment.Config?.InputContract,
+                PrepSteps = experiment.Config?.InputSchema?.StepsForScoring is { Count: > 0 } prepSteps ? prepSteps : null,
                 Verification = verification,
                 Annotations = OnnxAnnotations.Normalize(request.Annotations),
             };

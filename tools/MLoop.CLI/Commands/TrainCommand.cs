@@ -402,6 +402,7 @@ public static partial class TrainCommand
             var allDataFilesUsed = new List<string> { resolvedDataFile };
             IEstimator<ITransformer>? preFeaturizer = null;
             List<string> preFeaturizerColumns = new();
+            List<PrepStep> appliedPrepSteps = new();
 
             if (!isDirectoryBased)
             {
@@ -415,6 +416,7 @@ public static partial class TrainCommand
                 allDataFilesUsed = prepared.AllDataFilesUsed;
                 preFeaturizer = prepared.PreFeaturizer;
                 preFeaturizerColumns = prepared.PreFeaturizerColumns;
+                appliedPrepSteps = prepared.AppliedPrepSteps;
             }
 
             // Display data summary (CSV row/column counts — not applicable to an image directory)
@@ -463,7 +465,8 @@ public static partial class TrainCommand
                 testDataFile != null ? Path.GetFullPath(testDataFile) : null,
                 useAutoTime,
                 preFeaturizer,
-                preFeaturizerColumns);
+                preFeaturizerColumns,
+                appliedPrepSteps);
             trainingConfig = trainingConfig with
             {
                 SourceDataFile = Path.GetFullPath(sourceDataFile),
@@ -701,9 +704,9 @@ public static partial class TrainCommand
     /// (binary/multiclass/regression)에서만 통계 변환을 preFeaturizer로(fold-내 fit) 보낸다.
     /// 그 외 태스크(clustering/anomaly 등)는 preFeaturizer를 무시하므로 통계 변환을 CSV로 굽고
     /// (적용은 되나 누수) 경고를 남긴다 — 무성 누락 회귀 방지.
-    /// 반환: (굽힌 데이터 경로, preFeaturizer, 경고 목록, preFeaturizer 컬럼).
+    /// 반환: (굽힌 데이터 경로, preFeaturizer, 경고 목록, preFeaturizer 컬럼, 채점할 행에 다시 적용할 스텝).
     /// </summary>
-    internal static async Task<(string dataFile, IEstimator<ITransformer>? preFeaturizer, List<string> warnings, List<string> preFeaturizerColumns)>
+    internal static async Task<(string dataFile, IEstimator<ITransformer>? preFeaturizer, List<string> warnings, List<string> preFeaturizerColumns, List<PrepStep> appliedSteps)>
         ApplyPrepAsync(string dataFile, List<PrepStep> prep, MLContext ctx, string task)
     {
         var route = new PrepRouter().Route(ctx, prep, TrainingRunner.SupportsPreFeaturizer(task));
@@ -713,12 +716,13 @@ public static partial class TrainCommand
 
         // 통계 변환을 제외한 CSV 스텝만 적용(없으면 원본 경로 유지)
         var outFile = dataFile;
+        var applied = new List<PrepStep>();
         if (route.CsvSteps.Count > 0)
         {
             var executor = new DataPipelineExecutor(new NoticeLogger());
-            outFile = await executor.ExecuteAsync(dataFile, route.CsvSteps, prepOutputPath);
+            outFile = await executor.ExecuteAsync(dataFile, route.CsvSteps, prepOutputPath, applied);
         }
 
-        return (outFile, route.PreFeaturizer, route.Warnings, route.PreFeaturizerColumns);
+        return (outFile, route.PreFeaturizer, route.Warnings, route.PreFeaturizerColumns, applied);
     }
 }
