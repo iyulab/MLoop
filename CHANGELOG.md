@@ -6,7 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.57.0] - 2026-12-21
+## [0.57.1] - 2026-12-17
+
+The first version of 0.57 that can be installed as a tool: it holds everything listed under 0.57.0.
+
+### Fixed
+
+- **`dotnet tool install mloop` gets this version.** The tool package of 0.57.0 was over the size nuget.org takes (277 MB; the limit is 250 MB) and was refused, so the newest tool there stayed 0.56.0. The updated SkiaSharp brings debug symbols of its Windows libraries, which were packed with the tool. Debug symbols of native libraries are now left out, and the package is 211 MB.
+
+### Changed
+
+- **Release**: packing the tool fails when the package comes near that limit, and the tag and the GitHub release are made after the packages are on nuget.org.
+
+## [0.57.0] - 2026-12-17
+
+Published as the standalone binaries and as `MLoop.Core`, `MLoop.Extensibility` and `MLoop.Search`. The `mloop` tool package was refused for its size; install 0.57.1.
 
 ### Breaking for readers
 
