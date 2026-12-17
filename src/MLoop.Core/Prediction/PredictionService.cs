@@ -186,8 +186,8 @@ public class PredictionService
             throw new UnusableInputValueException(cause);
         }
 
-        if (NumberOutOfRange(rows, schema) is { } tooLarge)
-            warnings.Add($"Row {tooLarge.Row} holds a number beyond the model's range in '{tooLarge.Column}' ({tooLarge.Value}). It was read as infinite, and the row may have no answer. Send a number between -3.4e38 and 3.4e38, or leave the value out.");
+        if (NumberReadAsInfinite(rows, schema) is { } readAsInfinite)
+            warnings.Add(readAsInfinite);
 
         // the rows a series detector had no window for are not "normal" rows; they say they were not judged
         if (Models.TaskTypes.Canonical(taskType) == "time-series-anomaly")
@@ -310,6 +310,20 @@ public class PredictionService
         ArgumentNullException.ThrowIfNull(schema);
         return NumberOutOfRange(rows, schema) is { } found
             ? $"Row {found.Row} holds a number the model cannot compute with in '{found.Column}' ({found.Value}), so there is no answer. Send a number between -3.4e38 and 3.4e38, or leave the value out."
+            : null;
+    }
+
+    /// <summary>
+    /// What to say beside answers when a number of the rows is beyond what the model's numbers hold: some models (a decision tree) answer a
+    /// row whose number was read as infinite like any other, so the answer alone does not show it. <c>null</c> when every number fits.
+    /// Said in these words by every way of asking, as <see cref="UnusableNumber"/> is.
+    /// </summary>
+    public static string? NumberReadAsInfinite(IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(schema);
+        return NumberOutOfRange(rows, schema) is { } found
+            ? $"Row {found.Row} holds a number beyond the model's range in '{found.Column}' ({found.Value}). It was read as infinite, and the row may have no answer. Send a number between -3.4e38 and 3.4e38, or leave the value out."
             : null;
     }
 

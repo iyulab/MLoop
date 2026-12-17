@@ -251,6 +251,11 @@ public class PredictionEngine
                     // Materialization quirk on an exotic schema — the guard must never break a CSV
                     // this path could previously write (same contract as the Confidence enrichment).
                 }
+
+                // A model may answer a row whose number was read as infinite (a tree does); said beside the answers, as `--json` says it.
+                if (trainedSchema is not null
+                    && MLoop.Core.Prediction.PredictionService.NumberReadAsInfinite(ReadCsvRows(inputDataPath, trainedSchema, labelColumnOverride), trainedSchema) is { } readAsInfinite)
+                    Notices.Warn(readAsInfinite);
             }
 
             if (isTimeSeriesAnomaly && outputData.Schema.GetColumnOrNull(TimeSeriesAnomalyOutput.PredictionColumnName) is not null)
