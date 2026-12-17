@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.57.2] - 2026-12-17
+
+### Fixed
+
+- **A running `mloop serve` answers with the model in production after a promotion or a rollback, whatever the files' times are.** The server reloaded a model only when the newest write time of its files changed. In a project whose files share one time - checked out, or copied without keeping the times - the promoted model has the time of the one it replaces, so the server went on answering with the previous model while the answer named the new experiment, with no warning. It now compares the name, time and length of every file of the model, with the record each promotion writes anew. The same holds for `modelSha256`, and for image-anomaly models. Every earlier version with `serve` is concerned; until you update, restart the server after a promotion in such a project.
+- **`mloop predict` without `--json` says when a number of the file was read as infinite** (beyond 3.4e38, such as `1e400`). A tree model answers such a row like any other, and only `--json` and `POST /predict` named the row, the column and the value.
+
 ## [0.57.1] - 2026-12-17
 
 The first version of 0.57 that can be installed as a tool: it holds everything listed under 0.57.0.
