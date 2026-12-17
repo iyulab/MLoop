@@ -10,8 +10,8 @@ public interface IModelCache
 {
     /// <summary>
     /// Returns the cached <see cref="ITransformer"/> for <paramref name="modelPath"/>, loading it
-    /// on first access. If the file's last-write time has advanced since the cached entry was loaded,
-    /// the entry is refreshed (transparent <c>/promote</c> handling).
+    /// on first access. If any of the model's files changed since the cached entry was loaded
+    /// (<see cref="MLoop.Core.Models.ModelFilesStamp"/>), the entry is refreshed (transparent <c>/promote</c> handling).
     /// </summary>
     ITransformer GetOrLoad(string modelPath);
 

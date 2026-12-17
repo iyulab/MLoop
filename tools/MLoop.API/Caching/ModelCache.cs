@@ -1,12 +1,13 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
 using Microsoft.ML;
+using MLoop.Core.Models;
 
 namespace MLoop.API.Caching;
 
 /// <summary>
-/// Default <see cref="IModelCache"/>. ITransformers are cached by absolute model-path key with
-/// mtime-based invalidation and LRU eviction.
+/// Default <see cref="IModelCache"/>. ITransformers are cached by absolute model-path key and
+/// kept while the model's files stay as they are (<see cref="ModelFilesStamp"/>), with LRU eviction.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -53,12 +54,11 @@ public sealed class ModelCache : IModelCache
         }
 
         var key = Path.GetFullPath(modelPath);
-        var currentMtime = StampOf(key);
+        var observed = ModelFilesStamp.Of(key);
 
         while (true)
         {
-            var observedMtime = currentMtime;
-            var lazy = _entries.GetOrAdd(key, _ => NewLazyEntry(key, observedMtime, countAsMiss: true));
+            var lazy = _entries.GetOrAdd(key, _ => NewLazyEntry(key, observed, countAsMiss: true));
 
             CacheEntry entry;
             try
@@ -71,15 +71,14 @@ public sealed class ModelCache : IModelCache
                 throw;
             }
 
-            // Any change of the stamp reloads, not only a newer one: removing the decision threshold
-            // moves it back to the model file's own time.
-            if (entry.FileLastWriteTimeUtc != observedMtime)
+            // Any change of the files reloads, not only a newer one: a threshold removed, or an older model promoted.
+            if (entry.Stamp != observed)
             {
-                var replacement = NewLazyEntry(key, observedMtime, countAsMiss: false);
+                var replacement = NewLazyEntry(key, observed, countAsMiss: false);
                 if (_entries.TryUpdate(key, replacement, lazy))
                 {
                     Interlocked.Increment(ref _reloads);
-                    _logger.LogInformation("Model cache: reloaded '{Path}' (mtime changed)", key);
+                    _logger.LogInformation("Model cache: reloaded '{Path}' (its files changed)", key);
                 }
                 continue;
             }
@@ -134,26 +133,13 @@ public sealed class ModelCache : IModelCache
         };
     }
 
-    private Lazy<CacheEntry> NewLazyEntry(string key, DateTime mtime, bool countAsMiss) =>
+    private Lazy<CacheEntry> NewLazyEntry(string key, ModelFilesStamp stamp, bool countAsMiss) =>
         new(() =>
         {
             if (countAsMiss) Interlocked.Increment(ref _misses);
             var transformer = LoadFromDisk(key);
-            return new CacheEntry(key, transformer, mtime);
+            return new CacheEntry(key, transformer, stamp);
         }, LazyThreadSafetyMode.ExecutionAndPublication);
-
-    /// <summary>
-    /// What a cached model is fresh against: the model file's write time, or its decision threshold's when
-    /// that is later — a threshold chosen (or removed) beside a cached model changes its answers.
-    /// </summary>
-    private static DateTime StampOf(string modelPath)
-    {
-        var stamp = File.GetLastWriteTimeUtc(modelPath);
-        foreach (var layer in new[] { MLoop.Core.Models.DecisionThreshold.PathBeside(modelPath), MLoop.Core.Models.ProbabilityCalibration.PathBeside(modelPath) })
-            if (File.Exists(layer) && File.GetLastWriteTimeUtc(layer) > stamp)
-                stamp = File.GetLastWriteTimeUtc(layer);
-        return stamp;
-    }
 
     private ITransformer LoadFromDisk(string modelPath)
     {
@@ -200,19 +186,19 @@ public sealed class ModelCache : IModelCache
         public string ModelPath { get; }
         public ITransformer Transformer { get; }
         public DateTime LoadedAtUtc { get; }
-        public DateTime FileLastWriteTimeUtc { get; }
+        public ModelFilesStamp Stamp { get; }
 
         private long _lastAccessTicks;
         private long _hitCount;
 
         public long LastAccessTicks => Interlocked.Read(ref _lastAccessTicks);
 
-        public CacheEntry(string modelPath, ITransformer transformer, DateTime fileLastWriteTimeUtc)
+        public CacheEntry(string modelPath, ITransformer transformer, ModelFilesStamp stamp)
         {
             ModelPath = modelPath;
             Transformer = transformer;
             LoadedAtUtc = DateTime.UtcNow;
-            FileLastWriteTimeUtc = fileLastWriteTimeUtc;
+            Stamp = stamp;
             _lastAccessTicks = LoadedAtUtc.Ticks;
         }
 
@@ -227,7 +213,7 @@ public sealed class ModelCache : IModelCache
             ModelPath = ModelPath,
             LoadedAtUtc = LoadedAtUtc,
             LastAccessAtUtc = new DateTime(Interlocked.Read(ref _lastAccessTicks), DateTimeKind.Utc),
-            FileLastWriteTimeUtc = FileLastWriteTimeUtc,
+            FileLastWriteTimeUtc = Stamp.NewestWriteUtc,
             HitCount = Interlocked.Read(ref _hitCount)
         };
     }

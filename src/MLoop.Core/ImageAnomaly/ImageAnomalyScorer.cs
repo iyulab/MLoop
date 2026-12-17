@@ -16,7 +16,7 @@ public sealed record ImageScore(double Score, float[] Distances, ImageRegion Cro
 /// </summary>
 public sealed class ImageAnomalyScorer
 {
-    private static readonly ConcurrentDictionary<string, (DateTime BankTime, long BankLength, DateTime RecordTime, ImageAnomalyScorer Scorer)> Opened = new();
+    private static readonly ConcurrentDictionary<string, (Models.ModelFilesStamp Stamp, ImageAnomalyScorer Scorer)> Opened = new();
 
     private readonly ImageEmbedder _embedder;
 
@@ -63,11 +63,9 @@ public sealed class ImageAnomalyScorer
         pool ??= EmbedderPool.Shared;
         // Kept per model file and per encoder store: a scorer holds the encoder it opened, and the bank is large.
         var key = $"{pool.Store.Root}|{Path.GetFullPath(modelPath)}";
-        var bankInfo = new FileInfo(bankPath);
-        var recordTime = File.GetLastWriteTimeUtc(recordPath);
+        var stamp = Models.ModelFilesStamp.Of(modelPath);
         if (Opened.TryGetValue(key, out var held)
-            && held.BankTime == bankInfo.LastWriteTimeUtc && held.BankLength == bankInfo.Length && held.RecordTime == recordTime
-            && ReferenceEquals(held.Scorer.Pool, pool))
+            && held.Stamp == stamp && ReferenceEquals(held.Scorer.Pool, pool))
             return (held.Scorer, null);
 
         try
@@ -99,7 +97,7 @@ public sealed class ImageAnomalyScorer
             return (null, $"The bank holds vectors of {bank.Dimension} numbers, the encoder's are {model.Encoder.Dimension}.");
 
         var scorer = new ImageAnomalyScorer(model, bank, embedder, pool);
-        Opened[key] = (bankInfo.LastWriteTimeUtc, bankInfo.Length, recordTime, scorer);
+        Opened[key] = (stamp, scorer);
         return (scorer, null);
     }
 

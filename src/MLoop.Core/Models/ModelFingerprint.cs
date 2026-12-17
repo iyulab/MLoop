@@ -10,13 +10,13 @@ namespace MLoop.Core.Models;
 /// several projects or machines, as a pretrained encoder's <c>sha256</c> is recorded, needs the content.
 /// </summary>
 /// <remarks>
-/// Remembered per file while its size and last-write time stay the same — the model cache's own test of
-/// whether a model changed — so a server answering many requests with one model reads it once. A model of
+/// Remembered per file while it and the model files beside it stay as they are (<see cref="ModelFilesStamp"/>, the model cache's own
+/// test of whether a model changed), so a server answering many requests with one model reads it once. A model of
 /// a couple of hundred megabytes takes about a second to hash.
 /// </remarks>
 public static class ModelFingerprint
 {
-    private static readonly ConcurrentDictionary<string, (DateTime WrittenUtc, long Length, string Sha256)> Known =
+    private static readonly ConcurrentDictionary<string, (ModelFilesStamp Stamp, string Sha256)> Known =
         new(StringComparer.Ordinal);
 
     /// <summary>
@@ -43,13 +43,13 @@ public static class ModelFingerprint
         ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
 
         var file = new FileInfo(Path.GetFullPath(modelPath));
-        var (written, length) = (file.LastWriteTimeUtc, file.Length);
-        if (Known.TryGetValue(file.FullName, out var known) && known.WrittenUtc == written && known.Length == length)
+        var stamp = ModelFilesStamp.Of(file.FullName);
+        if (Known.TryGetValue(file.FullName, out var known) && known.Stamp == stamp)
             return known.Sha256;
 
         using var stream = file.OpenRead();
         var sha256 = Convert.ToHexStringLower(SHA256.HashData(stream));
-        Known[file.FullName] = (written, length, sha256);
+        Known[file.FullName] = (stamp, sha256);
         return sha256;
     }
 }
