@@ -173,7 +173,7 @@ public sealed class OneReadingOfAFileTests : IDisposable
     }
 
     [Fact]
-    public async Task AProjectFileThatCannotBeRead_StopsThePrediction_AndAStepThatCannotRunIsSaid()
+    public async Task AProjectFileThatCannotBeRead_StopsThePrediction_AndAStepDeclaredAfterTrainingIsNotTheModels()
     {
         await TrainAsync(Table(300, 1));
         Write("clean.csv", Table(20, 2));
@@ -187,9 +187,13 @@ public sealed class OneReadingOfAFileTests : IDisposable
             Assert.Contains("mloop.yaml cannot be read", stdout + stderr, StringComparison.Ordinal);
         }
 
-        await File.WriteAllTextAsync("mloop.yaml", project.Replace("    task: regression", "    task: regression\n    prep:\n      - type: no-such-step", StringComparison.Ordinal));
-        Assert.Contains((await JsonAsync("predict", "clean.csv")).GetProperty("warnings").EnumerateArray(),
-            w => w.GetString()!.Contains("were not applied", StringComparison.Ordinal) && w.GetString()!.Contains("'no-such-step'", StringComparison.Ordinal));
+        // The experiment records the steps it was trained after: none here, whatever the file declares now.
+        await File.WriteAllTextAsync("mloop.yaml", project);
+        var before = await JsonAsync("predict", "clean.csv");
+        await File.WriteAllTextAsync("mloop.yaml", project.Replace("    task: regression", "    task: regression\n    prep:\n      - type: remove-columns\n        columns: [x]", StringComparison.Ordinal));
+        var after = await JsonAsync("predict", "clean.csv");
+        Assert.Contains("remove-columns", (await CliRunner.RunAsync("prep", "plan", "--list")).Stdout, StringComparison.Ordinal);
+        Assert.Equal(before.GetProperty("predictions").GetRawText(), after.GetProperty("predictions").GetRawText());
     }
 
     [Fact]
