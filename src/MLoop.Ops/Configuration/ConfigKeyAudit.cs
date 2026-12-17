@@ -30,7 +30,7 @@ public sealed record UnknownConfigKey(string Path, string? Suggestion, bool Repe
 /// The file is read leniently on purpose — an older mloop meeting a key a newer one added must not stop —
 /// but lenient used to mean silent, and for most settings silence is only a setting that did not take
 /// effect. For the promotion gate it was worse: a misspelled <c>max</c> left a class limit that refused every
-/// model, and a misspelled <c>no_worse_than_production</c> left a rule that was never judged. The file is
+/// model, and a misspelled <c>better_than_production</c> left a rule that was never judged. The file is
 /// still read the same way; this says what was dropped.
 /// </para>
 /// <para>

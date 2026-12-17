@@ -20,11 +20,11 @@ models:
     label: y
     gate:
       data: datasets/recheck.csv        # labeled rows of what the service sees now
-      no_worse_than_production: true    # refused when production is better on these rows
+      better_than_production: true      # refused unless clearly better than production on these rows
 ```
 
 `datasets/recheck.csv` should be labeled rows of the traffic the model serves today — for instance rows you reviewed from
-the prediction log — not the file the model was trained on. With `no_worse_than_production` the candidate is compared with
+the prediction log — not the file the model was trained on. With `better_than_production` the candidate is compared with
 production row by row on exactly these rows, which is the comparison the workflow's third step prints. A candidate the
 gate refuses stays in staging, `mloop promote` exits non-zero and says which rule held it, and the job fails; nothing in
 production has moved. See the guide's section on a project's own gate policy for `limits` (of the rows labeled

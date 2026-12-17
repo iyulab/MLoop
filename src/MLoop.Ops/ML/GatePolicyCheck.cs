@@ -45,6 +45,8 @@ public static class GatePolicyCheck
         GatePolicy policy, string projectRoot, string modelName, string experimentId, ExperimentData candidate,
         IExperimentStore store, IModelRegistry registry, CancellationToken cancellationToken)
     {
+        if (policy.NoWorseThanProduction is true)
+            return GatePolicy.RenamedRule;
         if (string.IsNullOrWhiteSpace(policy.Data))
             return "the gate policy has rules but no evaluation set (gate.data)";
         var data = ProjectPaths.Resolve(policy.Data, projectRoot);
@@ -81,7 +83,7 @@ public static class GatePolicyCheck
             }
         }
 
-        if (policy.NoWorseThanProduction)
+        if (policy.BetterThanProduction)
         {
             var production = await registry.GetProductionOrNoneAsync(modelName, cancellationToken);
             if (production is not null && !production.ExperimentId.Equals(experimentId, StringComparison.OrdinalIgnoreCase))
@@ -92,9 +94,12 @@ public static class GatePolicyCheck
                 else
                 {
                     var comparison = await ModelComparison.CompareAsync(engine, experimentId, modelPath, candidate, baseline, data, weight, cancellationToken);
-                    if (comparison.Paired is { Verdict: PairedVerdict.BaselineBetter } p)
-                        reasons.Add(string.Create(CultureInfo.InvariantCulture,
-                            $"production ({baseline.ExperimentId}) is better on the gate data — {p.Measure} {p.Candidate:0.0000} vs {p.Baseline:0.0000}, difference {p.Difference:+0.0000;-0.0000} (95% interval {p.Low:+0.0000;-0.0000} to {p.High:+0.0000;-0.0000})"));
+                    if (comparison.Paired is { } p && p.Verdict != PairedVerdict.CandidateBetter)
+                        reasons.Add((p.Verdict == PairedVerdict.BaselineBetter
+                            ? $"production ({baseline.ExperimentId}) is better on the gate data"
+                            : $"it is not clearly better than production ({baseline.ExperimentId}) on the gate data")
+                            + string.Create(CultureInfo.InvariantCulture,
+                            $" — {p.Measure} {p.Candidate:0.0000} vs {p.Baseline:0.0000}, difference {p.Difference:+0.0000;-0.0000} (95% interval {p.Low:+0.0000;-0.0000} to {p.High:+0.0000;-0.0000})"));
                     else if (comparison.Paired is null)
                         reasons.Add($"it cannot be compared with production row by row: {comparison.NotPaired}");
                 }

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- ***Breaking*: the gate rule against production asks for a clearly better model, and is named for it — `gate.better_than_production`.** `gate.no_worse_than_production` refused a model only when the gate data proved production better, so a worse model the rows could not tell apart was promoted. The new rule promotes a model only when the whole 95% interval of the row-by-row difference is on its side, as automatic promotion already does without a gate. **To move**: rename the key in `mloop.yaml`. A file that still has the old key is refused by name — an error of `mloop validate`, and every promotion is refused until it is renamed (`--force` overrides) — because a key that is merely ignored would leave a gate that judges nothing.
+
 ## [0.57.2] - 2026-12-17
 
 ### Fixed

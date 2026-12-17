@@ -378,7 +378,7 @@ public class ModelRegistry : IModelRegistry
             return (true, null, null); // No production model yet (or it has no metrics), promote first model
 
         // The project asked for the candidate to be set against production on its own evaluation set,
-        // row by row (gate.no_worse_than_production). That comparison — made by the gate policy — is the one it
+        // row by row (gate.better_than_production). That comparison — made by the gate policy — is the one it
         // chose, and replaces both of those below.
         if (await PairedGateJudgesProductionAsync(resolvedName, cancellationToken))
             return (true, null, null);
@@ -417,18 +417,18 @@ public class ModelRegistry : IModelRegistry
         return (false, string.Create(CultureInfo.InvariantCulture,
                 $"it does not beat production ({production.ExperimentId}) on {metricKey}: {candidate:0.####} vs {current:0.####}") +
             $" — each is its own model's held-out score; `mloop evaluate {experiment.ExperimentId} <data> --against production` compares the two on the same rows," +
-            " and a declared test file (data.test) or a gate (gate.data with gate.no_worse_than_production) makes such a comparison decide", null);
+            " and a declared test file (data.test) or a gate (gate.data with gate.better_than_production) makes such a comparison decide", null);
     }
 
     /// <summary>
     /// Whether the project's gate sets a candidate against production on an evaluation set
-    /// (<c>gate.data</c> with <c>gate.no_worse_than_production</c>) — the comparison that, when it is there, decides.
+    /// (<c>gate.data</c> with <c>gate.better_than_production</c>) — the comparison that, when it is there, decides.
     /// </summary>
     private async Task<bool> PairedGateJudgesProductionAsync(string resolvedName, CancellationToken cancellationToken)
     {
         var config = await new Configuration.ConfigLoader(_fileSystem, _projectDiscovery).LoadUserConfigAsync(cancellationToken);
         return config.Models.TryGetValue(resolvedName, out var definition)
-               && definition.Gate is { NoWorseThanProduction: true, Data: { } data }
+               && definition.Gate is { BetterThanProduction: true, Data: { } data }
                && !string.IsNullOrWhiteSpace(data);
     }
 

@@ -189,10 +189,21 @@ public class GatePolicy
     public string? Weight { get; set; }
 
     /// <summary>
-    /// Refuse a model that is worse than the one in production on <see cref="Data"/> — judged row by row
-    /// (<c>mloop evaluate --against production</c>): refused when the paired interval says production is better.
+    /// Refuse a model that is not clearly better than the one in production on <see cref="Data"/> — judged row by row
+    /// (<c>mloop evaluate --against production</c>): it passes only when the whole paired interval is on its side.
     /// </summary>
-    public bool NoWorseThanProduction { get; set; }
+    public bool BetterThanProduction { get; set; }
+
+    /// <summary>
+    /// The rule <see cref="BetterThanProduction"/> replaced, which let through a model the rows could not tell from production.
+    /// Read only to be refused by name: a key nothing reads is ignored, and a gate that stopped judging would promote.
+    /// </summary>
+    // TODO: remove in 0.61 — from then on the file's key audit reports it as any other unknown key.
+    public bool? NoWorseThanProduction { get; set; }
+
+    /// <summary>What a file that still asks for <see cref="NoWorseThanProduction"/> is told, wherever it is read.</summary>
+    public const string RenamedRule =
+        "gate.no_worse_than_production is no longer judged — write gate.better_than_production, which promotes a model only when it is clearly better than production on the gate data";
 
     /// <summary>Class-set limits a classifier must stay within, overall and in every slice.</summary>
     public List<GateLimit>? Limits { get; set; }
@@ -203,7 +214,7 @@ public class GatePolicy
     /// <summary>Whether the policy has any rule to judge.</summary>
     [YamlDotNet.Serialization.YamlIgnore]
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool HasRules => NoWorseThanProduction || Limits is { Count: > 0 };
+    public bool HasRules => BetterThanProduction || NoWorseThanProduction is true || Limits is { Count: > 0 };
 }
 
 /// <summary>

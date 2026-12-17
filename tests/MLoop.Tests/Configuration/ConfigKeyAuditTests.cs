@@ -33,7 +33,7 @@ public class ConfigKeyAuditTests
               metric: auto
             gate:
               data: datasets/test.csv
-              no_worse_than_prod: true
+              better_than_prod: true
               limits:
                 - actual: [fail]
                   predicted: [ok]
@@ -64,7 +64,7 @@ public class ConfigKeyAuditTests
                 columns: [age, score]
             gate:
               data: datasets/test.csv
-              no_worse_than_production: true
+              better_than_production: true
               slice_by: line
               limits:
                 - actual: [fail]
@@ -82,7 +82,7 @@ public class ConfigKeyAuditTests
         Assert.Equal(4, unknown.Count);
         Assert.Null(unknown["gat"]);   // three letters, two edits from the nearest setting: a slip too wide to name one
         Assert.Equal("time_limit_seconds", unknown["models.default.training.time_limit_secs"]);
-        Assert.Equal("no_worse_than_production", unknown["models.default.gate.no_worse_than_prod"]);
+        Assert.Equal("better_than_production", unknown["models.default.gate.better_than_prod"]);
         Assert.Equal("max", unknown["models.default.gate.limits[0].maxx"]);
     }
 
@@ -122,7 +122,7 @@ public class ConfigKeyAuditTests
                     Training = new TrainingSettings { TimeLimitSeconds = 5, Metric = "auto", TestSplit = 0.2 },
                     Gate = new GatePolicy
                     {
-                        Data = "g.csv", NoWorseThanProduction = true, SliceBy = "s",
+                        Data = "g.csv", BetterThanProduction = true, SliceBy = "s",
                         Limits = [new GateLimit { Actual = ["a"], Predicted = ["b"], Max = 0.1 }],
                     },
                 },
@@ -132,7 +132,7 @@ public class ConfigKeyAuditTests
             .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitNull).Build().Serialize(config);
 
         Assert.Empty(ConfigKeyAudit.Find<MLoopConfig>(yaml));
-        Assert.Contains("no_worse_than_production", yaml);   // the serialized file really does carry the nested settings it is judged on
+        Assert.Contains("better_than_production", yaml);   // the serialized file really does carry the nested settings it is judged on
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public class ConfigKeyAuditTests
         Assert.Equal("max", EditDistance.Nearest("maxx", ["max", "data"]));
         Assert.Null(EditDistance.Nearest("gate_policy", ["max", "data"]));
         Assert.Null(EditDistance.Nearest("x", ["y"]));   // a one-letter name is within two edits of everything
-        Assert.Equal("no_worse_than_production", EditDistance.Nearest("no_worse_than_prod", ["no_worse_than_production", "weight"]));   // an abbreviation
+        Assert.Equal("better_than_production", EditDistance.Nearest("better_than_prod", ["better_than_production", "weight"]));   // an abbreviation
         Assert.Null(EditDistance.Nearest("ti", ["time_limit_seconds", "timeout"]));   // too short to be an abbreviation of anything
         Assert.Null(EditDistance.Nearest("time", ["time_limit_seconds", "time_budget"]));   // two names begin so: not a single meaning
     }

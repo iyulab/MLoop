@@ -119,7 +119,7 @@ public sealed class GatePolicyTests : IDisposable
                 task: binary-classification
                 gate:
                   data: datasets/gone.csv
-                  no_worse_than_production: true
+                  better_than_production: true
 
             """.Replace("\r", ""), StringComparison.Ordinal);
         await File.WriteAllTextAsync("mloop.yaml", yaml);
@@ -149,7 +149,7 @@ public sealed class GatePolicyTests : IDisposable
         Assert.Contains("exp-001", await File.ReadAllTextAsync("models/default/production/metadata.json"));
     }
 
-    // ---- no_worse_than_production, on deterministic regression models ----
+    // ---- better_than_production, on deterministic regression models ----
 
     private static void WriteLinear(string path, int rows, int seed)
     {
@@ -217,7 +217,7 @@ public sealed class GatePolicyTests : IDisposable
     }
 
     [Fact]
-    public async Task NoWorseThanProduction_RefusesAModelProductionBeatsOnTheGateData()
+    public async Task BetterThanProduction_RefusesAModelProductionBeatsOnTheGateData()
     {
         Directory.CreateDirectory(".mloop");
         await File.WriteAllTextAsync("mloop.yaml", """
@@ -228,7 +228,7 @@ public sealed class GatePolicyTests : IDisposable
                 label: Y
                 gate:
                   data: recheck.csv
-                  no_worse_than_production: true
+                  better_than_production: true
             """.Replace("\r", ""));
         WriteLinear("recheck.csv", 40, 7);
         await SeedRegressionAsync("exp-001", scrambled: false);
@@ -242,6 +242,48 @@ public sealed class GatePolicyTests : IDisposable
         Assert.Contains("production (exp-001) is better on the gate data", error);
         Assert.Contains("squared_error", error);
     }
+
+    private static Task WriteGatedProjectAsync(string rule)
+    {
+        Directory.CreateDirectory(".mloop");
+        WriteLinear("recheck.csv", 40, 7);
+        return File.WriteAllTextAsync("mloop.yaml",
+            $"project: p\nmodels:\n  default:\n    task: regression\n    label: Y\n    gate:\n      data: recheck.csv\n      {rule}: true\n");
+    }
+
+    [Fact]
+    public async Task BetterThanProduction_RefusesAModelTheGateDataCannotTellFromProduction()
+    {
+        await WriteGatedProjectAsync("better_than_production");
+        await SeedRegressionAsync("exp-001", scrambled: false);
+        await SeedRegressionAsync("exp-002", scrambled: false, recordedRSquared: 0.99);   // the same model, with the better-looking score
+        Assert.Equal(0, (await CliRunner.RunAsync("promote", "exp-001", "--json")).ExitCode);
+
+        var (exit, stdout, _) = await CliRunner.RunAsync("promote", "exp-002", "--json");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("it is not clearly better than production (exp-001) on the gate data", JsonDocument.Parse(stdout).RootElement.GetProperty("error").GetString());
+        Assert.False(await NewRegistry().ShouldPromoteAsync("default", "exp-002", "r_squared"));
+        Assert.Equal(0, (await CliRunner.RunAsync("promote", "exp-002", "--force", "--json")).ExitCode);
+    }
+
+    [Fact]
+    public async Task TheRuleItReplaced_IsRefusedByItsNewName_AtValidateAndAtEveryPromotion()
+    {
+        // Ignored like any unknown key, the old name would leave a gate that judges nothing.
+        await WriteGatedProjectAsync("no_worse_than_production");
+        await SeedRegressionAsync("exp-001", scrambled: false);
+
+        var (validateExit, validateOut, _) = await CliRunner.RunAsync("validate", "--json");
+        var (promoteExit, promoteOut, _) = await CliRunner.RunAsync("promote", "exp-001", "--json");
+
+        Assert.Equal(1, validateExit);
+        Assert.Contains("gate.better_than_production", validateOut);
+        Assert.Equal(1, promoteExit);
+        Assert.Contains("gate.better_than_production", promoteOut);
+        Assert.False(await NewRegistry().ShouldPromoteAsync("default", "exp-001", "r_squared"));
+    }
+
     // ---- the recorded scores of two models trained on different data are not the comparison ----
 
     private static ModelRegistry NewRegistry()
@@ -265,7 +307,7 @@ public sealed class GatePolicyTests : IDisposable
                 label: Y
                 gate:
                   data: recheck.csv
-                  no_worse_than_production: true
+                  better_than_production: true
             """.Replace("\r", ""));
         WriteLinear("recheck.csv", 40, 7);
         await SeedRegressionAsync("exp-001", scrambled: true, recordedRSquared: 0.95);
@@ -290,7 +332,7 @@ public sealed class GatePolicyTests : IDisposable
                 label: Y
                 gate:
                   data: recheck.csv
-                  no_worse_than_production: true
+                  better_than_production: true
             """.Replace("\r", ""));
         WriteLinear("recheck.csv", 40, 7);
         await SeedRegressionAsync("exp-001", scrambled: false, recordedRSquared: 0.80);
@@ -316,7 +358,7 @@ public sealed class GatePolicyTests : IDisposable
         var reason = await registry.KeptInStagingReasonAsync("default", "exp-002", "r_squared");
         Assert.StartsWith("it does not beat production (exp-001) on r_squared: 0.8 vs 0.95", reason);
         Assert.Contains("mloop evaluate exp-002 <data> --against production", reason);
-        Assert.Contains("gate.no_worse_than_production", reason);
+        Assert.Contains("gate.better_than_production", reason);
     }
 
     // ---- which tasks class limits apply to ----

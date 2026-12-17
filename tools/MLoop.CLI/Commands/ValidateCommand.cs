@@ -680,9 +680,11 @@ public static class ValidateCommand
     {
         if (!gate.HasRules)
         {
-            warnings.Add(new ValidationWarning(prefix, "The gate policy has no rule (no_worse_than_production or limits) — it changes nothing"));
+            warnings.Add(new ValidationWarning(prefix, "The gate policy has no rule (better_than_production or limits) — it changes nothing"));
             return;
         }
+        if (gate.NoWorseThanProduction is true)
+            errors.Add(new ValidationError($"{prefix}.no_worse_than_production", $"{GatePolicy.RenamedRule}. Until then every promotion is refused"));
         if (string.IsNullOrWhiteSpace(gate.Data))
             errors.Add(new ValidationError($"{prefix}.data", "The gate policy has rules but no evaluation set to judge them on"));
         if (gate.Limits is { Count: > 0 } limits)

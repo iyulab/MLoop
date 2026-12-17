@@ -38,7 +38,7 @@ public class ModelDefinitionCopySeamTests
         if (type == typeof(double)) return 0.4;
         if (type == typeof(bool)) return true;
         if (type == typeof(TrainingSettings)) return new TrainingSettings { MaxTrials = 3 };
-        if (type == typeof(GatePolicy)) return new GatePolicy { NoWorseThanProduction = true };
+        if (type == typeof(GatePolicy)) return new GatePolicy { BetterThanProduction = true };
         if (type == typeof(List<PrepStep>)) return new List<PrepStep> { new() { Type = "fill-missing" } };
         if (type == typeof(Dictionary<string, ColumnOverride>)) return new Dictionary<string, ColumnOverride> { ["a"] = new() { Type = "text" } };
         throw new NotSupportedException($"ModelDefinition.{name} is a {type.Name}: teach ValueFor to fill it, or the copies' guard cannot see it.");

@@ -804,7 +804,7 @@ models:
     gate:
       data: datasets/recheck.csv        # labeled rows the rules are judged on
       weight: inv_pi                    # optional; defaults as `evaluate --weight` does
-      no_worse_than_production: true    # refused when production is better on these rows
+      better_than_production: true      # refused unless clearly better than production on these rows
       limits:                           # classifiers: of the rows labeled `actual`,
         - actual: [high, critical]      # at most `max` may be answered `predicted`
           predicted: [low]
@@ -813,18 +813,21 @@ models:
 ```
 
 Every limit names its `max`; one without it cannot be judged, so `validate` reports an error and every promotion is refused.
-A key `mloop.yaml` does not read — a misspelled `no_worse_than_production` or `max`, for instance — is ignored, and `validate`
+A key `mloop.yaml` does not read — a misspelled `better_than_production` or `max`, for instance — is ignored, and `validate`
 and every command that loads the file say so once, naming the nearest setting it does read.
 
-`no_worse_than_production` is the row-by-row comparison of `evaluate --against production`: refused
-when the paired interval says production is better (a first model has nothing to be worse than).
+`better_than_production` is the row-by-row comparison of `evaluate --against production`: refused
+unless the whole 95% interval of the difference is on the new model's side (a first model has nothing to be compared with).
+A model these rows cannot tell from production stays in staging, so use enough rows for the improvement you expect to show.
 With it on, that comparison — not the recorded scores — decides whether a training run promotes: a
 recorded score is a model's score on the held-out part of the data *it* was trained on, so after the data
 has moved a model retrained on the new data can record a lower number than the one it should replace.
 Point `data` at labeled rows of what the service sees now (for instance rows you reviewed from the
-prediction log) and the retrained model is promoted when it is not worse there. Without it, promotion compares the two
+prediction log) and the retrained model is promoted when it is clearly better there. Without it, promotion compares the two
 [as above](#how-a-new-model-is-compared-with-production); a model the recorded scores kept in staging says so and names `mloop evaluate <exp> <data> --against
 production` to compare the two on the same rows.
+Up to 0.57 this rule was `no_worse_than_production`, which let through a model the rows could not tell from production. A file
+that still has that key is refused by name, at `validate` and at every promotion, until the key is renamed.
 A limit reads the confusion matrix — of the rows labeled with one of `actual`, the share answered
 with one of `predicted`. A refused model stays in staging with the rule that held it, `--force`
 promotes it anyway, and the history records the promotion as `forced` with that rule. A rule that

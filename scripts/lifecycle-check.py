@@ -17,7 +17,7 @@ population and their label is rewritten):
   9  paired evaluation        `evaluate --against production` prefers it on the new regime's held-out rows
  10  explicit promote         the production slot moves to it and the history records the change and the gate
  11  rollback                 the slot returns to the model it replaced and the history records that
- 12  retrain, paired gate     with gate.data (current-regime rows) and gate.no_worse_than_production, the same retraining is promoted by
+ 12  retrain, paired gate     with gate.data (current-regime rows) and gate.better_than_production, the same retraining is promoted by
                               the row-by-row comparison and the history records the gate as passed
  12b yaml only (binary, regression, generated tables)
                            a second project states its files (`data.train/test/predict`, none named as a command defaults to), `ensemble`
@@ -274,7 +274,8 @@ def serve_load_steps(run, url, admin, feats, before, cand, server_pid, soak, pro
     for th in threads:
         th.start()
     time.sleep(2)
-    pc, _ = http('POST', url + '/promote', admin, {'name': 'default', 'experimentId': cand})
+    # The candidate was trained like production, so the project's gate (better_than_production) refuses it; the reload is what is checked.
+    pc, _ = http('POST', url + '/promote', admin, {'name': 'default', 'experimentId': cand, 'force': True})
     time.sleep(2)
     rc, _ = http('POST', url + '/rollback', admin, {'name': 'default'})
     time.sleep(2)
@@ -371,7 +372,7 @@ def serve_steps(run, proj, base, task, budget, table, soak=0, bench=0):
         serve_load_steps(run, url, admin, feats, before, cand, server.pid, soak, proj, bench)
 
         # A promotion made while the server holds the model in its cache must reach the next answer.
-        code, _ = http('POST', url + '/promote', admin, {'name': 'default', 'experimentId': cand})
+        code, _ = http('POST', url + '/promote', admin, {'name': 'default', 'experimentId': cand, 'force': True})
         code2, pr2 = http('POST', url + '/predict?name=default', admin, feats)
         run.check('serve_promote_reloads_cache', code == 200 and isinstance(pr2, dict) and pr2.get('experimentId') == cand,
                   f'promote={code} answered_by={pr2.get("experimentId") if isinstance(pr2, dict) else pr2}')
@@ -651,7 +652,7 @@ def scenario(mloop, task, budget, keep, expected, serve, soak=0, trials=0, bench
         marker = '    description: '
         at = text.index(marker)
         eol = text.index('\n', at) + 1
-        gate = f'    gate:\n      data: {os.path.join(base, "test_b.csv")}\n      no_worse_than_production: true\n'
+        gate = f'    gate:\n      data: {os.path.join(base, "test_b.csv")}\n      better_than_production: true\n'
         open(config_path, 'w').write(text[:eol] + gate + text[eol:])
         rc, evs = run.events('train', os.path.join(base, 'train_b.csv'), '--label', label, *run.budget_args(), '--json', cwd=proj)
         result = next((e for e in evs if e.get('event') == 'result'), {})
@@ -843,7 +844,7 @@ def forecast_scenario(mloop, budget, keep, expected, serve=False):
         marker = '    description: '
         at = text.index(marker)
         eol = text.index('\n', at) + 1
-        gate = f'    gate:\n      data: {os.path.join(base, "test_b.csv")}\n      no_worse_than_production: true\n'
+        gate = f'    gate:\n      data: {os.path.join(base, "test_b.csv")}\n      better_than_production: true\n'
         open(config_path, 'w').write(text[:eol] + gate + text[eol:])
         rc, evs = run.events('train', os.path.join(base, 'train_b.csv'), '--label', 'value', *run.budget_args(), '--json', cwd=proj)
         result = next((e for e in evs if e.get('event') == 'result'), {})
