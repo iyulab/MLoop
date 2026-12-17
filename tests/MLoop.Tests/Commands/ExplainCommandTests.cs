@@ -87,6 +87,18 @@ public sealed class ExplainCommandTests : IDisposable
         Assert.Equal(400, explanation.GetProperty("rows").GetInt32());
     }
 
+    [Fact]
+    public async Task AColumnWhoseNameTakesTwoLines_IsMeasuredLikeAnyOther()
+    {
+        static string TwoLines(string csv) => csv.Replace("x,z", "\"x\nmean\",z", StringComparison.Ordinal);
+        await TrainAsync("regression", TwoLines(Regression(300, 3)), TwoLines(Regression(200, 9)));
+
+        var explanation = await JsonAsync("explain", "exp-001", "--data", "datasets/recheck.csv", "--repeats", "1");
+
+        Assert.Equal("x mean", explanation.GetProperty("features")[0].GetProperty("column").GetString());
+        Assert.Empty(explanation.GetProperty("notShuffled").EnumerateArray());
+    }
+
     // x decides the answer; n01..n(columns-1) are noise.
     private static string Wide(int rows, int seed, int columns)
     {

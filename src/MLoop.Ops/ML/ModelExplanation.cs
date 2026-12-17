@@ -187,7 +187,7 @@ public static class ModelExplanation
             await csv.ReadHeaderAsync().ConfigureAwait(false);
             if (csv.Headers.Count == 0)
                 throw new ArgumentException($"'{csvPath}' has no header row.");
-            string[] header = [.. csv.Headers];
+            string[] header = [.. csv.Headers.Select(SchemaValidator.OnOneLine)];
             var rows = new List<string[]>();
             while (await csv.ReadAsync().ConfigureAwait(false))
             {

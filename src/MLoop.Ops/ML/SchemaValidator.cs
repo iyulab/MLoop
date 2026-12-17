@@ -122,8 +122,11 @@ public class SchemaValidator
         var record = TableRows.ReadRecords(path, maxRecords: 0, includeHeader: true).FirstOrDefault();
         return record is not { Length: > 0 }
             ? null
-            : [.. record.Select(name => System.Text.RegularExpressions.Regex.Replace(name, @"\r\n|\r|\n", " "))];
+            : [.. record.Select(OnOneLine)];
     }
+
+    /// <summary>A column name as the model's schema spells it: one written over several lines is on one, with a space for each break.</summary>
+    internal static string OnOneLine(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"\r\n|\r|\n", " ");
 
     /// <summary>
     /// The columns the model reads (its saved features) that the file has more than once, with the 1-based positions. Names are
