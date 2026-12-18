@@ -590,6 +590,39 @@ public class TrainingRunnerTests
     }
 
     [Fact]
+    public void ComputeNormalizedConformal_FeaturesWithAGapInEveryRow_FitsTheBandOnEveryRow()
+    {
+        // The features the σ-model reads are not always the main model's own filled-in ones (a blend leaves the columns as
+        // they were read). The forest leaves out a row with a missing feature, so with a gap in every row it had no row
+        // to fit and the run failed; with a gap in some rows it was fitted on the others only.
+        static IEnumerable<GappedScored> Rows(int n) => Enumerable.Range(0, n).Select(i =>
+        {
+            float x = (i % 50) + 1;
+            return new GappedScored
+            {
+                A = i % 2 == 0 ? x : float.NaN,
+                B = i % 2 == 0 ? float.NaN : x,
+                Empty = float.NaN,   // a column with no value at all has no mean to fill its gaps with
+                Label = 0f,
+                Score = 0.5f * x * (i % 4 < 2 ? 1 : -1),
+            };
+        });
+        var data = _mlContext.Data.LoadFromEnumerable(Rows(400));
+
+        var result = TrainingRunner.ComputeNormalizedConformal(_mlContext, data, "Label", new[] { "A", "B", "Empty" });
+
+        Assert.NotNull(result);
+        Assert.True(result!.Metrics.ContainsKey("norm_interval_q_90"));
+        var sigma = result.AuxModel.Transform(_mlContext.Data.LoadFromEnumerable(Rows(400))).GetColumn<float>("Score").ToArray();
+        Assert.Equal(400, sigma.Length);
+        Assert.All(sigma, value => Assert.True(float.IsFinite(value)));
+        // The band still follows the error: the rows with the largest features get a wider one than the rows with the smallest.
+        var rows = Rows(400).ToArray();
+        double Mean(Func<float, bool> of) => rows.Select((row, i) => (X: float.IsNaN(row.A) ? row.B : row.A, Sigma: sigma[i])).Where(r => of(r.X)).Average(r => r.Sigma);
+        Assert.True(Mean(x => x > 40) > 2 * Mean(x => x <= 10), $"σ {Mean(x => x > 40):F2} against {Mean(x => x <= 10):F2}");
+    }
+
+    [Fact]
     public void ComputeNormalizedConformal_MissingScoreOrNoNumericFeature_ReturnsNull()
     {
         // Graceful: no Score column, or no usable numeric feature → null (caller uses constant-width).
@@ -613,6 +646,15 @@ public class TrainingRunnerTests
     private class HeteroScored
     {
         public float X { get; set; }
+        public float Label { get; set; }
+        public float Score { get; set; }
+    }
+
+    private class GappedScored
+    {
+        public float A { get; set; }
+        public float B { get; set; }
+        public float Empty { get; set; }
         public float Label { get; set; }
         public float Score { get; set; }
     }

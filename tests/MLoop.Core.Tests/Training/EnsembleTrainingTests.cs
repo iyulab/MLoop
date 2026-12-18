@@ -192,6 +192,44 @@ public class EnsembleTrainingTests
         Assert.True(double.IsFinite(result.Metrics["rmse"]));
     }
 
+    // The numbers as one vector column, as a file's numeric columns are read, with a gap somewhere in every row.
+    private sealed class VectorRegressionRow
+    {
+        [VectorType(4)]
+        public float[] Features { get; set; } = [];
+        public float Label { get; set; }
+    }
+
+    private static List<VectorRegressionRow> NoisyRegressionWithAGapInEveryRow(int count = 900)
+    {
+        var random = new Random(17);
+        return [.. NoisyRegression(count).Select(row =>
+        {
+            float[] features = [row.X1, row.X2, row.X3, row.X4];
+            features[random.Next(4)] = float.NaN;
+            return new VectorRegressionRow { Features = features, Label = row.Label };
+        })];
+    }
+
+    // A blend leaves the input columns as they were read (each member fills the gaps for itself), so what is fitted on the
+    // blend's answers reads rows that still have their gaps: the per-row interval used to fail the whole run on them.
+    [Fact]
+    public async Task ARegressionRun_WithEnsemble_OnRowsThatAllHaveAGap_AnswersWithTheBlendAndItsIntervals()
+    {
+        var ctx = new MLContext(seed: 42);
+        var data = ctx.Data.LoadFromEnumerable(NoisyRegressionWithAGapInEveryRow());
+
+        var result = await new TrainingRunner(ctx, new InMemoryDataProvider(ctx, data)).RunAsync(Config("regression", "rmse", ensemble: true));
+
+        Assert.True(result.Ensemble!.IsBlend, result.Ensemble.SkippedBecause);
+        Assert.True(double.IsFinite(result.Metrics["rmse"]));
+        Assert.True(result.Metrics.ContainsKey("norm_interval_q_90"));
+        Assert.NotNull(result.ResidualModel);
+        var scored = result.Model.Transform(ctx.Data.TrainTestSplit(data, 0.2, seed: 42).TestSet);
+        Assert.All(scored.GetColumn<float>("Score"), score => Assert.True(float.IsFinite(score)));
+        Assert.All(result.ResidualModel!.Transform(scored).GetColumn<float>("Score"), sigma => Assert.True(float.IsFinite(sigma)));
+    }
+
     [Fact]
     public async Task WithoutTheRequest_TheRunHasNoEnsembleOutcome()
     {

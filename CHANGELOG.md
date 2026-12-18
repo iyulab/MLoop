@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`drift` compares the rows the server logged as training prepared them.** They are logged as they were sent, so a column that a prep step renames read as missing from the traffic, and a filled one as having gaps.
 - **`explain` measures a column that a prep step renames or reads**, under the name it has in the file.
 - **`explain` measures a column whose name is written over several lines of the header.** The model reads such a name on one line, so the column was listed as not read by the model, however much the model relied on it.
+- **`mloop train --ensemble` finishes on a regression table whose rows all have a missing value.** The run chose its blend and then failed with "All instances skipped due to missing features". A blend leaves the columns as they were read — each member fills the gaps for itself — and the model that widens or narrows a prediction interval per row was fitted on those columns as they were, which leaves out a row with a gap: every row, on such a table. That model now fills a gap with the column's mean, when it is fitted and when it is asked for a width.
 
 ### Added
 

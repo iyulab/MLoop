@@ -1314,7 +1314,13 @@ public partial class TrainingRunner
         // A forest predicts leaf averages of the |residual| target, so σ is structurally bounded to
         // the training residual range (never negative, cannot diverge); NumberOfThreads = 1 keeps
         // the conformal calibration reproducible for the same data.
+        //
+        // The features read here are not always the main model's own, with their gaps filled: a blend's members each fill
+        // the gaps for themselves and the blend leaves the columns as they were read. The forest leaves out a row that has
+        // a missing feature — every row, where each has a gap somewhere, and then it fails — so the gaps are filled here
+        // too, with each slot's mean over C1; the saved σ-model fills them the same way when it is asked for a width.
         var auxPipeline = ml.Transforms.Concatenate("Features", feats)
+            .Append(ml.Transforms.ReplaceMissingValues("Features", replacementMode: MissingValueReplacingEstimator.ReplacementMode.Mean))
             .Append(ml.Transforms.NormalizeMinMax("Features"))
             .Append(ml.Regression.Trainers.FastForest(new Microsoft.ML.Trainers.FastTree.FastForestRegressionTrainer.Options
             {
