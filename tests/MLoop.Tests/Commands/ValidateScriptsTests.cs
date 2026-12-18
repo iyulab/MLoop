@@ -3,8 +3,8 @@ using MLoop.CLI.Commands;
 namespace MLoop.Tests.Commands;
 
 /// <summary>
-/// <c>mloop validate</c> compiles the project's scripts: training only warns about a script that does not
-/// compile and goes on without it, so validation is where it is found before a run.
+/// <c>mloop validate</c> compiles the project's scripts: training only warns about a hook or metric script that does
+/// not compile and goes on without it (a preprocessing script stops it), so validation is where either is found before a run.
 /// </summary>
 public class ValidateScriptsTests : IDisposable
 {
@@ -53,6 +53,20 @@ public class ValidateScriptsTests : IDisposable
 
         Assert.Contains("IMLoopHook", Assert.Single(errors).Message);
         Assert.Equal(".mloop/scripts/hooks/stray.cs", Assert.Single(warnings).Path);
+    }
+
+    [Fact]
+    public async Task APreprocessingScriptThatDoesNotCompile_OrHasNoContract_IsAnError()
+    {
+        Write("preprocess/01_broken.cs", "public class Broken { int x = ; }");
+        Write("preprocess/02_nothing.cs", "public class NotAScript { }");
+
+        var (errors, _) = await ValidateAsync();
+
+        Assert.Equal([".mloop/scripts/preprocess/01_broken.cs", ".mloop/scripts/preprocess/02_nothing.cs"],
+            errors.Select(e => e.Path).ToArray());
+        Assert.Contains("line 1, column 31", errors[0].Message);
+        Assert.Contains("IPreprocessingScript", errors[1].Message);
     }
 
     [Fact]

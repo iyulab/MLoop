@@ -286,28 +286,36 @@ public class FailingScript : IPreprocessingScript
     }
 
     [Fact]
-    public async Task ExecuteAsync_WithNonIPreprocessingScript_LogsWarning()
+    public async Task A_script_without_an_IPreprocessingScript_stops_the_run_rather_than_pass_the_input_through()
     {
-        // Arrange
         _engine.InitializeDirectory();
-        var scriptPath = Path.Combine(_engine.GetPreprocessingDirectory(), "01_invalid.cs");
-        var scriptContent = @"
+        File.WriteAllText(Path.Combine(_engine.GetPreprocessingDirectory(), "01_invalid.cs"), @"
 public class NotAPreprocessingScript
 {
     public string SomeMethod() => ""test"";
-}";
-        File.WriteAllText(scriptPath, scriptContent);
-
+}");
         var inputPath = Path.Combine(_tempProjectRoot, "input.csv");
         File.WriteAllText(inputPath, "data");
 
-        // Act
-        var result = await _engine.ExecuteAsync(inputPath);
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => _engine.ExecuteAsync(inputPath));
 
-        // Assert
-        Assert.Equal(inputPath, result); // No preprocessing
-        Assert.Contains(_logger.WarningMessages,
-            m => m.Contains("No IPreprocessingScript implementations"));
+        Assert.Contains("01_invalid.cs", refusal.Message);
+        Assert.Contains("IPreprocessingScript", refusal.Message);
+    }
+
+    [Fact]
+    public async Task A_script_that_does_not_compile_stops_the_run_with_the_compilers_errors()
+    {
+        _engine.InitializeDirectory();
+        File.WriteAllText(Path.Combine(_engine.GetPreprocessingDirectory(), "01_typo.cs"), "public class Broken { int x = ; }");
+        var inputPath = Path.Combine(_tempProjectRoot, "input.csv");
+        File.WriteAllText(inputPath, "data");
+
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => _engine.ExecuteAsync(inputPath));
+
+        Assert.Contains("01_typo.cs", refusal.Message);
+        Assert.Contains("line 1, column 31", refusal.Message);
+        Assert.DoesNotContain(_logger.InfoMessages, m => m.Contains("Preprocessing complete"));
     }
 
     private class TestLogger : ILogger

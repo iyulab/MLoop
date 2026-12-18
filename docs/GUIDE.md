@@ -2732,8 +2732,10 @@ Kept 2688 of 3000 rows
 ✓ Copied to: datasets/clean.csv
 ```
 
-Without `-o` the result stays in `.mloop/temp/preprocess/`. A script that does not compile is reported with the
-compiler's errors.
+Without `-o` the result stays in `.mloop/temp/preprocess/`. A script that does not compile, or has no public class
+implementing `IPreprocessingScript`, is reported with the compiler's errors and stops the command (exit code 1) — as it
+stops `mloop train`. The scripts run on the data before training only: `mloop predict`, `evaluate` and `serve` do not run
+them, so give those commands rows already in the shape the scripts produce.
 
 ## Extensibility
 
@@ -2845,8 +2847,10 @@ training goes on.
 
 ### Validation
 
-Training warns about a script that does not compile and goes on without it. `mloop validate` compiles every hook
-(each stage folder), metric script and pattern detector, and reports what would not run:
+Training warns about a hook or metric script that does not compile and goes on without it; a preprocessing script that
+does not compile, or has no class to run, stops it (the data it was meant to change would be trained on unchanged).
+`mloop validate` compiles every hook (each stage folder), metric script and preprocessing script, warns about pattern
+detectors, and reports what would not run:
 
 ```
 Errors (2):
@@ -3325,7 +3329,7 @@ such rows out too: there is no answer to score them against. All but the gate sa
 2. **Increase training time**: `--time 300` or `--time 600`
 3. **Check label column**: Ensure it's the correct target variable
 4. **Check class imbalance**: MLoop shows distribution automatically for classification
-5. **Consider preprocessing**: Add feature engineering scripts in `.mloop/scripts/preprocessing/`
+5. **Consider preprocessing**: Add feature engineering scripts in `.mloop/scripts/preprocess/`
 
 ### Prediction Fails with "Unknown Categorical Values"
 

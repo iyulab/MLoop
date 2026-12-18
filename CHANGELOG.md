@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   looked for them on disk, did not find them and left them out — every preprocessing, hook and metric script failed with
   "The type or namespace name 'MLoop' could not be found". The `mloop` dotnet tool was not affected. Each release now
   compiles and runs a script with the Linux binary before it is published.
+- **A preprocessing script that does not compile stops `mloop preprocess` and `mloop train`** (exit code 1, with the
+  compiler's errors), as does one with no public class implementing `IPreprocessingScript`. Both were reported as a warning,
+  after which the command said "Preprocessing complete" and went on with the data unchanged — `train` fitted a model to the
+  file the script was meant to change. Hook and metric scripts still warn and are skipped.
+- **`mloop validate` compiles the preprocessing scripts** too, as it did the hook and metric scripts.
 
 ## [0.57.3] - 2026-12-18
 
