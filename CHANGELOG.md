@@ -31,6 +31,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The README says what the release binaries need and how to run one where .NET is not installed**: the .NET 10 runtime
+  (`Microsoft.NETCore.App`), carried beside the binary through `DOTNET_ROOT` on a machine with no network. The binaries do not hold
+  the server — `mloop serve` needs the tool package.
 - **The ONNX manifest lists the `prep:` steps** (`prepSteps`) to apply to a row before it is given to the graph, when there are any.
 
 ## [0.57.3] - 2026-12-18

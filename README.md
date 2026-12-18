@@ -145,7 +145,9 @@ Windows, `which dotnet` elsewhere; for a per-user install on Windows it is usual
 **Standalone Binary**:
 
 Download from [GitHub Releases](https://github.com/iyulab/MLoop/releases) and place in your PATH. Like the tool, the binary is one
-file that reuses the .NET runtime already installed on the machine (it does not carry its own). The latest release's file has a fixed address:
+file that reuses the .NET runtime already installed on the machine (it does not carry its own): it needs the .NET 10 runtime
+(`Microsoft.NETCore.App` 10.0 or later). It does not hold the server, so `mloop serve` needs the tool package. The latest
+release's file has a fixed address:
 
 ```powershell
 # Windows (PowerShell) — into a folder of your choice (made here if it is not there), then run it by its path
@@ -156,6 +158,16 @@ Invoke-WebRequest https://github.com/iyulab/MLoop/releases/latest/download/mloop
 ```bash
 # Linux · macOS
 curl -fL https://github.com/iyulab/MLoop/releases/latest/download/mloop-linux-x64 -o mloop && chmod +x mloop
+```
+
+**On a machine with no .NET and no network** (a scoring environment that takes only the files you bring): carry the runtime with the
+binary. Download the .NET 10 *runtime* archive for that platform (the `Microsoft.NETCore.App` runtime, not the SDK or ASP.NET Core —
+from dotnet.microsoft.com, `dotnet-runtime-10.*-linux-x64.tar.gz`), unpack it beside the binary, and point `DOTNET_ROOT` at it.
+The machine still needs the system libraries .NET runs on — on Linux, `libicu` among them:
+
+```bash
+mkdir dotnet && tar -xzf dotnet-runtime-10.*-linux-x64.tar.gz -C dotnet
+DOTNET_ROOT="$PWD/dotnet" ./mloop predict data.csv
 ```
 
 | Platform | Binary |

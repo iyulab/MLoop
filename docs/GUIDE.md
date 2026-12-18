@@ -20,7 +20,10 @@ Complete guide for using MLoop, the ML.NET CLI tool for building and managing ma
 
 ### Installation
 
-Download from [GitHub Releases](https://github.com/iyulab/MLoop/releases) and place in your PATH.
+`dotnet tool install --global mloop`, or download the binary for your platform from
+[GitHub Releases](https://github.com/iyulab/MLoop/releases) and place it in your PATH. Either one runs on the .NET 10 runtime
+(`Microsoft.NETCore.App` 10.0 or later) already on the machine — the binary does not carry one, nor the server (`mloop serve`
+needs the tool). The README says how to carry the runtime to a machine with no .NET and no network.
 
 ```bash
 # Self-update to latest version
