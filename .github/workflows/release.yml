@@ -237,7 +237,8 @@ jobs:
         name: binary-*
 
   publish-tool:
-    needs: build
+    # After the binaries: their check (scripts compile in the single-file executable) stops the release before anything is published.
+    needs: [build, publish-binaries]
     runs-on: ubuntu-latest
     if: needs.build.outputs.tag_exists == 'false'
     environment: release
