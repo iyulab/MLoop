@@ -49,8 +49,9 @@ public class ScriptLoader
     }
 
     /// <summary>
-    /// Loads a script and returns instances of all types implementing the specified interface.
-    /// Uses DLL caching to improve performance on subsequent loads.
+    /// Loads a script and returns instances of all types implementing the specified interface, or an empty list when it
+    /// cannot — the failure is logged. For extensions whose absence leaves the run correct (hooks, metrics); a caller whose
+    /// result depends on the script running uses <see cref="LoadOrThrowAsync{T}"/>.
     /// </summary>
     /// <typeparam name="T">Interface type to search for (IMLoopHook or IMLoopMetric)</typeparam>
     /// <param name="scriptPath">Path to .cs script file</param>
@@ -65,33 +66,43 @@ public class ScriptLoader
                 return new List<T>();
             }
 
-            var scriptContent = await File.ReadAllTextAsync(scriptPath).ConfigureAwait(false);
-            var scriptHash = ComputeHash(scriptContent);
-            var cachedDllPath = GetCachedDllPath(scriptPath, scriptHash);
-
-            Assembly assembly;
-
-            // Check if cached DLL exists and is up-to-date
-            if (File.Exists(cachedDllPath))
-            {
-                // Load from cache (fast path) - use byte array to avoid file locking
-                var assemblyBytes = await File.ReadAllBytesAsync(cachedDllPath).ConfigureAwait(false);
-                assembly = Assembly.Load(assemblyBytes);
-            }
-            else
-            {
-                // Compile and cache (slow path)
-                assembly = await CompileAndCacheAsync(scriptPath, scriptContent, cachedDllPath).ConfigureAwait(false);
-            }
-
-            // Find and instantiate all types implementing T
-            return InstantiateTypes<T>(assembly);
+            return await LoadOrThrowAsync<T>(scriptPath).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _log($"❌ Failed to load script {scriptPath}: {ex.Message}");
             return new List<T>();  // Graceful degradation
         }
+    }
+
+    /// <summary>
+    /// Loads a script and returns instances of all types implementing <typeparamref name="T"/> — possibly none — and throws
+    /// when the script cannot be read or compiled. Uses DLL caching to improve performance on subsequent loads.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The script does not compile; the message holds the compiler's errors.</exception>
+    public async Task<List<T>> LoadOrThrowAsync<T>(string scriptPath) where T : class
+    {
+        var scriptContent = await File.ReadAllTextAsync(scriptPath).ConfigureAwait(false);
+        var scriptHash = ComputeHash(scriptContent);
+        var cachedDllPath = GetCachedDllPath(scriptPath, scriptHash);
+
+        Assembly assembly;
+
+        // Check if cached DLL exists and is up-to-date
+        if (File.Exists(cachedDllPath))
+        {
+            // Load from cache (fast path) - use byte array to avoid file locking
+            var assemblyBytes = await File.ReadAllBytesAsync(cachedDllPath).ConfigureAwait(false);
+            assembly = Assembly.Load(assemblyBytes);
+        }
+        else
+        {
+            // Compile and cache (slow path)
+            assembly = await CompileAndCacheAsync(scriptPath, scriptContent, cachedDllPath).ConfigureAwait(false);
+        }
+
+        // Find and instantiate all types implementing T
+        return InstantiateTypes<T>(assembly);
     }
 
     /// <summary>
@@ -264,33 +275,32 @@ public class ScriptLoader
     }
 
     /// <summary>
-    /// Gets MetadataReferences for assemblies, handling single-file publish scenarios.
+    /// A compiler reference to each assembly. An assembly with a file is read from it; one without (an assembly bundled into a
+    /// single-file executable, or loaded from bytes) is read from its metadata in memory — the runtime directory holds only
+    /// the framework, so looking there for an application assembly finds nothing.
     /// </summary>
+    /// <exception cref="InvalidOperationException">An assembly has neither a file nor metadata the runtime will hand out.
+    /// Skipping it would turn every script into "type could not be found" errors that point at the script, not at this.</exception>
     [UnconditionalSuppressMessage("SingleFile", "IL3000",
-        Justification = "An empty Location (single-file publish) is handled: the assembly is looked up in the runtime directory.")]
-    private static IEnumerable<MetadataReference> GetMetadataReferences(params Assembly[] assemblies)
+        Justification = "An empty Location (single-file publish, or an assembly loaded from bytes) is read from its metadata in memory.")]
+    internal static IEnumerable<MetadataReference> GetMetadataReferences(params Assembly[] assemblies)
     {
         foreach (var assembly in assemblies)
         {
             var location = assembly.Location;
-            if (!string.IsNullOrEmpty(location) && File.Exists(location))
-            {
-                yield return MetadataReference.CreateFromFile(location);
-            }
-            else
-            {
-                // For single-file publish, try to find the assembly in the runtime directory
-                var runtimeDir = GetRuntimeDirectory();
-                var assemblyName = assembly.GetName().Name + ".dll";
-                var runtimePath = Path.Combine(runtimeDir, assemblyName);
-
-                if (File.Exists(runtimePath))
-                {
-                    yield return MetadataReference.CreateFromFile(runtimePath);
-                }
-                // If still not found, skip this assembly (it may be embedded)
-            }
+            yield return !string.IsNullOrEmpty(location) && File.Exists(location)
+                ? MetadataReference.CreateFromFile(location)
+                : InMemoryReference(assembly);
         }
+    }
+
+    private static unsafe MetadataReference InMemoryReference(Assembly assembly)
+    {
+        // The blob belongs to the loaded assembly and lives as long as it does; an assembly in the default context is never unloaded.
+        if (!System.Reflection.Metadata.AssemblyExtensions.TryGetRawMetadata(assembly, out var blob, out var length))
+            throw new InvalidOperationException(
+                $"Scripts cannot be compiled here: the assembly {assembly.GetName().Name} has no file and no readable metadata to compile against.");
+        return AssemblyMetadata.Create(ModuleMetadata.CreateFromMetadata((IntPtr)blob, length)).GetReference();
     }
 
     /// <summary>

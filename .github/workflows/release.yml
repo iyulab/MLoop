@@ -133,6 +133,11 @@ jobs:
           -p:PublishSingleFile=true \
           -o ./publish
 
+    # The binary is a single file: its assemblies are inside it, not on disk, which nothing run from source can see.
+    - name: Check that project scripts compile in the binary
+      if: matrix.rid == 'linux-x64'
+      run: scripts/release-binary-scripts-check.sh ./publish/mloop
+
     - name: Rename binary
       run: |
         RID="${{ matrix.rid }}"

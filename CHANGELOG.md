@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Project scripts compile in the release binaries.** The `mloop-<rid>` executables of a GitHub release are single files: the
+  assemblies a script compiles against (`MLoop.Extensibility`, `MLoop.Core`, ML.NET) are inside the file, and the compiler
+  looked for them on disk, did not find them and left them out — every preprocessing, hook and metric script failed with
+  "The type or namespace name 'MLoop' could not be found". The `mloop` dotnet tool was not affected. Each release now
+  compiles and runs a script with the Linux binary before it is published.
+
 ## [0.57.3] - 2026-12-18
 
 ### Fixed

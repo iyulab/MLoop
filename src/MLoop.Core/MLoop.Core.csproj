@@ -15,6 +15,8 @@
     <!-- The CLI ships as single-file binaries; check what single-file breaks (IL3000 …) on every build, not only
          at publish, where a warning failed the release of the CLI binaries. -->
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <!-- ScriptLoader reads a bundled assembly's metadata from memory (Assembly.TryGetRawMetadata hands out a pointer). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
