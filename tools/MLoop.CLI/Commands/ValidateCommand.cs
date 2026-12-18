@@ -708,7 +708,7 @@ public static class ValidateCommand
 
     /// <summary>
     /// The project's scripts compile and implement what their folder runs: hooks in each stage folder,
-    /// metric scripts. A script that does not is an error — training would otherwise
+    /// metric scripts, preprocessing scripts. A script that does not is an error — training would otherwise
     /// warn and go on without it — and a hook outside every stage folder, which nothing runs, a warning.
     /// The scripts are compiled into the project's script cache, so training starts from them.
     /// </summary>
@@ -726,6 +726,7 @@ public static class ValidateCommand
         foreach (var stage in Enum.GetValues<MLoop.Extensibility.Hooks.HookType>())
             await CheckAsync<MLoop.Extensibility.Hooks.IMLoopHook>(hooks.GetHookDirectory(stage), "IMLoopHook");
         await CheckAsync<MLoop.Extensibility.Metrics.IMLoopMetric>(Path.Combine(scripts, "metrics"), "IMLoopMetric");
+        await CheckAsync<MLoop.Extensibility.Preprocessing.IPreprocessingScript>(Path.Combine(scripts, "preprocess"), "IPreprocessingScript");
 
         // Pattern detectors fed `mloop preprocess --incremental`, which was removed: its rules were never applied.
         var detectors = Path.Combine(scripts, "detectors");

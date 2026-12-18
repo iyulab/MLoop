@@ -86,13 +86,15 @@ public class PreprocessingEngine
                     var scriptName = Path.GetFileName(scriptFile);
                     _logger.Info($"  📝 [{scriptIndex}/{scriptFiles.Count}] {scriptName}");
 
-                    // Load script
-                    var scripts = await _scriptLoader.LoadScriptAsync<IPreprocessingScript>(scriptFile).ConfigureAwait(false);
+                    // A preprocessing script changes the data the model learns from: one that does not compile, or has nothing to
+                    // run, refuses the run — going on would train on the file the script was meant to change.
+                    var scripts = await _scriptLoader.LoadOrThrowAsync<IPreprocessingScript>(scriptFile).ConfigureAwait(false);
 
                     if (scripts.Count == 0)
                     {
-                        _logger.Warning($"    ⚠️ No IPreprocessingScript implementations found in {scriptName}");
-                        continue;
+                        throw new InvalidOperationException(
+                            $"{scriptName} has no public class implementing IPreprocessingScript, so nothing in it would run. " +
+                            "Implement the interface, or move the file out of .mloop/scripts/preprocess/");
                     }
 
                     if (scripts.Count > 1)
