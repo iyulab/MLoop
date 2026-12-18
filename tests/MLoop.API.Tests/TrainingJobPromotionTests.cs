@@ -15,7 +15,7 @@ public class TrainingJobPromotionTests
     [Theory]
     [InlineData("binary-classification", "auc", "auc")]
     [InlineData("binary-classification", "F1Score", "f1_score")]
-    [InlineData("binary-classification", "auto", "accuracy")]
+    [InlineData("binary-classification", "auto", "auc")]   // a binary run's auto is judged on the AUC it searched
     [InlineData("regression", "rmse", "rmse")]
     public async Task Promotion_is_judged_on_the_optimized_metric(string task, string metric, string expected)
     {

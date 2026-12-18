@@ -91,7 +91,7 @@ public static class MetricPolicy
 
         // Task→primary-metric mapping lives in the shared TaskMetadata source of truth so the
         // promotion gate evaluates the same metric init writes and AutoML optimizes.
-        var taskDefault = TaskMetadata.PrimaryMetric(task);
+        var taskDefault = TaskMetadata.AutoMetric(task);
         return taskDefault != null ? ResolveMetricKey(taskDefault, keys) : null;
     }
 

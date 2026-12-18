@@ -65,9 +65,9 @@ public static class MetricNames
     /// choose a model by: it is flat between models that rank rows differently and jumps on a handful of rows.
     /// Choosing by a smooth score finds better models by accuracy as well — over public tables, at an equal
     /// time budget, the AUC / log-loss search was ahead of the accuracy search on accuracy on 4 of 7 tables and
-    /// behind on none. What the search optimizes is not what a model is judged on: promotion and the quality gate
-    /// still read the task's primary metric (<see cref="TaskMetadata.PrimaryMetric"/>), so this changes which
-    /// model a search returns, not what a promotion compares.
+    /// behind on none. A binary run is then judged on the same score — its record, the quality gate and a
+    /// promotion's comparison read <see cref="TaskMetadata.AutoMetric"/> (AUC); a multiclass run is still judged
+    /// on <c>macro_accuracy</c>, so for it this changes which model a search returns, not what a promotion compares.
     /// </remarks>
     public static string? SearchObjective(string? task, string? requested)
     {
@@ -127,7 +127,7 @@ public static class MetricNames
 
     /// <summary>
     /// The canonical name for <paramref name="name"/> as the optimizer for <paramref name="task"/>
-    /// reads it: <see cref="Auto"/> becomes the task's primary metric, and <c>accuracy</c> under a
+    /// reads it: <see cref="Auto"/> becomes <see cref="TaskMetadata.AutoMetric"/>, and <c>accuracy</c> under a
     /// multiclass task means <c>macro_accuracy</c>, which is what that optimizer has always done
     /// with it. <c>null</c> when the name is unknown.
     /// </summary>
@@ -138,7 +138,7 @@ public static class MetricNames
             return null;
 
         if (canonical == Auto)
-            return TaskMetadata.PrimaryMetric(task) ?? Auto;
+            return TaskMetadata.AutoMetric(task) ?? Auto;
 
         if (canonical == "accuracy" && IsMulticlassFamily(task))
             return "macro_accuracy";

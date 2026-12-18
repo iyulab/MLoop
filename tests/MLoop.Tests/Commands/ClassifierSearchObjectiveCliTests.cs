@@ -37,10 +37,10 @@ public class ClassifierSearchObjectiveCliTests : IDisposable
     }
 
     [Theory]
-    [InlineData("binary-classification", 2, "auc", "accuracy")]
+    [InlineData("binary-classification", 2, "auc", "auc")]
     [InlineData("multiclass-classification", 3, "log_loss", "macro_accuracy")]
-    public async Task AClassifiersSearchRanksItsTrialsByASmoothScore_AndTheExperimentRecordsThePrimaryMetric(
-        string task, int classes, string ranked, string primary)
+    public async Task AClassifiersSearchRanksItsTrialsByASmoothScore_AndTheExperimentRecordsWhatItIsJudgedOn(
+        string task, int classes, string ranked, string judged)
     {
         var project = "p-" + task;
         var (initExit, initOut, _) = await CliRunner.RunAsync("init", project, "--task", task);
@@ -62,7 +62,7 @@ public class ClassifierSearchObjectiveCliTests : IDisposable
 
         var experiment = Directory.GetFiles(Path.Combine("models"), "config.json", SearchOption.AllDirectories).Single();
         using var config = JsonDocument.Parse(File.ReadAllText(experiment));
-        Assert.Equal(primary, config.RootElement.GetProperty("metric").GetString());
+        Assert.Equal(judged, config.RootElement.GetProperty("metric").GetString());
     }
 
     // Enough rows, and classes sitting far enough apart, for a ten-second search to finish a trial.

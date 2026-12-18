@@ -49,11 +49,13 @@ public class MetricNamesTests
     }
 
     [Fact]
-    public void Auto_is_known_and_resolves_to_the_tasks_primary_metric()
+    public void Auto_is_known_and_resolves_to_the_metric_a_run_is_judged_on()
     {
         Assert.Equal(MetricNames.Auto, MetricNames.Canonical("auto"));
         Assert.Equal(MetricNames.Auto, MetricNames.Canonical("AUTO"));
-        Assert.Equal("accuracy", MetricNames.Canonical("binary-classification", "auto"));
+        // A binary run is judged on the score its search optimizes; a multiclass one keeps its primary metric.
+        Assert.Equal("auc", MetricNames.Canonical("binary-classification", "auto"));
+        Assert.Equal("macro_accuracy", MetricNames.Canonical("multiclass-classification", "auto"));
         Assert.Equal("r_squared", MetricNames.Canonical("regression", "auto"));
         // A task with no primary keeps the auto value: nothing else would be true.
         Assert.Equal(MetricNames.Auto, MetricNames.Canonical("unknown-task", "auto"));

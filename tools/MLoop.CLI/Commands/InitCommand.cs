@@ -719,12 +719,12 @@ See the Extensibility section of the MLoop guide (docs/GUIDE.md).
         // yaml example, the promotion gate, and AutoML all agree. Tasks without a
         // canonical metric (object detection, unknown) defer to "auto".
         // A classifier is written as `auto`: its search then optimizes AUC / log-loss (MetricNames.SearchObjective),
-        // which finds better models by accuracy too, while promotion keeps judging on the task's primary metric.
+        // which finds better models by accuracy too; promotion judges on TaskMetadata.AutoMetric (AUC for binary).
         var searchObjective = MetricNames.SearchObjective(task, MetricNames.Auto);
         var metricExample = searchObjective is null ? TaskMetadata.PrimaryMetricOrAuto(task) : MetricNames.Auto;
         var metricNote = searchObjective is null
             ? ""
-            : $"\n      # auto: the search optimizes {searchObjective}; promotion is judged on {TaskMetadata.PrimaryMetricOrAuto(task)}. Name a metric to optimize that one.";
+            : $"\n      # auto: the search optimizes {searchObjective}; promotion is judged on {TaskMetadata.AutoMetric(task) ?? MetricNames.Auto}. Name a metric to optimize that one.";
 
         var taskSpecificFields = task switch
         {

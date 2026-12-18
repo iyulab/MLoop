@@ -80,6 +80,25 @@ public static class TaskMetadata
     public static string PrimaryMetricOrAuto(string? task) => PrimaryMetric(task) ?? "auto";
 
     /// <summary>
+    /// The metric a run asked for with <c>auto</c> is recorded, gated and compared on: a binary classifier's
+    /// AUC — the score its search optimizes (<see cref="MetricNames.SearchObjective"/>) — and the task's primary
+    /// metric otherwise; <c>null</c> for a task without one.
+    /// </summary>
+    /// <remarks>
+    /// Accuracy at the 0.5 threshold judges a binary model on the one decision a ranking is most often not
+    /// used at: on a table where one class is a fifth of the rows, a model that ranks the rows well and calls
+    /// none of them positive at 0.5 scores the majority share and is refused as no better than chance. AUC is
+    /// read without a threshold, so the gate's floor (0.5) is the chance line itself. A multiclass run keeps
+    /// <c>macro_accuracy</c> here — its log-loss search target has no floor the gate could hold it to. The
+    /// headline metric (<see cref="PrimaryMetric"/>) is unchanged: <c>evaluate</c>, <c>explain</c> and the
+    /// overfitting check still lead with accuracy.
+    /// </remarks>
+    public static string? AutoMetric(string? task)
+        => string.Equals(task?.Trim(), "binary-classification", StringComparison.OrdinalIgnoreCase)
+            ? "auc"
+            : PrimaryMetric(task);
+
+    /// <summary>
     /// The tasks whose answer is a number on a scale — what a user's feedback can only be <i>near</i>, never <i>the same as</i>:
     /// a regression target, a similarity score, a forecast, a predicted rating, a rank score, an image-anomaly score (a distance from
     /// the normal pictures — the model makes no normal/anomalous decision, so feedback that says «anomalous» has no class to match). The classes, tags and answer

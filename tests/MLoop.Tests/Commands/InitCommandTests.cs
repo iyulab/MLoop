@@ -68,7 +68,7 @@ public class InitCommandTests
     }
 
     [Theory]
-    [InlineData("binary-classification", "auc", "accuracy")]
+    [InlineData("binary-classification", "auc", "auc")]
     [InlineData("multiclass-classification", "log_loss", "macro_accuracy")]
     public void GetYamlTemplate_ClassifierSearchesASmoothScore_AndNamesWhatPromotionJudges(string task, string searched, string judged)
     {

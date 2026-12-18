@@ -146,7 +146,7 @@ public class MetricPolicyTests
     [Theory]
     [InlineData("auto", "image-classification", "micro_accuracy")]
     [InlineData("auto", "regression", "r_squared")]
-    [InlineData("auto", "binary-classification", "accuracy")]
+    [InlineData("auto", "binary-classification", "auc")]
     [InlineData("auto", "multiclass-classification", "macro_accuracy")]
     [InlineData("auto", "anomaly-detection", "auc")]
     [InlineData("f1", "binary-classification", "f1_score")]   // explicit metric still wins

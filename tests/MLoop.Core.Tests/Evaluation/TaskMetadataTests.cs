@@ -73,13 +73,32 @@ public class TaskMetadataTests
 
     [Theory]
     [InlineData("f1", "f1_score", 0.0)]     // an alias resolves to the stored key, never to accuracy
-    [InlineData("auto", "accuracy", 0.99)]  // auto is the task's primary metric, named as such
+    [InlineData("auto", "auc", 0.95)]       // a binary run's auto is the AUC it searched, not the 0.5-threshold accuracy
     [InlineData("auc", "auc", 0.95)]
     public void ResolvePrimaryMetric_NamesTheMetricItsValueCameFrom(string configured, string name, double value)
     {
         var metrics = new Dictionary<string, double> { ["accuracy"] = 0.99, ["f1_score"] = 0.0, ["auc"] = 0.95 };
 
         Assert.Equal((name, value), TaskMetadata.ResolvePrimaryMetric(metrics, configured, "binary-classification"));
+    }
+
+    [Theory]
+    [InlineData("binary-classification", "auc")]
+    [InlineData("multiclass-classification", "macro_accuracy")]
+    [InlineData("regression", "r_squared")]
+    [InlineData("object-detection", "map_50_95")]
+    [InlineData("no-such-task", null)]
+    [InlineData(null, null)]
+    public void AutoMetric_IsTheBinarySearchTarget_AndThePrimaryMetricOtherwise(string? task, string? expected)
+    {
+        Assert.Equal(expected, TaskMetadata.AutoMetric(task));
+    }
+
+    [Fact]
+    public void AutoMetric_LeavesTheHeadlineMetricAlone()
+    {
+        // evaluate, explain and the overfitting check still lead a binary model with accuracy.
+        Assert.Equal("accuracy", TaskMetadata.PrimaryMetric("binary-classification"));
     }
 
     [Fact]

@@ -119,8 +119,9 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #   --task, -t <type>           ML task type (default: from mloop.yaml)
 #   --metric, -m <name>         Metric to optimize (default `auto`: AUC for a binary task, log-loss for a
 #                               multiclass one — the log-loss of the calibrated probabilities, as the
-#                               model is served —, the task's primary metric otherwise; promotion is judged
-#                               on the primary metric either way). Case and
+#                               model is served —, the task's primary metric otherwise; a binary run is
+#                               recorded and judged for promotion on its AUC, a multiclass
+#                               one on macro accuracy). Case and
 #                               separators do not matter (F1Score, f1-score and f1_score are one
 #                               name); an unknown name, or one the task cannot optimize, is
 #                               refused before training starts
@@ -724,9 +725,11 @@ mloop list --all
 # Metric is r_squared (↑ higher is better) — listed newest first, not ranked.
 ```
 
-The `Metric` column is the task's primary metric (accuracy for a classification task, `r_squared` for regression), the one `list`, `status` and the
-promotion comparison read. It is not always the metric the search maximized: `--metric auto` searches by AUC for a binary task, so a binary run's
-trial lines say `auc=…` while this column says accuracy. Both numbers are in the training output and the experiment's `report.md`.
+The `Metric` column is the metric the run is judged on — the one `list`, `status`, the quality gate and the promotion comparison read: the
+metric `--metric` named, or with `auto` AUC for a binary task, macro accuracy for a multiclass one and the task's primary metric otherwise
+(`r_squared` for regression). It is not always the metric the search maximized: `--metric auto` searches a multiclass task by log-loss, so its
+trial lines say `log_loss=…` while this column says macro accuracy. Both numbers are in the training output and the experiment's `report.md`.
+An experiment keeps the metric it was recorded with: one trained with `auto` by 0.57 or earlier is judged on accuracy.
 
 ### `mloop promote`
 
@@ -761,7 +764,7 @@ A binary model that **ranks the classes well but answers one class at its defaul
 threshold** is not refused: its predicted labels carry no information, but its scores do, and a
 consumer that decides by probability can use it. The gate passes it and says so as a warning —
 `train` and `promote` print it, `promote --json` and `POST /promote` return it as `qualityWarning`.
-This applies when the project's metric is a ranking one (`auc`, `auprc`): a model that answers one
+This applies when the project's metric is a ranking one (`auc`, `auprc` — and `auto` for a binary task, which is judged on `auc`): a model that answers one
 class sits on the floor of `accuracy` (the share of the most common class) and of `f1_score` (0), and
 is refused on that metric as before.
 

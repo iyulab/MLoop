@@ -118,19 +118,20 @@ public class ConfigMergerTests
 
     // A binary or multiclass classifier is the one place `auto` is a decision the search takes (AUC / log-loss, see
     // MetricNames.SearchObjective), so it flows to the search; records and the quality gate canonicalize it to the
-    // task's primary metric (TrainingConfig.CanonicalMetric), which is why nothing reads the sentinel as a metric.
+    // metric the run is judged on (TrainingConfig.CanonicalMetric → TaskMetadata.AutoMetric: AUC for binary,
+    // macro_accuracy for multiclass), which is why nothing reads the sentinel as a metric.
     [Theory]
-    [InlineData("binary-classification", "accuracy")]
+    [InlineData("binary-classification", "auc")]
     [InlineData("multiclass-classification", "macro_accuracy")]
-    public void GetEffectiveModelDefinition_ClassifierMetricAuto_FlowsToTheSearch_AndCanonicalizesToThePrimaryMetric(
-        string task, string primary)
+    public void GetEffectiveModelDefinition_ClassifierMetricAuto_FlowsToTheSearch_AndCanonicalizesToWhatItIsJudgedOn(
+        string task, string judged)
     {
         var config = new MLoopConfig { Models = new Dictionary<string, ModelDefinition>() };
 
         var result = _merger.GetEffectiveModelDefinition(config, "obj-42", cliLabel: "Label", cliTask: task);
 
         Assert.Equal("auto", result.Training?.Metric);
-        Assert.Equal(primary, MetricNames.Canonical(task, result.Training?.Metric));
+        Assert.Equal(judged, MetricNames.Canonical(task, result.Training?.Metric));
     }
 
     [Fact]

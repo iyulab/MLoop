@@ -66,7 +66,7 @@ public static partial class TrainCommand
 
         var metricOption = new Option<string?>("--metric")
         {
-            Description = "Optimization metric (accuracy, auc, f1, r_squared, etc.). Default auto: AUC for binary, log-loss for multiclass classification, the task's primary metric otherwise"
+            Description = "Optimization metric (accuracy, auc, f1, r_squared, etc.). Default auto: AUC for binary classification (searched, recorded and judged for promotion), log-loss search judged on macro accuracy for multiclass, the task's primary metric otherwise"
         };
 
         var testSplitOption = new Option<double?>("--test-split")
