@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.57.4] - 2026-12-19
+
 ### Fixed
 
 - **Project scripts compile in the release binaries.** The `mloop-<rid>` executables of a GitHub release are single files: the
