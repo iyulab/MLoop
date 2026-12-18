@@ -19,7 +19,7 @@ public sealed class FoldPlan
     /// and a 60 s budget, three folds ran about 1.5 times the trials and scored better on six tables and worse on none
     /// (five folds in a fold of 80 % of the rows, three in 67 %, so a trial costs about two thirds as much).
     /// </summary>
-    public const int DefaultFolds = 3;
+    public const int DefaultFolds = 5;
 
     /// <summary>The holdout's share at and above the threshold: one in ten rows.</summary>
     public const int HoldoutParts = 10;

@@ -53,7 +53,7 @@ public sealed record SearchRequest(
     IEstimator<ITransformer>? Preprocess = null,
     bool KeepOutOfFold = false,
     int KeepTopOutOfFold = 0,
-    bool SampleLargeTables = true,
+    bool SampleLargeTables = false,
     Func<IDataView, IDataView>? AsServed = null);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
@@ -173,7 +173,7 @@ public sealed class TrialRunner
     /// runs was 6.7 million leaves (150 MB, 6.7 s to score 4,100 rows). The rule used to start at a hundred thousand
     /// leaves, which an ordinary model of a few hundred trees reaches.
     /// </summary>
-    public const double LargeModelSize = 10_000_000;
+    public const double LargeModelSize = 100_000;
 
     /// <summary>
     /// How many failures in a row, without one scored trial, retire a trainer from the search. A trainer whose first few trials —
@@ -220,8 +220,6 @@ public sealed class TrialRunner
         // read from its source as before.
         var textColumns = roles.Of(ColumnRole.Text).Count;
         var trainInMemory = KeepsRowsInMemory(keys.Length, train.Schema.Count, textColumns);
-        if (trainInMemory)
-            train = RowCache.Of(new MLContext(settings.Seed), train);
         var columns = new TrainerColumns(roles.Label, "Features", _request.Weight);
         var withMissingValues = Featurizer.ColumnsWithMissingValues(train, roles);
 
