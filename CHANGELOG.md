@@ -14,16 +14,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **Project scripts compile in the release binaries.** The `mloop-<rid>` executables of a GitHub release are single files: the
-  assemblies a script compiles against (`MLoop.Extensibility`, `MLoop.Core`, ML.NET) are inside the file, and the compiler
-  looked for them on disk, did not find them and left them out — every preprocessing, hook and metric script failed with
-  "The type or namespace name 'MLoop' could not be found". The `mloop` dotnet tool was not affected. Each release now
-  compiles and runs a script with the Linux binary before it is published.
-- **A preprocessing script that does not compile stops `mloop preprocess` and `mloop train`** (exit code 1, with the
-  compiler's errors), as does one with no public class implementing `IPreprocessingScript`. Both were reported as a warning,
-  after which the command said "Preprocessing complete" and went on with the data unchanged — `train` fitted a model to the
-  file the script was meant to change. Hook and metric scripts still warn and are skipped.
-- **`mloop validate` compiles the preprocessing scripts** too, as it did the hook and metric scripts.
 - **`evaluate`, `threshold`, `calibrate`, `explain`, `promote` with a gate, `export onnx --verify` and `mloop serve` prepare the rows as training did.** `mloop train` applies the `prep:` steps of `mloop.yaml` to its file, and only `mloop predict` applied them again when the model was used. Everywhere else the model read the unprepared rows: after a `fill-missing` with a constant, a median or a mode, it met missing values where it had learned from filled ones, and the metrics - and the server's answers - were wrong with no warning; after a `rename-columns`, a file that `predict` answers was refused. Every version with `prep:` is concerned, for a step that `mloop prep plan --list` shows as `csv-stage`, or as `leak`. An experiment now records the steps it was trained after (`inputSchema.prepSteps` of its `config.json`; a median or a mode as the value it came to in the training file), and every command and endpoint that scores applies the record. An experiment made by an earlier version goes by the steps `mloop.yaml` declares now; evaluate it again to replace metrics measured before. Give the data as it is before preparation: rows that were already renamed are read as they are, but a step such as `normalize` would be applied twice.
 - **`drift` compares the rows the server logged as training prepared them.** They are logged as they were sent, so a column that a prep step renames read as missing from the traffic, and a filled one as having gaps.
 - **`explain` measures a column that a prep step renames or reads**, under the name it has in the file.
@@ -39,6 +29,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`Microsoft.NETCore.App`), carried beside the binary through `DOTNET_ROOT` on a machine with no network. The binaries do not hold
   the server — `mloop serve` needs the tool package.
 - **The ONNX manifest lists the `prep:` steps** (`prepSteps`) to apply to a row before it is given to the graph, when there are any.
+
+## [0.57.4] - 2026-12-19
+
+### Fixed
+
+- **Project scripts compile in the release binaries.** The `mloop-<rid>` executables of a GitHub release are single files: the
+  assemblies a script compiles against (`MLoop.Extensibility`, `MLoop.Core`, ML.NET) are inside the file, and the compiler
+  looked for them on disk, did not find them and left them out — every preprocessing, hook and metric script failed with
+  "The type or namespace name 'MLoop' could not be found". The `mloop` dotnet tool was not affected. Each release now
+  compiles and runs a script with the Linux binary before it is published.
+- **A preprocessing script that does not compile stops `mloop preprocess` and `mloop train`** (exit code 1, with the
+  compiler's errors), as does one with no public class implementing `IPreprocessingScript`. Both were reported as a warning,
+  after which the command said "Preprocessing complete" and went on with the data unchanged — `train` fitted a model to the
+  file the script was meant to change. Hook and metric scripts still warn and are skipped.
+- **`mloop validate` compiles the preprocessing scripts** too, as it did the hook and metric scripts.
 
 ## [0.57.3] - 2026-12-18
 
