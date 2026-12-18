@@ -2847,13 +2847,15 @@ public class ProfitMetric : IMLoopMetric
 }
 ```
 
-| `ctx.TaskType` | `Predictions` / `Labels` |
-|---|---|
-| `binary-classification` | `bool[]` |
-| `multiclass-classification` | `int[]` — class indices, in the order of the model's score slots |
-| `regression` | `float[]` |
+| `ctx.TaskType` | `Predictions` / `Labels` | `Scores` |
+|---|---|---|
+| `binary-classification` | `bool[]` — the answers at the model's decision threshold | `float[]` — probability of the positive class (`null` for a model without probabilities) |
+| `multiclass-classification` | `int[]` — class indices, in the order of the model's score slots | `float[][]` — each row's class probabilities, in the same order; `ctx.ClassNames[k]` names slot `k` |
+| `regression` | `float[]` | `float[]` — the predicted values |
 
-Rows without a label are left out, so index `i` of both arrays is the same row. Other tasks do not compute metric
+`Scores` are the probabilities the model serves — its calibration applied — so a script measuring log loss, a cost
+curve or a top-k rate sees what `predict` and `serve` return. Rows without a label are left out, so index `i` of every
+array is the same row. Other tasks do not compute metric
 scripts (training says so). A result whose name the run already reports (`accuracy`, `auc`, …) or whose value is
 not finite is not recorded, with a warning; a script that fails to compile or throws is reported and skipped —
 training goes on.

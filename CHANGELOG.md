@@ -31,6 +31,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Metric scripts receive the model's scores**: `MetricContext.Scores` — binary, the positive-class probability; multiclass,
+  each row's class probabilities; regression, the predicted values — and `MetricContext.ClassNames`, the class of each
+  multiclass score slot. The probabilities are the served ones (calibration applied) and are aligned with `Predictions`
+  and `Labels`. Both properties are optional, so a host that builds a `MetricContext` itself is unaffected.
 - **The README says what the release binaries need and how to run one where .NET is not installed**: the .NET 10 runtime
   (`Microsoft.NETCore.App`), carried beside the binary through `DOTNET_ROOT` on a machine with no network. The binaries do not hold
   the server — `mloop serve` needs the tool package.

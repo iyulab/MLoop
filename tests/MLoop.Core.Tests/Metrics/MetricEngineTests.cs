@@ -73,6 +73,26 @@ public class MetricEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task A_script_reads_the_scores_of_the_rows_it_is_given()
+    {
+        // The mean positive-class probability, computed in the script, equals the one read from the scored rows.
+        Script("MeanProbability.cs", "mean_probability", "System.Linq.Enumerable.Average((float[])ctx.Scores!)");
+        var (ml, scored) = Scored();
+        var metrics = new Dictionary<string, double>();
+
+        await new MetricEngine(_root, _log).AddToAsync(metrics, ml, scored, "binary-classification", "Label");
+
+        var expected = ml.Data.CreateEnumerable<Probability>(scored, reuseRowObject: false).Average(r => r.Value);
+        Assert.Equal(expected, metrics["mean_probability"], 1e-6);
+    }
+
+    private sealed class Probability
+    {
+        [Microsoft.ML.Data.ColumnName("Probability")]
+        public float Value { get; set; }
+    }
+
+    [Fact]
     public async Task NoScripts_AddsNothing_AndSaysNothing()
     {
         var (ml, scored) = Scored();

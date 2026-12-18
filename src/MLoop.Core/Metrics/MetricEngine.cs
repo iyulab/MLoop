@@ -62,6 +62,8 @@ public class MetricEngine
             MLContext = mlContext,
             Predictions = inputs.Predictions,
             Labels = inputs.Labels,
+            Scores = inputs.Scores,
+            ClassNames = inputs.ClassNames,
             TaskType = task,
             ModelName = modelName,
             ExperimentId = experimentId,

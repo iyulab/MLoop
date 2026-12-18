@@ -5,15 +5,27 @@ using MLoop.Core.Models;
 namespace MLoop.Core.Metrics;
 
 /// <summary>
-/// The predictions and labels a project's metric script receives (<c>MetricContext.Predictions</c> /
-/// <c>Labels</c>), read from scored rows in the shapes that contract states: binary <c>bool[]</c>,
-/// multiclass <c>int[]</c> class indices (the trainer's score slots), regression <c>float[]</c>. Rows
-/// without a label are left out of both arrays, so index <c>i</c> of one is row <c>i</c> of the other.
+/// What a project's metric script receives (<c>MetricContext.Predictions</c> / <c>Labels</c> /
+/// <c>Scores</c> / <c>ClassNames</c>), read from scored rows in the shapes that contract states: binary
+/// <c>bool[]</c>, multiclass <c>int[]</c> class indices (the trainer's score slots), regression
+/// <c>float[]</c>. Rows without a label are left out of every array, all read in one pass, so index
+/// <c>i</c> of each is the same row.
 /// </summary>
 public static class CustomMetricInputs
 {
-    /// <summary>The two arrays, or <c>null</c> for a task the contract does not cover or scored rows it cannot read.</summary>
-    public static (Array Predictions, Array Labels)? Of(IDataView scored, string? task, string labelColumn)
+    /// <summary>The arrays of one scoring.</summary>
+    /// <param name="Predictions">The answers, in the shape of the task (see the class summary).</param>
+    /// <param name="Labels">The labels, in the same shape.</param>
+    /// <param name="Scores">
+    /// Binary <c>float[]</c> — the probability of the positive class, as the model serves it (its calibration
+    /// applied); <c>null</c> when the scored rows have no probability. Multiclass <c>float[][]</c> — each row's
+    /// class probabilities in score-slot order. Regression <c>float[]</c> — the predicted values.
+    /// </param>
+    /// <param name="ClassNames">Multiclass: the class of each score slot, when the model names them; otherwise <c>null</c>.</param>
+    public sealed record Inputs(Array Predictions, Array Labels, Array? Scores, IReadOnlyList<string>? ClassNames);
+
+    /// <summary>The arrays, or <c>null</c> for a task the contract does not cover or scored rows it cannot read.</summary>
+    public static Inputs? Of(IDataView scored, string? task, string labelColumn)
     {
         ArgumentNullException.ThrowIfNull(scored);
         return TaskTypes.Canonical(task) switch
@@ -25,7 +37,7 @@ public static class CustomMetricInputs
         };
     }
 
-    private static (Array, Array)? Binary(IDataView scored, string labelColumn)
+    private static Inputs? Binary(IDataView scored, string labelColumn)
     {
         var label = scored.Schema.GetColumnOrNull(labelColumn);
         var predicted = scored.Schema.GetColumnOrNull("PredictedLabel");
@@ -33,10 +45,14 @@ public static class CustomMetricInputs
             || (label.Value.Type != BooleanDataViewType.Instance && label.Value.Type != NumberDataViewType.Single))
             return null;
 
+        var probability = scored.Schema.GetColumnOrNull("Probability") is { } column && column.Type == NumberDataViewType.Single
+            ? column : (DataViewSchema.Column?)null;
         var predictions = new List<bool>();
         var labels = new List<bool>();
-        using var cursor = scored.GetRowCursor([label.Value, predicted.Value]);
+        var probabilities = new List<float>();
+        using var cursor = scored.GetRowCursor(probability is { } read ? [label.Value, predicted.Value, read] : [label.Value, predicted.Value]);
         var getPredicted = cursor.GetGetter<bool>(predicted.Value);
+        var getProbability = probability is { } p1 ? cursor.GetGetter<float>(p1) : null;
         Func<bool?> truth;
         if (label.Value.Type == BooleanDataViewType.Instance)
         {
@@ -49,6 +65,7 @@ public static class CustomMetricInputs
             truth = () => { float v = default; get(ref v); return float.IsNaN(v) ? null : v > 0; };
         }
         bool p = default;
+        float q = default;
         while (cursor.MoveNext())
         {
             if (truth() is not { } y)
@@ -56,11 +73,16 @@ public static class CustomMetricInputs
             getPredicted(ref p);
             predictions.Add(p);
             labels.Add(y);
+            if (getProbability is not null)
+            {
+                getProbability(ref q);
+                probabilities.Add(q);
+            }
         }
-        return (predictions.ToArray(), labels.ToArray());
+        return new Inputs(predictions.ToArray(), labels.ToArray(), getProbability is null ? null : probabilities.ToArray(), null);
     }
 
-    private static (Array, Array)? Multiclass(IDataView scored, string labelColumn)
+    private static Inputs? Multiclass(IDataView scored, string labelColumn)
     {
         var label = scored.Schema.GetColumnOrNull(labelColumn);
         var score = scored.Schema.GetColumnOrNull("Score");
@@ -71,6 +93,7 @@ public static class CustomMetricInputs
 
         var predictions = new List<int>();
         var labels = new List<int>();
+        var probabilities = new List<float[]>();
         using var cursor = scored.GetRowCursor([label.Value, score.Value]);
         var getLabel = cursor.GetGetter<uint>(label.Value);
         var getScore = cursor.GetGetter<VBuffer<float>>(score.Value);
@@ -89,11 +112,13 @@ public static class CustomMetricInputs
                     top = c;
             predictions.Add(top);
             labels.Add((int)k - 1);
+            probabilities.Add(values);
         }
-        return (predictions.ToArray(), labels.ToArray());
+        return new Inputs(predictions.ToArray(), labels.ToArray(), probabilities.ToArray(),
+            MulticlassScoreVocabulary.Of(score.Value, vector.Size));
     }
 
-    private static (Array, Array)? Regression(IDataView scored, string labelColumn)
+    private static Inputs? Regression(IDataView scored, string labelColumn)
     {
         var label = scored.Schema.GetColumnOrNull(labelColumn);
         var score = scored.Schema.GetColumnOrNull("Score");
@@ -115,6 +140,7 @@ public static class CustomMetricInputs
             predictions.Add(s);
             labels.Add(y);
         }
-        return (predictions.ToArray(), labels.ToArray());
+        var values = predictions.ToArray();
+        return new Inputs(values, labels.ToArray(), values, null);
     }
 }
