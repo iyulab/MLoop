@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`POST /predict` answers a row once when one of its values holds a line break.** A row sent as JSON was answered once for each line of such a value - three predictions for a row whose text has three lines - each made from one line alone, and every later row's answer stood at another position than its row; `count` was more than the rows sent, and nothing else said so. A line break inside a value is now read as one space, as `mloop train` reads a quoted cell of a file that spans lines, so the model answers the text it was trained on. `mloop predict` on a file already read it that way.
+
 ## [0.57.2] - 2026-12-17
 
 ### Fixed

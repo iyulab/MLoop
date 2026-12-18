@@ -1924,8 +1924,8 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
                 }
                 else
                 {
-                    // Continuation of a multiline quoted field — replace newline with space
-                    lineBuilder.Append(' ');
+                    // Continuation of a multiline quoted field: the line break is read as one space (LineBreaks)
+                    lineBuilder.Append(LineBreaks.Joiner);
                     lineBuilder.Append(physicalLine);
                 }
 

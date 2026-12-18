@@ -186,6 +186,12 @@ public class PredictionService
             throw new UnusableInputValueException(cause);
         }
 
+        // One answer for each row sent, in the order sent: a caller matches them by position, so another count is no answer to any row.
+        if (result.Rows.Count != rows.Length)
+            throw new InvalidOperationException(
+                $"{rows.Length} row(s) were sent and the model's table held {result.Rows.Count}, so the answers cannot be matched to the rows. " +
+                "This is a defect in MLoop, not in the request: please report it with the row that holds unusual characters.");
+
         if (NumberReadAsInfinite(rows, schema) is { } readAsInfinite)
             warnings.Add(readAsInfinite);
 
@@ -425,10 +431,12 @@ public class PredictionService
         foreach (var (name, value) in row)
         {
             // White space around a name or a value is no part of it, as in a file (PlainCells); a model trained before that was so may have it in a name.
+            // A line break inside a value is one space, as in a file's quoted cell (LineBreaks): written out as it came, the table the rows
+            // become would hold one line per line of the value, and the row would be answered once for each.
             var trained = schemaNames.TryGetValue(CanonicalText.Nfc(name), out var schemaName)
                 || schemaNames.TryGetValue(CanonicalText.Nfc(name.Trim()), out schemaName) ? schemaName : name;
             if (name == trained || !row.Keys.Contains(trained, StringComparer.Ordinal))
-                byName[trained] = value is string text ? text.Trim() : value;
+                byName[trained] = value is string text ? LineBreaks.AsOneLine(text).Trim() : value;
         }
         return byName;
     }
