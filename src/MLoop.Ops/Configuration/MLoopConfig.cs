@@ -24,6 +24,11 @@ public class MLoopConfig
     public DataSettings? Data { get; set; }
 
     /// <summary>
+    /// Which columns are features, for every model that has no <c>features:</c> of its own.
+    /// </summary>
+    public MLoop.Core.Models.FeatureSelection? Features { get; set; }
+
+    /// <summary>
     /// How long prediction logs and feedback are kept. Absent: kept until removed by hand.
     /// </summary>
     public RetentionSettings? Retention { get; set; }
@@ -81,6 +86,11 @@ public class ModelDefinition
     /// Key: column name, Value: column override settings
     /// </summary>
     public Dictionary<string, ColumnOverride>? Columns { get; set; }
+
+    /// <summary>
+    /// Which columns are features, by name, pattern or list file. In place of the project's own <c>features:</c>, not beside it.
+    /// </summary>
+    public MLoop.Core.Models.FeatureSelection? Features { get; set; }
 
     /// <summary>
     /// Number of clusters for clustering task.

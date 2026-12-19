@@ -42,6 +42,7 @@ public sealed record FeaturesSelectEnvelope(
     string Command,
     string Model,
     FeaturesApplied? Applied,
+    MLoop.Core.Models.FeatureSelection? Features,
     IReadOnlyList<string> Ignored,
     IReadOnlyList<string> Warnings);
 

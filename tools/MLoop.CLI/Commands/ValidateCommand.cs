@@ -311,6 +311,8 @@ public static class ValidateCommand
         if (model.Gate is { } gate)
             ValidateGatePolicy($"{prefix}.gate", gate, model.Task, errors, warnings);
 
+        ValidateFeatureSelection($"{prefix}.features", model.Features, errors);
+
         // Validate column overrides
         if (model.Columns is { Count: > 0 })
         {
@@ -341,6 +343,15 @@ public static class ValidateCommand
                 warnings.Add(new ValidationWarning($"{prefix}.columns.{model.Label}",
                     "Overriding the label column type may cause unexpected behavior"));
             }
+        }
+    }
+
+    internal static void ValidateFeatureSelection(string prefix, MLoop.Core.Models.FeatureSelection? features, List<ValidationError> errors)
+    {
+        foreach (var (key, entries) in new[] { ("drop", features?.Drop), ("keep", features?.Keep) })
+        {
+            if (entries?.Any(string.IsNullOrWhiteSpace) == true)
+                errors.Add(new ValidationError($"{prefix}.{key}", "An entry is a column's name, a pattern or @file; one is empty"));
         }
     }
 

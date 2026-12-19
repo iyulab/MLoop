@@ -378,6 +378,7 @@ column that happens to be constant inside one split cannot give that split a dif
 ```bash
 mloop features select --drop customerID,notes   # excluded from features
 mloop features select --keep age,income,region  # everything else excluded
+mloop features select --drop "visits_*"         # every column of that name pattern
 mloop features select --reset                   # clear the policy
 ```
 
@@ -2614,19 +2615,50 @@ when another fill (median, a constant) is the one you mean.
 
 ### `mloop features`
 
-Declares which columns are features — policy in `mloop.yaml` (`columns: {name: {type: ignore}}`), no data
-change. The automatic exclusions (dates, identifiers, constants — see `mloop train`) apply on top.
+Declares which columns are features — policy in `mloop.yaml` (`features:`), no data change. The automatic exclusions
+(dates, identifiers, constants — see `mloop train`) apply on top, and a column declared `type: ignore` under `columns:` is
+excluded as well.
 
 ```bash
 mloop features select --drop customerID,notes   # these are not features
 mloop features select --keep age,income,region  # only these (and the label) are
-mloop features select --reset                   # remove every 'ignore' override
+mloop features select --drop "visits_*,@notes.txt"   # by pattern, and by a file of names
+mloop features select --drop "visits_*" --all-models # for every model of the project
+mloop features select --reset                   # remove the selection, and every 'ignore' override
 mloop features select --drop notes --name churn --json
 ```
 
-`--drop` checks the names against the training data's header and skips one that is not there, saying so —
-a misspelt name would otherwise be recorded while the real column stayed a feature. `--keep` needs the
-training data, to know what "all others" are. Use one of the three at a time.
+An entry is a column's name; a pattern, where `*` is any run of characters and `?` is one (`\*` and `\?` are the characters
+themselves, and upper and lower case differ — the reading FilePrepper gives a list of columns); or `@file`, a text file of names and
+patterns, one a line, `#` starting a comment, found from the project's folder. A column whose own name starts with `@` is
+written `\@name`. Quote a pattern, or the shell may expand it into file names.
+
+The selection is kept as it was written:
+
+```yaml
+features:                # the project's: every model without a features: of its own
+  drop:
+  - visits_*
+models:
+  churn:
+    task: binary-classification
+    label: churned
+    features:            # in place of the project's, not beside it
+      keep:
+      - age
+      - visits_*
+      drop:
+      - visits_total     # taken out of what keep lists
+```
+
+**Training** reads it against the columns of its file, so a column that joins the data later is under the same policy, and an entry
+that matches no column is said. The columns it came to are recorded with the experiment: `predict`, `evaluate` and `serve` read that
+record, and a later change of the policy does not change how an earlier model reads its rows. The label, the weight and the group, user
+and item columns are never features and no entry needs to spare them. `features: {}` on a model is no selection, whatever the project's is.
+
+`--drop` adds to what is dropped already (for a model without a selection, to the project's) and `--keep` replaces what was kept. With
+training data at hand, a name or pattern that matches none of its columns is skipped, saying so; without it the entry is recorded as given.
+Use one of the three at a time.
 
 ### Quick Examples
 

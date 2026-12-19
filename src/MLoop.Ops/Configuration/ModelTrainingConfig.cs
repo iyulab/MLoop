@@ -40,6 +40,7 @@ public static class ModelTrainingConfig
             TestDataFile = testDataFile,
             UseAutoTime = useAutoTime,
             ColumnOverrides = definition.Columns?.ToDictionary(kvp => kvp.Key, kvp => kvp.Value.Type),
+            Features = definition.Features,
             TextEncoders = TextEncodersOf(definition),
             ImageEncoder = string.IsNullOrWhiteSpace(definition.Encoder) ? null : definition.Encoder.Trim(),
             BankSize = definition.BankSize,

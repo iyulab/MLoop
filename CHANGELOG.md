@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Features can be selected by pattern and by a list file, for one model or all.** `mloop features select --drop "visits_*,@notes.txt"` (and `--keep`)
+  writes the entries as given under a new key `features: {drop, keep}`, of a model or - with `--all-models` - of the project, whose selection holds
+  for every model without its own. Training reads them against the columns of its file, says which entry matches none, and records the result
+  with the experiment, which is what scoring reads. A table of hundreds of like-named columns needed each name, in each model.
 - **The prep step `replace-values`** replaces whole cells of its `columns` by their text: `values` lists them as the file writes them, and `to` is
   what they become - without it the cell is missing. Surveys and registers often write "unknown" as a number (`99` in a column of grades 1 to 4),
   which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
@@ -15,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`mloop features select` writes `features:`** where it wrote `type: ignore` under `columns:`, which is still read. `--keep` no longer needs the training data,
+  nor fixes "all others" to the columns it had that day. In `--json`, `features` is the selection in force and `ignored` the columns it comes to.
 - ***Breaking*: a binary model trained with `metric: auto` is recorded and judged on its AUC.** The search already chose models by AUC, but the experiment, the quality gate and a promotion's comparison read accuracy at the 0.5 threshold. On a table where the positive class is a minority, a model that ranks rows well and calls few or none of them positive at 0.5 scored about the majority share and was refused as no better than always answering the common class — with nothing to promote it but `--force`. Now `auto` means AUC for a binary task wherever a run is judged (its `config.json` `metric`, `list`, the gate's floor of 0.5, automatic promotion, `promote --best`, `compare`); accuracy is still reported and still leads `evaluate`. A multiclass run is unchanged (searched by log-loss, judged on macro accuracy). **To move**: an experiment trained before keeps the metric it was recorded with, so its gate still reads accuracy — train again, or promote it with `--force`. `promote --best` leaves out experiments the gate refuses, so an old one refused on accuracy is simply not a candidate; when an old one passes its gate, the two metrics are mixed and `--best` refuses to choose — pick one with `--latest` or by id, or name `metric: accuracy` in `mloop.yaml` to keep judging on accuracy (the search then optimizes accuracy too).
 - ***Breaking*: the gate rule against production asks for a clearly better model, and is named for it — `gate.better_than_production`.** `gate.no_worse_than_production` refused a model only when the gate data proved production better, so a worse model the rows could not tell apart was promoted. The new rule promotes a model only when the whole 95% interval of the row-by-row difference is on its side, as automatic promotion already does without a gate. **To move**: rename the key in `mloop.yaml`. A file that still has the old key is refused by name — an error of `mloop validate`, and every promotion is refused until it is renamed (`--force` overrides) — because a key that is merely ignored would leave a gate that judges nothing.
 
