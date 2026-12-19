@@ -248,12 +248,37 @@ public class ExperimentStore : IExperimentStore
         }
         var experimentPath = GetExperimentPath(resolvedName, experimentId);
 
+        // The experiment in production is also recorded in the production slot: what is asked of it - its columns, its label, its
+        // metrics - is answered from there when its own folder is gone.
+        if (!ExperimentRecordLocation.IsRecord(experimentPath)
+            && await ProductionRecordAsync(resolvedName, experimentId, cancellationToken) is { } kept)
+        {
+            return await LoadFromDirectoryAsync(kept, resolvedName, experimentId, cancellationToken);
+        }
+
         if (!_fileSystem.DirectoryExists(experimentPath))
         {
             throw new FileNotFoundException($"Experiment not found: {resolvedName}/{experimentId}");
         }
 
         return await LoadFromDirectoryAsync(experimentPath, resolvedName, experimentId, cancellationToken);
+    }
+
+    /// <summary>The record the production slot keeps, when the slot serves <paramref name="experimentId"/>.</summary>
+    private async Task<string?> ProductionRecordAsync(string resolvedName, string experimentId, CancellationToken cancellationToken)
+    {
+        var slotModel = Path.Combine(_modelsPath, resolvedName, ExperimentLayout.ProductionDirectory, ExperimentLayout.ModelFileName);
+        try
+        {
+            return await ExperimentRecordLocation.FindAsync(slotModel, cancellationToken) is { } found
+                && string.Equals(found.ExperimentId, experimentId, StringComparison.OrdinalIgnoreCase)
+                    ? found.Directory
+                    : null;
+        }
+        catch (UnreadableStateFileException)
+        {
+            return null;   // a pointer that cannot be read names no experiment; who reads the slot itself says so
+        }
     }
 
     private async Task<IReadOnlyList<MLoop.Core.Preprocessing.PrepStep>?> DeclaredPrepStepsAsync(

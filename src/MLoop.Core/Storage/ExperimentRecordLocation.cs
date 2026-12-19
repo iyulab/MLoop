@@ -16,12 +16,21 @@ public static class ExperimentRecordLocation
     /// <summary>An experiment record: its folder and the experiment's id.</summary>
     /// <param name="Directory">The folder holding <c>config.json</c> and <c>metadata.json</c>.</param>
     /// <param name="ExperimentId">The id the record gives itself (<c>metadata.json</c>), else its folder's name.</param>
-    public sealed record Found(string Directory, string ExperimentId);
+    public sealed record Found(string Directory, string ExperimentId)
+    {
+        /// <summary>
+        /// The experiment's own folder: <see cref="Directory"/>, or the one under <c>staging</c> that the record in a production
+        /// slot is a copy of. <see langword="null"/> when that folder is gone and the copy is what is left.
+        /// </summary>
+        public string? ExperimentDirectory { get; init; } = Directory;
+    }
 
     /// <summary>
     /// The record of the model at <paramref name="modelFile"/>: the folder it sits in when that is an experiment folder, or —
-    /// for the file in a model's <c>production</c> slot — the experiment the slot points at, in the <c>staging</c> folder
-    /// beside it. <see langword="null"/> when neither exists (a bare model file, a pointer to an experiment that is gone).
+    /// for the file in a model's <c>production</c> slot — the copy the promotion left in the slot
+    /// (<see cref="ExperimentLayout.ProductionRecordDirectory"/>), or, in a slot promoted before there was one, the experiment the
+    /// slot points at in the <c>staging</c> folder beside it. <see langword="null"/> when there is none (a bare model file, a
+    /// pointer of an older slot to an experiment that is gone).
     /// </summary>
     public static async Task<Found?> FindAsync(string modelFile, CancellationToken cancellationToken = default)
     {
@@ -42,10 +51,16 @@ public static class ExperimentRecordLocation
         var staged = Directory.GetParent(directory) is { } model
             ? Path.Combine(model.FullName, ExperimentLayout.StagingDirectory, id)
             : null;
-        return staged is not null && IsRecord(staged) ? new Found(staged, id) : null;
+        if (staged is not null && !IsRecord(staged))
+            staged = null;
+        var kept = Path.Combine(directory, ExperimentLayout.ProductionRecordDirectory);
+        return IsRecord(kept) ? new Found(kept, id) { ExperimentDirectory = staged }
+            : staged is not null ? new Found(staged, id)
+            : null;
     }
 
-    private static bool IsRecord(string directory) =>
+    /// <summary>Whether <paramref name="directory"/> holds an experiment record: its <c>config.json</c> and <c>metadata.json</c>.</summary>
+    public static bool IsRecord(string directory) =>
         File.Exists(Path.Combine(directory, ExperimentLayout.ConfigFileName))
         && File.Exists(Path.Combine(directory, ExperimentLayout.MetadataFileName));
 

@@ -76,8 +76,10 @@ public static class ForecastReplayService
         }
 
         // The series the model was trained on is kept beside it; a model trained before it was keeps the file the config names.
-        var kept = record is not null ? Path.Combine(record.Directory, ExperimentLayout.SeriesFileName) : null;
-        if (kept is not null && File.Exists(kept))
+        // A slot promoted before the series was copied on promote has it only in the experiment's folder.
+        var kept = new[] { Path.GetDirectoryName(modelPath), record?.ExperimentDirectory }
+            .OfType<string>().Select(folder => Path.Combine(folder, ExperimentLayout.SeriesFileName)).FirstOrDefault(File.Exists);
+        if (kept is not null)
         {
             trainDataPath = kept;
             valueColName = File.ReadLines(kept).FirstOrDefault()?.TrimStart('\uFEFF').Trim() is { Length: > 0 } keptName ? keptName : valueColName;

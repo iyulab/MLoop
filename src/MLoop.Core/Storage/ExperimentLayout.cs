@@ -35,6 +35,17 @@ public static class ExperimentLayout
     /// <summary>The promoted model's slot under each model, sibling of <c>staging/</c>.</summary>
     public const string ProductionDirectory = "production";
 
+    /// <summary>
+    /// The record of the experiment the production model was trained in, inside <c>production/</c>: copies of
+    /// <see cref="RecordFileNames"/>. The slot's own <see cref="MetadataFileName"/> is its pointer, so the record has a folder of its
+    /// own. With it the slot answers alone - the columns a model reads, its label and its band are in the record, not in the model
+    /// file. Absent in a slot promoted before it existed: the record is then the one under <c>staging/{expId}/</c>.
+    /// </summary>
+    public const string ProductionRecordDirectory = "record";
+
+    /// <summary>The files of an experiment folder that say what its model was trained on and how it scored.</summary>
+    public static IReadOnlyList<string> RecordFileNames { get; } = [ConfigFileName, MetadataFileName, MetricsFileName];
+
     /// <summary>The serialized ML.NET model artifact — under each <c>staging/{expId}/</c> and the
     /// promoted <c>production/</c> slot. The single most-duplicated layout literal before this.</summary>
     public const string ModelFileName = "model.zip";
