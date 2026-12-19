@@ -43,6 +43,21 @@ public class YesNoFeatureSeamTests : IDisposable
         await AssertEveryReaderAnswersByTheFlag(modelPath, schema, csv);
         // An empty cell in a later file made the column text there, and two yes/no columns no longer folded into the vector the model reads.
         await AssertEveryReaderAnswersByTheFlag(modelPath, schema, WriteTable("gaps.csv", 120, yesNoColumns, emptyCells: true));
+        // A boolean has no missing value, so that empty cell is answered as a "no", and by every reader alike.
+        await AssertEveryReaderAnswersByTheFlag(modelPath, schema, EmptyEveryThirdYesAndExpectNo(WriteTable("no.csv", 120, yesNoColumns)));
+    }
+
+    private static string EmptyEveryThirdYesAndExpectNo(string csv)
+    {
+        var yes = 0;
+        File.WriteAllLines(csv, File.ReadAllLines(csv).Select((line, i) =>
+        {
+            var cells = line.Split(',');
+            if (i == 0 || cells[1] != "yes" || yes++ % 3 != 0) return line;
+            (cells[1], cells[^1]) = ("", "b");
+            return string.Join(',', cells);
+        }));
+        return csv;
     }
 
     // A yes/no column with an empty cell is text to training's loader: a boolean has no missing value. Every reader took its two words
