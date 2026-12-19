@@ -1343,7 +1343,10 @@ public class TrainingEngine : ITrainingEngine
                     DataType = dataType,
                     Purpose = purpose,
                     CategoricalValues = categoricalValues,
-                    UniqueValueCount = uniqueCount
+                    UniqueValueCount = uniqueCount,
+                    // Settled with the column's values, once every row is counted (CollectCompleteCategoricalValues).
+                    ReadAsText = purpose == "Feature" && dataType == SchemaDataTypes.Categorical
+                        && (layout?.FileColumn(colName)?.Kind == DataKind.String || columnOverrides?.ContainsKey(colName) == true)
                 });
             }
 
@@ -1653,6 +1656,7 @@ public class TrainingEngine : ITrainingEngine
                     Purpose = col.Purpose,
                     CategoricalValues = counts.Keys.OrderBy(v => v, StringComparer.Ordinal).ToList(),
                     UniqueValueCount = counts.Count,
+                    ReadAsText = col.ReadAsText && SchemaDataTypes.AreYesNoWords(counts.Keys),
                     // Only for the label: on a feature this number would describe nothing the
                     // pipeline acts on, and a plausible-looking value invites a use it cannot support.
                     MajorityClassRatio = col.Purpose == "Label" ? MajorityShare(counts) : null
