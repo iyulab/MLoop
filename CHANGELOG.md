@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Requires DataLens 0.28 and FilePrepper 0.18.
+- **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
+  table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
+  the hundreds. Such a table is now ranked by `spearman`, and the flag `permutation-importance-withheld` says why. `--json` carries
+  `data.metric`, what a permutation score is a fall of (`r2`).
+
+### Added
+
+- `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
+  "unknown" (`99` in a column of 1 to 4).
+
 ## [0.59.1] - 2026-12-20
 
 ### Changed

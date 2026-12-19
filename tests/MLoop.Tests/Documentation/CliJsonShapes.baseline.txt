@@ -253,6 +253,7 @@ $.profile.columns[].name: string
 $.profile.columns[].nullCount: number
 $.profile.columns[].nullPercentage: number
 $.profile.columns[].stdDev: number
+$.profile.columns[].unknownCodes: array
 $.profile.columns[].validCount: number
 $.profile.rowCount: number
 ## analyze-profile | analyze profile -> exit 0
@@ -296,6 +297,7 @@ $.data.conditionNumber: number
 $.data.highCorrPairsCount: number
 $.data.lowVarianceCount: number
 $.data.method: string
+$.data.metric: string
 $.data.ranking: array
 $.data.ranking[]: object
 $.data.ranking[].feature: string

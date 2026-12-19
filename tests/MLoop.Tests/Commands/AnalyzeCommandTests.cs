@@ -299,6 +299,34 @@ public class AnalyzeCommandTests
     }
 
     [Fact]
+    public void MapImportance_WithoutPermutation_RanksByEachColumnsOwnAssociation_NotByStructure()
+    {
+        var report = new FeatureReport
+        {
+            TargetColumn = "y",
+            Importance = new FeatureImportanceSummary
+            {
+                Scores = [new() { Name = "total", Score = 0.9 }, new() { Name = "driver", Score = 0.1 }],
+                ConditionNumber = 350,
+            },
+            PermutationWithheld = "The numeric features nearly determine one another (condition number 350)",
+            Univariate = new UnivariateSummary
+            {
+                Features = [new() { Name = "driver", Rho = -0.8, Rows = 90 }, new() { Name = "total", Rho = 0.1, Rows = 100 }],
+            },
+        };
+
+        var env = AnalyzeJson.MapImportance(report, label: "y");
+        var data = JsonSerializer.SerializeToElement(env.Data);
+
+        Assert.Equal("spearman", data.GetProperty("method").GetString());
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("metric").ValueKind);
+        Assert.Equal("driver", data.GetProperty("ranking")[0].GetProperty("feature").GetString());
+        Assert.Equal(0.8, data.GetProperty("ranking")[0].GetProperty("score").GetDouble());
+        Assert.Contains(env.Flags, f => f.StartsWith("permutation-importance-withheld: ", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void MapImportance_StructuralFallback_ExcludesLabel()
     {
         // No target-aware source available → fall back to structural, but still drop the label.
