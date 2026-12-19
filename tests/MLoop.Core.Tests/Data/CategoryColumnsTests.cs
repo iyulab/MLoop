@@ -49,8 +49,8 @@ public sealed class CategoryColumnsTests : IDisposable
     [InlineData(new[] { "A1", "B2" }, 900, 30000, true)]
     // Many distinct codes and most rows distinct: an identifier-like column, not categories.
     [InlineData(new[] { "X1", "Y2" }, 900, 1000, false)]
-    // Language: several words per value.
-    [InlineData(new[] { "the quick brown fox", "jumps over the lazy dog" }, 5, 1000, false)]
+    // Language: several words per value, and each value on few rows.
+    [InlineData(new[] { "the quick brown fox", "jumps over the lazy dog" }, 90, 1000, false)]
     public void IsCategory_FollowsTextLikenessAndCardinality(string[] sample, int unique, int rows, bool expected)
         => Assert.Equal(expected, CategoryColumns.IsCategory(sample, unique, rows));
 
