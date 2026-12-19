@@ -52,14 +52,17 @@ public sealed record ModelFilesStamp
             if (!string.Equals(path, model, StringComparison.Ordinal))
                 Add(path);
         }
+        // The record a promotion leaves in the slot: the columns the model reads are there.
+        foreach (var name in ExperimentLayout.RecordFileNames)
+            Add(Path.Combine(folder, ExperimentLayout.ProductionRecordDirectory, name), $"{ExperimentLayout.ProductionRecordDirectory}/{name}");
         return new ModelFilesStamp(files.ToString(), newest);
 
-        void Add(string path)
+        void Add(string path, string? shownAs = null)
         {
             var file = new FileInfo(path);
             if (!file.Exists)
                 return;
-            files.Append(CultureInfo.InvariantCulture, $"{file.Name}|{file.LastWriteTimeUtc.Ticks}|{file.Length}\n");
+            files.Append(CultureInfo.InvariantCulture, $"{shownAs ?? file.Name}|{file.LastWriteTimeUtc.Ticks}|{file.Length}\n");
             if (file.LastWriteTimeUtc > newest)
                 newest = file.LastWriteTimeUtc;
         }

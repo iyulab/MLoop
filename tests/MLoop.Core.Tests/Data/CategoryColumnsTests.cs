@@ -49,10 +49,32 @@ public sealed class CategoryColumnsTests : IDisposable
     [InlineData(new[] { "A1", "B2" }, 900, 30000, true)]
     // Many distinct codes and most rows distinct: an identifier-like column, not categories.
     [InlineData(new[] { "X1", "Y2" }, 900, 1000, false)]
-    // Language: several words per value.
-    [InlineData(new[] { "the quick brown fox", "jumps over the lazy dog" }, 5, 1000, false)]
+    // Language: several words per value, and each value on few rows.
+    [InlineData(new[] { "the quick brown fox", "jumps over the lazy dog" }, 90, 1000, false)]
     public void IsCategory_FollowsTextLikenessAndCardinality(string[] sample, int unique, int rows, bool expected)
-        => Assert.Equal(expected, CategoryColumns.IsCategory(sample, unique, rows));
+        => Assert.Equal(expected, CategoryColumns.IsCategory(sample, unique, filledCount: rows, rows));
+
+    [Theory]
+    [InlineData(5, 100, 100, true)]    // 20 rows a value
+    [InlineData(5, 99, 99, false)]
+    [InlineData(5, 50, 50, false)]     // a few notes copied over a small table
+    [InlineData(5, 50, 1000, false)]   // the empty rows do not make a note repeat
+    [InlineData(100, 30000, 30000, true)]
+    [InlineData(101, 30000, 30000, false)]
+    public void IsCategory_PhrasesAreAListWhenEachFillsManyRows(int unique, int filled, int rows, bool expected)
+        => Assert.Equal(expected, CategoryColumns.IsCategory(["secondary or secondary special", "some higher education"], unique, filled, rows));
+
+    [Fact]
+    public void Decide_ReadsAShortListOfPhrasesAsItReadsTheirCodes()
+    {
+        string[] phrases = ["lower secondary or less", "secondary or secondary special", "some higher education", "higher education or more"];
+        var path = Path.Combine(_dir, "phrases.csv");
+        File.WriteAllLines(path, Enumerable.Range(0, 400)
+            .Select(i => $"L{i % 4},{phrases[i % 4]},{phrases[i % 4]} and note number {i},{i % 2}")
+            .Prepend("code,level,note,label"));
+
+        Assert.Equal(["code", "level"], CategoryColumns.Decide(path, skip: ["label"]));
+    }
 
     [Fact]
     public void BuildColumnRoles_OneHotsTheDecidedCategories_AndTextsTheRest()

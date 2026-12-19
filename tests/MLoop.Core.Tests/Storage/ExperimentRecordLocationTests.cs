@@ -4,7 +4,7 @@ namespace MLoop.Core.Tests.Storage;
 
 /// <summary>
 /// Where the experiment record of a model file is. The record (the columns a model was trained on, its label and task) is beside the
-/// model in an experiment folder, and is not in the <c>production</c> slot, which holds a pointer to it. Predicting with a model file named
+/// model in an experiment folder; a <c>production</c> slot keeps a copy in a folder of its own, and one promoted before it did holds only a pointer. Predicting with a model file named
 /// by its path looked the record up by the name of the file's folder in the current project: a copy of an experiment folder, and the
 /// file in the production slot, were scored without it.
 /// </summary>
@@ -68,6 +68,26 @@ public sealed class ExperimentRecordLocationTests : IDisposable
         Assert.NotNull(found);
         Assert.Equal(staged, found.Directory);
         Assert.Equal("exp-002", found.ExperimentId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheRecordTheSlotKeeps_IsTheOneRead_WhetherItsExperimentIsStillThere(bool staged)
+    {
+        var experiment = Path.Combine(_root, "models", "default", ExperimentLayout.StagingDirectory, "exp-002");
+        if (staged)
+            Record(Folder("models", "default", ExperimentLayout.StagingDirectory, "exp-002"), "exp-002");
+        var slot = Folder("models", "default", ExperimentLayout.ProductionDirectory);
+        File.WriteAllText(Path.Combine(slot, ExperimentLayout.ModelFileName), "model");
+        File.WriteAllText(Path.Combine(slot, ExperimentLayout.MetadataFileName), "{\"experimentId\":\"exp-002\"}");
+        var kept = Folder("models", "default", ExperimentLayout.ProductionDirectory, ExperimentLayout.ProductionRecordDirectory);
+        Record(kept, "exp-002");
+
+        var found = await ExperimentRecordLocation.FindAsync(Path.Combine(slot, ExperimentLayout.ModelFileName));
+
+        Assert.Equal((kept, "exp-002"), (found?.Directory, found?.ExperimentId));
+        Assert.Equal(staged ? experiment : null, found!.ExperimentDirectory);
     }
 
     [Fact]

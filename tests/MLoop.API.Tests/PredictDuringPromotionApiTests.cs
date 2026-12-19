@@ -90,6 +90,28 @@ public sealed class PredictDuringPromotionApiTests : IClassFixture<TestWebApplic
         }
     }
 
+    /// <summary>The slot keeps the record of the experiment it serves: rows are answered when the experiment's own folder is gone.</summary>
+    [Fact]
+    public async Task Production_answers_without_its_experiments_folder_and_says_when_the_record_is_nowhere()
+    {
+        const string model = "alone";
+        var registry = _factory.Services.GetRequiredService<IModelRegistry>();
+        var store = _factory.Services.GetRequiredService<IExperimentStore>();
+        await SeedAsync(store, "exp-001", slope: 10f, model);
+        await registry.PromoteAsync(model, "exp-001", TestContext.Current.CancellationToken);
+        Directory.Delete(store.GetExperimentPath(model, "exp-001"), recursive: true);
+
+        var answered = await _client.PostAsJsonAsync($"/predict?name={model}&inputContract=v1", new[] { new { X = 5.0 } }, TestContext.Current.CancellationToken);
+        var body = await answered.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(answered.IsSuccessStatusCode, body);
+        Assert.Equal("exp-001", JsonDocument.Parse(body).RootElement.GetProperty("experimentId").GetString());
+
+        Directory.Delete(Path.Combine(registry.GetProductionPath(model), ExperimentLayout.ProductionRecordDirectory), recursive: true);
+        var refused = await _client.PostAsJsonAsync($"/predict?name={model}", new[] { new { X = 5.0 } }, TestContext.Current.CancellationToken);
+        Assert.False(refused.IsSuccessStatusCode);
+        Assert.Contains("Experiment record not found", await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Every_answer_names_the_experiment_whose_model_gave_it()
     {
@@ -161,20 +183,20 @@ public sealed class PredictDuringPromotionApiTests : IClassFixture<TestWebApplic
         return root.GetProperty("modelSha256").GetString() == shaOf[named] ? "whole" : $"named {named}, hash of the other";
     }
 
-    private async Task<string> SeedAsync(IExperimentStore store, string id, float slope)
+    private async Task<string> SeedAsync(IExperimentStore store, string id, float slope, string model = Model)
     {
-        var directory = store.GetExperimentPath(Model, id);
+        var directory = store.GetExperimentPath(model, id);
         Directory.CreateDirectory(directory);
         var ml = new MLContext(seed: 1);
         var data = ml.Data.LoadFromEnumerable(Enumerable.Range(0, 40).Select(i => new Point { X = i % 10, Y = slope * (i % 10) }));
         var featurized = ml.Transforms.Concatenate("Features", "X").Fit(data).Transform(data);
-        var model = ml.Regression.Trainers.SingleThreadSdca(labelColumnName: "Y", featureColumnName: "Features").Fit(featurized);
+        var fitted = ml.Regression.Trainers.SingleThreadSdca(labelColumnName: "Y", featureColumnName: "Features").Fit(featurized);
         var modelFile = Path.Combine(directory, ExperimentLayout.ModelFileName);
-        ml.Model.Save(model, featurized.Schema, modelFile);
+        ml.Model.Save(fitted, featurized.Schema, modelFile);
 
-        await store.SaveAsync(Model, new ExperimentData
+        await store.SaveAsync(model, new ExperimentData
         {
-            ModelName = Model,
+            ModelName = model,
             ExperimentId = id,
             Timestamp = DateTime.UtcNow,
             Status = "Completed",

@@ -134,6 +134,17 @@ public class ModelRegistry : IModelRegistry
                     await _fileSystem.CopyFileAsync(sourceLayerPath, targetLayerPath, overwrite: true, cancellationToken);
             }
 
+            // The experiment's record, so that the slot answers without the staging folder: a model file does not say which of the
+            // file's columns it reads, and one trained with some left out was given them all when its experiment was gone.
+            var recordPath = _fileSystem.CombinePath(targetPath, ExperimentLayout.ProductionRecordDirectory);
+            await _fileSystem.CreateDirectoryAsync(recordPath, cancellationToken);
+            foreach (var file in ExperimentLayout.RecordFileNames)
+            {
+                var sourceRecordPath = _fileSystem.CombinePath(experimentPath, file);
+                if (_fileSystem.FileExists(sourceRecordPath))
+                    await _fileSystem.CopyFileAsync(sourceRecordPath, _fileSystem.CombinePath(recordPath, file), overwrite: true, cancellationToken);
+            }
+
             // Save production metadata — the single authority for the production pointer + its snapshot
             // (experimentId/metrics/task/trainer/label), read back via ProductionMetadata. This is the only
             // production-state artifact written; the parallel registry.json 'production' entry that used to

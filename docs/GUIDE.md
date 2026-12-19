@@ -381,10 +381,11 @@ mloop features select --keep age,income,region  # everything else excluded
 mloop features select --reset                   # clear the policy
 ```
 
-**String columns are either categories or text.** A string column whose values do not read as
-language — short codes or levels such as `sex`, `workclass`, `INFO`/`WARN`/`ERROR` — and that has
-at most 100 distinct values (or distinct values on under a tenth of its rows) is a **category** and
-is one-hot encoded. Any other string column is **text** and is featurized with word and character
+**String columns are either categories or text.** A string column is a **category**, and is one-hot
+encoded, when it has at most 100 distinct values that each fill 20 rows or more on average, however
+they are written (`Secondary or secondary special` as much as `INFO`), or when its values do not read
+as language — short codes or levels such as `sex`, `workclass` — and it has at most 100 distinct
+values (or distinct values on under a tenth of its rows). Any other string column is **text** and is featurized with word and character
 n-grams (TF-IDF). Training prints which is which (`Categorical column(s): …`), the decision is made
 once from the whole training file, and the saved schema records it. To decide yourself, declare the
 column `type: categorical` or `type: text` below.
@@ -735,6 +736,11 @@ An experiment keeps the metric it was recorded with: one trained with `auto` by 
 
 Manually promote an experiment to production — the only promotion target; an unpromoted experiment
 already lives under `staging/`, so there is no separate "promote to staging" step.
+
+A promotion copies the model and the record of its experiment (the columns it was trained on, its label and its metrics) into
+`models/<name>/production/`, and `predict` and `serve` answer from there: to run the production model on another machine, take
+`mloop.yaml`, `.mloop/` and `models/<name>/production/`; `staging/` is not needed. A slot promoted by 0.58 or earlier has no
+`record/` folder and reads `staging/<experiment>/` — promote the model again to have one.
 
 ```bash
 mloop promote <experiment-id>
@@ -2913,8 +2919,10 @@ my-ml-project/
 │   │   │   ├── metadata.json # Metrics and config
 │   │   │   └── report.md     # The experiment as a readable page
 │   │   └── exp-002/
-│   └── production/           # Promoted production model
-│       └── current -> ../staging/exp-003/  # Symlink
+│   └── production/           # The promoted model: copies, so it answers without staging/
+│       ├── model.zip
+│       ├── metadata.json     # Which experiment it is, and its metrics
+│       └── record/           # That experiment's config.json, metadata.json and metrics.json
 │
 └── predictions/              # Prediction outputs
     └── default-predictions-20241110-143022.csv
