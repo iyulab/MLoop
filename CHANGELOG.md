@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Requires FilePrepper 0.17. A `drop-duplicates` prep step no longer drops a row that only looks like another once its cells are put together (`a|b`, `c` and `a`, `b|c` were one row).
+
 ## [0.59.0] - 2026-12-19
 
 ### Changed
