@@ -295,6 +295,7 @@ $.data.conditionNumber: number
 $.data.highCorrPairsCount: number
 $.data.lowVarianceCount: number
 $.data.method: string
+$.data.metric: string
 $.data.ranking: array
 $.data.ranking[]: object
 $.data.ranking[].feature: string
