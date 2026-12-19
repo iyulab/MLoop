@@ -1112,6 +1112,10 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
                 string? line;
                 while (varying < headers.Length && (line = reader.ReadLine()) != null)
                 {
+                    // A blank line of a table is not a row, so it is not a row of empty cells either.
+                    if (!TableRows.IsRow(line, headers.Length))
+                        continue;
+
                     totalRows++;
                     var fields = ParseCsvLine(line);
                     for (int i = 0; i < headers.Length; i++)

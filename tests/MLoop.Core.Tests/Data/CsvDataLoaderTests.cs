@@ -1461,6 +1461,20 @@ public class CsvDataLoaderTests : IDisposable
     }
 
     [Fact]
+    public void RemoveConstantColumns_ABlankLineIsNotARowOfEmptyCells()
+    {
+        // A blank line between the rows, and one at the end, leave a constant column constant.
+        var csv = "Feature1,Same,Label\n1,5,A\n\n2,5,B\n3,5,A\n\n";
+        var csvPath = Path.Combine(_tempDirectory, "blankline.csv");
+        File.WriteAllText(csvPath, csv, System.Text.Encoding.UTF8);
+
+        var result = CsvDataLoader.RemoveConstantColumns(csvPath, "Label");
+
+        Assert.NotEqual(csvPath, result);
+        Assert.Equal("Feature1,Label", File.ReadLines(result).First());
+    }
+
+    [Fact]
     public void RemoveConstantColumns_LogsExcludedColumns()
     {
         var csv = "Feature1,AlwaysZero,Label\n1,0,A\n2,0,B\n3,0,A\n";
