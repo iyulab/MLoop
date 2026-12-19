@@ -381,10 +381,11 @@ mloop features select --keep age,income,region  # everything else excluded
 mloop features select --reset                   # clear the policy
 ```
 
-**String columns are either categories or text.** A string column whose values do not read as
-language — short codes or levels such as `sex`, `workclass`, `INFO`/`WARN`/`ERROR` — and that has
-at most 100 distinct values (or distinct values on under a tenth of its rows) is a **category** and
-is one-hot encoded. Any other string column is **text** and is featurized with word and character
+**String columns are either categories or text.** A string column is a **category**, and is one-hot
+encoded, when it has at most 100 distinct values that each fill 20 rows or more on average, however
+they are written (`Secondary or secondary special` as much as `INFO`), or when its values do not read
+as language — short codes or levels such as `sex`, `workclass` — and it has at most 100 distinct
+values (or distinct values on under a tenth of its rows). Any other string column is **text** and is featurized with word and character
 n-grams (TF-IDF). Training prints which is which (`Categorical column(s): …`), the decision is made
 once from the whole training file, and the saved schema records it. To decide yourself, declare the
 column `type: categorical` or `type: text` below.
