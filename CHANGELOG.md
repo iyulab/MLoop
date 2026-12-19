@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A training file with a row that has no input value still gives the model its answer profile.** One such row refused the scoring of all
+  the sampled rows, so answer drift could not be measured for the model; the rows that cannot be answered are now left out.
+
+## [0.59.0] - 2026-12-19
 
 ### Changed
 
@@ -25,8 +31,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   without it, an experiment cleaned up) a model trained with some columns left out failed with a message blaming the columns of the
   file, a classifier answered without its label names, and a regression lost its interval. `predict` and `POST /predict` say when the record of
   an older slot is missing, and the message about a feature vector of another size names that first.
-- **A training file with a row that has no input value still gives the model its answer profile.** One such row refused the scoring of all
-  the sampled rows, so answer drift could not be measured for the model; the rows that cannot be answered are now left out.
 
 ## [0.58.0] - 2026-12-19
 
@@ -3482,7 +3486,8 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.58.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.59.0...HEAD
+[0.59.0]: https://github.com/iyulab/MLoop/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/iyulab/MLoop/compare/v0.57.4...v0.58.0
 [0.57.4]: https://github.com/iyulab/MLoop/compare/v0.57.3...v0.57.4
 [0.57.3]: https://github.com/iyulab/MLoop/compare/v0.57.2...v0.57.3
