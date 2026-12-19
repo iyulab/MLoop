@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.59.1] - 2026-12-20
+
 ### Changed
 
 - Requires FilePrepper 0.17. A `drop-duplicates` prep step no longer drops a row that only looks like another once its cells are put together (`a|b`, `c` and `a`, `b|c` were one row).
@@ -3502,7 +3504,8 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.59.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.59.1...HEAD
+[0.59.1]: https://github.com/iyulab/MLoop/compare/v0.59.0...v0.59.1
 [0.59.0]: https://github.com/iyulab/MLoop/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/iyulab/MLoop/compare/v0.57.4...v0.58.0
 [0.57.4]: https://github.com/iyulab/MLoop/compare/v0.57.3...v0.57.4
