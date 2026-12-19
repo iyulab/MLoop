@@ -192,6 +192,33 @@ public class EnsembleTrainingTests
         Assert.True(double.IsFinite(result.Metrics["rmse"]));
     }
 
+    private sealed class GappedRegressionRow
+    {
+        [VectorType(4)]
+        public float[] Features { get; set; } = [];
+        public float Label { get; set; }
+    }
+
+    // The file's numbers read as one Features vector, with a gap in every row — the shape a loaded table with
+    // missing values has (scalar columns, as above, do not reach the interval's σ-model through Features).
+    [Fact]
+    public async Task ARegressionRun_WithEnsemble_OnRowsThatAllHaveAGap_AnswersWithTheBlendAndItsIntervals()
+    {
+        var ctx = new MLContext(seed: 42);
+        var rows = NoisyRegression().Select((r, i) => new GappedRegressionRow
+        {
+            Features = [r.X1, i % 3 == 0 ? float.NaN : r.X2, i % 3 == 1 ? float.NaN : r.X3, i % 3 == 2 ? float.NaN : r.X4],
+            Label = r.Label,
+        }).ToList();
+        var data = ctx.Data.LoadFromEnumerable(rows);
+        var runner = new TrainingRunner(ctx, new InMemoryDataProvider(ctx, data));
+
+        var result = await runner.RunAsync(Config("regression", "rmse", ensemble: true));
+
+        Assert.Equal("Ensemble", result.Trainer.Name);
+        Assert.True(result.Metrics.ContainsKey("norm_interval_q_90"), "the per-row interval was fitted");
+    }
+
     [Fact]
     public async Task WithoutTheRequest_TheRunHasNoEnsembleOutcome()
     {
