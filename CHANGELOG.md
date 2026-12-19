@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-19
+
 ### Changed
 
 - ***Breaking*: a binary model trained with `metric: auto` is recorded and judged on its AUC.** The search already chose models by AUC, but the experiment, the quality gate and a promotion's comparison read accuracy at the 0.5 threshold. On a table where the positive class is a minority, a model that ranks rows well and calls few or none of them positive at 0.5 scored about the majority share and was refused as no better than always answering the common class — with nothing to promote it but `--force`. Now `auto` means AUC for a binary task wherever a run is judged (its `config.json` `metric`, `list`, the gate's floor of 0.5, automatic promotion, `promote --best`, `compare`); accuracy is still reported and still leads `evaluate`. A multiclass run is unchanged (searched by log-loss, judged on macro accuracy). **To move**: an experiment trained before keeps the metric it was recorded with, so its gate still reads accuracy — train again, or promote it with `--force`. `promote --best` leaves out experiments the gate refuses, so an old one refused on accuracy is simply not a candidate; when an old one passes its gate, the two metrics are mixed and `--best` refuses to choose — pick one with `--latest` or by id, or name `metric: accuracy` in `mloop.yaml` to keep judging on accuracy (the search then optimizes accuracy too).
@@ -3458,7 +3460,12 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/iyulab/MLoop/compare/v0.57.4...v0.58.0
+[0.57.4]: https://github.com/iyulab/MLoop/compare/v0.57.3...v0.57.4
+[0.57.3]: https://github.com/iyulab/MLoop/compare/v0.57.2...v0.57.3
+[0.57.2]: https://github.com/iyulab/MLoop/compare/v0.57.1...v0.57.2
+[0.57.1]: https://github.com/iyulab/MLoop/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/iyulab/MLoop/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/iyulab/MLoop/compare/v0.55.2...v0.56.0
 [0.55.2]: https://github.com/iyulab/MLoop/compare/v0.55.1...v0.55.2
