@@ -245,13 +245,58 @@ public sealed class ValidationAndCatalogTests
             {
                 continue;   // no native LightGBM on this platform (osx-arm64) — what isAvailable leaves out
             }
-            // A start is cheap, not good: SDCA's (L1 = 1) regularizes every weight to zero — the tuner moves on from it.
+            // A start is cheap, not good, so only an answer no worse than chance is asked of it.
             var auc = ml.BinaryClassification.EvaluateNonCalibrated(model.Transform(data)).AreaUnderRocCurve;
             Assert.True(auc >= 0.5, $"{candidate.Name}: auc {auc}");
         }
         Assert.Equal(["FastTree", "FastForest", "LightGbm", "LbfgsLogisticRegression", "SdcaLogisticRegression"],
             CandidateCatalog.Binary().Select(c => c.Name));
         Assert.DoesNotContain(CandidateCatalog.Binary(name => name != "LightGbm"), c => c.Name == "LightGbm");
+    }
+
+    private sealed class WeakSignalRow
+    {
+        public bool Flag { get; set; }
+        public float Value { get; set; }
+        public string Kind { get; set; } = "";
+
+        [VectorType(12)]
+        public float[] Features { get; set; } = [];
+    }
+
+    /// <summary>
+    /// SDCA's penalty is on the loss averaged over the rows, so one that suits a trainer whose loss is summed is as much too strong as
+    /// there are rows: where no column says much alone, the start set every weight to zero and answered every row the same.
+    /// </summary>
+    [Fact]
+    public void AnSdcaStart_LearnsASignalSpreadOverManyColumns()
+    {
+        var ml = new MLContext(seed: 1);
+        var random = new Random(21);
+        var data = ml.Data.LoadFromEnumerable(Enumerable.Range(0, 3000).Select(_ =>
+        {
+            var x = Enumerable.Range(0, 12).Select(_ => (float)random.NextDouble()).ToArray();
+            var signal = x.Take(6).Sum() - 3;
+            var noisy = signal + (random.NextDouble() - 0.5) * 3;
+            return new WeakSignalRow { Flag = noisy > 0.4, Value = (float)noisy, Kind = noisy > 0.4 ? "high" : noisy < -0.4 ? "low" : "mid", Features = x };
+        }).ToList());
+
+        ITransformer Start(IReadOnlyList<TrainerCandidate> candidates, string name, string label)
+        {
+            var candidate = candidates.Single(c => c.Name == name);
+            return candidate.Build(ml, candidate.Space.PointAt(candidate.Space.Default), new TrainerColumns(label, "Features"), new SearchSettings(Seed: 1, Threads: 1)).Fit(data);
+        }
+
+        var auc = ml.BinaryClassification.EvaluateNonCalibrated(
+            Start(CandidateCatalog.Binary(), "SdcaLogisticRegression", "Flag").Transform(data), "Flag").AreaUnderRocCurve;
+        Assert.True(auc > 0.75, $"binary: auc {auc}");
+        var fit = ml.Regression.Evaluate(Start(CandidateCatalog.Regression(), "Sdca", "Value").Transform(data), "Value").RSquared;
+        Assert.True(fit > 0.35, $"regression: r2 {fit}");
+        foreach (var name in new[] { "SdcaMaximumEntropy", "SdcaLogisticRegressionOva" })
+        {
+            var accuracy = ml.MulticlassClassification.Evaluate(Start(CandidateCatalog.Multiclass(), name, "Kind").Transform(data), "Kind").MacroAccuracy;
+            Assert.True(accuracy > 0.45, $"{name}: macro accuracy {accuracy}");
+        }
     }
 
     private sealed class ClassRow
@@ -291,8 +336,7 @@ public sealed class ValidationAndCatalogTests
             var predicted = scored.GetColumn<ReadOnlyMemory<char>>("PredictedLabel").Select(v => v.ToString()).ToHashSet();
             Assert.Subset(classes.ToHashSet(), predicted);
             // The label column comes out as the key the trainer read, so the evaluator reads it directly. A
-            // start is cheap, not good: on features scaled to [0, 1], SDCA's start (L1 = 1) sets every weight to
-            // zero and answers at chance — the tuner moves on from it. The floor is chance among three.
+            // start is cheap, not good, so the floor is chance among three.
             var accuracy = ml.MulticlassClassification.Evaluate(scored, "Label").MicroAccuracy;
             Assert.True(accuracy >= 1.0 / 3 - 1e-9, $"{candidate.Name}: accuracy {accuracy}");
         }
@@ -338,8 +382,6 @@ public sealed class ValidationAndCatalogTests
 
         foreach (var candidate in CandidateCatalog.Multiclass(name => name != "LightGbm" || LightGbmLoads()))
         {
-            if (candidate.Name.StartsWith("Sdca", StringComparison.Ordinal))
-                continue;   // SDCA's start (L1 = 1) barely learns anything, weighted or not
             var model = candidate.Build(ml, candidate.Space.PointAt(candidate.Space.Default), columns, new SearchSettings()).Fit(data);
             var answers = model.Transform(probe).GetColumn<ReadOnlyMemory<char>>("PredictedLabel").Select(v => v.ToString()).ToArray();
             Assert.True(answers is ["a", "c"], $"{candidate.Name}: answered {string.Join(", ", answers)} for the low and high regions");
@@ -373,7 +415,7 @@ public sealed class ValidationAndCatalogTests
         {
             var model = candidate.Build(ml, candidate.Space.PointAt(candidate.Space.Default), columns, new SearchSettings()).Fit(data);
             var metrics = ml.Regression.Evaluate(model.Transform(data));
-            // A start is cheap, not good — four trees, SDCA's L1 = 1 — so only a finite score is asked of it.
+            // A start is cheap, not good — four trees — so only a finite score is asked of it.
             Assert.True(double.IsFinite(metrics.RootMeanSquaredError), $"{candidate.Name}: rmse {metrics.RootMeanSquaredError}");
         }
         Assert.Equal(["FastTree", "FastForest", "LightGbm", "Sdca", "LbfgsPoissonRegression"],

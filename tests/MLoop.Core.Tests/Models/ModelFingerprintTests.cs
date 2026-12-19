@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using MLoop.Core.Models;
+using MLoop.Core.Storage;
 
 namespace MLoop.Core.Tests.Models;
 
@@ -80,5 +81,10 @@ public sealed class ModelFingerprintTests : IDisposable
 
         Assert.NotEqual(without, with);
         Assert.Equal(without, ModelFilesStamp.Of(path));
+
+        // the experiment's record a promotion leaves in the slot: the columns the model reads are in it
+        var record = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(path)!, ExperimentLayout.ProductionRecordDirectory));
+        File.WriteAllText(Path.Combine(record.FullName, ExperimentLayout.ConfigFileName), "{}");
+        Assert.NotEqual(without, ModelFilesStamp.Of(path));
     }
 }

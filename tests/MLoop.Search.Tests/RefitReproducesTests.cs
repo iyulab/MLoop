@@ -1,6 +1,7 @@
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using MLoop.Search.Candidates;
+using MLoop.Search.Tuning;
 
 namespace MLoop.Search.Tests;
 
@@ -57,8 +58,13 @@ public sealed class RefitReproducesTests
         var split = ml.Data.TrainTestSplit(data, 0.2, seed: 42);
         var roles = new ColumnRoles("Species",
             [new("SepalLength", ColumnRole.Numeric), new("SepalWidth", ColumnRole.Numeric), new("PetalLength", ColumnRole.Numeric), new("PetalWidth", ColumnRole.Numeric)]);
+        // The space the collapse was seen in, written out: the guard is what is tested, not which penalties the catalog searches.
+        var strongPenalties = new SearchSpace([
+            SearchDimension.Single("L1Regularization", 0.03125f, 32768, logBase: true, defaultValue: 1),
+            SearchDimension.Single("L2Regularization", 0.03125f, 32768, logBase: true, defaultValue: 0.1f),
+        ]);
         var request = new SearchRequest(
-            CandidateCatalog.Multiclass(name => name is "SdcaMaximumEntropy" or "SdcaLogisticRegressionOva"),
+            [.. CandidateCatalog.Multiclass(name => name is "SdcaMaximumEntropy" or "SdcaLogisticRegressionOva").Select(c => c with { Space = strongPenalties })],
             new Accuracy(),
             scored => new Dictionary<string, double> { ["micro_accuracy"] = ml.MulticlassClassification.Evaluate(scored, "Species").MicroAccuracy },
             TimeSpan.FromMinutes(2),

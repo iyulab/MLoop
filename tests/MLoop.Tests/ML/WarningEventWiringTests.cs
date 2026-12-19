@@ -161,6 +161,8 @@ public class WarningEventWiringTests : IDisposable
         var message = advice.GetProperty("message").GetString()!;
         Assert.Contains("customer", message);
         Assert.DoesNotContain("age", message);
+        // The text goes to the event stream and the experiment record as it is: no markup of the console in it.
+        Assert.EndsWith("mloop features select --drop customer", message);
     }
 
     /// <summary>
