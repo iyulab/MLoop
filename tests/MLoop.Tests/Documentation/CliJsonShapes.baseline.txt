@@ -253,6 +253,7 @@ $.profile.columns[].name: string
 $.profile.columns[].nullCount: number
 $.profile.columns[].nullPercentage: number
 $.profile.columns[].stdDev: number
+$.profile.columns[].unknownCodes: array
 $.profile.columns[].validCount: number
 $.profile.rowCount: number
 ## analyze-profile | analyze profile -> exit 0
@@ -272,6 +273,7 @@ $.data.columns[].missingPercent: number
 $.data.columns[].name: string
 $.data.columns[].stdDev: null|number
 $.data.columns[].uniqueCount: number
+$.data.columns[].unknownCodes: array
 $.flags: array
 $.summary: string
 $.warnings: null
