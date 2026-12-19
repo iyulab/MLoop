@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The search's SDCA trials learn from weak signals.** Their L2 penalty started at 0.1 and could not go below 0.03125. SDCA penalizes the
+  loss averaged over the rows, so on tables where no column says much alone every weight stayed at zero and the trial scored at chance.
+  The penalty now starts at 0.01 and reaches 0.001. A search with the same seed tries other points than before.
 - **`analyze profile --json` says when a distinct count is where the counting stopped.** Distinct values are counted up to 10,001,
   and a column with more was reported as having exactly 10,001. Each column now carries `uniqueCountCapped`: `true` means the column
   has at least `uniqueCount` distinct values.
