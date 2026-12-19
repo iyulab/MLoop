@@ -1424,6 +1424,57 @@ public class CsvDataLoaderTests : IDisposable
     }
 
     [Fact]
+    public void RemoveConstantColumns_OneValueBesideEmptyCells_IsKept()
+    {
+        // Whether the value is there can be the signal (a test that was run or not), and the search gives such a
+        // column a missing-value indicator — which it cannot do for a column removed here.
+        var csv = "Feature1,Measured,Label\n1,0,A\n2,,B\n3,0,A\n4,,B\n";
+        var csvPath = Path.Combine(_tempDirectory, "onevaluegaps.csv");
+        File.WriteAllText(csvPath, csv, System.Text.Encoding.UTF8);
+
+        Assert.Equal(csvPath, CsvDataLoader.RemoveConstantColumns(csvPath, "Label"));
+    }
+
+    [Fact]
+    public void RemoveConstantColumns_OneValueAndARowThatEndsBeforeTheColumn_IsKept()
+    {
+        // A short row leaves the column's cell empty, like a written empty cell.
+        var csv = "Label,Feature1,Trailing\nA,1,7\nB,2\nA,3,7\n";
+        var csvPath = Path.Combine(_tempDirectory, "shortrow.csv");
+        File.WriteAllText(csvPath, csv, System.Text.Encoding.UTF8);
+
+        Assert.Equal(csvPath, CsvDataLoader.RemoveConstantColumns(csvPath, "Label"));
+    }
+
+    [Fact]
+    public void RemoveConstantColumns_OneValueBesideEmptyCells_DoesNotKeepAColumnThatIsTheSameInEveryRow()
+    {
+        var csv = "Feature1,Measured,Same,Label\n1,0,5,A\n2,,5,B\n3,0,5,A\n";
+        var csvPath = Path.Combine(_tempDirectory, "gapsbesideconst.csv");
+        File.WriteAllText(csvPath, csv, System.Text.Encoding.UTF8);
+
+        var result = CsvDataLoader.RemoveConstantColumns(csvPath, "Label");
+
+        Assert.NotEqual(csvPath, result);
+        var header = File.ReadLines(result).First();
+        Assert.Equal("Feature1,Measured,Label", header);
+    }
+
+    [Fact]
+    public void RemoveConstantColumns_ABlankLineIsNotARowOfEmptyCells()
+    {
+        // A blank line between the rows, and one at the end, leave a constant column constant.
+        var csv = "Feature1,Same,Label\n1,5,A\n\n2,5,B\n3,5,A\n\n";
+        var csvPath = Path.Combine(_tempDirectory, "blankline.csv");
+        File.WriteAllText(csvPath, csv, System.Text.Encoding.UTF8);
+
+        var result = CsvDataLoader.RemoveConstantColumns(csvPath, "Label");
+
+        Assert.NotEqual(csvPath, result);
+        Assert.Equal("Feature1,Label", File.ReadLines(result).First());
+    }
+
+    [Fact]
     public void RemoveConstantColumns_LogsExcludedColumns()
     {
         var csv = "Feature1,AlwaysZero,Label\n1,0,A\n2,0,B\n3,0,A\n";

@@ -77,7 +77,8 @@ public static class AnalyzeJson
             var missing = kvp.Value.MissingCount;
             var unique = kvp.Value.UniqueCount;
             var missingPct = rowCount > 0 ? missing / (double)rowCount * 100 : 0;
-            var isConstant = unique == 1;
+            // An empty cell is a value like any other, as training's exclusion rule reads it: one value beside gaps varies.
+            var isConstant = unique == 1 && missing == 0;
 
             profileLookup.TryGetValue(name, out var p);
             columns.Add(new

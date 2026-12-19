@@ -530,6 +530,49 @@ public class TrainingRunnerTests
         Assert.True(recall >= 0.5, $"per-row width recall {recall:F2} of large-error rows should beat random (~0.1)");
     }
 
+    private class GappedScored
+    {
+        [VectorType(3)]
+        public float[] Features { get; set; } = [];
+        public float Label { get; set; }
+        public float Score { get; set; }
+    }
+
+    // Every row has a gap: slots 0 and 1 are missing on alternate rows and slot 2 on every row — the rows a
+    // blend's prediction view shows when the file has missing numbers (its input columns come back unfeaturized).
+    private static IEnumerable<GappedScored> GappedData(int n) =>
+        Enumerable.Range(0, n).Select(i =>
+        {
+            float x = (i % 50) + 1;
+            float signedResid = 0.5f * x * ((i % 2 == 0) ? 1 : -1);
+            return new GappedScored
+            {
+                Features = [i % 2 == 0 ? float.NaN : x, i % 2 == 0 ? x * 2 : float.NaN, float.NaN],
+                Label = 0f,
+                Score = signedResid,
+            };
+        });
+
+    [Fact]
+    public void ComputeNormalizedConformal_FeaturesWithAGapInEveryRow_FitsTheBandOnEveryRow()
+    {
+        var data = _mlContext.Data.LoadFromEnumerable(GappedData(200));
+
+        var result = TrainingRunner.ComputeNormalizedConformal(_mlContext, data, "Label", new[] { "Features" });
+
+        Assert.NotNull(result);
+        Assert.True(result!.Metrics.ContainsKey("norm_interval_q_90"));
+        var scored = result.AuxModel.Transform(_mlContext.Data.LoadFromEnumerable(GappedData(40)));
+        var sigma = _mlContext.Data.CreateEnumerable<SigmaOnly>(scored, reuseRowObject: false).Select(r => r.Score).ToList();
+        Assert.Equal(40, sigma.Count);
+        Assert.All(sigma, s => Assert.True(float.IsFinite(s), $"σ {s} for a row with a gap"));
+    }
+
+    private class SigmaOnly
+    {
+        public float Score { get; set; }
+    }
+
     [Fact]
     public void ComputeNormalizedConformal_EmpiricalCoverage_MeetsTargetLevel()
     {

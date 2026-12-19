@@ -1314,7 +1314,12 @@ public partial class TrainingRunner
         // A forest predicts leaf averages of the |residual| target, so σ is structurally bounded to
         // the training residual range (never negative, cannot diverge); NumberOfThreads = 1 keeps
         // the conformal calibration reproducible for the same data.
+        // The σ-model fills its own gaps: the columns it reads are the rows as loaded, where a missing number is NaN
+        // (a blend hands its input columns back unfeaturized), and a forest drops every row with a NaN feature — on a
+        // table where every row has a gap it has no row left to fit. Each slot's mean comes from C1 and is saved
+        // with the model, so the band reads a row at predict time the way it was fitted; a row without a gap is unchanged.
         var auxPipeline = ml.Transforms.Concatenate("Features", feats)
+            .Append(ml.Transforms.ReplaceMissingValues("Features", replacementMode: MissingValueReplacingEstimator.ReplacementMode.Mean))
             .Append(ml.Transforms.NormalizeMinMax("Features"))
             .Append(ml.Regression.Trainers.FastForest(new Microsoft.ML.Trainers.FastTree.FastForestRegressionTrainer.Options
             {
@@ -1509,8 +1514,19 @@ public partial class TrainingRunner
             // ② regression wave (heteroscedastic): fit the per-row σ(x) band on top of the constant-width
             // one. The constant-width metrics stay as the backward-safe fallback; when the aux model fits,
             // its normalized-quantile metrics + the residual model let predict widen/narrow per row.
+            // The per-row band is an addition to a model that is already trained and scored: when it cannot be fitted the
+            // run keeps the constant-width band and says why, as a blend that cannot be fitted leaves the single model.
             var featureColumns = SelectSigmaFeatureColumns(predictions.Schema, labelColumn);
-            var normalized = ComputeNormalizedConformal(_mlContext, predictions, labelColumn, featureColumns);
+            NormalizedConformalResult? normalized;
+            try
+            {
+                normalized = ComputeNormalizedConformal(_mlContext, predictions, labelColumn, featureColumns);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.Warning($"The per-row prediction interval could not be fitted ({ex.GetBaseException().Message}); every row gets the interval of one width.");
+                normalized = null;
+            }
             if (normalized is not null)
             {
                 residualModel = normalized.AuxModel;
