@@ -6,6 +6,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.59.1] - 2026-12-20
+
+### Changed
+
+- Requires FilePrepper 0.17. A `drop-duplicates` prep step no longer drops a row that only looks like another once its cells are put together (`a|b`, `c` and `a`, `b|c` were one row).
+
+### Fixed
+
+- **A model trained on a yes/no column with empty cells can be used.** Training reads such a column as text, since a boolean has no
+  missing value, but `predict`, `evaluate` and `serve` took its two words for a boolean: the model trained and was promoted, then
+  refused every file and request with "Could not apply a map over type 'String' to column ... since it has type 'Boolean'". The schema
+  now records that the column was read as text. Train the model again to use it.
+- **An empty cell in a yes/no column no longer makes a model refuse the file.** A model trained on two or more yes/no columns without one
+  failed with "Could not find input column 'BooleanFeatures'" on any later file that left such a cell empty. The cell is read as a "no",
+  as a model with one such column already read it: training saw no empty cell there to learn from.
+- **A training file with a row that has no input value still gives the model its answer profile.** One such row refused the scoring of all
+  the sampled rows, so answer drift could not be measured for the model; the rows that cannot be answered are now left out.
+- **The search's SDCA trials learn from weak signals.** Their L2 penalty started at 0.1 and could not go below 0.03125. SDCA penalizes the
+  loss averaged over the rows, so on tables where no column says much alone every weight stayed at zero and the trial scored at chance.
+  The penalty now starts at 0.01 and reaches 0.001. A search with the same seed tries other points than before.
+- **The table of `analyze profile` prints distinct counts as they were counted.** Every row is read, yet a count was printed as an estimate
+  (`~7`) under "Unique (sample)", and one that stopped at the limit as `~10001`. They now read `7` and `>10000`.
+
+## [0.59.0] - 2026-12-19
+
+### Changed
+
+- **A string column with a short list of values is a category even when its values are phrases.** A column of at most 100 distinct
+  values that each fill 20 rows or more on average is one-hot encoded; one whose values had three words or more was read as text, and
+  its word n-grams tied together values that share a word. A model trained again on such a table has other features than before; a
+  model already trained is read by the schema saved with it.
+
+### Fixed
+
+- **`analyze profile --json` says when a distinct count is where the counting stopped.** Distinct values are counted up to 10,001,
+  and a column with more was reported as having exactly 10,001. Each column now carries `uniqueCountCapped`: `true` means the column
+  has at least `uniqueCount` distinct values.
+- The warning about an ID-like column printed the markup of its command (`[cyan]mloop features select --drop id[/]`) as text.
+- **The production model answers without its experiment's folder.** A promotion now keeps the experiment's record - its `config.json`,
+  `metadata.json` and `metrics.json` - in `production/record/`. The slot held only a pointer, so once `staging/` was gone (a project copied
+  without it, an experiment cleaned up) a model trained with some columns left out failed with a message blaming the columns of the
+  file, a classifier answered without its label names, and a regression lost its interval. `predict` and `POST /predict` say when the record of
+  an older slot is missing, and the message about a feature vector of another size names that first.
+
+## [0.58.0] - 2026-12-19
+
 ### Changed
 
 - **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
@@ -3462,7 +3508,14 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.59.1...HEAD
+[0.59.1]: https://github.com/iyulab/MLoop/compare/v0.59.0...v0.59.1
+[0.59.0]: https://github.com/iyulab/MLoop/compare/v0.58.0...v0.59.0
+[0.58.0]: https://github.com/iyulab/MLoop/compare/v0.57.4...v0.58.0
+[0.57.4]: https://github.com/iyulab/MLoop/compare/v0.57.3...v0.57.4
+[0.57.3]: https://github.com/iyulab/MLoop/compare/v0.57.2...v0.57.3
+[0.57.2]: https://github.com/iyulab/MLoop/compare/v0.57.1...v0.57.2
+[0.57.1]: https://github.com/iyulab/MLoop/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/iyulab/MLoop/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/iyulab/MLoop/compare/v0.55.2...v0.56.0
 [0.55.2]: https://github.com/iyulab/MLoop/compare/v0.55.1...v0.55.2

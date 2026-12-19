@@ -112,6 +112,10 @@ public class PredictionEngine
             {
                 throw new InvalidOperationException(
                     $"Feature vector dimension mismatch during prediction. " +
+                    (trainedSchema is null
+                        ? "The record of the experiment the model was trained in (its config.json and metadata.json) was not found, so every column " +
+                          "of the file was given to the model, also ones its training left out; the file itself may be right. Otherwise: "
+                        : "") +
                     $"The prediction data's columns don't match the schema the model was trained on " +
                     $"(a feature column may be missing, renamed, or have a different type). The saved model " +
                     $"embeds its fitted featurizers, so this is a column-structure mismatch, not a text/value " +

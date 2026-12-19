@@ -439,6 +439,10 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
         //     vector one slot wider than training's.
         ReleaseFromBooleanGroup(options, trainedSchema, labelColumn, csvPath);
 
+        // 1d. And the other way round: a yes/no column training folded into that vector is text to inference once this file leaves
+        //     one of its cells empty, and the vector is narrower or not there at all.
+        RestoreTrainedBooleanGroup(options, trainedSchema, labelColumn, csvPath);
+
         // 2. Enable RFC 4180 quoting so fields containing commas (bbox "[1, 2, 3]", attribute
         //    dicts) load as a single column rather than splitting the row.
         options.AllowQuoting = true;
@@ -640,7 +644,7 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     /// two-year-contract rows, where it held only <c>No</c>/<c>Yes</c>, failed with
     /// <c>Could not find input column 'MultipleLines'</c>. The saved schema knows the column had
     /// three distinct values, and a column with more than two cannot have been in training's boolean
-    /// group — that is the whole test, so only that case is touched. A file that already agrees with
+    /// group, nor can one training read as text — that is the whole test, so only that case is touched. A file that already agrees with
     /// training, and a column training may well have read as boolean, are left as inference built them.
     /// </remarks>
     private static void ReleaseFromBooleanGroup(
@@ -663,7 +667,7 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
             return;
 
         var neverBoolean = trainedSchema.Columns
-            .Where(c => c.UniqueValueCount > 2
+            .Where(c => (c.UniqueValueCount > 2 || c.ReadAsText)
                      && SchemaDataTypes.FeatureLoadKind(c, DataKind.String) != DataKind.Boolean
                      && (labelColumn == null || !c.Name.Equals(labelColumn, StringComparison.OrdinalIgnoreCase)))
             .ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
@@ -683,7 +687,11 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
 
             var kept = indices.Except(released).Order().ToArray();
             if (kept.Length > 0)
+            {
                 group.Source = ToRanges(kept);
+                // One column left is not a group: training read it by its own name.
+                group.Name = ColumnLayoutInference.FoldedName([.. kept.Select(i => headers[i])], DataKind.Boolean);
+            }
             else
                 options.Columns = [.. options.Columns.Where(c => !ReferenceEquals(c, group))];
 
@@ -694,6 +702,38 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
                     new TextLoader.Column(trained.Name, SchemaDataTypes.ToDataKind(trained.DataType, DataKind.String), index)];
             }
         }
+    }
+
+    /// <summary>
+    /// Makes the boolean vector span the yes/no columns training folded into it, as <see cref="RestoreTrainedFeatureRange"/> does for
+    /// numbers: the columns the file holds keep their own definitions too. One yes/no column is not folded and keeps its own name.
+    /// </summary>
+    private static void RestoreTrainedBooleanGroup(
+        TextLoader.Options options,
+        InputSchemaInfo? trainedSchema,
+        string? labelColumn,
+        string csvPath)
+    {
+        if (trainedSchema == null || options.Columns == null)
+            return;
+
+        var headers = ReadCsvHeaders(csvPath);
+        var trained = trainedSchema.Columns
+            .Where(c => c.Purpose == "Feature" && SchemaDataTypes.FeatureLoadKind(c, DataKind.String) == DataKind.Boolean
+                     && (labelColumn == null || !c.Name.Equals(labelColumn, StringComparison.OrdinalIgnoreCase)))
+            .Select(c => Array.FindIndex(headers, h => h.Equals(c.Name, StringComparison.OrdinalIgnoreCase)))
+            .Where(i => i >= 0)
+            .Order()
+            .ToArray();
+        if (trained.Length < 2)
+            return;
+
+        var desired = ToRanges(trained);
+        var group = options.Columns.FirstOrDefault(c => string.Equals(c.Name, ColumnLayoutInference.BooleanVectorName, StringComparison.Ordinal));
+        if (group == null)
+            options.Columns = [.. options.Columns, new TextLoader.Column(ColumnLayoutInference.BooleanVectorName, DataKind.Boolean, desired)];
+        else if (!SameRanges(group.Source!, desired))
+            group.Source = desired;
     }
 
     private static bool SpansMoreThanOneSource(TextLoader.Column column) =>

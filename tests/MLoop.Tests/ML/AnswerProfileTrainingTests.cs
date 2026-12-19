@@ -108,6 +108,33 @@ public class AnswerProfileTrainingTests : IDisposable
     }
 
     /// <summary>
+    /// A row with no value in any input column cannot be answered, and a request holding one is refused whole. The training file may
+    /// hold such rows: one of them left the model without an answer profile, though every other row could be answered.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(40)]
+    public async Task Rows_without_any_input_are_left_out_of_the_answer_profile(int emptyRows)
+    {
+        var csv = Path.Combine(_tempDir, "gaps.csv");
+        var rnd = new Random(17);
+        var lines = new List<string> { "size,rooms,price" };
+        for (var i = 0; i < 300; i++)
+        {
+            var size = rnd.Next(30, 200);
+            var rooms = rnd.Next(1, 6);
+            var inputs = i < emptyRows ? "," : $"{size},{rooms}";
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"{inputs},{size * 3.5 + rooms * 10 + rnd.NextDouble() * 5:F2}"));
+        }
+        await File.WriteAllLinesAsync(csv, lines);
+
+        var (profile, _, _) = await TrainAsync(csv, "price", "regression");
+
+        Assert.NotNull(profile.Prediction);
+        Assert.True(profile.Prediction!.IsNumeric);
+    }
+
+    /// <summary>
     /// A model whose only input is free text has no column to profile; its answers are still recorded,
     /// since they are the one drift signal such a model has. The profile used to be skipped whole.
     /// </summary>

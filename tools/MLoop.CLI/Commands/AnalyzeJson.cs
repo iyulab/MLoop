@@ -53,6 +53,12 @@ public static class AnalyzeJson
         "DataLens is not available; install the DataLens NuGet package to enable analysis.",
         null, Array.Empty<string>());
 
+    /// <summary>
+    /// The distinct values of a column are counted until one more than this is seen: the count of a column that has more is where
+    /// the counting stopped, not how many there are, and the profile says so (<c>uniqueCountCapped</c>).
+    /// </summary>
+    internal const int DistinctCountStopsAfter = 10_000;
+
     public static AnalyzeEnvelope MapProfile(
         ProfileReport? report,
         Dictionary<string, (long MissingCount, int UniqueCount)> stats,
@@ -88,6 +94,7 @@ public static class AnalyzeJson
                 missingCount = missing,
                 missingPercent = Math.Round(missingPct, 2),
                 uniqueCount = unique,
+                uniqueCountCapped = unique > DistinctCountStopsAfter,
                 isConstant,
                 mean = p?.Mean,
                 stdDev = p?.StdDev,
