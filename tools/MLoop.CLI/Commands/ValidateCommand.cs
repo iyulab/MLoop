@@ -305,7 +305,7 @@ public static class ValidateCommand
         // Validate prep steps
         if (model.Prep is { Count: > 0 })
         {
-            ValidatePrepSteps($"{prefix}.prep", model.Prep, model.Task ?? "", errors, warnings);
+            ValidatePrepSteps($"{prefix}.prep", model.Prep, model.Task ?? "", errors, warnings, model.Label);
         }
 
         if (model.Gate is { } gate)
@@ -535,7 +535,8 @@ public static class ValidateCommand
         List<PrepStep> steps,
         string task,
         List<ValidationError> errors,
-        List<ValidationWarning> warnings)
+        List<ValidationWarning> warnings,
+        string? label = null)
     {
         for (int i = 0; i < steps.Count; i++)
         {
@@ -557,6 +558,8 @@ public static class ValidateCommand
 
             foreach (var problem in PrepStepRules.Problems(step))
                 errors.Add(new ValidationError(stepPrefix, problem));
+            if (PrepStepRules.LabelProblem(step, label) is { } labelProblem)
+                errors.Add(new ValidationError(stepPrefix, labelProblem));
         }
 
         // Emit task-aware leakage warnings (always-leaky steps + PreFeaturizer steps on tasks

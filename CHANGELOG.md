@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **The prep step `replace-values`** replaces whole cells of its `columns` by their text: `values` lists them as the file writes them, and `to` is
+  what they become - without it the cell is missing. Surveys and registers often write "unknown" as a number (`99` in a column of grades 1 to 4),
+  which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
+  column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one.
+
 ### Changed
 
 - ***Breaking*: a binary model trained with `metric: auto` is recorded and judged on its AUC.** The search already chose models by AUC, but the experiment, the quality gate and a promotion's comparison read accuracy at the 0.5 threshold. On a table where the positive class is a minority, a model that ranks rows well and calls few or none of them positive at 0.5 scored about the majority share and was refused as no better than always answering the common class — with nothing to promote it but `--force`. Now `auto` means AUC for a binary task wherever a run is judged (its `config.json` `metric`, `list`, the gate's floor of 0.5, automatic promotion, `promote --best`, `compare`); accuracy is still reported and still leads `evaluate`. A multiclass run is unchanged (searched by log-loss, judged on macro accuracy). **To move**: an experiment trained before keeps the metric it was recorded with, so its gate still reads accuracy — train again, or promote it with `--force`. `promote --best` leaves out experiments the gate refuses, so an old one refused on accuracy is simply not a candidate; when an old one passes its gate, the two metrics are mixed and `--best` refuses to choose — pick one with `--latest` or by id, or name `metric: accuracy` in `mloop.yaml` to keep judging on accuracy (the search then optimizes accuracy too).

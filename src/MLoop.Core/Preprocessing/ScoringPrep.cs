@@ -122,7 +122,7 @@ public static class ScoringPrep
     /// its schema does not list them.
     /// </summary>
     public static IReadOnlySet<string> SourceColumns(InputSchemaInfo? schema)
-        => ToApply(schema).Where(s => PrepStepRules.Canonical(s.Type) is not (null or "remove-columns" or "fill-missing" or "normalize"))
+        => ToApply(schema).Where(s => PrepStepRules.Canonical(s.Type) is not (null or "remove-columns" or "fill-missing" or "replace-values" or "normalize"))
             .SelectMany(Sources).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -193,7 +193,7 @@ public static class ScoringPrep
             default:
                 var removes = PrepStepRules.Canonical(step.Type) == "remove-columns";
                 // An answer nobody gave is not a truth to score against, though training was told to learn from one.
-                var fills = PrepStepRules.Canonical(step.Type) == "fill-missing";
+                var fills = PrepStepRules.Canonical(step.Type) is "fill-missing" or "replace-values";
                 var columns = ColumnsOf(step).Select(Here).OfType<string>()
                     .Where(c => !removes || keep is null || !keep.Contains(c, StringComparer.OrdinalIgnoreCase))
                     .Where(c => !fills || !string.Equals(c, label, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal).ToList();

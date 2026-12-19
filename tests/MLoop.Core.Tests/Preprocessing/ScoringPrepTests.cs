@@ -105,6 +105,33 @@ public class ScoringPrepTests
     }
 
     [Fact]
+    public void Replaced_cells_are_replaced_again_in_a_file_and_in_served_rows_but_not_in_the_answers()
+    {
+        var schema = Schema(
+            new PrepStep { Type = "replace-values", Values = ["98", "99"], Columns = ["c", "y"] },
+            new PrepStep { Type = "replace_values", Values = ["1"], To = "one", Column = "x" });
+        var warnings = new List<string>();
+
+        Assert.Equal(["x,c,y", "one,,99", "10,99.0,98"], Prepared("x,c,y\n1,99,99\n10,99.0,98\n", schema));
+        var rows = ScoringPrep.Apply([new() { ["x"] = 1, ["c"] = 98 }, new() { ["x"] = 2, ["c"] = 3.5 }], schema, warnings);
+        Assert.Equal([("one", ""), ("2", "3.5")], rows.Select(r => ((string)r["x"], (string)r["c"])));
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public void Replacing_values_needs_the_values_and_leaves_the_label_alone()
+    {
+        Assert.Contains("requires 'values'", Assert.Single(PrepStepRules.Problems(new PrepStep { Type = "replace-values", Column = "c" })), StringComparison.Ordinal);
+        Assert.Contains("quote", Assert.Single(PrepStepRules.Problems(new PrepStep { Type = "replace-values", Column = "c", Values = [null!] })), StringComparison.Ordinal);
+        Assert.Contains("requires 'columns'", Assert.Single(PrepStepRules.Problems(new PrepStep { Type = "replace-values", Values = ["99"] })), StringComparison.Ordinal);
+        var step = new PrepStep { Type = "replace-values", Columns = ["c", "Y"], Values = ["99"] };
+        Assert.Empty(PrepStepRules.Problems(step));
+        Assert.Contains("filter-rows", PrepStepRules.LabelProblem(step, "y")!, StringComparison.Ordinal);
+        Assert.Null(PrepStepRules.LabelProblem(step, "z"));
+        Assert.Equal(PrepCategory.CsvStage, PrepStepClassifier.Classify(step));
+    }
+
+    [Fact]
     public void A_step_that_cannot_be_applied_says_so()
     {
         var schema = Schema(new PrepStep { Type = "rename-columns", Mapping = new() { ["raw"] = "x" } }, new PrepStep { Type = "no-such-step", Columns = ["x"] });

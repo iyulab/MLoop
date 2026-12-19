@@ -132,7 +132,7 @@ public static class PrepStepRules
     /// <summary>The step types, by their canonical names.</summary>
     public static IReadOnlyList<string> CanonicalNames { get; } =
     [
-        "fill-missing", "normalize", "remove-columns", "rename-columns", "drop-duplicates",
+        "fill-missing", "normalize", "remove-columns", "rename-columns", "replace-values", "drop-duplicates",
         "extract-date", "parse-datetime", "filter-rows", "add-column", "parse-korean-time",
         "parse-excel-date", "rolling", "resample", "sample", "explode", "split-list",
     ];
@@ -157,6 +157,16 @@ public static class PrepStepRules
         $"Unknown prep step type '{type}'. Valid types: {string.Join(", ", CanonicalNames)}";
 
     /// <summary>
+    /// Why <paramref name="step"/> cannot be declared for a model that learns <paramref name="label"/>, or <c>null</c>. <c>replace-values</c>
+    /// on the label would change the answers a model is measured against: an unknown answer is a row to leave out, not a value to change.
+    /// </summary>
+    public static string? LabelProblem(PrepStep step, string? label) =>
+        !string.IsNullOrEmpty(label) && Canonical(step.Type) == "replace-values"
+        && (step.Columns is { Count: > 0 } ? step.Columns : [step.Column ?? ""]).Contains(label, StringComparer.OrdinalIgnoreCase)
+            ? $"'replace-values' does not change the label column '{label}': leave the rows whose answer is unknown out with 'filter-rows' (operator neq)"
+            : null;
+
+    /// <summary>
     /// What <paramref name="step"/> lacks for its type, one message each (empty when it has what it
     /// needs or its type is unknown — <see cref="UnknownType"/> reports that).
     /// </summary>
@@ -171,12 +181,17 @@ public static class PrepStepRules
             case "remove-columns":
             case "explode":
             case "split-list":
+            case "replace-values":
                 if (!hasColumns)
                     yield return $"'{step.Type}' requires 'columns' or 'column'";
                 if (type == "normalize" && !TryParseNormalization(step.Method, out _))
                     yield return $"'{step.Type}' method '{step.Method}' is not one of: {string.Join(", ", NormalizationMethods)}";
                 if (type == "fill-missing" && !TryParseFill(step.Method, out _))
                     yield return $"'{step.Type}' method '{step.Method}' is not one of: {string.Join(", ", FillMethods)}";
+                if (type == "replace-values" && step.Values is not { Count: > 0 })
+                    yield return "'replace-values' requires 'values', the cells to replace as they are written (and 'to', what they become; without it they become missing)";
+                else if (type == "replace-values" && step.Values!.Any(v => v is null))
+                    yield return "'replace-values' has an empty entry in 'values': quote a text such as \"null\" or \"~\", and fill empty cells with 'fill-missing'";
                 break;
 
             case "rename-columns":

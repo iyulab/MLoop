@@ -2546,6 +2546,7 @@ comments stay as written — and `prep run` applies it to a file so you can look
 ```bash
 mloop prep plan --set normalize:z-score --columns age,income   # add or replace a step
 mloop prep plan --set fill-missing:mean --columns income
+mloop prep plan --set replace-values --columns grade --values 98,99   # codes for "unknown" become missing
 mloop prep plan --remove normalize                             # remove steps of a type
 mloop prep plan --list                                         # the plan, with each step's leakage class
 mloop prep run --dry-run                                       # the steps that would run
@@ -2553,10 +2554,26 @@ mloop prep run -i datasets/train.csv -o datasets/train_prep.csv   # --input (any
 ```
 
 Step types: `fill-missing` (mean · median · mode · constant · forward · backward), `normalize`, `scale`,
-`remove-columns`, `rename-columns`, `drop-duplicates`, `extract-date`, `parse-datetime`, `filter-rows`,
+`remove-columns`, `rename-columns`, `replace-values`, `drop-duplicates`, `extract-date`, `parse-datetime`, `filter-rows`,
 `add-column`, `parse-korean-time`, `parse-excel-date`, `rolling`, `resample`, `sample`, `explode`, `split-list`.
 
 `rolling` and `resample` aggregate with `method:` `mean` (default) · `min` · `max` · `sum` · `count` · `std` · `var` · `median` · `first` · `last` (`std` and `var` divide by the window's own row count, as the window is the population described; a `rolling` window not yet full holds the rows so far); `filter-rows` compares with `operator:` `gt` · `gte` · `lt` · `lte` (the value must be a number; a cell that is not one is dropped) or `eq` · `neq` · `contains` · `not-contains` (`contains` ignores case). `mloop validate` checks the method and the operator before anything runs.
+
+`replace-values` replaces whole cells of `columns` by their text. Surveys and registers often write "unknown" as a number (`99` in a
+column of grades 1 to 4), which a model reads as the largest grade; replaced by nothing, the cell is missing. With `to` it unifies
+spellings. `values` are compared as the file writes them — `99` and `99.0` are two values, list both. The label column is refused:
+leave rows with an unknown answer out with `filter-rows`.
+
+```yaml
+prep:
+  - type: replace-values      # no `to`: the cell becomes missing
+    columns: [grade, stage]
+    values: ["98", "99"]
+  - type: replace-values
+    columns: [region]
+    values: [N/A, unknown]
+    to: none
+```
 
 `explode` and `split-list` reshape list columns — a list per cell, the way a Parquet or JSON list is read. A file
 holding a group per row (a query with its documents' grades and feature vectors) becomes one row per document with
