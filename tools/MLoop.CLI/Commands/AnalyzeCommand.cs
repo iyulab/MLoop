@@ -266,7 +266,7 @@ public static class AnalyzeCommand
             {
                 var v = i < fields.Length ? fields[i] : "";
                 if (string.IsNullOrWhiteSpace(v)) missing[i]++;
-                else if (seen[i].Count <= 10_000) seen[i].Add(v);
+                else if (seen[i].Count <= AnalyzeJson.DistinctCountStopsAfter) seen[i].Add(v);
                 if (rows <= FormattedNumberSampleRows)
                     sample[i]?.Add(v);
             }
@@ -299,7 +299,7 @@ public static class AnalyzeCommand
     {
         AnsiConsole.MarkupLine($"[blue]Profile:[/] {Spectre.Console.Markup.Escape(env.Summary)}");
         AnsiConsole.WriteLine();
-        InfoPresenter.DisplayDataStatistics(stats.Keys.ToArray(), stats, rowCount, profile);
+        InfoPresenter.DisplayDataStatistics(stats.Keys.ToArray(), stats, rowCount, profile, AnalyzeJson.DistinctCountStopsAfter);
         foreach (var flag in env.Flags)
             AnsiConsole.MarkupLine($"[yellow]Flag:[/] {Spectre.Console.Markup.Escape(flag)}");
     }

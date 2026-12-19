@@ -270,6 +270,17 @@ public static class PredictEndpoint
                     return answeringRefusal;
                 var schema = expData?.Config?.InputSchema;
 
+                if (expData is null)
+                {
+                    logger.LogError("The record of experiment {ExperimentId} of '{ModelName}' was not found", answeringId, modelName);
+                    return Results.Problem(
+                        title: "Experiment record not found",
+                        detail: $"The record of experiment {answeringId} of model '{modelName}' (its config.json and metadata.json) is neither in the production slot " +
+                            "nor in its experiment folder, so the columns the model reads are unknown. Put the folder back, or promote a model again: a promotion keeps the record with the model.",
+                        statusCode: StatusCodes.Status500InternalServerError
+                    );
+                }
+
                 if (schema == null)
                 {
                     logger.LogError("InputSchema not available for '{ModelName}' experiment {ExperimentId}. " +
