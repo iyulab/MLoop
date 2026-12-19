@@ -8,8 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **The prep step `replace-values`** replaces whole cells of its `columns` by their text: `values` lists them as the file writes them, and `to` is
-  what they become - without it the cell is missing. Surveys and registers often write "unknown" as a number (`99` in a column of grades 1 to 4),
+- **The prep step `replace-values`** replaces whole cells of its `columns`: `values` lists what they hold, a number standing for every spelling of it
+  (`99` is also `99.0`), and `to` is what they become - without it the cell is missing. Surveys and registers often write "unknown" as a number (`99` in a column of grades 1 to 4),
   which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
   column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one.
 

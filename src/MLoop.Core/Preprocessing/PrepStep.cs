@@ -76,7 +76,7 @@ public class PrepStep
     public string? Value { get; set; }
 
     /// <summary>
-    /// The cells replace-values looks for, as they are written in the file: <c>99</c> and <c>99.0</c> are two values.
+    /// The cells replace-values looks for: a number in any spelling (<c>99</c> is also <c>99.0</c>), any other text as it is written.
     /// </summary>
     public List<string>? Values { get; set; }
 
