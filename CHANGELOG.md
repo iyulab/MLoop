@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A training file with a row that has no input value still gives the model its answer profile.** One such row refused the scoring of all
+  the sampled rows, so answer drift could not be measured for the model; the rows that cannot be answered are now left out.
+- **The search's SDCA trials learn from weak signals.** Their L2 penalty started at 0.1 and could not go below 0.03125. SDCA penalizes the
+  loss averaged over the rows, so on tables where no column says much alone every weight stayed at zero and the trial scored at chance.
+  The penalty now starts at 0.01 and reaches 0.001. A search with the same seed tries other points than before.
+
+## [0.59.0] - 2026-12-19
 
 ### Changed
 
@@ -16,9 +25,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **The search's SDCA trials learn from weak signals.** Their L2 penalty started at 0.1 and could not go below 0.03125. SDCA penalizes the
-  loss averaged over the rows, so on tables where no column says much alone every weight stayed at zero and the trial scored at chance.
-  The penalty now starts at 0.01 and reaches 0.001. A search with the same seed tries other points than before.
 - **`analyze profile --json` says when a distinct count is where the counting stopped.** Distinct values are counted up to 10,001,
   and a column with more was reported as having exactly 10,001. Each column now carries `uniqueCountCapped`: `true` means the column
   has at least `uniqueCount` distinct values.
@@ -3483,7 +3489,8 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.58.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.59.0...HEAD
+[0.59.0]: https://github.com/iyulab/MLoop/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/iyulab/MLoop/compare/v0.57.4...v0.58.0
 [0.57.4]: https://github.com/iyulab/MLoop/compare/v0.57.3...v0.57.4
 [0.57.3]: https://github.com/iyulab/MLoop/compare/v0.57.2...v0.57.3
