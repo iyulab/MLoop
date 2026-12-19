@@ -439,6 +439,7 @@ $.features[]: object
 $.features[].column: string
 $.features[].importance: number
 $.features[].standardDeviation: number
+$.groups: null
 $.higherIsBetter: boolean
 $.metric: string
 $.model: string
