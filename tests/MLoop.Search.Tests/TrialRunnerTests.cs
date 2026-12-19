@@ -45,6 +45,20 @@ public sealed class TrialRunnerTests
         return (ml.Data.LoadFromEnumerable(rows), roles);
     }
 
+    /// <summary>A clock that moves only when a test moves it: a trial takes the time its build says, on any machine.</summary>
+    private sealed class SteppedTime : TimeProvider
+    {
+        private long _ticks;
+
+        public TimeSpan Elapsed => TimeSpan.FromTicks(Interlocked.Read(ref _ticks));
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
+    }
+
     private static SearchRequest Request(MLContext ml, TimeSpan budget, int? maxTrials = null, IReadOnlyList<TrainerCandidate>? candidates = null) => new(
         candidates ?? CandidateCatalog.Binary(name => name is "FastTree" or "LbfgsLogisticRegression"),
         new Auc(),
@@ -343,30 +357,30 @@ public sealed class TrialRunnerTests
 
     /// <summary>
     /// A trial whose schema's last trial took longer than the time left is not started — it could only run
-    /// past the deadline and be dropped. Each trial here takes about 2 s (the build sleeps) under a 6 s budget:
-    /// the second starts with about 3.4 s left before the refit, a third would start with about 1.4 s left.
+    /// past the deadline and be dropped. Each trial here takes 2 s on the search's clock (the build moves it) under a
+    /// 6 s budget: the second starts with about 3.4 s left before the refit, a third would start with about 1.4 s left.
     /// </summary>
     [Fact]
-    [Trait("Category", "Slow")]   // the count rests on wall-clock margins (≥ 0.6 s), so it measures the runner too
     public void ATrialThatCannotFinishInTheTimeLeft_IsNotStarted()
     {
         var ml = new MLContext(seed: 1);
         var (data, roles) = Data(ml);
         var builds = 0;
+        var time = new SteppedTime();
         var lbfgs = CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").Single();
         var slow = lbfgs with
         {
             Build = (context, point, columns, settings) =>
             {
                 builds++;
-                Thread.Sleep(TimeSpan.FromSeconds(2));
+                time.Advance(TimeSpan.FromSeconds(2));
                 return lbfgs.Build(context, point, columns, settings);
             },
         };
         // Numeric columns only — one schema, the one trainer.
         var numeric = new ColumnRoles("Label", [new("X", ColumnRole.Numeric), new("Z", ColumnRole.Numeric)]);
 
-        var result = new TrialRunner(Request(ml, TimeSpan.FromSeconds(6), candidates: [slow])).Run(data, numeric);
+        var result = new TrialRunner(Request(ml, TimeSpan.FromSeconds(6), candidates: [slow]), sink: null, time).Run(data, numeric);
 
         Assert.Equal(2, result.Trials.Count);
         Assert.Equal(3, builds);   // the two trials, and the refit, which builds its pipeline in a context of its own
@@ -374,15 +388,15 @@ public sealed class TrialRunnerTests
 
     /// <summary>
     /// When the slow schema no longer fits the time left, the search goes on with the one that does, rather
-    /// than end with budget unspent: the slow trainer takes about 2 s a trial, the fast one a fraction, under
-    /// a 6 s budget.
+    /// than end with budget unspent: on the search's clock the slow trainer takes 2 s a trial and the fast one a
+    /// tenth, under a 6 s budget.
     /// </summary>
     [Fact]
-    [Trait("Category", "Slow")]   // rests on wall-clock margins, so it measures the runner too
     public void WhenOneSchemaNoLongerFits_TheTimeLeftGoesToOneThatDoes()
     {
         var ml = new MLContext(seed: 1);
         var (data, _) = Data(ml);
+        var time = new SteppedTime();
         var lbfgs = CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").Single();
         var slow = lbfgs with
         {
@@ -390,19 +404,26 @@ public sealed class TrialRunnerTests
             InitialCost = 0.1,   // the cheapest by estimate, so it is drawn first
             Build = (context, point, columns, settings) =>
             {
-                Thread.Sleep(TimeSpan.FromSeconds(2));
+                time.Advance(TimeSpan.FromSeconds(2));
+                return lbfgs.Build(context, point, columns, settings);
+            },
+        };
+        var fast = lbfgs with
+        {
+            Build = (context, point, columns, settings) =>
+            {
+                time.Advance(TimeSpan.FromSeconds(0.1));
                 return lbfgs.Build(context, point, columns, settings);
             },
         };
         var numeric = new ColumnRoles("Label", [new("X", ColumnRole.Numeric), new("Z", ColumnRole.Numeric)]);
-        var clock = System.Diagnostics.Stopwatch.StartNew();
 
-        var result = new TrialRunner(Request(ml, TimeSpan.FromSeconds(6), candidates: [slow, lbfgs])).Run(data, numeric);
+        var result = new TrialRunner(Request(ml, TimeSpan.FromSeconds(6), candidates: [slow, fast]), sink: null, time).Run(data, numeric);
 
         var lastSlow = result.Trials.ToList().FindLastIndex(t => t.Trainer == "Slow");
         Assert.True(lastSlow >= 0);
-        Assert.Contains(result.Trials.Skip(lastSlow + 1), t => t.Trainer == lbfgs.Name);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(9), $"took {clock.Elapsed.TotalSeconds:0.0} s");
+        Assert.Contains(result.Trials.Skip(lastSlow + 1), t => t.Trainer == fast.Name);
+        Assert.True(time.Elapsed < TimeSpan.FromSeconds(9), $"took {time.Elapsed.TotalSeconds:0.0} s");
     }
 
     [Fact]
