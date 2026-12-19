@@ -6,8 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Requires FilePrepper 0.17. A `drop-duplicates` prep step no longer drops a row that only looks like another once its cells are put together (`a|b`, `c` and `a`, `b|c` were one row).
+
 ### Fixed
 
+- **A model trained on a yes/no column with empty cells can be used.** Training reads such a column as text, since a boolean has no
+  missing value, but `predict`, `evaluate` and `serve` took its two words for a boolean: the model trained and was promoted, then
+  refused every file and request with "Could not apply a map over type 'String' to column ... since it has type 'Boolean'". The schema
+  now records that the column was read as text. Train the model again to use it.
+- **An empty cell in a yes/no column no longer makes a model refuse the file.** A model trained on two or more yes/no columns without one
+  failed with "Could not find input column 'BooleanFeatures'" on any later file that left such a cell empty.
 - **A training file with a row that has no input value still gives the model its answer profile.** One such row refused the scoring of all
   the sampled rows, so answer drift could not be measured for the model; the rows that cannot be answered are now left out.
 

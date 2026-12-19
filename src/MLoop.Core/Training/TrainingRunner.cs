@@ -579,6 +579,7 @@ public partial class TrainingRunner
                 Purpose = purpose,
                 CategoricalValues = categoricalValues,
                 UniqueValueCount = uniqueValueCount,
+                ReadAsText = SchemaDataTypes.AreYesNoWords(categoricalValues),
             });
         }
 
