@@ -128,7 +128,7 @@ public static class SchemaDataTypes
     /// same conversion yields a missing value for every row, and the model answers as if the column were
     /// not there — no error, the same answer for every row. Schemas written before the column was recorded
     /// as <see cref="Boolean"/> record it as <see cref="Categorical"/> with its yes/no values; those values
-    /// are what identify it.
+    /// are what identify it, unless the schema says training read the column as text (<see cref="ColumnSchema.ReadAsText"/>).
     /// </para>
     /// <para>
     /// Not for a label: its kind is the task's decision (<see cref="LabelKinds"/>).
@@ -137,12 +137,15 @@ public static class SchemaDataTypes
     public static DataKind FeatureLoadKind(ColumnSchema column, DataKind fallback)
     {
         ArgumentNullException.ThrowIfNull(column);
-        if (column.DataType.Equals(Categorical, StringComparison.OrdinalIgnoreCase)
-            && column.CategoricalValues is { Count: > 0 } values
-            && values.All(v => v.Length > 0 && Data.ColumnLayoutValues.IsBoolean(v)))
+        if (!column.ReadAsText && column.DataType.Equals(Categorical, StringComparison.OrdinalIgnoreCase)
+            && AreYesNoWords(column.CategoricalValues))
             return DataKind.Boolean;
         return ToDataKind(column.DataType, fallback);
     }
+
+    /// <summary>Whether a category's values are all words the loader reads as a boolean: such a column's values do not say how it was read.</summary>
+    public static bool AreYesNoWords(IReadOnlyCollection<string>? values)
+        => values is { Count: > 0 } && values.All(v => v.Length > 0 && Data.ColumnLayoutValues.IsBoolean(v));
 
     /// <summary>
     /// Consumer-side mapping: a persisted <see cref="ColumnSchema.DataType"/> name to the

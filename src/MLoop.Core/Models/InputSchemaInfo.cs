@@ -50,6 +50,7 @@ public class InputSchemaInfo
                     MajorityClassRatio = c.MajorityClassRatio,
                     ClassSpellings = c.ClassSpellings,
                     ReadByName = c.ReadByName,
+                    ReadAsText = c.ReadAsText,
                 }
                 : c)
             .ToList()
@@ -77,6 +78,7 @@ public class InputSchemaInfo
                     MajorityClassRatio = c.MajorityClassRatio,
                     ClassSpellings = c.ClassSpellings,
                     ReadByName = true,
+                    ReadAsText = c.ReadAsText,
                 }
                 : c)
             .ToList()
@@ -141,4 +143,12 @@ public class ColumnSchema
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ReadByName { get; init; }
+
+    /// <summary>
+    /// Training loaded this category as text although its every value is a yes/no word — the column has an empty cell, which a boolean
+    /// cannot hold, or was declared a category — so every reader after training must load it as text too. False for a schema written
+    /// before this field existed, whose yes/no words are read as a boolean (<see cref="SchemaDataTypes.FeatureLoadKind"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReadAsText { get; init; }
 }
