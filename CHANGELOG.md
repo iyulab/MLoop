@@ -13,11 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - ***Breaking for readers*: `mloop predict` answers every row of the file.** A `filter-rows`, `sample` or `drop-duplicates` step of `prep:` chose the rows to learn from and, at `predict`, also dropped rows that were asked about. Such a step no longer runs when a model scores. A prep step that cannot be applied to the rows is now an error that names it (exit code 1); `predict` warned and answered the rows unprepared.
 
-<<<<<<< HEAD
-- **Two search tests no longer wait on the wall clock.** `TrialRunner` reads the time a search has taken from a `TimeProvider` (an internal constructor; the public one uses the system clock), and the tests that check which trial still fits the time left move that clock instead of sleeping. They give the same answer on a busy machine, take a fraction of a second, and are no longer marked `Slow`, so the default test run includes them.
-=======
 - **A column that holds one value in some rows and nothing in the others is no longer left out as constant.** Training excluded a column when its non-empty cells all agreed, so a column such as a test result written `0` where the test was run and left empty where it was not was dropped - with it the fact of whether the value is there, which the search turns into a missing-value indicator for a number column. Such a column is now read as a feature; a column with the same value in every row is excluded as before. `mloop analyze profile` flags `constant-column` by the same rule (`isConstant` is false for a column with gaps, and `high-null` applies to it), which is also what FilePrepper's `remove-constants` removes. A model trained before keeps the columns it recorded; training the same file again can read more columns than it did.
->>>>>>> origin/main
+
+- Two search tests move a test clock instead of sleeping, and run with the default test set.
 
 ### Fixed
 
