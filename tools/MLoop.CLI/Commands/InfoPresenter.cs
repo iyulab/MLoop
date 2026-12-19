@@ -87,7 +87,8 @@ internal static class InfoPresenter
         string[] columns,
         Dictionary<string, (long MissingCount, int UniqueCount)> columnStats,
         int lineCount,
-        ProfileReport? profile)
+        ProfileReport? profile,
+        int? countStopsAfter = null)
     {
         AnsiConsole.Write(new Rule("[yellow]Data Statistics[/]").LeftJustified());
         AnsiConsole.WriteLine();
@@ -108,7 +109,7 @@ internal static class InfoPresenter
         table.AddColumn("Column");
         table.AddColumn(new TableColumn("Missing").RightAligned());
         table.AddColumn(new TableColumn("Missing %").RightAligned());
-        table.AddColumn(new TableColumn("Unique (sample)").RightAligned());
+        table.AddColumn(new TableColumn(countStopsAfter is null ? "Unique (sample)" : "Unique").RightAligned());
 
         if (hasEnhanced)
         {
@@ -126,7 +127,9 @@ internal static class InfoPresenter
             var shownName = Markup.Escape(colName);   // a table cell is markup; the data's column name is text
 
             var missingPct = lineCount > 0 ? (stats.MissingCount / (double)lineCount) * 100 : 0;
-            var uniqueStr = stats.UniqueCount > 0 ? $"~{stats.UniqueCount}" : "N/A";
+            var uniqueStr = stats.UniqueCount == 0 ? "N/A"
+                : countStopsAfter is not { } stop ? $"~{stats.UniqueCount}"
+                : stats.UniqueCount > stop ? $">{stop}" : $"{stats.UniqueCount}";
 
             if (hasEnhanced && profileLookup.TryGetValue(colName, out var summary))
             {

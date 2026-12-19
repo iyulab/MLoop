@@ -157,7 +157,13 @@ public static partial class PredictCommand
             AnsiConsole.MarkupLine($"[green]>[/] Model: [cyan]{resolvedModelName}[/]");
             AnsiConsole.MarkupLine($"[green]>[/] Using production model: [cyan]{productionModel.ExperimentId}[/]");
 
-            await ReadExperimentAsync(experimentId);
+            if (!await ReadExperimentAsync(experimentId))
+            {
+                WarningConsole.Warn($"The record of the experiment in production ({ExperimentLayout.ModelsDirectory}/{resolvedModelName}/" +
+                    $"{ExperimentLayout.StagingDirectory}/{experimentId}) is not there, so the columns the model was trained on are unknown and the data is scored as it reads: " +
+                    "a model trained with some columns left out fails, and a classifier's label names are lost. Put that folder's config.json and metadata.json back, or promote a model again " +
+                    "- a promotion now keeps the record with the model.");
+            }
         }
         else
         {
@@ -184,7 +190,7 @@ public static partial class PredictCommand
             {
                 // The experiment's id names it for logging, shadow comparison and forecast replay, which look it up in this project:
                 // a record that is not this project's experiment gives the columns, label and task, and no id.
-                if (ProjectPaths.IsSame(record!.Directory, experimentStore.GetExperimentPath(resolvedModelName, record.ExperimentId)))
+                if (record!.ExperimentDirectory is { } own && ProjectPaths.IsSame(own, experimentStore.GetExperimentPath(resolvedModelName, record.ExperimentId)))
                     experimentId = record.ExperimentId;
                 else
                     ValueLine.Write("[green]>[/] Training schema: ", Path.GetRelativePath(projectRoot, record.Directory));
