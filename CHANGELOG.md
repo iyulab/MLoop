@@ -17,7 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refused every file and request with "Could not apply a map over type 'String' to column ... since it has type 'Boolean'". The schema
   now records that the column was read as text. Train the model again to use it.
 - **An empty cell in a yes/no column no longer makes a model refuse the file.** A model trained on two or more yes/no columns without one
-  failed with "Could not find input column 'BooleanFeatures'" on any later file that left such a cell empty.
+  failed with "Could not find input column 'BooleanFeatures'" on any later file that left such a cell empty. The cell is read as a "no",
+  as a model with one such column already read it: training saw no empty cell there to learn from.
 - **A training file with a row that has no input value still gives the model its answer profile.** One such row refused the scoring of all
   the sampled rows, so answer drift could not be measured for the model; the rows that cannot be answered are now left out.
 - **The search's SDCA trials learn from weak signals.** Their L2 penalty started at 0.1 and could not go below 0.03125. SDCA penalizes the
