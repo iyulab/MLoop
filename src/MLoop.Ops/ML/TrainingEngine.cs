@@ -808,7 +808,7 @@ public class TrainingEngine : ITrainingEngine
                 Notices.Warn(
                     $"Possible ID/index column(s) (strictly increasing integers): {string.Join(", ", indexLike)} — " +
                     $"read as a feature, a row number lets the model learn the order of the rows. To exclude: " +
-                    $"[cyan]mloop features select --drop {indexLike[0]}[/]");
+                    $"mloop features select --drop {indexLike[0]}");
             }
 
             // A column that by itself nearly is the label — judged on the whole file, here, like the exclusions: a copy of the
