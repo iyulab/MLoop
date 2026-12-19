@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+
+### Changed
+
+- **A string column with a short list of values is a category even when its values are phrases.** A column of at most 100 distinct
+  values that each fill 20 rows or more on average is one-hot encoded; one whose values had three words or more was read as text, and
+  its word n-grams tied together values that share a word. A model trained again on such a table has other features than before; a
+  model already trained is read by the schema saved with it.
+
+### Fixed
+
+- **The production model answers without its experiment's folder.** A promotion now keeps the experiment's record - its `config.json`,
+  `metadata.json` and `metrics.json` - in `production/record/`. The slot held only a pointer, so once `staging/` was gone (a project copied
+  without it, an experiment cleaned up) a model trained with some columns left out failed with a message blaming the columns of the
+  file, a classifier answered without its label names, and a regression lost its interval. `predict` and `POST /predict` say when the record of
+  an older slot is missing, and the message about a feature vector of another size names that first.
+
+## [0.58.0] - 2026-12-19
+
 ### Changed
 
 - ***Breaking*: a binary model trained with `metric: auto` is recorded and judged on its AUC.** The search already chose models by AUC, but the experiment, the quality gate and a promotion's comparison read accuracy at the 0.5 threshold. On a table where the positive class is a minority, a model that ranks rows well and calls few or none of them positive at 0.5 scored about the majority share and was refused as no better than always answering the common class — with nothing to promote it but `--force`. Now `auto` means AUC for a binary task wherever a run is judged (its `config.json` `metric`, `list`, the gate's floor of 0.5, automatic promotion, `promote --best`, `compare`); accuracy is still reported and still leads `evaluate`. A multiclass run is unchanged (searched by log-loss, judged on macro accuracy). **To move**: an experiment trained before keeps the metric it was recorded with, so its gate still reads accuracy — train again, or promote it with `--force`. `promote --best` leaves out experiments the gate refuses, so an old one refused on accuracy is simply not a candidate; when an old one passes its gate, the two metrics are mixed and `--best` refuses to choose — pick one with `--latest` or by id, or name `metric: accuracy` in `mloop.yaml` to keep judging on accuracy (the search then optimizes accuracy too).
@@ -19,11 +37,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **The production model answers without its experiment's folder.** A promotion now keeps the experiment's record - its `config.json`,
-  `metadata.json` and `metrics.json` - in `production/record/`. The slot held only a pointer, so once `staging/` was gone (a project copied
-  without it, an experiment cleaned up) a model trained with some columns left out failed with a message blaming the columns of the
-  file, a classifier answered without its label names, and a regression lost its interval. `predict` and `POST /predict` say when the record of
-  an older slot is missing, and the message about a feature vector of another size names that first.
 - **`train --ensemble` on a regression table with missing numbers no longer fails after the search.** The blend was chosen and fitted, and then the model of the per-row prediction interval read the numbers as loaded, gaps included; it drops a row with a gap, and when every row had one the run stopped with `All instances skipped due to missing features` after spending its time budget. That model now fills a gap with the column's mean, as fitted, and reads a row the same way when it predicts. If the per-row interval still cannot be fitted, the run warns and keeps the interval of one width instead of failing. A blend trained before on a table where only some rows had gaps fitted its per-row widths on the rows without one — train it again to fit them on every row.
 - **`evaluate`, `threshold`, `calibrate`, `explain`, `promote` with a gate, `export onnx --verify` and `mloop serve` prepare the rows as training did.** `mloop train` applies the `prep:` steps of `mloop.yaml` to its file, and only `mloop predict` applied them again when the model was used. Everywhere else the model read the unprepared rows: after a `fill-missing` with a constant, a median or a mode, it met missing values where it had learned from filled ones, and the metrics - and the server's answers - were wrong with no warning; after a `rename-columns`, a file that `predict` answers was refused. Every version with `prep:` is concerned, for a step that `mloop prep plan --list` shows as `csv-stage`, or as `leak`. An experiment now records the steps it was trained after (`inputSchema.prepSteps` of its `config.json`; a median or a mode as the value it came to in the training file), and every command and endpoint that scores applies the record. An experiment made by an earlier version goes by the steps `mloop.yaml` declares now; evaluate it again to replace metrics measured before. Give the data as it is before preparation: rows that were already renamed are read as they are, but a step such as `normalize` would be applied twice.
 - **`drift` compares the rows the server logged as training prepared them.** They are logged as they were sent, so a column that a prep step renames read as missing from the traffic, and a filled one as having gaps.
@@ -3463,7 +3476,12 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/iyulab/MLoop/compare/v0.57.4...v0.58.0
+[0.57.4]: https://github.com/iyulab/MLoop/compare/v0.57.3...v0.57.4
+[0.57.3]: https://github.com/iyulab/MLoop/compare/v0.57.2...v0.57.3
+[0.57.2]: https://github.com/iyulab/MLoop/compare/v0.57.1...v0.57.2
+[0.57.1]: https://github.com/iyulab/MLoop/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/iyulab/MLoop/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/iyulab/MLoop/compare/v0.55.2...v0.56.0
 [0.55.2]: https://github.com/iyulab/MLoop/compare/v0.55.1...v0.55.2
