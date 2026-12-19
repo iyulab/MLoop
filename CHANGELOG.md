@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **A training file with a row that has no input value still gives the model its answer profile.** One such row refused the scoring of all
   the sampled rows, so answer drift could not be measured for the model; the rows that cannot be answered are now left out.
+- **The table of `analyze profile` prints distinct counts as they were counted.** Every row is read, yet a count was printed as an estimate
+  (`~7`) under "Unique (sample)", and one that stopped at the limit as `~10001`. They now read `7` and `>10000`.
 - **The search's SDCA trials learn from weak signals.** Their L2 penalty started at 0.1 and could not go below 0.03125. SDCA penalizes the
   loss averaged over the rows, so on tables where no column says much alone every weight stayed at zero and the trial scored at chance.
   The penalty now starts at 0.01 and reaches 0.001. A search with the same seed tries other points than before.

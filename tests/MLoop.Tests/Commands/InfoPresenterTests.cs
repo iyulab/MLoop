@@ -29,13 +29,16 @@ public class InfoPresenterTests
     };
 
     private static string Render(FeatureReport report, IReadOnlyList<string>? fileColumns)
+        => Printed(() => InfoPresenter.DisplayFeatureImportance(report, "y", fileColumns));
+
+    private static string Printed(Action print)
     {
         var original = AnsiConsole.Console;
         var buffer = new StringWriter();
         try
         {
             AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(buffer), Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors });
-            InfoPresenter.DisplayFeatureImportance(report, "y", fileColumns);
+            print();
             return buffer.ToString();
         }
         finally
@@ -52,6 +55,25 @@ public class InfoPresenterTests
         Assert.Contains("Importance (permutation)", text, StringComparison.Ordinal);
         var rows = text.Split('\n').Where(l => l.StartsWith("│ ", StringComparison.Ordinal)).Select(l => l.Split('│')[1].Trim()).ToList();
         Assert.Equal(["Feature", "a", "b", "c"], rows);
+    }
+
+    /// <summary>
+    /// A count over every row is the count; one that stopped says where. Both read as an estimate (<c>~7</c>, <c>~10001</c>) under a heading
+    /// that named a sample.
+    /// </summary>
+    [Fact]
+    public void ADistinctCountOfEveryRow_IsExactOrSaysWhereItStopped()
+    {
+        Dictionary<string, (long MissingCount, int UniqueCount)> stats = new() { ["few"] = (0, 7), ["all"] = (0, 10_000), ["more"] = (0, 10_001) };
+
+        string Cell(string text, string column) =>
+            text.Split('\n').Single(l => l.StartsWith($"│ {column} ", StringComparison.Ordinal)).Split('│')[4].Trim();
+
+        var whole = Printed(() => InfoPresenter.DisplayDataStatistics([.. stats.Keys], stats, 12_000, null, countStopsAfter: 10_000));
+        Assert.Equal(("7", "10000", ">10000", "Unique"), (Cell(whole, "few"), Cell(whole, "all"), Cell(whole, "more"), Cell(whole, "Column")));
+
+        var sampled = Printed(() => InfoPresenter.DisplayDataStatistics([.. stats.Keys], stats, 12_000, null));
+        Assert.Equal(("~7", "Unique (sample)"), (Cell(sampled, "few"), Cell(sampled, "Column")));
     }
 
     [Fact]

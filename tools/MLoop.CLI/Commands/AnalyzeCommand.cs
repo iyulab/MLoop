@@ -299,7 +299,7 @@ public static class AnalyzeCommand
     {
         AnsiConsole.MarkupLine($"[blue]Profile:[/] {Spectre.Console.Markup.Escape(env.Summary)}");
         AnsiConsole.WriteLine();
-        InfoPresenter.DisplayDataStatistics(stats.Keys.ToArray(), stats, rowCount, profile);
+        InfoPresenter.DisplayDataStatistics(stats.Keys.ToArray(), stats, rowCount, profile, AnalyzeJson.DistinctCountStopsAfter);
         foreach (var flag in env.Flags)
             AnsiConsole.MarkupLine($"[yellow]Flag:[/] {Spectre.Console.Markup.Escape(flag)}");
     }
