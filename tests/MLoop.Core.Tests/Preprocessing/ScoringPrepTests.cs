@@ -112,7 +112,7 @@ public class ScoringPrepTests
             new PrepStep { Type = "replace_values", Values = ["1"], To = "one", Column = "x" });
         var warnings = new List<string>();
 
-        Assert.Equal(["x,c,y", "one,,99", "10,99.0,98"], Prepared("x,c,y\n1,99,99\n10,99.0,98\n", schema));
+        Assert.Equal(["x,c,y", "one,,99", "10,,98"], Prepared("x,c,y\n1,99,99\n10,99.0,98\n", schema));
         var rows = ScoringPrep.Apply([new() { ["x"] = 1, ["c"] = 98 }, new() { ["x"] = 2, ["c"] = 3.5 }], schema, warnings);
         Assert.Equal([("one", ""), ("2", "3.5")], rows.Select(r => ((string)r["x"], (string)r["c"])));
         Assert.Empty(warnings);

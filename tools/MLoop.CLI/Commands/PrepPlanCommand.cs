@@ -20,7 +20,7 @@ public static class PrepPlanCommand
         var setOption = new Option<string?>("--set") { Description = "Add/replace a prep step: type[:method] (e.g. normalize:z-score)" };
         var removeOption = new Option<string?>("--remove") { Description = "Remove prep step(s) of this type" };
         var columnsOption = new Option<string?>("--columns") { Description = "Comma-separated target columns" };
-        var valuesOption = new Option<string?>("--values") { Description = "replace-values: comma-separated cells to replace, as they are written in the file" };
+        var valuesOption = new Option<string?>("--values") { Description = "replace-values: comma-separated cells to replace (a number in any spelling: 99 is also 99.0)" };
         var toOption = new Option<string?>("--to") { Description = "replace-values: what they become (default: an empty cell, a missing value)" };
         var listOption = new Option<bool>("--list") { Description = "List current prep steps" };
         var nameOption = new Option<string>("--name", "-n") { Description = "Model name", DefaultValueFactory = _ => ConfigDefaults.DefaultModelName };

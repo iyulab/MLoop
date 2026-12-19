@@ -2573,10 +2573,11 @@ Step types: `fill-missing` (mean · median · mode · constant · forward · bac
 
 `rolling` and `resample` aggregate with `method:` `mean` (default) · `min` · `max` · `sum` · `count` · `std` · `var` · `median` · `first` · `last` (`std` and `var` divide by the window's own row count, as the window is the population described; a `rolling` window not yet full holds the rows so far); `filter-rows` compares with `operator:` `gt` · `gte` · `lt` · `lte` (the value must be a number; a cell that is not one is dropped) or `eq` · `neq` · `contains` · `not-contains` (`contains` ignores case). `mloop validate` checks the method and the operator before anything runs.
 
-`replace-values` replaces whole cells of `columns` by their text. Surveys and registers often write "unknown" as a number (`99` in a
+`replace-values` replaces whole cells of `columns`. Surveys and registers often write "unknown" as a number (`99` in a
 column of grades 1 to 4), which a model reads as the largest grade; replaced by nothing, the cell is missing. With `to` it unifies
-spellings. `values` are compared as the file writes them — `99` and `99.0` are two values, list both. The label column is refused:
-leave rows with an unknown answer out with `filter-rows`.
+spellings. A number in `values` stands for every spelling of it: `99` also finds `99.0`, as a program that keeps whole numbers with gaps as
+decimals writes it. Text is compared as the file writes it, case included, and so is a number with a leading zero (`007` is a code, not 7).
+The label column is refused: leave rows with an unknown answer out with `filter-rows`.
 
 ```yaml
 prep:

@@ -189,7 +189,7 @@ public static class PrepStepRules
                 if (type == "fill-missing" && !TryParseFill(step.Method, out _))
                     yield return $"'{step.Type}' method '{step.Method}' is not one of: {string.Join(", ", FillMethods)}";
                 if (type == "replace-values" && step.Values is not { Count: > 0 })
-                    yield return "'replace-values' requires 'values', the cells to replace as they are written (and 'to', what they become; without it they become missing)";
+                    yield return "'replace-values' requires 'values', the cells to replace (and 'to', what they become; without it they become missing)";
                 else if (type == "replace-values" && step.Values!.Any(v => v is null))
                     yield return "'replace-values' has an empty entry in 'values': quote a text such as \"null\" or \"~\", and fill empty cells with 'fill-missing'";
                 break;

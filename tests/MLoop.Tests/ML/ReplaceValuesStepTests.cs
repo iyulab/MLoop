@@ -36,8 +36,9 @@ public sealed class ReplaceValuesStepTests : IDisposable
             var x = rng.NextDouble();
             return string.Create(CultureInfo.InvariantCulture, $"{(rng.Next(10) == 0 ? 99 : grade)},{x:F4},{3 * grade + x:F4}");
         })]);
-        File.WriteAllText("coded.csv", "grade,x\n99,0.5\n2,0.5\n");
-        File.WriteAllText("empty.csv", "grade,x\n,0.5\n2,0.5\n");
+        // The file to score may come from another program, which writes the same code as a decimal or with spaces around it.
+        File.WriteAllText("coded.csv", "grade,x\n99,0.5\n2,0.5\n99.0,0.5\n\" 99 \",0.5\n");
+        File.WriteAllText("empty.csv", "grade,x\n,0.5\n2,0.5\n,0.5\n,0.5\n");
 
         foreach (var refused in new[]
         {
