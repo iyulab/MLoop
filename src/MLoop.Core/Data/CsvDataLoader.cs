@@ -1068,6 +1068,9 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     /// Removes constant columns (all values identical) from CSV before InferColumns.
     /// Constant columns provide zero predictive signal and waste compute resources.
     /// Returns original path if no constant columns found.
+    /// An empty cell is a value like any other: a column that holds one value in some rows and nothing in the
+    /// rest varies — whether the value is there can be the signal, and the search adds a missing-value indicator
+    /// for such a column. A column with no value at all is not this rule's (the sparse rule reads it).
     /// «All values» means every row: the first rows of an ordered file can agree on a column the rest
     /// varies (data appended after the original training rows), and a head sample threw that column's
     /// signal away. The scan stops as soon as every column has shown two values.
@@ -1075,6 +1078,9 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     public static string RemoveConstantColumns(
         string filePath, string? labelColumn, Action<string>? log = null, IEnumerable<string>? protectedColumns = null)
     {
+        // Two values, or one value and an empty cell: the column is not constant, and no later row can make it so.
+        static bool Varies(HashSet<string> values, bool hasGap) => values.Count >= 2 || (values.Count == 1 && hasGap);
+
         var write = log ?? NoLog;
         var keep = ProtectedSet(labelColumn, protectedColumns);
         try
@@ -1091,8 +1097,9 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
 
             if (headers.Length <= 1) return filePath;
 
-            // Track unique values per column — two are enough to rule a column out
+            // Track unique values per column — two are enough to rule a column out, and an empty cell beside a value is one
             var uniqueValues = new HashSet<string>[headers.Length];
+            var hasGap = new bool[headers.Length];
             for (int i = 0; i < headers.Length; i++)
                 uniqueValues[i] = new HashSet<string>();
 
@@ -1107,25 +1114,31 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
                 {
                     totalRows++;
                     var fields = ParseCsvLine(line);
-                    for (int i = 0; i < headers.Length && i < fields.Length; i++)
+                    for (int i = 0; i < headers.Length; i++)
                     {
-                        var value = fields[i].Trim();
-                        if (uniqueValues[i].Count < 2 && !string.IsNullOrEmpty(value)
-                            && uniqueValues[i].Add(value) && uniqueValues[i].Count == 2)
-                        {
+                        if (Varies(uniqueValues[i], hasGap[i]))
+                            continue;
+
+                        // A row that ends before this column leaves its cell empty.
+                        var value = i < fields.Length ? fields[i].Trim() : string.Empty;
+                        if (string.IsNullOrEmpty(value))
+                            hasGap[i] = true;
+                        else
+                            uniqueValues[i].Add(value);
+
+                        if (Varies(uniqueValues[i], hasGap[i]))
                             varying++;
-                        }
                     }
                 }
             }
 
             if (totalRows == 0) return filePath;
 
-            // Identify constant columns (exactly 1 unique value, skip label & missing-only columns)
+            // Identify constant columns (the same value in every row; skip label & missing-only columns)
             var constantIndices = new HashSet<int>();
             for (int i = 0; i < headers.Length; i++)
             {
-                if (uniqueValues[i].Count == 1)
+                if (uniqueValues[i].Count == 1 && !hasGap[i])
                 {
                     // Never the label or a column claimed for a role
                     if (keep.Contains(headers[i].Trim()))

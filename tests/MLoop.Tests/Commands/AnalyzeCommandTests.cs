@@ -96,6 +96,20 @@ public class AnalyzeCommandTests
     }
 
     [Fact]
+    public void MapProfile_OneValueBesideEmptyCells_IsNotConstant()
+    {
+        // The rule training excludes by: an empty cell is a value, so one value beside gaps varies.
+        var stats = new Dictionary<string, (long MissingCount, int UniqueCount)>
+        {
+            ["measured"] = (86, 1),
+        };
+        var env = AnalyzeJson.MapProfile(report: null, stats, rowCount: 100);
+
+        Assert.DoesNotContain(env.Flags, f => f.StartsWith("constant-column", StringComparison.Ordinal));
+        Assert.Contains(env.Flags, f => f == "high-null: measured (86.0%)");
+    }
+
+    [Fact]
     public void MapProfile_FlagsMonotonicIndexColumn()
     {
         // train warns about strictly-increasing ID/index columns (CsvDataLoader.DetectMonotonicColumns)

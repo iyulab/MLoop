@@ -360,7 +360,7 @@ reported once, as `Excluded from features (<reason>): <columns> — <what that m
 |---|---|---|
 | `DateTime` | The values parse as dates or times | ML.NET would featurize the text into thousands of character n-grams; extract date features with `mloop prep` instead |
 | `Sparse` | More than 90% of the values are missing | Nothing to learn from, and a wide sparse text column can exhaust memory |
-| `Constant` | Every non-missing value is the same | Zero predictive signal |
+| `Constant` | Every row holds the same value (a column with one value in some rows and nothing in the others is kept — whether the value is there can be the signal) | Zero predictive signal |
 | `Identifier` | A **text** column in which every row carries its own distinct, whitespace-free value — a customer id, an order number, a UUID | Pure noise as a feature, and a leak path whenever the id encodes something about the label |
 | `Structured` | Every value is a JSON list or object — what a Parquet or JSON list column becomes in a table | Structure to unpack into rows or columns before training, not one value |
 
