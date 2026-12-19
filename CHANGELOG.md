@@ -6,12 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+
 ### Changed
 
 - **A string column with a short list of values is a category even when its values are phrases.** A column of at most 100 distinct
   values that each fill 20 rows or more on average is one-hot encoded; one whose values had three words or more was read as text, and
   its word n-grams tied together values that share a word. A model trained again on such a table has other features than before; a
   model already trained is read by the schema saved with it.
+
+## [0.58.0] - 2026-12-19
+
+### Changed
+
 - ***Breaking*: a binary model trained with `metric: auto` is recorded and judged on its AUC.** The search already chose models by AUC, but the experiment, the quality gate and a promotion's comparison read accuracy at the 0.5 threshold. On a table where the positive class is a minority, a model that ranks rows well and calls few or none of them positive at 0.5 scored about the majority share and was refused as no better than always answering the common class — with nothing to promote it but `--force`. Now `auto` means AUC for a binary task wherever a run is judged (its `config.json` `metric`, `list`, the gate's floor of 0.5, automatic promotion, `promote --best`, `compare`); accuracy is still reported and still leads `evaluate`. A multiclass run is unchanged (searched by log-loss, judged on macro accuracy). **To move**: an experiment trained before keeps the metric it was recorded with, so its gate still reads accuracy — train again, or promote it with `--force`. `promote --best` leaves out experiments the gate refuses, so an old one refused on accuracy is simply not a candidate; when an old one passes its gate, the two metrics are mixed and `--best` refuses to choose — pick one with `--latest` or by id, or name `metric: accuracy` in `mloop.yaml` to keep judging on accuracy (the search then optimizes accuracy too).
 - ***Breaking*: the gate rule against production asks for a clearly better model, and is named for it — `gate.better_than_production`.** `gate.no_worse_than_production` refused a model only when the gate data proved production better, so a worse model the rows could not tell apart was promoted. The new rule promotes a model only when the whole 95% interval of the row-by-row difference is on its side, as automatic promotion already does without a gate. **To move**: rename the key in `mloop.yaml`. A file that still has the old key is refused by name — an error of `mloop validate`, and every promotion is refused until it is renamed (`--force` overrides) — because a key that is merely ignored would leave a gate that judges nothing.
 
@@ -3462,7 +3468,12 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/iyulab/MLoop/compare/v0.57.4...v0.58.0
+[0.57.4]: https://github.com/iyulab/MLoop/compare/v0.57.3...v0.57.4
+[0.57.3]: https://github.com/iyulab/MLoop/compare/v0.57.2...v0.57.3
+[0.57.2]: https://github.com/iyulab/MLoop/compare/v0.57.1...v0.57.2
+[0.57.1]: https://github.com/iyulab/MLoop/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/iyulab/MLoop/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/iyulab/MLoop/compare/v0.55.2...v0.56.0
 [0.55.2]: https://github.com/iyulab/MLoop/compare/v0.55.1...v0.55.2
