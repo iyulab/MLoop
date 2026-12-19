@@ -132,6 +132,22 @@ public class AnalyzeCommandTests
     }
 
     [Fact]
+    public void MapProfile_SaysWhenTheDistinctCountIsWhereCountingStopped()
+    {
+        var stats = new Dictionary<string, (long MissingCount, int UniqueCount)>
+        {
+            ["all_counted"] = (0, AnalyzeJson.DistinctCountStopsAfter),
+            ["more_than_counted"] = (0, AnalyzeJson.DistinctCountStopsAfter + 1),
+        };
+        var env = AnalyzeJson.MapProfile(report: null, stats, rowCount: 50_000);
+
+        var capped = JsonSerializer.SerializeToElement(env.Data).GetProperty("columns").EnumerateArray()
+            .ToDictionary(c => c.GetProperty("name").GetString()!, c => c.GetProperty("uniqueCountCapped").GetBoolean());
+        Assert.False(capped["all_counted"]);
+        Assert.True(capped["more_than_counted"]);
+    }
+
+    [Fact]
     public void MapProfile_FlagsMonotonicIndexColumn()
     {
         // train warns about strictly-increasing ID/index columns (CsvDataLoader.DetectMonotonicColumns)
@@ -302,6 +318,34 @@ public class AnalyzeCommandTests
         Assert.Equal(2, features.Count);
         // structural diagnostics still surfaced
         Assert.Equal(4.3, data.GetProperty("conditionNumber").GetDouble(), 1);
+    }
+
+    [Fact]
+    public void MapImportance_WithoutPermutation_RanksByEachColumnsOwnAssociation_NotByStructure()
+    {
+        var report = new FeatureReport
+        {
+            TargetColumn = "y",
+            Importance = new FeatureImportanceSummary
+            {
+                Scores = [new() { Name = "total", Score = 0.9 }, new() { Name = "driver", Score = 0.1 }],
+                ConditionNumber = 350,
+            },
+            PermutationWithheld = "The numeric features nearly determine one another (condition number 350)",
+            Univariate = new UnivariateSummary
+            {
+                Features = [new() { Name = "driver", Rho = -0.8, Rows = 90 }, new() { Name = "total", Rho = 0.1, Rows = 100 }],
+            },
+        };
+
+        var env = AnalyzeJson.MapImportance(report, label: "y");
+        var data = JsonSerializer.SerializeToElement(env.Data);
+
+        Assert.Equal("spearman", data.GetProperty("method").GetString());
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("metric").ValueKind);
+        Assert.Equal("driver", data.GetProperty("ranking")[0].GetProperty("feature").GetString());
+        Assert.Equal(0.8, data.GetProperty("ranking")[0].GetProperty("score").GetDouble());
+        Assert.Contains(env.Flags, f => f.StartsWith("permutation-importance-withheld: ", StringComparison.Ordinal));
     }
 
     [Fact]

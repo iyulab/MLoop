@@ -32,11 +32,7 @@ public static class InputRowCheck
     {
         // The columns the model reads: not the label, and not the ones training left out (a timestamp, an identifier) —
         // listing those as "expected" sends the caller to supply what the model would drop.
-        var features = schema.Columns.Where(c => string.Equals(c.Purpose, "Feature", StringComparison.OrdinalIgnoreCase)).ToList();
-        var inputColumns = features.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var textColumns = TextModelTasks.Contains(taskType)
-            ? features.Where(c => string.Equals(c.DataType, "Text", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToList()
-            : [];
+        var (features, inputColumns, textColumns) = InputsOf(schema, taskType);
 
         var schemaColumns = schema.Columns.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -55,7 +51,7 @@ public static class InputRowCheck
             anyColumn = anyColumn || row.Keys.Any(inputColumns.Contains);
             if (!anyColumn && provided.Count < 8)
                 provided.UnionWith(row.Keys);
-            if (!row.Any(field => inputColumns.Contains(field.Key) && !IsBlank(field.Value)))
+            if (!HasAnInput(row, inputColumns))
                 empty.Add(count);
             var absent = keys.FindAll(k => !row.TryGetValue(k, out var key) || IsBlank(key));
             if (absent.Count > 0)
@@ -107,6 +103,34 @@ public static class InputRowCheck
         }
         return count;
     }
+
+    /// <summary>
+    /// The rows of a file that can be answered: those with a value in a column the model reads, and for a text model with its text. For
+    /// a caller that scores rows of its own choosing, where one that cannot be answered is left out instead of refusing the others.
+    /// </summary>
+    public static IEnumerable<Dictionary<string, object>> AnswerableOfFile(
+        IEnumerable<Dictionary<string, object>> rows, InputSchemaInfo schema, string taskType)
+    {
+        var names = PredictionService.SchemaNamesByText(schema);
+        var (_, inputColumns, textColumns) = InputsOf(schema, taskType);
+        return rows.Where(read =>
+        {
+            var row = PredictionService.ByColumnName(read, names);
+            return (inputColumns.Count == 0 || HasAnInput(row, inputColumns))
+                && textColumns.TrueForAll(column => row.TryGetValue(column, out var text) && !IsBlank(text));
+        });
+    }
+
+    private static (List<ColumnSchema> Features, HashSet<string> Columns, List<string> Texts) InputsOf(InputSchemaInfo schema, string taskType)
+    {
+        var features = schema.Columns.Where(c => string.Equals(c.Purpose, "Feature", StringComparison.OrdinalIgnoreCase)).ToList();
+        return (features, features.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase), TextModelTasks.Contains(taskType)
+            ? features.Where(c => string.Equals(c.DataType, "Text", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToList()
+            : []);
+    }
+
+    private static bool HasAnInput(Dictionary<string, object> row, HashSet<string> inputColumns)
+        => row.Any(field => inputColumns.Contains(field.Key) && !IsBlank(field.Value));
 
     /// <summary>
     /// The rows (1-based) of a recommendation request without a value for the user or the item. The model has no answer for them, and

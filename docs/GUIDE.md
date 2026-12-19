@@ -382,10 +382,11 @@ mloop features select --drop "visits_*"         # every column of that name patt
 mloop features select --reset                   # clear the policy
 ```
 
-**String columns are either categories or text.** A string column whose values do not read as
-language — short codes or levels such as `sex`, `workclass`, `INFO`/`WARN`/`ERROR` — and that has
-at most 100 distinct values (or distinct values on under a tenth of its rows) is a **category** and
-is one-hot encoded. Any other string column is **text** and is featurized with word and character
+**String columns are either categories or text.** A string column is a **category**, and is one-hot
+encoded, when it has at most 100 distinct values that each fill 20 rows or more on average, however
+they are written (`Secondary or secondary special` as much as `INFO`), or when its values do not read
+as language — short codes or levels such as `sex`, `workclass` — and it has at most 100 distinct
+values (or distinct values on under a tenth of its rows). Any other string column is **text** and is featurized with word and character
 n-grams (TF-IDF). Training prints which is which (`Categorical column(s): …`), the decision is made
 once from the whole training file, and the saved schema records it. To decide yourself, declare the
 column `type: categorical` or `type: text` below.
@@ -736,6 +737,11 @@ An experiment keeps the metric it was recorded with: one trained with `auto` by 
 
 Manually promote an experiment to production — the only promotion target; an unpromoted experiment
 already lives under `staging/`, so there is no separate "promote to staging" step.
+
+A promotion copies the model and the record of its experiment (the columns it was trained on, its label and its metrics) into
+`models/<name>/production/`, and `predict` and `serve` answer from there: to run the production model on another machine, take
+`mloop.yaml`, `.mloop/` and `models/<name>/production/`; `staging/` is not needed. A slot promoted by 0.58 or earlier has no
+`record/` folder and reads `staging/<experiment>/` — promote the model again to have one.
 
 ```bash
 mloop promote <experiment-id>
@@ -1212,7 +1218,7 @@ mloop analyze series sensor.csv --column temp   # a column read as an ordered se
 |------------|-----------------|
 | `profile` | Per column: missing count and rate, approximate unique values, type, and mean/stddev/min/max |
 | `correlation` | The full pairwise correlation matrix, label included |
-| `importance` | Each numeric feature against the label (and each categorical one, see below) — permutation importance for a numeric label (the fall of a fitted model's score when the column is shuffled — it can exceed the model's own score for a column that carries nearly everything, and sits at zero for one that carries nothing), mutual information (or ANOVA F) for a class label; the table header names which. A categorical column is ranked in a table of its own beside it (`data.categorical` in `--json`, `null` when there is none): against a class label by its mutual information (`mutual-info-categorical`), against a numeric label by the share of the label's variance its values explain (`correlation-ratio-categorical`) — a different quantity on its own scale, never merged into the numeric scores; a table whose features are all categories has only this ranking. A text or constant column is not ranked, and the command says which (`not ranked: …`); `mloop explain` scores every column a trained model reads |
+| `importance` | Each numeric feature against the label (and each categorical one, see below) — permutation importance for a numeric label (the fall of a fitted model's score when the column is shuffled — it can exceed the model's own score for a column that carries nearly everything, and sits at zero for one that carries nothing; `data.metric` in `--json` names the score: `r2`), or, when the features nearly determine one another (a first, a last and their difference), each column's own Spearman correlation with the label (`spearman`, its size from 0 to 1) and a `permutation-importance-withheld` flag that says why, mutual information (or ANOVA F) for a class label; the table header names which. A categorical column is ranked in a table of its own beside it (`data.categorical` in `--json`, `null` when there is none): against a class label by its mutual information (`mutual-info-categorical`), against a numeric label by the share of the label's variance its values explain (`correlation-ratio-categorical`) — a different quantity on its own scale, never merged into the numeric scores; a table whose features are all categories has only this ranking. A text or constant column is not ranked, and the command says which (`not ranked: …`); `mloop explain` scores every column a trained model reads |
 | `outliers` | How many rows are outliers - rows that at least two of isolation forest, local outlier factor and Mahalanobis distance flag - and the isolation forest score threshold used |
 | `distribution` | Median, quartiles, IQR, skewness and kurtosis per column |
 | `series` | One column as an ordered series: autocorrelation and partial autocorrelation with their bands, the ADF and KPSS stationarity tests read together at 5% (`stationary`, `non-stationary`, `unsettled`), and the dominant period. Evidence only — whether to difference or detrend is your call |
@@ -2976,8 +2982,10 @@ my-ml-project/
 │   │   │   ├── metadata.json # Metrics and config
 │   │   │   └── report.md     # The experiment as a readable page
 │   │   └── exp-002/
-│   └── production/           # Promoted production model
-│       └── current -> ../staging/exp-003/  # Symlink
+│   └── production/           # The promoted model: copies, so it answers without staging/
+│       ├── model.zip
+│       ├── metadata.json     # Which experiment it is, and its metrics
+│       └── record/           # That experiment's config.json, metadata.json and metrics.json
 │
 └── predictions/              # Prediction outputs
     └── default-predictions-20241110-143022.csv

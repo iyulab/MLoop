@@ -810,7 +810,7 @@ public class TrainingEngine : ITrainingEngine
                 Notices.Warn(
                     $"Possible ID/index column(s) (strictly increasing integers): {string.Join(", ", indexLike)} — " +
                     $"read as a feature, a row number lets the model learn the order of the rows. To exclude: " +
-                    $"[cyan]mloop features select --drop {indexLike[0]}[/]");
+                    $"mloop features select --drop {indexLike[0]}");
             }
 
             // A column that by itself nearly is the label — judged on the whole file, here, like the exclusions: a copy of the
@@ -1130,7 +1130,7 @@ public class TrainingEngine : ITrainingEngine
     internal const int AnswerProfileRows = 5_000;
 
     /// <summary>
-    /// The model's answers over the first <see cref="AnswerProfileRows"/> sampled rows, read the way a
+    /// The model's answers over the first <see cref="AnswerProfileRows"/> sampled rows it can answer, read the way a
     /// prediction log records them — scored through the same service <c>mloop serve</c> and
     /// <c>predict --json</c> use, so a class is spelled as the log spells it. <c>null</c> when the task's
     /// answer is not a class or a value, or when scoring fails (warned: input drift is still recorded).
@@ -1153,11 +1153,18 @@ public class TrainingEngine : ITrainingEngine
         // from the file itself, and a row that kept it could not be scored ("Name cannot be null or white space").
         var kept = sample.Header.Select((name, i) => (Name: name.Trim(), Index: i))
             .Where(h => !dropped.Contains(h.Name) && !CsvDataLoader.IsLikelyIndexColumn(h.Name)).ToList();
-        var rows = sample.Rows.Take(AnswerProfileRows)
-            .Select(r => kept.ToDictionary(h => h.Name, h => (object)(h.Index < r.Length ? r[h.Index] ?? "" : ""), StringComparer.OrdinalIgnoreCase))
-            .ToArray();
         try
         {
+            // A row the model cannot answer is not part of its answers, and one in the request would refuse all of them.
+            var rows = InputRowCheck.AnswerableOfFile(
+                    sample.Rows.Select(r => kept.ToDictionary(h => h.Name, h => (object)(h.Index < r.Length ? r[h.Index] ?? "" : ""), StringComparer.OrdinalIgnoreCase)),
+                    schema, config.Task)
+                .Take(AnswerProfileRows).ToArray();
+            if (rows.Length == 0)
+            {
+                Notices.Warn("No sampled row has a value in the model's input columns — answer drift cannot be measured for this model.");
+                return null;
+            }
             var result = new PredictionService(_mlContext).Predict(rows, schema, modelPath, config.Task, config.LabelColumn);
             return MLoop.Core.Monitoring.DriftProfile.PredictionProfileOf(
                 config.Task, result.Rows.Select(r => (object?)PredictionLogOutput.Of(r)).ToList());
@@ -1285,7 +1292,7 @@ public class TrainingEngine : ITrainingEngine
                     {
                         if (dataType != SchemaDataTypes.Categorical)
                         {
-                            var (values, count) = CollectCategoricalValues(colIndex, dataLines);
+                            var (values, count, _) = CollectCategoricalValues(colIndex, dataLines);
                             (dataType, categoricalValues, uniqueCount) = (SchemaDataTypes.Categorical, values, count);
                         }
                     }
@@ -1338,7 +1345,10 @@ public class TrainingEngine : ITrainingEngine
                     DataType = dataType,
                     Purpose = purpose,
                     CategoricalValues = categoricalValues,
-                    UniqueValueCount = uniqueCount
+                    UniqueValueCount = uniqueCount,
+                    // Settled with the column's values, once every row is counted (CollectCompleteCategoricalValues).
+                    ReadAsText = purpose == "Feature" && dataType == SchemaDataTypes.Categorical
+                        && (layout?.FileColumn(colName)?.Kind == DataKind.String || columnOverrides?.ContainsKey(colName) == true)
                 });
             }
 
@@ -1411,8 +1421,9 @@ public class TrainingEngine : ITrainingEngine
         {
             if (layout.Of(ColumnLayoutPurpose.Categorical).Contains(columnName))
             {
-                var (values, count) = CollectCategoricalValues(colIndex, dataLines);
-                if (count > 0 && dataLines.Length > 0 && LooksLikeText(colIndex, dataLines, count))
+                var (values, count, filled) = CollectCategoricalValues(colIndex, dataLines);
+                if (count > 0 && dataLines.Length > 0 && LooksLikeText(colIndex, dataLines, count)
+                    && !CategoryColumns.IsCategory(Sample(colIndex, dataLines), count, filled, dataLines.Length))
                 {
                     Notices.Narrate($"[Info] Column '{columnName}' reclassified: Categorical → Text (text-like content: {count} unique values in {dataLines.Length} rows)");
                     return (SchemaDataTypes.Text, null, count);
@@ -1479,7 +1490,7 @@ public class TrainingEngine : ITrainingEngine
         }
 
         // A category or text — the rule training featurizes by (CategoryColumns), not a copy of it.
-        if (CategoryColumns.IsCategory(Sample(colIndex, dataLines), uniqueCount, totalCount))
+        if (CategoryColumns.IsCategory(Sample(colIndex, dataLines), uniqueCount, totalCount, totalCount))
         {
             var categoricalValues = uniqueValues.OrderBy(v => v, StringComparer.Ordinal).ToList();
             return (SchemaDataTypes.Categorical, categoricalValues, uniqueCount);
@@ -1501,9 +1512,10 @@ public class TrainingEngine : ITrainingEngine
         return false;
     }
 
-    private (List<string>? Values, int Count) CollectCategoricalValues(int colIndex, string[] dataLines)
+    private (List<string>? Values, int Count, int Filled) CollectCategoricalValues(int colIndex, string[] dataLines)
     {
         var uniqueValues = new HashSet<string>();
+        var filled = 0;
 
         foreach (var line in dataLines)
         {
@@ -1513,12 +1525,13 @@ public class TrainingEngine : ITrainingEngine
                 var value = values[colIndex].Trim();
                 if (!string.IsNullOrEmpty(value))
                 {
+                    filled++;
                     uniqueValues.Add(value);
                 }
             }
         }
 
-        return (uniqueValues.OrderBy(v => v, StringComparer.Ordinal).ToList(), uniqueValues.Count);
+        return (uniqueValues.OrderBy(v => v, StringComparer.Ordinal).ToList(), uniqueValues.Count, filled);
     }
 
     /// <summary>
@@ -1645,6 +1658,7 @@ public class TrainingEngine : ITrainingEngine
                     Purpose = col.Purpose,
                     CategoricalValues = counts.Keys.OrderBy(v => v, StringComparer.Ordinal).ToList(),
                     UniqueValueCount = counts.Count,
+                    ReadAsText = col.ReadAsText && SchemaDataTypes.AreYesNoWords(counts.Keys),
                     // Only for the label: on a feature this number would describe nothing the
                     // pipeline acts on, and a plausible-looking value invites a use it cannot support.
                     MajorityClassRatio = col.Purpose == "Label" ? MajorityShare(counts) : null

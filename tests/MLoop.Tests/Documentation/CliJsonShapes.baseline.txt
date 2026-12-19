@@ -273,6 +273,7 @@ $.data.columns[].missingPercent: number
 $.data.columns[].name: string
 $.data.columns[].stdDev: null|number
 $.data.columns[].uniqueCount: number
+$.data.columns[].uniqueCountCapped: boolean
 $.data.columns[].unknownCodes: array
 $.flags: array
 $.summary: string
@@ -297,6 +298,7 @@ $.data.conditionNumber: number
 $.data.highCorrPairsCount: number
 $.data.lowVarianceCount: number
 $.data.method: string
+$.data.metric: string
 $.data.ranking: array
 $.data.ranking[]: object
 $.data.ranking[].feature: string

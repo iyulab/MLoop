@@ -53,6 +53,12 @@ public static class AnalyzeJson
         "DataLens is not available; install the DataLens NuGet package to enable analysis.",
         null, Array.Empty<string>());
 
+    /// <summary>
+    /// The distinct values of a column are counted until one more than this is seen: the count of a column that has more is where
+    /// the counting stopped, not how many there are, and the profile says so (<c>uniqueCountCapped</c>).
+    /// </summary>
+    internal const int DistinctCountStopsAfter = 10_000;
+
     public static AnalyzeEnvelope MapProfile(
         ProfileReport? report,
         Dictionary<string, (long MissingCount, int UniqueCount)> stats,
@@ -88,6 +94,7 @@ public static class AnalyzeJson
                 missingCount = missing,
                 missingPercent = Math.Round(missingPct, 2),
                 uniqueCount = unique,
+                uniqueCountCapped = unique > DistinctCountStopsAfter,
                 isConstant,
                 mean = p?.Mean,
                 stdDev = p?.StdDev,
@@ -230,6 +237,13 @@ public static class AnalyzeJson
             raw = features!.Permutation!.Features.Select(f => (f.Name, f.Importance)).ToList();
             method = "permutation";
         }
+        else if (features?.Univariate is { Features.Count: > 0 } univariate)
+        {
+            // Permutation importance is not given for features that nearly determine one another: each column's own
+            // association with the label is the ranking then, and not the structural scores, which do not look at the label.
+            raw = univariate.Features.Select(f => (f.Name, Math.Abs(f.Rho))).ToList();
+            method = "spearman";
+        }
         else if (HasSignal(features?.MutualInfo?.Features.Select(f => (f.Name, f.Mi)), label))
         {
             raw = features!.MutualInfo!.Features.Select(f => (f.Name, f.Mi)).ToList();
@@ -333,7 +347,7 @@ public static class AnalyzeJson
         if (method == null)
             return new AnalyzeEnvelope("importance", true,
                 "No feature importance scores available (numeric columns are scored against any label, categorical columns against a categorical label; this table has no column the analysis can score).",
-                new { method = (string?)null, ranking = Array.Empty<object>(), categorical = (object?)null, lowVarianceCount = 0, highCorrPairsCount = 0, conditionNumber = 0.0 },
+                new { method = (string?)null, metric = (string?)null, ranking = Array.Empty<object>(), categorical = (object?)null, lowVarianceCount = 0, highCorrPairsCount = 0, conditionNumber = 0.0 },
                 Array.Empty<string>());
 
         var ranking = rankedFeatures
@@ -352,6 +366,8 @@ public static class AnalyzeJson
         var notRanked = NotRanked(fileColumns, label, [.. rankedFeatures, .. categoricalRanked]);
         if (notRanked.Count > 0)
             flags.Add(NotRankedNote(notRanked, method, categoricalRanked.Count > 0));
+        if (features?.PermutationWithheld is { } withheld)
+            flags.Add($"permutation-importance-withheld: {withheld}");
         if (conditionNumber > 1000)
             flags.Add($"multicollinearity-suspected (condition number {conditionNumber:F0})");
         if (lowVariance > 0)
@@ -366,6 +382,8 @@ public static class AnalyzeJson
         return new AnalyzeEnvelope("importance", true, summary, new
         {
             method,
+            // What the permutation scores are a fall of; the other methods name their unit themselves.
+            metric = method == "permutation" ? PermutationSummary.Metric : null,
             ranking,
             categorical,
             lowVarianceCount = lowVariance,
