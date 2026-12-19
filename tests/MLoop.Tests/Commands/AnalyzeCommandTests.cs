@@ -110,6 +110,22 @@ public class AnalyzeCommandTests
     }
 
     [Fact]
+    public void MapProfile_SaysWhenTheDistinctCountIsWhereCountingStopped()
+    {
+        var stats = new Dictionary<string, (long MissingCount, int UniqueCount)>
+        {
+            ["all_counted"] = (0, AnalyzeJson.DistinctCountStopsAfter),
+            ["more_than_counted"] = (0, AnalyzeJson.DistinctCountStopsAfter + 1),
+        };
+        var env = AnalyzeJson.MapProfile(report: null, stats, rowCount: 50_000);
+
+        var capped = JsonSerializer.SerializeToElement(env.Data).GetProperty("columns").EnumerateArray()
+            .ToDictionary(c => c.GetProperty("name").GetString()!, c => c.GetProperty("uniqueCountCapped").GetBoolean());
+        Assert.False(capped["all_counted"]);
+        Assert.True(capped["more_than_counted"]);
+    }
+
+    [Fact]
     public void MapProfile_FlagsMonotonicIndexColumn()
     {
         // train warns about strictly-increasing ID/index columns (CsvDataLoader.DetectMonotonicColumns)

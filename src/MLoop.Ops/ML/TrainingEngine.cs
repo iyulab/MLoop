@@ -808,7 +808,7 @@ public class TrainingEngine : ITrainingEngine
                 Notices.Warn(
                     $"Possible ID/index column(s) (strictly increasing integers): {string.Join(", ", indexLike)} — " +
                     $"read as a feature, a row number lets the model learn the order of the rows. To exclude: " +
-                    $"[cyan]mloop features select --drop {indexLike[0]}[/]");
+                    $"mloop features select --drop {indexLike[0]}");
             }
 
             // A column that by itself nearly is the label — judged on the whole file, here, like the exclusions: a copy of the
@@ -1283,7 +1283,7 @@ public class TrainingEngine : ITrainingEngine
                     {
                         if (dataType != SchemaDataTypes.Categorical)
                         {
-                            var (values, count) = CollectCategoricalValues(colIndex, dataLines);
+                            var (values, count, _) = CollectCategoricalValues(colIndex, dataLines);
                             (dataType, categoricalValues, uniqueCount) = (SchemaDataTypes.Categorical, values, count);
                         }
                     }
@@ -1409,8 +1409,9 @@ public class TrainingEngine : ITrainingEngine
         {
             if (layout.Of(ColumnLayoutPurpose.Categorical).Contains(columnName))
             {
-                var (values, count) = CollectCategoricalValues(colIndex, dataLines);
-                if (count > 0 && dataLines.Length > 0 && LooksLikeText(colIndex, dataLines, count))
+                var (values, count, filled) = CollectCategoricalValues(colIndex, dataLines);
+                if (count > 0 && dataLines.Length > 0 && LooksLikeText(colIndex, dataLines, count)
+                    && !CategoryColumns.IsCategory(Sample(colIndex, dataLines), count, filled, dataLines.Length))
                 {
                     Notices.Narrate($"[Info] Column '{columnName}' reclassified: Categorical → Text (text-like content: {count} unique values in {dataLines.Length} rows)");
                     return (SchemaDataTypes.Text, null, count);
@@ -1477,7 +1478,7 @@ public class TrainingEngine : ITrainingEngine
         }
 
         // A category or text — the rule training featurizes by (CategoryColumns), not a copy of it.
-        if (CategoryColumns.IsCategory(Sample(colIndex, dataLines), uniqueCount, totalCount))
+        if (CategoryColumns.IsCategory(Sample(colIndex, dataLines), uniqueCount, totalCount, totalCount))
         {
             var categoricalValues = uniqueValues.OrderBy(v => v, StringComparer.Ordinal).ToList();
             return (SchemaDataTypes.Categorical, categoricalValues, uniqueCount);
@@ -1499,9 +1500,10 @@ public class TrainingEngine : ITrainingEngine
         return false;
     }
 
-    private (List<string>? Values, int Count) CollectCategoricalValues(int colIndex, string[] dataLines)
+    private (List<string>? Values, int Count, int Filled) CollectCategoricalValues(int colIndex, string[] dataLines)
     {
         var uniqueValues = new HashSet<string>();
+        var filled = 0;
 
         foreach (var line in dataLines)
         {
@@ -1511,12 +1513,13 @@ public class TrainingEngine : ITrainingEngine
                 var value = values[colIndex].Trim();
                 if (!string.IsNullOrEmpty(value))
                 {
+                    filled++;
                     uniqueValues.Add(value);
                 }
             }
         }
 
-        return (uniqueValues.OrderBy(v => v, StringComparer.Ordinal).ToList(), uniqueValues.Count);
+        return (uniqueValues.OrderBy(v => v, StringComparer.Ordinal).ToList(), uniqueValues.Count, filled);
     }
 
     /// <summary>

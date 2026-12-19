@@ -266,7 +266,7 @@ public static class AnalyzeCommand
             {
                 var v = i < fields.Length ? fields[i] : "";
                 if (string.IsNullOrWhiteSpace(v)) missing[i]++;
-                else if (seen[i].Count <= 10_000) seen[i].Add(v);
+                else if (seen[i].Count <= AnalyzeJson.DistinctCountStopsAfter) seen[i].Add(v);
                 if (rows <= FormattedNumberSampleRows)
                     sample[i]?.Add(v);
             }

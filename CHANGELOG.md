@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+
+### Changed
+
+- **A string column with a short list of values is a category even when its values are phrases.** A column of at most 100 distinct
+  values that each fill 20 rows or more on average is one-hot encoded; one whose values had three words or more was read as text, and
+  its word n-grams tied together values that share a word. A model trained again on such a table has other features than before; a
+  model already trained is read by the schema saved with it.
+
+### Fixed
+
+- **`analyze profile --json` says when a distinct count is where the counting stopped.** Distinct values are counted up to 10,001,
+  and a column with more was reported as having exactly 10,001. Each column now carries `uniqueCountCapped`: `true` means the column
+  has at least `uniqueCount` distinct values.
+- The warning about an ID-like column printed the markup of its command (`[cyan]mloop features select --drop id[/]`) as text.
+- **The production model answers without its experiment's folder.** A promotion now keeps the experiment's record - its `config.json`,
+  `metadata.json` and `metrics.json` - in `production/record/`. The slot held only a pointer, so once `staging/` was gone (a project copied
+  without it, an experiment cleaned up) a model trained with some columns left out failed with a message blaming the columns of the
+  file, a classifier answered without its label names, and a regression lost its interval. `predict` and `POST /predict` say when the record of
+  an older slot is missing, and the message about a feature vector of another size names that first.
+
 ## [0.58.0] - 2026-12-19
 
 ### Changed

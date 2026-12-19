@@ -272,6 +272,7 @@ $.data.columns[].missingPercent: number
 $.data.columns[].name: string
 $.data.columns[].stdDev: null|number
 $.data.columns[].uniqueCount: number
+$.data.columns[].uniqueCountCapped: boolean
 $.flags: array
 $.summary: string
 $.warnings: null
