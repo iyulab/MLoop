@@ -85,7 +85,7 @@ $: object
 $.accuracy: null
 $.calculatedAt: string
 $.effectiveSampleSize: null
-$.experimentId: string
+$.experimentId: null
 $.intervalCoverage: null
 $.modelName: string
 $.totalFeedback: number
@@ -114,7 +114,7 @@ $: object
 $.accuracy: number
 $.calculatedAt: string
 $.effectiveSampleSize: number
-$.experimentId: string
+$.experimentId: null
 $.intervalCoverage: null
 $.modelName: string
 $.totalFeedback: number
@@ -126,7 +126,7 @@ $: object
 $.conditions: array
 $.conditions[]: object
 $.conditions[].applies: boolean
-$.conditions[].currentValue: null|number
+$.conditions[].currentValue: number
 $.conditions[].details: string
 $.conditions[].drift: null|object
 $.conditions[].drift.features: array
@@ -555,7 +555,7 @@ $.runtimes[].available: boolean
 $.runtimes[].displayName: string
 $.runtimes[].id: string
 $.runtimes[].installed: boolean
-$.runtimes[].installedVersion: string
+$.runtimes[].installedVersion: null|string
 $.runtimes[].requiredByTasks: array
 $.runtimes[].requiredByTasks[]: string
 $.runtimes[].requiredVersion: string
