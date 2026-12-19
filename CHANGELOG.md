@@ -17,7 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refused every file and request with "Could not apply a map over type 'String' to column ... since it has type 'Boolean'". The schema
   now records that the column was read as text. Train the model again to use it.
 - **An empty cell in a yes/no column no longer makes a model refuse the file.** A model trained on two or more yes/no columns without one
-  failed with "Could not find input column 'BooleanFeatures'" on any later file that left such a cell empty.
+  failed with "Could not find input column 'BooleanFeatures'" on any later file that left such a cell empty. The cell is read as a "no",
+  as a model with one such column already read it: training saw no empty cell there to learn from.
 
 ## [0.59.0] - 2026-12-19
 
