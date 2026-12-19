@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A model trained on a yes/no column with empty cells can be used.** Training reads such a column as text, since a boolean has no
+  missing value, but `predict`, `evaluate` and `serve` took its two words for a boolean: the model trained and was promoted, then
+  refused every file and request with "Could not apply a map over type 'String' to column ... since it has type 'Boolean'". The schema
+  now records that the column was read as text. Train the model again to use it.
+- **An empty cell in a yes/no column no longer makes a model refuse the file.** A model trained on two or more yes/no columns without one
+  failed with "Could not find input column 'BooleanFeatures'" on any later file that left such a cell empty.
+
 ## [0.59.0] - 2026-12-19
 
 ### Changed

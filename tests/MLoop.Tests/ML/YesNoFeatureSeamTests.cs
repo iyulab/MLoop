@@ -40,7 +40,32 @@ public class YesNoFeatureSeamTests : IDisposable
         var (modelPath, schema) = await TrainAsync(csv);
 
         Assert.Equal(SchemaDataTypes.Boolean, schema.Columns.Single(c => c.Name == "flag").DataType);
+        await AssertEveryReaderAnswersByTheFlag(modelPath, schema, csv);
+        // An empty cell in a later file made the column text there, and two yes/no columns no longer folded into the vector the model reads.
+        await AssertEveryReaderAnswersByTheFlag(modelPath, schema, WriteTable("gaps.csv", 120, yesNoColumns, emptyCells: true));
+    }
 
+    // A yes/no column with an empty cell is text to training's loader: a boolean has no missing value. Every reader took its two words
+    // for a boolean, and a model that trained and was promoted refused every file and every request ("Could not apply a map over type
+    // 'String' to column 'flag' since it has type 'Boolean'"). A file without an empty cell is read by the same model.
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    public async Task Every_reader_answers_by_a_yes_no_feature_with_empty_cells(int yesNoColumns, bool declaredCategorical)
+    {
+        var csv = WriteTable("train.csv", 300, yesNoColumns, emptyCells: !declaredCategorical);
+        var (modelPath, schema) = await TrainAsync(csv, declaredCategorical ? "flag" : null);
+
+        Assert.Equal(SchemaDataTypes.Categorical, schema.Columns.Single(c => c.Name == "flag").DataType);
+        await AssertEveryReaderAnswersByTheFlag(modelPath, schema, csv);
+        await AssertEveryReaderAnswersByTheFlag(modelPath, schema, WriteTable("full.csv", 120, yesNoColumns));
+        await AssertEveryReaderAnswersByTheFlag(modelPath, schema, WriteTable("gaps.csv", 120, yesNoColumns, emptyCells: true));
+    }
+
+    private async Task AssertEveryReaderAnswersByTheFlag(string modelPath, InputSchemaInfo schema, string csv)
+    {
         var expected = File.ReadLines(csv).Skip(1).Select(l => l.Split(',')[^1]).ToList();
 
         // mloop predict on a file
@@ -163,7 +188,7 @@ public class YesNoFeatureSeamTests : IDisposable
         => a.Zip(b).Count(p => p.First == p.Second) / (double)b.Count;
 
     // label = flag; x and y are noise. With two yes/no columns the second is noise too.
-    private string WriteTable(string name, int rows, int yesNoColumns)
+    private string WriteTable(string name, int rows, int yesNoColumns, bool emptyCells = false)
     {
         var path = Path.Combine(_tempDir, name);
         var rnd = new Random(7);
@@ -174,13 +199,14 @@ public class YesNoFeatureSeamTests : IDisposable
             var x = rnd.NextDouble().ToString("F3", CultureInfo.InvariantCulture);
             var y = rnd.NextDouble().ToString("F3", CultureInfo.InvariantCulture);
             var other = yesNoColumns == 2 ? (rnd.Next(2) == 0 ? ",yes" : ",no") : "";
-            lines.Add($"{x},{(flag ? "yes" : "no")},{y}{other},{(flag ? "a" : "b")}");
+            var written = flag ? "yes" : emptyCells && i % 5 == 1 ? "" : "no";
+            lines.Add($"{x},{written},{y}{other},{(flag ? "a" : "b")}");
         }
         File.WriteAllLines(path, lines);
         return path;
     }
 
-    private async Task<(string ModelPath, InputSchemaInfo Schema)> TrainAsync(string csv)
+    private async Task<(string ModelPath, InputSchemaInfo Schema)> TrainAsync(string csv, string? declaredCategory = null)
     {
         var fs = new FileSystemManager();
         var store = new ExperimentStore(fs, new ProjectDiscovery(fs), _tempDir);
@@ -197,6 +223,7 @@ public class YesNoFeatureSeamTests : IDisposable
                 Task = "binary-classification",
                 TimeLimitSeconds = 60,
                 MaxTrials = 10,
+                ColumnOverrides = declaredCategory is null ? null : new() { [declaredCategory] = "categorical" },
             }, progress: null, CancellationToken.None);
         }
         finally
