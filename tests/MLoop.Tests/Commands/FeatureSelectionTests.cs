@@ -123,6 +123,23 @@ public sealed class FeatureSelectionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_list_file_that_is_not_there_is_an_error_of_the_file_that_names_it()
+    {
+        await RunAsync("init", "p", "--task", "regression", "--label", "y");
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        await File.AppendAllTextAsync("mloop.yaml", "\nfeatures:\n  drop:\n  - '@gone.txt'\n  - ''\n");
+
+        var (exit, output, error) = await CliRunner.RunAsync("validate");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("@gone.txt", output + error);
+        Assert.Contains("features.drop", output + error);
+
+        await File.WriteAllTextAsync("gone.txt", "id\n");
+        Assert.DoesNotContain("@gone.txt", (await CliRunner.RunAsync("validate")).Stdout);
+    }
+
+    [Fact]
     public async Task What_is_declared_before_there_is_data_holds_for_the_columns_each_training_finds()
     {
         await RunAsync("init", "p", "--task", "regression", "--label", "y");
