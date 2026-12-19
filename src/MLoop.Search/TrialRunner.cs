@@ -192,11 +192,30 @@ public sealed class TrialRunner
     internal static bool KeepsRowsInMemory(long rows, int columns, int textColumns)
         => rows * (columns - textColumns + (long)TextCellWeight * textColumns) <= CacheCellLimit;
 
+    /// <summary>The time since a search began, as its <see cref="TimeProvider"/> counts it.</summary>
+    private sealed class SearchClock(TimeProvider time)
+    {
+        private readonly long _started = time.GetTimestamp();
+
+        public TimeSpan Elapsed => time.GetElapsedTime(_started);
+    }
+
     private readonly SearchRequest _request;
     private readonly ITrialSink? _sink;
+    private readonly TimeProvider _time;
 
-    public TrialRunner(SearchRequest request, ITrialSink? sink = null)
+    public TrialRunner(SearchRequest request, ITrialSink? sink = null) : this(request, sink, TimeProvider.System)
     {
+    }
+
+    /// <summary>
+    /// A runner that reads the time a search has taken from <paramref name="time"/>, so a test can say how long a trial
+    /// took rather than wait for it. Only what the search measures goes through it: a trial is still stopped inside its
+    /// fit by the machine's own timer.
+    /// </summary>
+    internal TrialRunner(SearchRequest request, ITrialSink? sink, TimeProvider time)
+    {
+        _time = time ?? throw new ArgumentNullException(nameof(time));
         _request = request ?? throw new ArgumentNullException(nameof(request));
         if (request.Candidates.Count == 0)
             throw new ArgumentException("A search needs at least one candidate trainer.", nameof(request));
@@ -211,7 +230,7 @@ public sealed class TrialRunner
     {
         ArgumentNullException.ThrowIfNull(train);
         ArgumentNullException.ThrowIfNull(roles);
-        var clock = Stopwatch.StartNew();
+        var clock = new SearchClock(_time);
         var settings = _request.Settings;
         var keys = FoldPlan.LabelKeys(train, roles.Label);
         // Every fold of every trial reads the training rows several times, and from a file each read parses them again — measured, a
@@ -562,7 +581,7 @@ public sealed class TrialRunner
     // already pass the allowance would otherwise spend the budget on measuring it — and reports that it was cut.
     private (double Seconds, bool Cut)? ProbeSeconds(
         IDataView train, ColumnRoles roles, string[] keys, List<(string Id, TrainerCandidate Candidate)> schemas, int classes,
-        IReadOnlySet<string> withMissingValues, TrainerColumns columns, bool trainInMemory, Stopwatch clock, CancellationToken cancellationToken)
+        IReadOnlySet<string> withMissingValues, TrainerColumns columns, bool trainInMemory, SearchClock clock, CancellationToken cancellationToken)
     {
         var settings = _request.Settings;
         var keep = SearchSample.Stratified(keys, _request.Stratify, SearchSample.ProbeSample, settings.Seed);
