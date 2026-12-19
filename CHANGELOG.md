@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-19
 
 ### Changed
 
@@ -3480,7 +3481,8 @@ This closes the **exclusion axis** of that error signature. A second, independen
 - YAML configuration (`mloop.yaml`)
 - Filesystem-based state management
 
-[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.58.0...HEAD
+[Unreleased]: https://github.com/iyulab/MLoop/compare/v0.59.0...HEAD
+[0.59.0]: https://github.com/iyulab/MLoop/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/iyulab/MLoop/compare/v0.57.4...v0.58.0
 [0.57.4]: https://github.com/iyulab/MLoop/compare/v0.57.3...v0.57.4
 [0.57.3]: https://github.com/iyulab/MLoop/compare/v0.57.2...v0.57.3
