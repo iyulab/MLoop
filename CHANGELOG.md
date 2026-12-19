@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Requires DataLens 0.28 and FilePrepper 0.18.
+- **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
+  table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
+  the hundreds. Such a table is now ranked by `spearman`, and the flag `permutation-importance-withheld` says why. `--json` carries
+  `data.metric`, what a permutation score is a fall of (`r2`).
+
+### Added
+
+- `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
+  "unknown" (`99` in a column of 1 to 4).
+
 ## [0.59.1] - 2026-12-20
 
 ### Changed
@@ -54,10 +67,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
-  table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
-  the hundreds. Such a table is now ranked by `spearman`, and the flag `permutation-importance-withheld` says why. `--json` carries
-  `data.metric`, what a permutation score is a fall of (`r2`).
 - ***Breaking*: a binary model trained with `metric: auto` is recorded and judged on its AUC.** The search already chose models by AUC, but the experiment, the quality gate and a promotion's comparison read accuracy at the 0.5 threshold. On a table where the positive class is a minority, a model that ranks rows well and calls few or none of them positive at 0.5 scored about the majority share and was refused as no better than always answering the common class — with nothing to promote it but `--force`. Now `auto` means AUC for a binary task wherever a run is judged (its `config.json` `metric`, `list`, the gate's floor of 0.5, automatic promotion, `promote --best`, `compare`); accuracy is still reported and still leads `evaluate`. A multiclass run is unchanged (searched by log-loss, judged on macro accuracy). **To move**: an experiment trained before keeps the metric it was recorded with, so its gate still reads accuracy — train again, or promote it with `--force`. `promote --best` leaves out experiments the gate refuses, so an old one refused on accuracy is simply not a candidate; when an old one passes its gate, the two metrics are mixed and `--best` refuses to choose — pick one with `--latest` or by id, or name `metric: accuracy` in `mloop.yaml` to keep judging on accuracy (the search then optimizes accuracy too).
 - ***Breaking*: the gate rule against production asks for a clearly better model, and is named for it — `gate.better_than_production`.** `gate.no_worse_than_production` refused a model only when the gate data proved production better, so a worse model the rows could not tell apart was promoted. The new rule promotes a model only when the whole 95% interval of the row-by-row difference is on its side, as automatic promotion already does without a gate. **To move**: rename the key in `mloop.yaml`. A file that still has the old key is refused by name — an error of `mloop validate`, and every promotion is refused until it is renamed (`--force` overrides) — because a key that is merely ignored would leave a gate that judges nothing.
 
