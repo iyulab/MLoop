@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`train --ensemble` blends multiclass models too.** The blend is the normalized weighted geometric mean of the class probabilities of up to five of the
+  search's best trials, in one `model.zip` that answers under the same class names; it is saved when it scores better out of fold than the best
+  trial with both calibrated as they are served. Made for at most 30 classes. `ensemble: true` in `mloop.yaml` and `"ensemble": true` in `POST /train` ask for it as before.
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
   makes them missing.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the

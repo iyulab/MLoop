@@ -172,10 +172,10 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
     {
         var data = WriteData();
 
-        var response = await _client.PostAsJsonAsync("/train", new { dataFile = data, labelColumn = "y", task = "multiclass-classification", name = "tens", ensemble = true });
+        var response = await _client.PostAsJsonAsync("/train", new { dataFile = data, labelColumn = "y", task = "clustering", name = "tens", ensemble = true });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync()).Should().Contain("a blend is made for binary-classification or regression");
+        (await response.Content.ReadAsStringAsync()).Should().Contain("a blend is made for binary-classification, multiclass-classification or regression");
     }
 
     [Fact]

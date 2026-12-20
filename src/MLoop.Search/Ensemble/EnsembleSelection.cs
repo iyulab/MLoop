@@ -8,8 +8,9 @@ namespace MLoop.Search.Ensemble;
 /// <param name="Score">The metric of the blend on the out-of-fold answers.</param>
 /// <param name="BestSingleScore">The metric of the best retained trial alone on the same answers — what the blend has to beat.</param>
 /// <param name="OutOfFold">
-/// The blend's own answer for every row (a probability for a binary classifier, a value for a regression) — the weighted mean
-/// of its members' out-of-fold answers; what a calibration of the blend is fitted on.
+/// The blend's own answer for every row: a probability for a binary classifier and a value for a regression, the weighted mean
+/// of its members' out-of-fold answers; for a multiclass one every class's probability, row after row, the weighted geometric
+/// mean of its members' (<see cref="EnsembleSelection.LogProbabilities"/>). What a calibration of the blend is fitted on.
 /// </param>
 /// <param name="Reference">One member's rows: the labels or targets and the weights every member's answers are lined up with.</param>
 public sealed record EnsemblePlan(
@@ -63,7 +64,7 @@ public static class EnsembleSelection
             return null;
         var reference = eligible[0].OutOfFold;
         var answers = eligible.Select(t => AnswerOf(t.OutOfFold)).ToArray();
-        double Metric(double[] blended) => metric(reference, blended);
+        double Metric(double[] blended) => metric(reference, reference.IsMulticlass ? Normalized(blended, reference.Classes) : blended);
 
         var selection = ForwardSelection.Select(answers, Metric, higherIsBetter, steps);
         if (selection.Members > maxMembers)
@@ -81,12 +82,14 @@ public static class EnsembleSelection
             return null;
 
         var counted = Enumerable.Range(0, eligible.Count).Where(i => selection.Counts[i] > 0).ToArray();
-        var blend = new float[reference.Count];
+        var blend = new float[answers[0].Length];
         foreach (var i in counted)
             for (var r = 0; r < blend.Length; r++)
                 blend[r] += selection.Counts[i] * answers[i][r];
         for (var r = 0; r < blend.Length; r++)
             blend[r] /= selection.Steps;
+        if (reference.IsMulticlass)
+            blend = [.. Normalized([.. blend.Select(v => (double)v)], reference.Classes).Select(v => (float)v)];
 
         var bestSingle = higherIsBetter ? selection.SingleScores.Where(double.IsFinite).DefaultIfEmpty(double.NaN).Max()
             : selection.SingleScores.Where(double.IsFinite).DefaultIfEmpty(double.NaN).Min();
@@ -95,14 +98,15 @@ public static class EnsembleSelection
     }
 
     // The trials whose answers line up with the best one's: the same kind, the same rows in the same order, and an answer a
-    // blend can average — a binary classifier's probability (a trainer with none is left out), a regression's value.
+    // blend can average — a binary classifier's probability (a trainer with none is left out), a regression's value, the
+    // probabilities of the same classes.
     private static List<RetainedTrial> Blendable(IReadOnlyList<RetainedTrial> retained)
     {
         var kept = new List<RetainedTrial>();
         foreach (var trial in retained)
         {
             var rows = trial.OutOfFold;
-            if (rows.IsMulticlass || rows.Count == 0 || (!rows.IsRegression && rows.Probability is null))
+            if (rows.Count == 0 || (rows.IsMulticlass ? rows.Classes < 2 : !rows.IsRegression && rows.Probability is null))
                 continue;
             if (kept.Count > 0 && !SameRows(kept[0].OutOfFold, rows))
                 continue;
@@ -112,9 +116,40 @@ public static class EnsembleSelection
     }
 
     private static bool SameRows(OutOfFoldScores a, OutOfFoldScores b)
-        => a.IsRegression == b.IsRegression && a.Count == b.Count
-           && (a.IsRegression ? a.Target.SequenceEqual(b.Target) : a.Label.SequenceEqual(b.Label))
+        => a.IsRegression == b.IsRegression && a.IsMulticlass == b.IsMulticlass && a.Count == b.Count && a.Classes == b.Classes
+           && (a.IsMulticlass ? a.Class.SequenceEqual(b.Class)
+               : a.IsRegression ? a.Target.SequenceEqual(b.Target) : a.Label.SequenceEqual(b.Label))
            && a.Weight.SequenceEqual(b.Weight);
 
-    private static float[] AnswerOf(OutOfFoldScores rows) => [.. rows.IsRegression ? rows.Score : rows.Probability!];
+    private static float[] AnswerOf(OutOfFoldScores rows)
+        => rows.IsMulticlass ? [.. rows.ClassProbabilities.SelectMany(LogProbabilities)]
+            : [.. rows.IsRegression ? rows.Score : rows.Probability!];
+
+    /// <summary>The smallest probability a blend of class probabilities reads: a tree model can say exactly zero, and the logarithm of it would let one member rule a class out for all.</summary>
+    public const double SmallestProbability = 1e-6;
+
+    /// <summary>
+    /// What a multiclass blend averages: the logarithm of each class's probability. The weighted mean of these, normalized, is the
+    /// weighted geometric mean of the members — measured against the arithmetic one, as good or better on five of six tables.
+    /// </summary>
+    public static IEnumerable<float> LogProbabilities(float[] probabilities)
+        => probabilities.Select(p => (float)Math.Log(Math.Max(p, SmallestProbability)));
+
+    // Rows of mean log-probabilities, each turned back into probabilities that sum to one.
+    private static double[] Normalized(double[] logs, int classes)
+    {
+        var probabilities = new double[logs.Length];
+        for (var start = 0; start < logs.Length; start += classes)
+        {
+            var top = double.NegativeInfinity;
+            for (var i = start; i < start + classes; i++)
+                top = Math.Max(top, logs[i]);
+            var total = 0.0;
+            for (var i = start; i < start + classes; i++)
+                total += probabilities[i] = Math.Exp(logs[i] - top);
+            for (var i = start; i < start + classes; i++)
+                probabilities[i] /= total;
+        }
+        return probabilities;
+    }
 }

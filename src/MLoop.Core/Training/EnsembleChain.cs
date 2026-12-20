@@ -4,7 +4,7 @@ using Microsoft.ML.Data;
 
 namespace MLoop.Core.Training;
 
-/// <summary>What an <see cref="EnsembleChain"/> blends: a binary classifier's probability or a regression's value.</summary>
+/// <summary>What an <see cref="EnsembleChain"/> blends: a binary classifier's probability, a multiclass one's probabilities or a regression's value.</summary>
 public enum EnsembleKind
 {
     /// <summary>A binary classifier — the blend is the weighted mean of the members' <c>Probability</c>.</summary>
@@ -12,6 +12,9 @@ public enum EnsembleKind
 
     /// <summary>A regression — the blend is the weighted mean of the members' <c>Score</c>.</summary>
     Regression,
+
+    /// <summary>A multiclass classifier — the blend is the normalized weighted geometric mean of the members' class probabilities (<c>Score</c>).</summary>
+    Multiclass,
 }
 
 /// <summary>The fit of a blend was stopped between members because the caller's time was up.</summary>
@@ -35,6 +38,7 @@ public sealed record EnsembleMember(Func<MLContext, IEstimator<ITransformer>> Pi
 /// of the probability — for a binary classifier, <c>Score</c> for a regression). Public API only — no format of ML.NET's own is relied on.
 /// </summary>
 /// <remarks>
+/// <c>Expression</c> reads one vector at most, so the class probabilities of a multiclass blend are joined by <see cref="MulticlassHead"/>.
 /// Each member is fitted on the raw training rows and reads the raw columns when the chain scores: the chain keeps the table's
 /// columns under other names ahead of the first member and puts them back under their own after every member. A step that
 /// rewrites a column in place (a normalization, a one-hot or text featurization under the column's own name) would otherwise
@@ -59,13 +63,16 @@ public static class EnsembleChain
     /// <param name="members">The members; one whose <see cref="EnsembleMember.Count"/> is 0 is left out.</param>
     /// <param name="train">The training partition every member is fitted on.</param>
     /// <param name="kind">What the blend is of.</param>
+    /// <param name="label">The label column; needed for <see cref="EnsembleKind.Multiclass"/>, whose members turn it into the key the classes are numbered by.</param>
     /// <param name="giveUp">Asked after each member is fitted; when it says so, the fit stops (<see cref="EnsembleOverBudgetException"/>) — the caller's time is up.</param>
     /// <exception cref="EnsembleOverBudgetException"><paramref name="giveUp"/> said so after a member was fitted.</exception>
     /// <exception cref="ArgumentException">No member counts, or more than <see cref="MaxMembers"/> do.</exception>
     public static TransformerChain<ITransformer> Fit(
-        MLContext mlContext, IReadOnlyList<EnsembleMember> members, IDataView train, EnsembleKind kind, Func<bool>? giveUp = null)
+        MLContext mlContext, IReadOnlyList<EnsembleMember> members, IDataView train, EnsembleKind kind, Func<bool>? giveUp = null, string? label = null)
     {
         ArgumentNullException.ThrowIfNull(mlContext);
+        if (kind == EnsembleKind.Multiclass)
+            ArgumentException.ThrowIfNullOrEmpty(label);
         ArgumentNullException.ThrowIfNull(members);
         ArgumentNullException.ThrowIfNull(train);
         var counted = members.Where(m => m.Count > 0).ToArray();
@@ -75,6 +82,7 @@ public static class EnsembleChain
             throw new ArgumentException($"A blend holds at most {MaxMembers} members; {counted.Length} count.", nameof(members));
 
         var answer = kind == EnsembleKind.Binary ? "Probability" : "Score";
+        var total = counted.Sum(m => m.Count);
         var steps = new List<ITransformer>();
         var names = new List<string>();
         var backups = new List<string>();
@@ -97,10 +105,23 @@ public static class EnsembleChain
             steps.Add(member);
             var name = $"Member{i}";
             names.Add(name);
-            Add(mlContext.Transforms.CopyColumns(name, answer));
+            Add(kind == EnsembleKind.Multiclass
+                ? mlContext.Transforms.Expression(name, MulticlassHead.ShareOfLog(counted[i].Count, total), answer)
+                : mlContext.Transforms.CopyColumns(name, answer));
+            // The label stays the key the last member made of it: what scores a multiclass model reads the true class as one.
             for (var c = 0; c < rewritten.Length; c++)
-                Add(mlContext.Transforms.CopyColumns(rewritten[c], kept[c]));
+                if (rewritten[c] != label || i < counted.Length - 1)
+                    Add(mlContext.Transforms.CopyColumns(rewritten[c], kept[c]));
             backups.AddRange(kept);
+        }
+
+        if (kind == EnsembleKind.Multiclass)
+        {
+            Add(mlContext.Transforms.Concatenate(MulticlassHead.Input, [.. names]));
+            steps.Add(MulticlassHead.Fit(mlContext, Seen().Schema[label!], counted.Length));
+            Add(mlContext.Transforms.Conversion.MapKeyToValue("PredictedLabel"));
+            Add(mlContext.Transforms.DropColumns([.. names, .. backups, MulticlassHead.Input]));
+            return new TransformerChain<ITransformer>(steps.ToArray());
         }
 
         var counts = counted.Select(m => m.Count).ToArray();

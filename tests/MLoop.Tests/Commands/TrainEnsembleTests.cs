@@ -34,6 +34,7 @@ public sealed class TrainEnsembleTests : IDisposable
 
     [Theory]
     [InlineData("binary-classification")]
+    [InlineData("multiclass-classification")]
     [InlineData("regression")]
     public void ABlendOnATaskItIsMadeFor_HasNoConflict_AndReachesTheTrainingConfig(string task)
     {
@@ -52,7 +53,6 @@ public sealed class TrainEnsembleTests : IDisposable
     }
 
     [Theory]
-    [InlineData("multiclass-classification")]
     [InlineData("clustering")]
     [InlineData("anomaly-detection")]
     [InlineData("forecasting")]
@@ -61,7 +61,7 @@ public sealed class TrainEnsembleTests : IDisposable
         var message = ModelTrainingConfig.EnsembleConflict(Definition(task, true));
 
         Assert.NotNull(message);
-        Assert.Contains("binary-classification or regression", message);
+        Assert.Contains("multiclass-classification or regression", message);
     }
 
     [Fact]

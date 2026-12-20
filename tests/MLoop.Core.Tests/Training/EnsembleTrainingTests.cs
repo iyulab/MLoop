@@ -97,7 +97,7 @@ public class EnsembleTrainingTests
 
         var result = await runner.RunAsync(Config("binary-classification", "auc", ensemble: true));
 
-        Assert.Equal("Ensemble", result.Trainer.Name);
+        Assert.True(result.Trainer.Name == "Ensemble", result.Ensemble?.SkippedBecause);
         Assert.Contains("×", result.Trainer.Parameters!.Single(p => p.Key == "members").Value);
         var outcome = Assert.IsType<EnsembleOutcome>(result.Ensemble);
         Assert.True(outcome.IsBlend);
@@ -151,7 +151,7 @@ public class EnsembleTrainingTests
         var ctx = new MLContext(seed: 42);
         var data = ctx.Data.LoadFromEnumerable(NoisyBinary());
         var result = await new TrainingRunner(ctx, new InMemoryDataProvider(ctx, data)).RunAsync(Config("binary-classification", "auc", ensemble: true));
-        Assert.Equal("Ensemble", result.Trainer.Name);
+        Assert.True(result.Trainer.Name == "Ensemble", result.Ensemble?.SkippedBecause);
         var test = ctx.Data.TrainTestSplit(data, 0.2, seed: 42).TestSet;
         var path = Path.Combine(Path.GetTempPath(), $"ensemble-run-{Guid.NewGuid():N}.zip");
         try
@@ -176,7 +176,7 @@ public class EnsembleTrainingTests
         var ctx = new MLContext(seed: 42);
         var data = ctx.Data.LoadFromEnumerable(NoisyBinary());
         var result = await new TrainingRunner(ctx, new InMemoryDataProvider(ctx, data)).RunAsync(Config("binary-classification", "auc", ensemble: true));
-        Assert.Equal("Ensemble", result.Trainer.Name);
+        Assert.True(result.Trainer.Name == "Ensemble", result.Ensemble?.SkippedBecause);
         var test = ctx.Data.TrainTestSplit(data, 0.2, seed: 42).TestSet;
         var directory = Path.Combine(Path.GetTempPath(), $"ensemble-layers-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -202,6 +202,68 @@ public class EnsembleTrainingTests
         }
     }
 
+    private sealed class MulticlassRow
+    {
+        public float X1 { get; set; }
+        public float X2 { get; set; }
+        public float X3 { get; set; }
+        public float X4 { get; set; }
+        public string Label { get; set; } = "";
+    }
+
+    [Fact]
+    public async Task AMulticlassRun_WithEnsemble_ServesTheBlendItReported_ThroughItsFileAndItsCalibrationBesideIt()
+    {
+        var ctx = new MLContext(seed: 42);
+        var random = new Random(17);
+        float X() => (float)(random.NextDouble() * 2 - 1);
+        var data = ctx.Data.LoadFromEnumerable(Enumerable.Range(0, 900).Select(_ =>
+        {
+            var (x1, x2, x3, x4) = (X(), X(), X(), X());
+            var at = 1.6 * x1 - 1.2 * x2 + 1.5 * x3 * x4 + 0.8 * Math.Sin(3 * x1) + (random.NextDouble() - 0.5) * 2.5;
+            return new MulticlassRow { X1 = x1, X2 = x2, X3 = x3, X4 = x4, Label = at > 0.8 ? "high" : at < -0.8 ? "low" : "middle" };
+        }).ToList());
+
+        var result = await new TrainingRunner(ctx, new InMemoryDataProvider(ctx, data)).RunAsync(Config("multiclass-classification", "log_loss", ensemble: true));
+
+        Assert.True(result.Trainer.Name == "Ensemble", result.Ensemble?.SkippedBecause);
+        var outcome = Assert.IsType<EnsembleOutcome>(result.Ensemble);
+        Assert.True(outcome.OutOfFoldScore < outcome.BestSingleOutOfFoldScore, $"{outcome.OutOfFoldScore} vs {outcome.BestSingleOutOfFoldScore}");
+        Assert.True(result.Calibration is { IsMulticlass: true });
+        var test = ctx.Data.TrainTestSplit(data, 0.2, seed: 42).TestSet;
+        var directory = Path.Combine(Path.GetTempPath(), $"ensemble-multiclass-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "model.zip");
+            ctx.Model.Save(result.Model, data.Schema, path);
+            result.Calibration!.WriteBeside(path);
+
+            var scored = ScoringModel.Load(new MLContext(), path, _ => { }, task: null).Transform(test);
+
+            Assert.Equal(result.Metrics["log_loss"], ctx.MulticlassClassification.Evaluate(scored, "Label").LogLoss, 5);
+            Assert.All(scored.GetColumn<string>("PredictedLabel"), l => Assert.Contains(l, new[] { "high", "low", "middle" }));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AMulticlassRunWithMoreClassesThanABlendIsMadeFor_KeepsTheSingleModel_AndSaysSo()
+    {
+        var ctx = new MLContext(seed: 42);
+        var random = new Random(3);
+        var data = ctx.Data.LoadFromEnumerable(Enumerable.Range(0, 620).Select(i =>
+            new MulticlassRow { X1 = i % 31 + (float)random.NextDouble(), X2 = (float)random.NextDouble(), Label = $"c{i % 31}" }).ToList());
+
+        var result = await new TrainingRunner(ctx, new InMemoryDataProvider(ctx, data)).RunAsync(Config("multiclass-classification", "log_loss", ensemble: true, maxTrials: 2));
+
+        Assert.Contains("at most 30", result.Ensemble!.SkippedBecause, StringComparison.Ordinal);
+        Assert.NotEqual("Ensemble", result.Trainer.Name);
+    }
+
     [Fact]
     public async Task ARegressionRun_WithEnsemble_AnswersWithOneChainOfTheBestTrials()
     {
@@ -211,7 +273,7 @@ public class EnsembleTrainingTests
 
         var result = await runner.RunAsync(Config("regression", "rmse", ensemble: true));
 
-        Assert.Equal("Ensemble", result.Trainer.Name);
+        Assert.True(result.Trainer.Name == "Ensemble", result.Ensemble?.SkippedBecause);
         var scored = result.Model.Transform(ctx.Data.TrainTestSplit(data, 0.2, seed: 42).TestSet);
         Assert.Contains(scored.Schema, c => c.Name == "Score");
         Assert.True(double.IsFinite(result.Metrics["rmse"]));
@@ -240,7 +302,7 @@ public class EnsembleTrainingTests
 
         var result = await runner.RunAsync(Config("regression", "rmse", ensemble: true));
 
-        Assert.Equal("Ensemble", result.Trainer.Name);
+        Assert.True(result.Trainer.Name == "Ensemble", result.Ensemble?.SkippedBecause);
         Assert.True(result.Metrics.ContainsKey("norm_interval_q_90"), "the per-row interval was fitted");
     }
 
@@ -270,11 +332,11 @@ public class EnsembleTrainingTests
     public async Task AnotherTask_IgnoresTheRequest()
     {
         var ctx = new MLContext(seed: 42);
-        var rows = NoisyBinary().Select(r => new { r.X1, r.X2, r.X3, r.X4, Label = r.X1 > 0.3f ? "a" : r.X2 > 0 ? "b" : "c" });
-        var data = ctx.Data.LoadFromEnumerable(rows.Select(r => new MulticlassRow { X1 = r.X1, X2 = r.X2, X3 = r.X3, X4 = r.X4, Label = r.Label }));
+        var data = ctx.Data.LoadFromEnumerable(NoisyRegression());
 
-        var result = await new TrainingRunner(ctx, new InMemoryDataProvider(ctx, data)).RunAsync(Config("multiclass-classification", "macro_accuracy", ensemble: true));
+        var result = await new TrainingRunner(ctx, new InMemoryDataProvider(ctx, data)).RunAsync(Config("clustering", "davies_bouldin_index", ensemble: true));
 
+        Assert.Null(result.Ensemble);
         Assert.NotEqual("Ensemble", result.Trainer.Name);
     }
 
@@ -352,15 +414,6 @@ public class EnsembleTrainingTests
         foreach (var p in new[] { 0.1, 0.3, 0.5, 0.7, 0.9 })
             Assert.Equal(single1.Map(p), single2.Map(p), 12);
         Assert.Contains(new[] { 0.1, 0.3, 0.5, 0.7, 0.9 }, p => Math.Abs(blended.Map(p) - single1.Map(p)) > 1e-6);
-    }
-
-    private sealed class MulticlassRow
-    {
-        public float X1 { get; set; }
-        public float X2 { get; set; }
-        public float X3 { get; set; }
-        public float X4 { get; set; }
-        public string Label { get; set; } = "";
     }
 
     [Fact]

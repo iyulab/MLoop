@@ -11,7 +11,7 @@ Each (dataset, split seed) gets one stratified 80/20 split; every system receive
   mloop-refit   `mloop` with the held-out share cut to REFIT_HOLDOUT_ROWS rows (`--test-split`), so the model is fitted on
                 nearly all of the train file, as FLAML and AutoGluon fit theirs (`mloop` fits on 95 %). The fair-footing arm for
                 a gap read against them. Not in the default `--systems`; the held-out rows are the model's own test, unused here
-  mloop-ensemble  `mloop` with `--ensemble` (binary and regression only): the product path that answers with a blend of the best
+  mloop-ensemble  `mloop` with `--ensemble` (binary, multiclass and regression): the product path that answers with a blend of the best
                 trials when one scores better out of fold. Not in the default `--systems`; name it to run it. Its row records
                 whether the run answered with a blend or kept the single model (and why), and `summarize` pairs it with `mloop`
   flaml         FLAML AutoML, time_budget=B, its default learners
@@ -46,7 +46,7 @@ def within_one_se(mean, se):
     carries a relative tolerance: without it floating-point rounding decided whether that table read «equal» or «behind»."""
     return abs(mean) <= se * (1 + 1e-9)
 SYSTEMS = ['mloop', 'mloop-defaults', 'flaml', 'flaml-nogbm', 'lightgbm', 'xgboost', 'automl-legacy']
-# run only when named in --systems: the blend is for binary classification and regression, and costs an extra search's worth of time;
+# run only when named in --systems: the blend costs an extra search's worth of time;
 # the single-family FLAML arms attribute a gap to a learner family
 OPTIONAL_SYSTEMS = ['mloop-ensemble', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # the optional systems that stand for another searcher (or a restriction of one) and are read against `mloop` in their own table
@@ -468,8 +468,6 @@ def run_all(args):
                         print(entry['name'], seed, name, json.dumps(result.get('test') or result.get('error'))[:100], flush=True)
                     continue
                 try:
-                    if system == 'mloop-ensemble' and entry['task'] not in ('binary', 'regression'):
-                        continue   # a blend is made for binary classification and regression
                     if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-refit'):
                         result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system == 'mloop-ensemble',
                                            train_rows=len(train) if system == 'mloop-refit' else None)
@@ -768,7 +766,7 @@ def over_budget(seconds, budget):
 
 def seed_view(by, meta, wall, budget, ece, verdict):
     """What the means hide: the sign of each split seed, runs that overran their budget, and the calibration of the held-out answers."""
-    # the product as asked for: a blend where `--ensemble` was run (binary, regression), the single model where it was not (multiclass)
+    # the product as asked for: a blend where `--ensemble` was run, the single model where it was not
     shipped = lambda name: by[name].get('mloop-ensemble') or by[name].get('mloop') or {}
     pairs = [(label, a, b) for label, a, b in (('mloop vs flaml', lambda n: by[n].get('mloop', {}), lambda n: by[n].get('flaml', {})),
                                                ('ensemble vs flaml', lambda n: by[n].get('mloop-ensemble', {}), lambda n: by[n].get('flaml', {})),

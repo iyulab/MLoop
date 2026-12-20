@@ -172,7 +172,7 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #   --portable                  Train only with steps ONNX can express, so `mloop export onnx`
 #                               works (binary, multiclass, regression). Same as `portable: true`
 #   --ensemble                  Answer with a weighted blend of the search's best trials when it
-#                               scores better out of fold (binary, regression). Same as `ensemble: true`
+#                               scores better out of fold (binary, multiclass, regression). Same as `ensemble: true`
 #   --allow-unread-text         Train a text task on text its model cannot read (more than half of a
 #                               column above Latin-1, such as Korean) — refused without it
 #   --input-contract <name>     Your name for how the rows were prepared (your preprocessing's
@@ -292,11 +292,12 @@ and category columns train the same either way. Binary classification, multiclas
 regression; the experiment records `portable: true`.
 
 **Ensemble training** (`--ensemble`, or `ensemble: true` under the model in `mloop.yaml`; binary
-classification and regression) keeps the out-of-fold answers of the search's best ten trials and
+and multiclass classification and regression) keeps the out-of-fold answers of the search's best ten trials and
 looks for a weighted average of up to five of them that scores better, on the run's metric, than the
 best trial alone. When one does, the model is that blend — several models in one `model.zip`, which
-`predict`, `serve` and `evaluate` read as any other; a binary blend's probability is calibrated on the
-blend's own out-of-fold answers. When none does, or the members do not fit in the time left, the single
+`predict`, `serve` and `evaluate` read as any other; a classifier's probabilities are calibrated on the
+blend's own out-of-fold answers. A multiclass blend averages the logarithms of the class probabilities, has to
+beat the best trial with both calibrated, and is made for at most 30 classes. When none does, or the members do not fit in the time left, the single
 best model stands and `metadata.json` says why (`result.ensemble.skippedBecause`). A blend costs: the
 search is given 70 % of the time limit and the rest fits the members, the model file is several times
 larger and a single-row request to `serve` takes several times as long (measured once: a blend of five

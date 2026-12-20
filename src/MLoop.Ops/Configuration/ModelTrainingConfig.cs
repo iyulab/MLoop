@@ -72,7 +72,7 @@ public static class ModelTrainingConfig
         if (definition.Ensemble != true)
             return null;
         if (!MLoop.Core.Training.TrainingRunner.SupportsEnsemble(definition.Task))
-            return $"ensemble: a blend is made for binary-classification or regression, not '{definition.Task}'.";
+            return $"ensemble: a blend is made for binary-classification, multiclass-classification or regression, not '{definition.Task}'.";
         return definition.Portable == true
             ? "ensemble: a blend of several models cannot be exported to ONNX, which a portable model promises; use one of --ensemble and --portable."
             : null;

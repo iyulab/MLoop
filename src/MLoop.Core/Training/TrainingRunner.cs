@@ -907,12 +907,13 @@ public partial class TrainingRunner
         };
     }
 
-    /// <summary>Whether a run of <paramref name="task"/> can answer with a blend of its best trials (<see cref="TrainingConfig.Ensemble"/>) — the two tasks the blend was measured on.</summary>
+    /// <summary>Whether a run of <paramref name="task"/> can answer with a blend of its best trials (<see cref="TrainingConfig.Ensemble"/>) — the tasks the blend was measured on.</summary>
     public static bool SupportsEnsemble(string? task)
         => string.Equals(task?.Trim(), "binary-classification", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(task?.Trim(), "multiclass-classification", StringComparison.OrdinalIgnoreCase)
            || string.Equals(task?.Trim(), "regression", StringComparison.OrdinalIgnoreCase);
 
-    // A blend is made for the two tasks it was measured on; another task ignores the request.
+    // A blend is made for the tasks it was measured on; another task ignores the request.
     /// <summary>
     /// The sentence to warn with when a large table was searched on a sample of its rows (<see cref="SearchSample"/>), or null. Saying so
     /// matters: the trials' scores are on the sample, and a model fitted on the sample is not the model all the rows would give.
@@ -968,10 +969,23 @@ public partial class TrainingRunner
 
         if (search.Retained is not { Count: > 1 } retained)
             return Single("fewer than two trials left answers to blend");
+        if (retained[0].OutOfFold is { IsMulticlass: true, Classes: > MulticlassHead.MaxClasses } wide)
+            return Single($"the label has {wide.Classes} classes, and a blend is made for at most {MulticlassHead.MaxClasses}");
         var plan = EnsembleSelection.Choose(
             [.. retained.Select(trial => WithProbability(_mlContext, trial))], (rows, answers) => BlendScore(rows, answers, config, score, metric), request.Metric.HigherIsBetter);
         if (plan is null)
             return Single("no blend of the best trials scores better than the best one out of fold");
+        if (plan.Reference.IsMulticlass)
+        {
+            // A multiclass model is served at a temperature fitted on its out-of-fold answers (FinishMulticlass), and averaging alone
+            // makes over-confident answers milder: the blend has to beat the best trial with both as they would be served.
+            double Served(OutOfFoldScores rows) => BlendScore(rows, TemperedAnswers(rows), config, score, metric);
+            var singles = retained.Select(trial => Served(trial.OutOfFold)).Where(double.IsFinite).ToArray();
+            var higher = request.Metric.HigherIsBetter;
+            plan = plan with { Score = Served(plan.Blended), BestSingleScore = singles.Length == 0 ? double.NaN : higher ? singles.Max() : singles.Min() };
+            if (!(higher ? plan.Score > plan.BestSingleScore : plan.Score < plan.BestSingleScore))
+                return Single("no blend of the best trials scores better than the best one out of fold once both are calibrated", plan);
+        }
 
         // The members are fitted again on the whole partition, one after another: their estimated fit times, summed, have to fit in
         // what is left of the time budget (the search was given a share of it for this).
@@ -984,7 +998,9 @@ public partial class TrainingRunner
             // The estimate above can be wrong; the clock is asked again after every member, and a blend that has run past the
             // time budget is given up for the single model (what is left of the members is not fitted).
             var chain = EnsembleChain.Fit(
-                _mlContext, members, trainSet, IsBinary(config) ? EnsembleKind.Binary : EnsembleKind.Regression, () => elapsed() > limit);
+                _mlContext, members, trainSet,
+                IsBinary(config) ? EnsembleKind.Binary : IsMulticlass(config) ? EnsembleKind.Multiclass : EnsembleKind.Regression,
+                () => elapsed() > limit, config.LabelColumn);
             _logger.Info($"Ensemble: {string.Join(" + ", plan.Members.Select((t, i) => $"{t.Trial.Trainer}×{plan.Counts[i]}"))} " +
                 $"({metric} {plan.Score:0.####} out of fold, the best trial alone {plan.BestSingleScore:0.####}).");
             return (chain, plan, new EnsembleOutcome
@@ -1031,6 +1047,24 @@ public partial class TrainingRunner
         public float Weight { get; set; }
     }
 
+    // The two keys hold a class's slot: a key member of a row class is counted from zero.
+    private sealed class MulticlassBlendRow
+    {
+        public uint Label { get; set; }
+        public float[] Score { get; set; } = [];
+        public uint PredictedLabel { get; set; }
+        public float Weight { get; set; }
+    }
+
+    // A multiclass trial's or blend's out-of-fold probabilities at the temperature they would be served with, row after row.
+    private static double[] TemperedAnswers(OutOfFoldScores rows)
+    {
+        var calibration = ProbabilityCalibration.FitTemperature(
+            [.. Enumerable.Range(0, rows.Count).Select(i => (rows.ClassProbabilities[i], rows.Class[i], (double)rows.Weight[i]))],
+            OutOfFoldSource, null, DateTimeOffset.UtcNow);
+        return [.. rows.ClassProbabilities.SelectMany(p => calibration?.Temper(p) ?? p).Select(p => (double)p)];
+    }
+
     private sealed class RegressionBlendRow
     {
         public float Label { get; set; }
@@ -1046,7 +1080,28 @@ public partial class TrainingRunner
     {
         var weighted = !string.IsNullOrEmpty(config.WeightColumn);
         IDataView view;
-        if (rows.IsRegression)
+        if (rows.IsMulticlass)
+        {
+            var classes = rows.Classes;
+            var key = new KeyDataViewType(typeof(uint), classes);
+            var definition = SchemaDefinition.Create(typeof(MulticlassBlendRow));
+            var (label, scores, predicted, weight) = (definition[nameof(MulticlassBlendRow.Label)], definition[nameof(MulticlassBlendRow.Score)],
+                definition[nameof(MulticlassBlendRow.PredictedLabel)], definition[nameof(MulticlassBlendRow.Weight)]);
+            (label.ColumnType, predicted.ColumnType, scores.ColumnType) = (key, key, new VectorDataViewType(NumberDataViewType.Single, classes));
+            (label.ColumnName, weight.ColumnName) = (config.LabelColumn, weighted ? config.WeightColumn! : "BlendWeight");
+            view = _mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, rows.Count).Select(i =>
+            {
+                var p = new float[classes];
+                var top = 0;
+                for (var k = 0; k < classes; k++)
+                {
+                    p[k] = (float)answers[i * classes + k];
+                    if (p[k] > p[top]) top = k;
+                }
+                return new MulticlassBlendRow { Label = (uint)rows.Class[i], Score = p, PredictedLabel = (uint)top, Weight = rows.Weight[i] };
+            }), definition);
+        }
+        else if (rows.IsRegression)
         {
             var definition = SchemaDefinition.Create(typeof(RegressionBlendRow));
             definition[nameof(RegressionBlendRow.Label)].ColumnName = config.LabelColumn;
