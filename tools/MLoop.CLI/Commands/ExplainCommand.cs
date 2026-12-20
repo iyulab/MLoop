@@ -59,6 +59,10 @@ public static class ExplainCommand
         var nameOption = new Option<string?>("--name", "-n") { Description = $"Model name (default: '{ConfigDefaults.DefaultModelName}')" };
         var dataOption = new Option<string?>("--data", "-d") { Description = "Labeled file the model is scored on, with the label column (default: datasets/test.csv)" };
         var weightOption = new Option<string?>("--weight") { Description = "Column that weights the rows (defaults as `mloop evaluate --weight` does)" };
+        var groupOption = new Option<string[]>("--group")
+        {
+            Description = "Shuffle columns together, as one: name=columns, by name, pattern or @file (visits=visits_*). Give it once a group; only the groups are then measured",
+        };
         var repeatsOption = new Option<int>("--repeats") { Description = "Shuffles per column; the importance is their mean", DefaultValueFactory = _ => ModelExplanation.DefaultRepeats };
         var rowsOption = new Option<int>("--rows") { Description = "Most rows scored; a larger file is sampled (every column costs --repeats scorings)", DefaultValueFactory = _ => ModelExplanation.DefaultRows };
         var seedOption = new Option<int>("--seed") { Description = "Seed of the sample and the shuffles — the same seed gives the same numbers", DefaultValueFactory = _ => ModelExplanation.DefaultSeed };
@@ -70,6 +74,7 @@ public static class ExplainCommand
         command.Options.Add(nameOption);
         command.Options.Add(dataOption);
         command.Options.Add(weightOption);
+        command.Options.Add(groupOption);
         command.Options.Add(repeatsOption);
         command.Options.Add(rowsOption);
         command.Options.Add(seedOption);
@@ -78,13 +83,13 @@ public static class ExplainCommand
 
         command.SetAction(parseResult => ExecuteAsync(
             parseResult.GetValue(experimentArg), parseResult.GetValue(nameOption), parseResult.GetValue(dataOption), parseResult.GetValue(weightOption),
-            parseResult.GetValue(repeatsOption), parseResult.GetValue(rowsOption), parseResult.GetValue(seedOption),
+            parseResult.GetValue(groupOption) ?? [], parseResult.GetValue(repeatsOption), parseResult.GetValue(rowsOption), parseResult.GetValue(seedOption),
             parseResult.GetValue(jsonOption), parseResult.GetValue(recordsOption)));
         return command;
     }
 
     private static async Task<int> ExecuteAsync(
-        string? experimentId, string? modelName, string? data, string? weight, int repeats, int rows, int seed, bool jsonOutput, string? records)
+        string? experimentId, string? modelName, string? data, string? weight, string[] groups, int repeats, int rows, int seed, bool jsonOutput, string? records)
     {
         using var machineOutput = jsonOutput ? new JsonOutputScope() : null;
         try
@@ -151,14 +156,14 @@ public static class ExplainCommand
                     {
                         if (ProgressNote(done, total, ref reportedTenth) is { } note)
                             AnsiConsole.WriteLine(note);
-                    }, reportedAs: reportedDataPath);
+                    }, reportedAs: reportedDataPath, groups: groups, projectRoot: projectRoot);
             }
             else
                 await AnsiConsole.Progress().StartAsync(async ctx =>
                 {
                     var task = ctx.AddTask("[yellow]Shuffling columns...[/]", maxValue: 1);
                     explanation = await ModelExplanation.ExplainAsync(new EvaluationEngine(), modelPath, dataPath, experiment, weightColumn, repeats, rows, seed,
-                        (done, total) => { task.MaxValue = total; task.Value = done; }, reportedAs: reportedDataPath);
+                        (done, total) => { task.MaxValue = total; task.Value = done; }, reportedAs: reportedDataPath, groups: groups, projectRoot: projectRoot);
                 });
 
             return Emit(name, id, reportedDataPath!, weightColumn, explanation, jsonOutput);
@@ -187,21 +192,30 @@ public static class ExplainCommand
                 baseline = e.Baseline,
                 rows = e.Rows,
                 repeats = e.Repeats,
-                features = e.Features.Select(f => new { column = f.Column, importance = f.Importance, standardDeviation = f.StandardDeviation }),
+                features = (e.Groups is null ? e.Features : []).Select(f => new { column = f.Column, importance = f.Importance, standardDeviation = f.StandardDeviation }),
+                groups = e.Groups is null ? null : e.Features.Select(f => new
+                {
+                    group = f.Column,
+                    columns = e.Groups.Single(g => g.Name == f.Column).Columns,
+                    importance = f.Importance,
+                    standardDeviation = f.StandardDeviation,
+                }),
                 notShuffled = e.NotShuffled,
                 warnings = JsonOutputScope.Warnings,
             }, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
             return 0;
         }
 
-        AnsiConsole.MarkupLineInterpolated($"[bold]{experimentId}[/] on {Path.GetFileName(dataPath)}: {e.Rows:N0} rows, {e.Metric} {e.Baseline.ToString("0.0000", CultureInfo.InvariantCulture)} ({(e.HigherIsBetter ? "higher" : "lower")} is better), {e.Repeats} shuffle(s) per column");
-        var table = new Table().Border(TableBorder.Rounded).AddColumn("Column").AddColumn(new TableColumn($"Fall in {e.Metric}").RightAligned()).AddColumn(new TableColumn("± sd").RightAligned());
+        AnsiConsole.MarkupLineInterpolated($"[bold]{experimentId}[/] on {Path.GetFileName(dataPath)}: {e.Rows:N0} rows, {e.Metric} {e.Baseline.ToString("0.0000", CultureInfo.InvariantCulture)} ({(e.HigherIsBetter ? "higher" : "lower")} is better), {e.Repeats} shuffle(s) per {(e.Groups is null ? "column" : "group")}");
+        var table = new Table().Border(TableBorder.Rounded).AddColumn(e.Groups is null ? "Column" : "Group").AddColumn(new TableColumn($"Fall in {e.Metric}").RightAligned()).AddColumn(new TableColumn("± sd").RightAligned());
         foreach (var f in e.Features.Take(DisplayedColumns))
-            table.AddRow(Markup.Escape(f.Column), f.Importance.ToString("+0.0000;-0.0000;0.0000", CultureInfo.InvariantCulture), f.StandardDeviation.ToString("0.0000", CultureInfo.InvariantCulture));
+            table.AddRow(Markup.Escape(e.Groups?.Single(g => g.Name == f.Column) is { } group ? $"{f.Column} ({group.Columns.Count} column(s))" : f.Column), f.Importance.ToString("+0.0000;-0.0000;0.0000", CultureInfo.InvariantCulture), f.StandardDeviation.ToString("0.0000", CultureInfo.InvariantCulture));
         AnsiConsole.Write(table);
         if (e.Features.Count > DisplayedColumns)
-            AnsiConsole.MarkupLineInterpolated($"[grey]... and {e.Features.Count - DisplayedColumns} more columns (the {DisplayedColumns} the model relies on most are shown; the next falls {e.Features[DisplayedColumns].Importance.ToString("+0.0000;-0.0000;0.0000", CultureInfo.InvariantCulture)}; --json lists every column)[/]");
-        AnsiConsole.MarkupLine("[grey]A column's fall is how much the score drops when its values are shuffled among the rows: the model relies on it that much. Near zero: it does not.[/]");
+            AnsiConsole.MarkupLineInterpolated($"[grey]... and {e.Features.Count - DisplayedColumns} more {(e.Groups is null ? "columns" : "groups")} (the {DisplayedColumns} the model relies on most are shown; the next falls {e.Features[DisplayedColumns].Importance.ToString("+0.0000;-0.0000;0.0000", CultureInfo.InvariantCulture)}; --json lists every {(e.Groups is null ? "column" : "group")})[/]");
+        AnsiConsole.MarkupLine(e.Groups is null
+            ? "[grey]A column's fall is how much the score drops when its values are shuffled among the rows: the model relies on it that much. Near zero: it does not.[/]"
+            : "[grey]A group's fall is how much the score drops when its columns are shuffled among the rows together: the model relies on them that much. It does not say how a model trained without them would score.[/]");
         if (e.NotShuffled.Count > 0)
             AnsiConsole.MarkupLineInterpolated($"[grey]Not shuffled (the model does not read them as features): {string.Join(", ", e.NotShuffled)}[/]");
         return 0;

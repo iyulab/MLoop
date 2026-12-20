@@ -99,6 +99,42 @@ public sealed class ExplainCommandTests : IDisposable
         Assert.Empty(explanation.GetProperty("notShuffled").EnumerateArray());
     }
 
+    // s_1 and s_2 are the same signal twice, with a little noise of their own; w is noise.
+    private static string Twins(int rows, int seed)
+    {
+        var csv = new StringBuilder("s_1,s_2,w,y\n");
+        var rng = new Random(seed);
+        for (var i = 0; i < rows; i++)
+        {
+            var x = rng.NextDouble() * 10;
+            csv.Append(CultureInfo.InvariantCulture, $"{x + rng.NextDouble() * 0.5:F4},{x + rng.NextDouble() * 0.5:F4},{rng.NextDouble():F4},{3 * x + rng.NextDouble():F4}\n");
+        }
+        return csv.ToString();
+    }
+
+    [Fact]
+    public async Task ColumnsShuffledTogether_ShowWhatEachAloneHides()
+    {
+        await TrainAsync("regression", Twins(400, 3), Twins(300, 9));
+
+        var alone = (await JsonAsync("explain", "exp-001", "--data", "datasets/recheck.csv")).GetProperty("features").EnumerateArray()
+            .ToDictionary(f => f.GetProperty("column").GetString()!, f => f.GetProperty("importance").GetDouble());
+        var together = await JsonAsync("explain", "exp-001", "--data", "datasets/recheck.csv", "--group", "signal=s_*", "--group", "rest=w");
+
+        Assert.Empty(together.GetProperty("features").EnumerateArray());
+        var groups = together.GetProperty("groups").EnumerateArray().ToList();
+        Assert.Equal(["signal", "rest"], groups.Select(g => g.GetProperty("group").GetString()));
+        Assert.Equal(["s_1", "s_2"], groups[0].GetProperty("columns").EnumerateArray().Select(c => c.GetString()));
+        Assert.True(groups[0].GetProperty("importance").GetDouble() > Math.Max(alone["s_1"], alone["s_2"]));
+
+        foreach (var (group, why) in new[] { ("signal", "name=columns"), ("a=gone_*", "gone_*"), ("a=y", "reads none") })
+        {
+            var refused = await CliRunner.RunAsync("explain", "exp-001", "--data", "datasets/recheck.csv", "--group", group);
+            Assert.Equal(1, refused.ExitCode);
+            Assert.Contains(why, refused.Stdout + refused.Stderr);
+        }
+    }
+
     // x decides the answer; n01..n(columns-1) are noise.
     private static string Wide(int rows, int seed, int columns)
     {

@@ -34,14 +34,51 @@ public static class ModelExplanation
     /// <param name="Repeats">Shuffles per column.</param>
     /// <param name="Features">The shuffled columns, most relied-on first.</param>
     /// <param name="NotShuffled">Columns of the file the model does not read as features (excluded or ignored at training) or the file lacks.</param>
+    /// <param name="Groups">The groups that were shuffled, when groups were asked about: <paramref name="Features"/> then has one entry a group, by its name.</param>
     public sealed record Explanation(
         string Metric, bool HigherIsBetter, double Baseline, int Rows, int Repeats,
-        IReadOnlyList<FeatureImportance> Features, IReadOnlyList<string> NotShuffled);
+        IReadOnlyList<FeatureImportance> Features, IReadOnlyList<string> NotShuffled, IReadOnlyList<ColumnGroup>? Groups = null);
+
+    /// <summary>Columns shuffled together, under one name.</summary>
+    public sealed record ColumnGroup(string Name, IReadOnlyList<string> Columns);
+
+    /// <summary>
+    /// The groups that <paramref name="written"/> names, each <c>name=entries</c> with the entries of <c>features select</c> (names, patterns,
+    /// <c>@file</c>), read against the columns of the file that the model reads as features.
+    /// </summary>
+    /// <exception cref="ArgumentException">A group is not written so, repeats a name, or holds an entry that matches no column, or no column the model reads.</exception>
+    private static List<(string Name, List<(string Column, int Index)> Columns)> ReadGroups(
+        IReadOnlyList<string> written, IReadOnlyList<string> header, IReadOnlyList<(string Column, int Index)> features, string projectRoot)
+    {
+        var groups = new List<(string Name, List<(string Column, int Index)> Columns)>();
+        string[] columns = [.. header.Select(name => name.Trim())];
+        foreach (var group in written)
+        {
+            var at = group.IndexOf('=', StringComparison.Ordinal);
+            var name = at < 0 ? "" : group[..at].Trim();
+            var entries = at < 0 ? [] : group[(at + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            if (name.Length == 0 || entries.Count == 0)
+                throw new ArgumentException($"'{group}' is not a group of columns: write name=columns, such as visits=visits_* or place=city,region.");
+            if (groups.Any(g => g.Name.Equals(name, StringComparison.Ordinal)))
+                throw new ArgumentException($"The group '{name}' is given twice.");
+
+            var reading = new FeatureSelection { Drop = entries }.Read(columns, projectRoot, []);
+            if (reading.Unmatched.Count > 0)
+                throw new ArgumentException($"Group '{name}': no column of the file is or matches {string.Join(", ", reading.Unmatched)}.");
+            var read = features.Where(f => reading.Excluded.Contains(f.Column, StringComparer.Ordinal)).ToList();
+            if (read.Count == 0)
+                throw new ArgumentException($"Group '{name}': the model reads none of its columns as a feature ({string.Join(", ", reading.Excluded.Take(10))}).");
+            groups.Add((name, read));
+        }
+
+        return groups;
+    }
 
     public static async Task<Explanation> ExplainAsync(
         EvaluationEngine engine, string modelPath, string dataFile, ExperimentData experiment, string? weightColumn,
         int repeats = DefaultRepeats, int maxRows = DefaultRows, int seed = DefaultSeed,
-        Action<int, int>? progress = null, CancellationToken cancellationToken = default, string? reportedAs = null)
+        Action<int, int>? progress = null, CancellationToken cancellationToken = default, string? reportedAs = null,
+        IReadOnlyList<string>? groups = null, string? projectRoot = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(experiment);
@@ -67,6 +104,11 @@ public static class ModelExplanation
             rows = [.. PermutationImportance.Order(rows.Count, seed).Take(maxRows).Order().Select(i => rows[i])];
 
         var features = FeatureColumns(header, experiment, weightColumn, out var notShuffled);
+        var grouped = groups is { Count: > 0 } ? ReadGroups(groups, header, features, projectRoot ?? Directory.GetCurrentDirectory()) : null;
+        // What is shuffled at a time, and what its shuffles are seeded by: a column by its place in the file, a group by its place among the groups.
+        List<(string Name, int[] Columns, int Seed)> units = grouped is null
+            ? [.. features.Select(f => (f.Column, new[] { f.Index }, f.Index))]
+            : [.. grouped.Select((g, i) => (g.Name, g.Columns.Select(c => c.Index).ToArray(), header.Length + i))];
 
         // A weight column the model also reads as a feature is shuffled like any other — but shuffling it in the file would shuffle
         // the row's weight with it. The weights ride in a column of their own that no shuffle touches.
@@ -113,31 +155,34 @@ public static class ModelExplanation
 
             var scores = new List<(string Column, IReadOnlyList<double> Scores)>();
             var done = 0;
-            foreach (var (column, index) in features)
+            foreach (var (name, columns, unitSeed) in units)
             {
                 var shuffled = new List<double>(repeats);
                 for (var r = 0; r < repeats; r++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var order = PermutationImportance.Order(rows.Count, PermutationImportance.SeedOf(seed, index, r));
+                    var order = PermutationImportance.Order(rows.Count, PermutationImportance.SeedOf(seed, unitSeed, r));
                     var table = new List<string[]>(rows.Count);
                     for (var i = 0; i < rows.Count; i++)
                     {
                         var copy = (string[])rows[i].Clone();
-                        copy[index] = rows[order[i]][index];
+                        // One order for all of them: what the columns of a group say together in a row stays together.
+                        foreach (var column in columns)
+                            copy[column] = rows[order[i]][column];
                         table.Add(copy);
                     }
-                    var metrics = await ScoreAsync($"shuffle-{index}-{r}.csv", table).ConfigureAwait(false);
+                    var metrics = await ScoreAsync($"shuffle-{unitSeed}-{r}.csv", table).ConfigureAwait(false);
                     if (metrics.TryGetValue(primary.Name, out var value) && double.IsFinite(value))
                         shuffled.Add(value);
-                    progress?.Invoke(++done, features.Count * repeats);
+                    progress?.Invoke(++done, units.Count * repeats);
                 }
-                scores.Add((column, shuffled));
+                scores.Add((name, shuffled));
             }
 
             return new Explanation(
                 primary.Name, higherIsBetter, primary.Value, rows.Count, repeats,
-                PermutationImportance.Summarize(primary.Value, higherIsBetter, scores), notShuffled);
+                PermutationImportance.Summarize(primary.Value, higherIsBetter, scores), notShuffled,
+                grouped?.Select(g => new ColumnGroup(g.Name, [.. g.Columns.Select(c => c.Column)])).ToList());
         }
         finally
         {
