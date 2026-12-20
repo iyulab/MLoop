@@ -121,6 +121,31 @@ public class EnsembleTrainingTests
     }
 
     [Fact]
+    public async Task ABinaryRun_WeighsAForestInTheBlend_ThoughItsTrainerGivesNoProbability()
+    {
+        var ctx = new MLContext(seed: 42);
+        // Labels that are mostly noise over a ball in the middle: the averaged trees of a forest do best, and boosting learns the noise.
+        var random = new Random(5);
+        float X() => (float)(random.NextDouble() * 2 - 1);
+        var data = ctx.Data.LoadFromEnumerable(Enumerable.Range(0, 900).Select(_ =>
+        {
+            var (x1, x2, x3, x4) = (X(), X(), X(), X());
+            return new BinaryRow { X1 = x1, X2 = x2, X3 = x3, X4 = x4, Label = random.NextDouble() < (x1 * x1 + x2 * x2 + x3 * x3 + x4 * x4 < 1.3 ? 0.65 : 0.35) };
+        }).ToList());
+
+        var result = await new TrainingRunner(ctx, new InMemoryDataProvider(ctx, data)).RunAsync(Config("binary-classification", "auc", ensemble: true));
+
+        var forest = result.Trials!.Where(t => t.Trainer.Name == "FastForest").Max(t => t.Metrics!["auc"]);
+        var others = result.Trials!.Where(t => t.Trainer.Name != "FastForest").Max(t => t.Metrics!["auc"]);
+        Assert.True(forest > others, $"The table should favour a forest: {forest} vs {others}.");
+        var outcome = Assert.IsType<EnsembleOutcome>(result.Ensemble);
+        if (outcome.IsBlend)
+            Assert.Contains(outcome.Members!, m => m.Trainer == "FastForest");
+        else
+            Assert.Equal("FastForest", result.Trainer.Name);
+    }
+
+    [Fact]
     public async Task ABinaryEnsemble_SavesAsOneModelFile_AndReadsBackToTheSameProbabilities()
     {
         var ctx = new MLContext(seed: 42);

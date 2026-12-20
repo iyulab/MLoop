@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.ML;
+using Microsoft.ML.Calibrators;
 using Microsoft.ML.Data;
 using Microsoft.ML.Transforms;
 using MLoop.Core.Contracts;
@@ -731,9 +732,7 @@ public partial class TrainingRunner
         {
             model = outOfFold is null
                 ? EnsureCalibratedModel(_mlContext, model, model.Transform(trainSet), config.LabelColumn, hasProbability: false)
-                : model.Append(_mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: "Label", scoreColumnName: "Score")
-                    .Fit(_mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, outOfFold.Count)
-                        .Select(i => new OutOfFoldScore { Label = outOfFold.Label[i], Score = outOfFold.Score[i] }))));
+                : model.Append(FitScoreCalibrator(_mlContext, outOfFold));
             if (outOfFold is null)
                 _logger.Warning("No out-of-fold answers were kept for the chosen trial; its probability calibrator was fitted on the training rows, which the model has seen — its probabilities are likelier to be over-confident than a calibrator fitted out of fold.");
             return (model, ScoreBinaryWithCalibrationError(ScoredOnce(model.Transform(testSet)), config.LabelColumn), null, null);
@@ -761,6 +760,38 @@ public partial class TrainingRunner
         public bool Label { get; set; }
         public float Score { get; set; }
     }
+
+    // The probability of a trainer that gives none: a Platt calibrator on its score, fitted on rows it was not fitted on.
+    private static CalibratorTransformer<PlattCalibrator> FitScoreCalibrator(MLContext mlContext, OutOfFoldScores outOfFold)
+        => mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: "Label", scoreColumnName: "Score")
+            .Fit(mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, outOfFold.Count)
+                .Select(i => new OutOfFoldScore { Label = outOfFold.Label[i], Score = outOfFold.Score[i] })));
+
+    /// <summary>
+    /// A binary trial that gives a score and no probability (FastForest), with the probability the run would save it with: a Platt
+    /// calibrator fitted on its out-of-fold scores, applied to those answers and appended to its pipeline — a blend then weighs the
+    /// trial on the probabilities its member serves. Any other trial, and one whose scores are not all finite or are of one class
+    /// (no calibrator fits them), comes back as it is. Without this the trial was left out of the blend and of the best single score
+    /// the blend has to beat, so a blend could replace a better trial.
+    /// </summary>
+    internal static RetainedTrial WithProbability(MLContext mlContext, RetainedTrial trial)
+    {
+        var rows = trial.OutOfFold;
+        if (rows.IsRegression || rows.IsMulticlass || rows.Probability is not null || rows.Count == 0
+            || !rows.Score.All(float.IsFinite) || !rows.Label.Contains(true) || !rows.Label.Contains(false))
+            return trial;
+        var platt = ((IPredictionTransformer<PlattCalibrator>)FitScoreCalibrator(mlContext, rows)).Model;
+        var answers = mlContext.BinaryClassification.Calibrators.Platt(platt.Slope, platt.Offset, "Score")
+            .Fit(mlContext.Data.LoadFromEnumerable(Array.Empty<OutOfFoldScore>()))
+            .Transform(mlContext.Data.LoadFromEnumerable(rows.Score.Select(s => new OutOfFoldScore { Score = s })))
+            .GetColumn<float>("Probability").ToArray();
+        return trial with
+        {
+            OutOfFold = OutOfFoldScores.Blended(rows, answers),
+            Pipeline = ml => trial.Pipeline(ml).Append(ml.BinaryClassification.Calibrators.Platt(platt.Slope, platt.Offset, "Score")),
+        };
+    }
+
     /// <summary>
     /// A binary, multiclass or regression run on MLoop's trainer search (<see cref="TrialRunner"/>): column roles,
     /// portable-text step, the search — candidates, tuner, folds, refit — the test evaluation and the trial
@@ -938,7 +969,7 @@ public partial class TrainingRunner
         if (search.Retained is not { Count: > 1 } retained)
             return Single("fewer than two trials left answers to blend");
         var plan = EnsembleSelection.Choose(
-            retained, (rows, answers) => BlendScore(rows, answers, config, score, metric), request.Metric.HigherIsBetter);
+            [.. retained.Select(trial => WithProbability(_mlContext, trial))], (rows, answers) => BlendScore(rows, answers, config, score, metric), request.Metric.HigherIsBetter);
         if (plan is null)
             return Single("no blend of the best trials scores better than the best one out of fold");
 
