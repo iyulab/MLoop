@@ -37,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   them as categories. With two or more complete ones, `mloop predict` then refused every file, the training file included ("Feature vector
   dimension mismatch"). The schema of a model without a label now records each column as training read it, as it does with a label.
   **Train such a model again**: the schema saved with it does not say how the columns were read.
+- **Training clustering or anomaly detection warns of number columns with cells that are not numbers, and of numbers written for people**
+  (`1,234`, `12%`), as training with a label does. Such cells load as missing values, and such a column is not in the model; nothing said so.
 
 ## [0.59.1] - 2026-12-20
 
