@@ -56,6 +56,7 @@ public static class ModelTrainingConfig
             PreFeaturizerColumns = preFeaturizerColumns ?? [],
             AppliedPrepSteps = appliedPrepSteps,
             WeightColumn = string.IsNullOrWhiteSpace(definition.Weight) ? null : definition.Weight.Trim(),
+            SplitGroup = string.IsNullOrWhiteSpace(definition.SplitGroup) ? null : definition.SplitGroup.Trim(),
             Portable = definition.Portable == true,
             Ensemble = definition.Ensemble == true,
         };
@@ -207,6 +208,30 @@ public static class ModelTrainingConfig
             return $"weight '{weight}' is also declared as a {declared.Value.Type} column in mloop.yaml; a weight is never a feature.";
         if (!string.IsNullOrEmpty(balance) && !string.Equals(balance, "none", StringComparison.OrdinalIgnoreCase))
             return $"--balance and weight '{weight}' both change how often rows count; use one of them.";
+        return null;
+    }
+
+    /// <summary>
+    /// Why the rows cannot be split by the group column in <paramref name="definition"/>, or <c>null</c>. A declaration that silently did
+    /// nothing would report the score of a split by row as that of groups the model has not seen.
+    /// </summary>
+    public static string? SplitGroupConflict(ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var group = definition.SplitGroup?.Trim();
+        if (string.IsNullOrEmpty(group))
+            return null;
+        if (string.Equals(definition.Task, "ranking", StringComparison.OrdinalIgnoreCase))
+            return $"split group '{group}': a ranking already holds its queries out whole (group_column); leave split_group unset.";
+        if (!RowWeights.Supports(definition.Task))
+            return $"split group '{group}': splitting by group applies to binary-classification, multiclass-classification and regression, not '{definition.Task}'.";
+        if (string.Equals(group, definition.Label, StringComparison.OrdinalIgnoreCase))
+            return $"split group '{group}' is the label column; the group must be a column of its own.";
+        if (string.Equals(group, definition.Weight?.Trim(), StringComparison.OrdinalIgnoreCase))
+            return $"split group '{group}' is also the weight column; a column has one of the two roles.";
+        if (definition.Columns?.FirstOrDefault(c => string.Equals(c.Key.Trim(), group, StringComparison.OrdinalIgnoreCase)) is { Key: not null } declared
+            && !string.Equals(declared.Value.Type, "ignore", StringComparison.OrdinalIgnoreCase))
+            return $"split group '{group}' is also declared as a {declared.Value.Type} column in mloop.yaml; the group is never a feature — the model is scored on groups it has not seen.";
         return null;
     }
 }

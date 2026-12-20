@@ -130,6 +130,10 @@ public static partial class TrainCommand
         {
             Description = "Column that weights the rows (relative frequency, e.g. 1/π for sampled labels); never a feature. Binary, multiclass and regression"
         };
+        var splitGroupOption = new Option<string?>("--split-group")
+        {
+            Description = "Column that says which lot, machine or person a row belongs to: its values are held out whole, so the score is for ones the model has not seen; never a feature. Binary, multiclass and regression. Saved to mloop.yaml (split_group)"
+        };
         var encoderOption = new Option<string?>("--encoder")
         {
             Description = "Image encoder a picture model reads its images through (an installed encoder's id). image-anomaly: default the only one installed. image-classification: a linear head on the encoder's vectors, no TensorFlow (default: TensorFlow transfer learning)"
@@ -220,6 +224,7 @@ public static partial class TrainCommand
         command.Options.Add(userColumnOption);
         command.Options.Add(itemColumnOption);
         command.Options.Add(weightOption);
+        command.Options.Add(splitGroupOption);
         command.Options.Add(encoderOption);
         command.Options.Add(bankSizeOption);
         command.Options.Add(portableOption);
@@ -263,7 +268,7 @@ public static partial class TrainCommand
             {
                 balance = "auto";
             }
-            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), cancellationToken);
+            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), cancellationToken);
         });
 
         return command;
@@ -309,6 +314,7 @@ public static partial class TrainCommand
         string? itemColumn = null,
         bool allowUnreadText = false,
         string? inputContract = null,
+        string? splitGroup = null,
         CancellationToken cancellationToken = default)
     {
         // --json reserves stdout for the event stream: every renderer and narrator in the training
@@ -347,7 +353,7 @@ public static partial class TrainCommand
 
             var setup = await ResolveSetupAsync(
                 modelName, label, task, time, maxTrials, epochs, metric, testSplit, groupColumn, weight, balance, portable, ensemble, encoder, bankSize,
-                userColumn, itemColumn, fileSystem, projectDiscovery, resolved => failedTask = resolved);
+                userColumn, itemColumn, splitGroup, fileSystem, projectDiscovery, resolved => failedTask = resolved);
             if (setup is null)
                 return 1;
             var (projectRoot, resolvedModelName, configLoader, userConfig, effectiveDefinition, requiresLabel) = setup;
@@ -505,7 +511,7 @@ public static partial class TrainCommand
             }
 
             // Sync mloop.yaml if CLI overrode label or task
-            await SyncYamlConfigAsync(configLoader, userConfig, resolvedModelName, effectiveDefinition, label, task, groupColumn, userColumn, itemColumn);
+            await SyncYamlConfigAsync(configLoader, userConfig, resolvedModelName, effectiveDefinition, label, task, groupColumn, userColumn, itemColumn, splitGroup);
 
             // Emitted here, before auto-promote: the experiment is finished and recorded at this
             // point. A promotion that fails afterwards adds an error event and a non-zero exit, so a
@@ -603,7 +609,7 @@ public static partial class TrainCommand
     }
 
     /// <summary>
-    /// Updates mloop.yaml when CLI-specified label, task or ranking group column differs from the
+    /// Updates mloop.yaml when CLI-specified label, task, ranking group column or split group differs from the
     /// stored config, so the next command reads the columns this model was trained with.
     /// </summary>
     internal static async Task SyncYamlConfigAsync(
@@ -615,11 +621,12 @@ public static partial class TrainCommand
         string? cliTask,
         string? cliGroupColumn = null,
         string? cliUserColumn = null,
-        string? cliItemColumn = null)
+        string? cliItemColumn = null,
+        string? cliSplitGroup = null)
     {
         // Only sync if CLI actually overrode something
         if (string.IsNullOrEmpty(cliLabel) && string.IsNullOrEmpty(cliTask) && string.IsNullOrEmpty(cliGroupColumn)
-            && string.IsNullOrEmpty(cliUserColumn) && string.IsNullOrEmpty(cliItemColumn))
+            && string.IsNullOrEmpty(cliUserColumn) && string.IsNullOrEmpty(cliItemColumn) && string.IsNullOrEmpty(cliSplitGroup))
             return;
 
         var yamlModel = userConfig.Models.TryGetValue(modelName, out var m) ? m : null;
@@ -634,6 +641,8 @@ public static partial class TrainCommand
         if (!string.IsNullOrEmpty(cliUserColumn) && (yamlModel == null || !string.Equals(yamlModel.UserColumn, cliUserColumn, StringComparison.Ordinal)))
             needsUpdate = true;
         if (!string.IsNullOrEmpty(cliItemColumn) && (yamlModel == null || !string.Equals(yamlModel.ItemColumn, cliItemColumn, StringComparison.Ordinal)))
+            needsUpdate = true;
+        if (!string.IsNullOrEmpty(cliSplitGroup) && (yamlModel == null || !string.Equals(yamlModel.SplitGroup, cliSplitGroup, StringComparison.Ordinal)))
             needsUpdate = true;
 
         if (!needsUpdate)
@@ -668,6 +677,11 @@ public static partial class TrainCommand
                 yamlModel.ItemColumn = cliItemColumn;
                 changes.Add(("item_column", cliItemColumn));
             }
+            if (!string.IsNullOrEmpty(cliSplitGroup))
+            {
+                yamlModel.SplitGroup = cliSplitGroup;
+                changes.Add(("split_group", cliSplitGroup));
+            }
         }
         else
         {
@@ -679,6 +693,7 @@ public static partial class TrainCommand
                 GroupColumn = effectiveDefinition.GroupColumn,
                 UserColumn = effectiveDefinition.UserColumn,
                 ItemColumn = effectiveDefinition.ItemColumn,
+                SplitGroup = effectiveDefinition.SplitGroup,
                 Training = effectiveDefinition.Training
             };
         }
@@ -690,7 +705,8 @@ public static partial class TrainCommand
             var group = string.IsNullOrEmpty(effectiveDefinition.GroupColumn) ? "" : $", group_column={effectiveDefinition.GroupColumn}";
             var users = string.IsNullOrEmpty(effectiveDefinition.UserColumn) ? "" : $", user_column={effectiveDefinition.UserColumn}";
             var items = string.IsNullOrEmpty(effectiveDefinition.ItemColumn) ? "" : $", item_column={effectiveDefinition.ItemColumn}";
-            var text = $"Updated mloop.yaml: model '{modelName}' → label={effectiveDefinition.Label}, task={effectiveDefinition.Task}{group}{users}{items}";
+            var split = string.IsNullOrEmpty(effectiveDefinition.SplitGroup) ? "" : $", split_group={effectiveDefinition.SplitGroup}";
+            var text = $"Updated mloop.yaml: model '{modelName}' → label={effectiveDefinition.Label}, task={effectiveDefinition.Task}{group}{users}{items}{split}";
             AnsiConsole.MarkupLine($"[grey]{Markup.Escape(text)}[/]");
         }
         catch (Exception ex)

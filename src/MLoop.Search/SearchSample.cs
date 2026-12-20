@@ -53,9 +53,12 @@ public static class SearchSample
     /// </summary>
     internal static double SecondsPerFittedRow(double probeSeconds, int probeRows) => probeSeconds / (2.0 * probeRows);
 
-    /// <summary>Rows a trial on <paramref name="rows"/> rows fits: a fold's training rows, or nine tenths of a holdout.</summary>
-    internal static double FittedRows(long rows)
-        => rows < FoldPlan.HoldoutThreshold ? 2.0 * rows : (1.0 - 1.0 / FoldPlan.HoldoutParts) * rows;
+    /// <summary>
+    /// Rows a trial on <paramref name="rows"/> rows fits: a fold's training rows, or nine tenths of a holdout — folds whatever the
+    /// rows when <paramref name="folds"/>, as for rows of few groups (<see cref="FoldPlan"/>).
+    /// </summary>
+    internal static double FittedRows(long rows, bool folds = false)
+        => folds || rows < FoldPlan.HoldoutThreshold ? 2.0 * rows : (1.0 - 1.0 / FoldPlan.HoldoutParts) * rows;
 
     /// <summary>
     /// The rows to search: all <paramref name="rows"/> when the first trial on them is predicted to take no more than
@@ -66,17 +69,18 @@ public static class SearchSample
     /// <param name="budgetSeconds">The search's time budget.</param>
     /// <param name="probeSeconds">How long the probe took.</param>
     /// <param name="probeRows">Rows the probe ran on.</param>
-    public static int RowsToSearch(long rows, double budgetSeconds, double probeSeconds, int probeRows)
+    /// <param name="folds">Whether the folds are averaged however many rows there are (<see cref="FittedRows"/>).</param>
+    public static int RowsToSearch(long rows, double budgetSeconds, double probeSeconds, int probeRows, bool folds = false)
     {
         if (rows < ProbeRows)
             return checked((int)rows);
         var allowed = FirstTrialShare * budgetSeconds;
         var rate = SecondsPerFittedRow(probeSeconds, probeRows);
-        if (!(rate > 0) || rate * FittedRows(rows) <= allowed)
+        if (!(rate > 0) || rate * FittedRows(rows, folds) <= allowed)
             return checked((int)rows);
         // cost(s) = rate × FittedRows(s), increasing in s: the largest s within the allowance, by the two shapes of FittedRows.
         var holdoutRows = (long)(allowed / (rate * (1.0 - 1.0 / FoldPlan.HoldoutParts)));
-        var sample = holdoutRows >= FoldPlan.HoldoutThreshold ? holdoutRows : (long)(allowed / (2.0 * rate));
+        var sample = !folds && holdoutRows >= FoldPlan.HoldoutThreshold ? holdoutRows : (long)(allowed / (2.0 * rate));
         // A step of ProbeSample × 2^k, rounded down: a time measured on a busy machine would otherwise give every search its own sample size.
         var step = (long)ProbeSample;
         while (step * 2 <= sample)

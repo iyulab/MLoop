@@ -648,6 +648,7 @@ $.experiments[].metrics.negative_recall: number
 $.experiments[].metrics.precision: number
 $.experiments[].metrics.recall: number
 $.experiments[].model: string
+$.experiments[].splitGroup: null
 $.experiments[].status: string
 $.experiments[].task: string
 $.experiments[].timeLimitSeconds: number
@@ -665,6 +666,7 @@ $.ranking[]: object
 $.ranking[].id: string
 $.ranking[].value: number
 $.recommended: string
+$.splitsDiffer: boolean
 $.tie: boolean
 $.warnings: null
 $.weightsDiffer: boolean

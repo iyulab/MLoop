@@ -98,6 +98,8 @@ internal static class ExperimentReport
             Row(sb, "Item column", config.ItemColumn);
         if (!string.IsNullOrEmpty(config.WeightColumn))
             Row(sb, "Weight", config.WeightColumn);
+        if (!string.IsNullOrEmpty(config.SplitGroup))
+            Row(sb, "Split by", $"{config.SplitGroup} (its values are held out whole)");
         foreach (var encoded in experiment.TextEncodings?.Columns ?? [])
         {
             var e = encoded.Encoder;
@@ -205,6 +207,11 @@ internal static class ExperimentReport
         if (!string.IsNullOrEmpty(experiment.Config?.WeightColumn))
         {
             sb.AppendLine($"Each test row counts by its `{experiment.Config.WeightColumn}`.");
+            sb.AppendLine();
+        }
+        if (!string.IsNullOrEmpty(experiment.Config?.SplitGroup))
+        {
+            sb.AppendLine($"The test rows are of values of `{experiment.Config.SplitGroup}` the model was not trained on.");
             sb.AppendLine();
         }
         sb.AppendLine("| Metric | Value |");

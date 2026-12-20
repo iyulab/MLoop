@@ -617,7 +617,7 @@ public class ExperimentStore : IExperimentStore
     {
         foreach (var entry in index.Experiments)
         {
-            if (entry.WeightColumn is not null)
+            if (entry.SplitGroup is not null)
                 continue;
             var configPath = _fileSystem.CombinePath(
                 GetExperimentPath(modelName, entry.ExperimentId), ConfigFileName);
@@ -627,12 +627,13 @@ public class ExperimentStore : IExperimentStore
             {
                 var config = await _fileSystem.ReadJsonAsync<ExperimentConfig>(configPath, cancellationToken);
                 entry.WeightColumn = config.WeightColumn;
+                entry.SplitGroup = config.SplitGroup;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                                            or System.Text.Json.JsonException)
             {
-                // A record that cannot be read leaves the entry as it was: unweighted is what every
-                // experiment written before weighting existed was.
+                // A record that cannot be read leaves the entry as it was: unweighted and split by row is what every
+                // experiment written before either existed was.
             }
         }
         index.Version = ExperimentIndex.CurrentVersion;
@@ -707,7 +708,8 @@ public class ExperimentStore : IExperimentStore
             Trainer = experiment.Result?.Trainer,
             MetricName = best?.Name ?? experiment.Config.Metric,
             TrainingTimeSeconds = experiment.Result?.TrainingTimeSeconds,
-            WeightColumn = experiment.Config.WeightColumn
+            WeightColumn = experiment.Config.WeightColumn,
+            SplitGroup = experiment.Config.SplitGroup
         };
     }
 

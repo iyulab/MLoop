@@ -494,10 +494,10 @@ internal static class TrainPresenter
             }
             else if (incomparable is not null && production is not null)
             {
-                // Weighted against unweighted (or two different weights): no "better" was decided.
+                // Weighted against unweighted (or two different weights), or groups held out whole against rows: no "better" was decided.
                 WarningConsole.Warn(
                     $"Not compared with production: {incomparable}. Saved to staging and production is " +
-                    $"unchanged. Score both on one evaluation set (mloop evaluate <experiment> <file> --weight <column>) " +
+                    $"unchanged. Score both on one evaluation set neither was trained on (mloop evaluate {result.ExperimentId} <file> --against {production.ExperimentId}) " +
                     $"and promote the one you want: mloop promote {result.ExperimentId}");
             }
             else if (production is not null && (result.Metrics is null || !result.Metrics.ContainsKey(primaryMetric)))

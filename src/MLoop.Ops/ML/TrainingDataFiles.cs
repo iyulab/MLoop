@@ -7,7 +7,7 @@ namespace MLoop.Ops.ML;
 /// <c>POST /train</c> with <c>additionalDataFiles</c> both train on, by one rule: each file is read as a table
 /// (JSON, Parquet and Excel included), the files must share their columns, and a file without the weight
 /// column is unweighted — its rows count 1. That is how the original training data merges with a weighted
-/// retraining set from feedback.
+/// retraining set from feedback. A file without the split-group column names no groups: each of its rows is one of its own.
 /// </summary>
 public static class TrainingDataFiles
 {
@@ -30,9 +30,10 @@ public static class TrainingDataFiles
     /// Merges <paramref name="files"/> (absolute paths, in order) into <paramref name="outputPath"/>.
     /// </summary>
     /// <param name="weightColumn">The model's weight column, if it trains weighted.</param>
+    /// <param name="splitGroup">The column the rows are split by (<c>split_group</c>), if any.</param>
     /// <param name="jsonRecordPath">Where the rows sit in a JSON file (<c>--records</c>).</param>
     public static async Task<Merge> MergeAsync(
-        IReadOnlyList<string> files, string? weightColumn, string outputPath, string? jsonRecordPath = null)
+        IReadOnlyList<string> files, string? weightColumn, string? splitGroup, string outputPath, string? jsonRecordPath = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         var merger = new CsvMerger(new CsvHelperImpl());
@@ -59,9 +60,11 @@ public static class TrainingDataFiles
         }
         string Given(string name) => givenName.GetValueOrDefault(name, name);
 
-        IReadOnlyDictionary<string, string>? columnDefaults = string.IsNullOrEmpty(weightColumn)
-            ? null
-            : new Dictionary<string, string> { [weightColumn] = "1" };
+        var columnDefaults = new Dictionary<string, string>();
+        if (!string.IsNullOrEmpty(weightColumn))
+            columnDefaults[weightColumn] = "1";
+        if (!string.IsNullOrEmpty(splitGroup))
+            columnDefaults[splitGroup] = "";
 
         var validation = await merger.ValidateSchemaCompatibilityAsync(tables, columnDefaults);
         if (!validation.IsCompatible)

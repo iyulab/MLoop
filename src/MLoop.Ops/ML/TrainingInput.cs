@@ -132,6 +132,34 @@ public static class TrainingInput
         return null;
     }
 
+    /// <summary>
+    /// Why the rows of <paramref name="dataFile"/> cannot be split by the group column the definition names, or <c>null</c>: the file has no such
+    /// column, or too few groups (<see cref="GroupedSplit.Refusal"/>). Said before the run, where it would be a failed experiment.
+    /// </summary>
+    public static Refusal? SplitGroupRefusal(string dataFile, ModelDefinition definition, string? reportedAs = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (definition.SplitGroup?.Trim() is not { Length: > 0 } group || HeaderColumns(dataFile) is not { } columns)
+            return null;
+        var names = columns.ToList();
+        var at = names.IndexOf(group);
+        if (at < 0)
+            return new Refusal($"The split group column '{group}' is not in {Path.GetFileName(reportedAs ?? dataFile)}. Available columns: {string.Join(", ", columns)}.",
+                "Name the column that says which lot, machine or person a row belongs to: --split-group <column> (or set split_group in mloop.yaml).");
+        var label = names.IndexOf(definition.Label);
+        var classes = TrainingRunner.IsClassification(definition.Task) && label >= 0 ? new List<string>() : null;
+        var groups = new List<string>();
+        foreach (var record in TableRows.ReadRecords(dataFile))
+        {
+            var value = label >= 0 && label < record.Length ? record[label].Trim() : "";
+            if (label >= 0 && value.Length == 0)
+                continue;   // left out of the run, or refused for its label
+            groups.Add(at < record.Length ? record[at].Trim() : "");
+            classes?.Add(value);
+        }
+        return GroupedSplit.Refusal(group, groups, classes) is { } refusal ? new Refusal(refusal) : null;
+    }
+
     /// <summary>The different values of the label column of <paramref name="dataFile"/>, as they are written; an empty cell is one of them, as it is for the search (a run leaves such rows out first, unless it is told not to).</summary>
     public static IReadOnlyCollection<string> LabelValues(string dataFile, string label)
     {
@@ -640,6 +668,8 @@ public static class TrainingInput
             throw new InvalidOperationException($"{keyRefusal.Message} {keyRefusal.Hint}");
         if (WeightColumnRefusal(file, definition, reportedAs: dataFile) is { } weightRefusal)
             throw new InvalidOperationException(weightRefusal.Message);
+        if (SplitGroupRefusal(file, definition, reportedAs: dataFile) is { } groupRefusal)
+            throw new InvalidOperationException(groupRefusal.Hint is null ? groupRefusal.Message : $"{groupRefusal.Message} {groupRefusal.Hint}");
 
         if (maxRows is > 0)
             file = await TrainingSample.ApplySamplingIfNeededAsync(
@@ -753,8 +783,9 @@ public static class TrainingInput
     /// Balances <paramref name="dataFile"/> by <paramref name="balance"/> for <c>mloop train</c> and <c>POST /train</c>
     /// alike. With a test split the rows are split (stratified) <b>before</b> balancing and only the train part is
     /// balanced — replicated minority rows in the test part would score the model on copies of what it trained on.
+    /// With <paramref name="splitGroup"/> no value of that column is on both sides.
     /// </summary>
-    public static Balanced Balance(string dataFile, string label, string balance, double testSplit)
+    public static Balanced Balance(string dataFile, string label, string balance, double testSplit, string? splitGroup = null)
     {
         var balancer = new DataBalancer();
         if (testSplit <= 0)
@@ -763,7 +794,7 @@ public static class TrainingInput
             return new Balanced(whole is { Applied: true, BalancedFilePath: { } path } ? path : dataFile, null, null, whole);
         }
 
-        var split = new CsvSplitter().StratifiedSplit(dataFile, label, testSplit);
+        var split = new CsvSplitter().StratifiedSplit(dataFile, label, testSplit, groupColumn: splitGroup);
         var result = balancer.Balance(split.TrainFile, label, balance);
         return new Balanced(result is { Applied: true, BalancedFilePath: { } balanced } ? balanced : split.TrainFile,
             split.TestFile, split, result);

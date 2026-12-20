@@ -2,6 +2,7 @@ using System.Text;
 using MLoop.Core.Data;
 using MLoop.Core.Prediction;
 using MLoop.Ops;
+using MLoop.Search.Validation;
 
 namespace MLoop.Ops.ML;
 
@@ -43,9 +44,12 @@ public class CsvSplitter
     /// <c>--balance</c> flow wants (the splits are user-visible artifacts there). The default split
     /// path passes a temp directory instead, so routine training does not litter <c>datasets/</c>.
     /// </param>
+    /// <param name="groupColumn">
+    /// The column whose values must not be on both sides (<see cref="GroupedParts"/>); the classes are then spread as evenly as whole groups allow.
+    /// </param>
     /// <returns>Paths to train and test split files</returns>
     public SplitResult StratifiedSplit(string dataFile, string labelColumn, double testFraction, int seed = 42,
-        string? outputDirectory = null)
+        string? outputDirectory = null, string? groupColumn = null)
     {
         // Flatten multiline quoted fields before line-by-line processing
         dataFile = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
@@ -65,8 +69,13 @@ public class CsvSplitter
             throw new InvalidOperationException($"Label column '{labelColumn}' not found in CSV header");
         }
 
+        var groupIndex = string.IsNullOrEmpty(groupColumn) ? -1 : Array.IndexOf(columns, groupColumn);
+        if (groupIndex == -1 && !string.IsNullOrEmpty(groupColumn))
+            throw new InvalidOperationException($"Split group column '{groupColumn}' not found in CSV header");
+
         // Group rows by class label
         var classBuckets = new Dictionary<string, List<string>>();
+        var dealt = new List<(string Row, string Label, string Group)>();
         for (int i = 1; i < allLines.Length; i++)
         {
             var row = allLines[i];
@@ -74,6 +83,12 @@ public class CsvSplitter
 
             var fields = CsvFieldParser.ParseFields(row);
             var label = labelIndex < fields.Length ? fields[labelIndex].Trim() : "";
+
+            if (groupIndex >= 0)
+            {
+                dealt.Add((row, label, groupIndex < fields.Length ? fields[groupIndex].Trim() : ""));
+                continue;
+            }
 
             if (!classBuckets.TryGetValue(label, out var bucket))
             {
@@ -104,6 +119,20 @@ public class CsvSplitter
             testRows.AddRange(shuffled.Take(testCount));
             trainRows.AddRange(shuffled.Skip(testCount));
             perClass[label] = (shuffled.Count - testCount, testCount);
+        }
+
+        if (groupIndex >= 0)
+        {
+            if (GroupedSplit.Refusal(groupColumn!, [.. dealt.Select(d => d.Group)], [.. dealt.Select(d => d.Label)]) is { } refusal)
+                throw new InvalidOperationException(refusal);
+            var parts = GroupedParts.Assign([.. dealt.Select(d => d.Label)], [.. dealt.Select(d => d.Group)], [1 - testFraction, testFraction], seed);
+            for (var i = 0; i < dealt.Count; i++)
+            {
+                var (row, label, _) = dealt[i];
+                (parts[i] == 1 ? testRows : trainRows).Add(row);
+                var (train, test) = perClass.GetValueOrDefault(label);
+                perClass[label] = parts[i] == 1 ? (train, test + 1) : (train + 1, test);
+            }
         }
 
         // Write output files

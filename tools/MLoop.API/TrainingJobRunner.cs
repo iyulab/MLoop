@@ -129,7 +129,7 @@ public class TrainingJobRunner : BackgroundService
                 scope.ServiceProvider.GetRequiredService<ConfigLoader>(),
                 new TrainingDefinition.Request(
                     ModelName: job.ModelName, Task: job.Task, Label: job.LabelColumn, TimeLimitSeconds: job.TimeLimitSeconds, Metric: job.Metric,
-                    TestSplit: job.TestSplit, Weight: job.Weight, MaxTrials: job.MaxTrials, Epochs: job.Epochs, Ensemble: job.Ensemble, Portable: job.Portable),
+                    TestSplit: job.TestSplit, Weight: job.Weight, MaxTrials: job.MaxTrials, Epochs: job.Epochs, Ensemble: job.Ensemble, Portable: job.Portable, SplitGroup: job.SplitGroup),
                 cancelToken);
             if (definition is null)
                 throw new InvalidOperationException(refusal);
@@ -155,6 +155,7 @@ public class TrainingJobRunner : BackgroundService
                     var merge = await TrainingDataFiles.MergeAsync(
                         [Path.GetFullPath(job.DataFile), .. job.AdditionalDataFiles.Select(Path.GetFullPath)],
                         definition.Weight,
+                        definition.SplitGroup,
                         Path.Combine(projectRoot, ".mloop", "merged", $"{job.JobId}.csv"));
                     dataFile = merge.Path ?? throw new InvalidOperationException($"{merge.Error} {merge.Guidance}");
                 }
@@ -198,7 +199,7 @@ public class TrainingJobRunner : BackgroundService
 
                     if (!string.IsNullOrEmpty(job.Balance))
                     {
-                        var balanced = TrainingInput.Balance(trainFile, definition.Label, job.Balance, testSplit);
+                        var balanced = TrainingInput.Balance(trainFile, definition.Label, job.Balance, testSplit, definition.SplitGroup);
                         if (!string.IsNullOrEmpty(balanced.Result.Message))
                             notes.Add($"balance: {balanced.Result.Message}");
                         (trainFile, testFile) = (balanced.TrainFile, balanced.TestFile);

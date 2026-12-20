@@ -72,6 +72,28 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task ASplitGroupOnATaskItWouldNotReach_IsRefusedBeforeAJobExists_AndOneItReachesIsRecorded()
+    {
+        var data = WriteData();
+        var refused = await _client.PostAsJsonAsync("/train", new { dataFile = data, labelColumn = "", task = "clustering", name = "gclust", splitGroup = "w" });
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("splitting by group applies to");
+
+        // Forty lots of five rows; the lot is a column the request names.
+        var rng = new Random(5);
+        var lots = Path.Combine(_factory.TestProjectRoot, "datasets", "lots.csv");
+        File.WriteAllText(lots, "lot,x,z,y\n" + string.Concat(Enumerable.Range(0, 200).Select(i => (Lot: i / 5, X: rng.NextDouble()))
+            .Select(r => string.Create(CultureInfo.InvariantCulture, $"L{r.Lot},{r.X:F4},{rng.NextDouble():F4},{(r.X > .5 ? "true" : "false")}\n"))));
+        var response = await _client.PostAsJsonAsync("/train", new { dataFile = lots, labelColumn = "y", task = "binary-classification", name = "glots", splitGroup = "lot", timeLimitSeconds = 60, maxTrials = 2 });
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString()!;
+        var job = await JobWait.UntilDoneAsync(_client, jobId);
+        job.GetProperty("splitGroup").GetString().Should().Be("lot");
+        var experiment = await _client.GetFromJsonAsync<JsonElement>($"/experiments/{job.GetProperty("experimentId").GetString()}?name=glots");
+        experiment.GetProperty("config").GetProperty("splitGroup").GetString().Should().Be("lot");
+    }
+
+    [Fact]
     public async Task ANewModelWithNoTask_IsRefusedInTheWordsOfTheRequest_NotOfTheCommandLine()
     {
         var data = WriteData();

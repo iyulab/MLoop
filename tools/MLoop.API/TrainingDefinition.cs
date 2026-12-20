@@ -25,6 +25,7 @@ public static class TrainingDefinition
     /// <param name="Epochs">Epochs of a deep-learning task (<c>--epochs</c>).</param>
     /// <param name="Ensemble"><c>true</c> asks for a blend (<c>--ensemble</c>); false leaves it to mloop.yaml.</param>
     /// <param name="Portable"><c>true</c> asks for ONNX-expressible steps only (<c>--portable</c>); false leaves it to mloop.yaml.</param>
+    /// <param name="SplitGroup">The column whose values are held out whole (<c>--split-group</c>); null leaves it to mloop.yaml.</param>
     public sealed record Request(
         string ModelName,
         string? Task,
@@ -36,13 +37,14 @@ public static class TrainingDefinition
         int? MaxTrials = null,
         int? Epochs = null,
         bool Ensemble = false,
-        bool Portable = false);
+        bool Portable = false,
+        string? SplitGroup = null);
 
     /// <summary>The definition, or why the request cannot be trained as asked.</summary>
     public static async Task<(ModelDefinition? Definition, string? Error)> ResolveAsync(
         ConfigLoader configLoader, Request request, CancellationToken cancellationToken = default)
     {
-        var (modelName, task, label, timeLimitSeconds, metric, testSplit, weight, maxTrials, epochs, ensemble, portable) = request;
+        var (modelName, task, label, timeLimitSeconds, metric, testSplit, weight, maxTrials, epochs, ensemble, portable, splitGroup) = request;
         var config = await configLoader.LoadUserConfigAsync(cancellationToken);
         ModelDefinition definition;
         try
@@ -70,6 +72,8 @@ public static class TrainingDefinition
         // The request's weight in --weight's place; refused, like the definition's, where the run could not honour it.
         if (!string.IsNullOrWhiteSpace(weight))
             definition.Weight = weight.Trim();
+        if (!string.IsNullOrWhiteSpace(splitGroup))
+            definition.SplitGroup = splitGroup.Trim();
         // The request's ensemble in --ensemble's place: it asks for a blend; leaving it out leaves the choice to mloop.yaml.
         if (ensemble)
             definition.Ensemble = true;
@@ -80,6 +84,8 @@ public static class TrainingDefinition
             return (null, maxTrialsError);
         if (ModelTrainingConfig.WeightConflict(definition) is { } weightError)
             return (null, weightError);
+        if (ModelTrainingConfig.SplitGroupConflict(definition) is { } splitGroupError)
+            return (null, splitGroupError);
         if (ModelTrainingConfig.PortableConflict(definition) is { } portableError)
             return (null, portableError);
         if (ModelTrainingConfig.EnsembleConflict(definition) is { } ensembleError)

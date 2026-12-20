@@ -88,6 +88,7 @@ public class ConfigMerger
             NumClusters = baseDefinition?.NumClusters,
             GroupColumn = baseDefinition?.GroupColumn,
             Weight = baseDefinition?.Weight,
+            SplitGroup = baseDefinition?.SplitGroup,
             Encoder = baseDefinition?.Encoder,
             BankSize = baseDefinition?.BankSize,
             Portable = baseDefinition?.Portable,

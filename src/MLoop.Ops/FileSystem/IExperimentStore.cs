@@ -182,6 +182,9 @@ public class ExperimentConfig
     // The column the rows were weighted by. When set, the recorded metrics are weighted by it too.
     public string? WeightColumn { get; init; }
 
+    /// <summary>The column whose values were held out whole (<c>--split-group</c>); null when the rows were split one by one.</summary>
+    public string? SplitGroup { get; init; }
+
     /// <summary>
     /// The group (ranking) and user and item (recommendation) columns: the model turns each into a key by its own name, so
     /// none of them is a slot of the merged feature vector - a numeric group id read as a feature widens the vector and the
@@ -313,6 +316,12 @@ public class ExperimentSummary
     /// experiment's own record when it reads such an index.
     /// </summary>
     public string? WeightColumn { get; set; }
+
+    /// <summary>
+    /// The column whose values were held out whole (<see cref="ExperimentConfig.SplitGroup"/>), null for a split by row. A score on groups the
+    /// model has not seen and one on more rows of the groups it has are not one scale either.
+    /// </summary>
+    public string? SplitGroup { get; set; }
 }
 
 /// <summary>
@@ -322,8 +331,9 @@ public class ExperimentIndex
 {
     /// <summary>
     /// The index format this build writes. 2: every entry records <see cref="ExperimentSummary.WeightColumn"/>.
+    /// 3: and <see cref="ExperimentSummary.SplitGroup"/>.
     /// </summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     /// <summary>
     /// Format of this index; 0 when the file predates the field.

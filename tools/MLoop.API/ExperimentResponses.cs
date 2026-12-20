@@ -51,7 +51,8 @@ public sealed record ExperimentConfigView(
     double TestSplit,
     string? GroupColumn,
     bool HasSchema,
-    string? InputContract = null);
+    string? InputContract = null,
+    string? SplitGroup = null);
 
 /// <summary>What a finished training run found.</summary>
 public sealed record ExperimentResultView(string BestTrainer, double TrainingTimeSeconds);

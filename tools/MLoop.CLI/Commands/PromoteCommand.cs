@@ -425,6 +425,15 @@ public static class PromoteCommand
                         $"{string.Join(", ", g.Select(e => e.ExperimentId))}: {g.Key}"))
                     + ") — --best cannot compare across them. Score the candidates on one evaluation set "
                     + "(mloop evaluate <experiment> <file> --weight <column>) and promote one by its ID.");
+
+            // Nor is a score on groups the model has not seen one scale with a score on more rows of the groups it has.
+            var splits = scored.GroupBy(e => HeldOut.By(e.SplitGroup)).ToList();
+            if (splits.Count > 1)
+                return (null, null,
+                    $"Experiments for model '{modelName}' were measured on different kinds of test rows ("
+                    + string.Join("; ", splits.Select(g => $"{string.Join(", ", g.Select(e => e.ExperimentId))}: {g.Key}"))
+                    + ") — --best cannot compare across them. Score the candidates on one evaluation set none was trained on "
+                    + "(mloop evaluate <experiment> <file> --against <experiment>) and promote one by its ID.");
         }
 
         var lowerIsBetter = MetricDirection.IsLowerBetter(metricNames[0]);

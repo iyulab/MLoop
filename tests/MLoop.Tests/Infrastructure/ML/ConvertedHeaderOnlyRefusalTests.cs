@@ -193,7 +193,7 @@ public sealed class ConvertedHeaderOnlyRefusalTests : IDisposable
         var table = Path.Combine(_workspace, "a.csv");
         await File.WriteAllTextAsync(table, "x1,x2,y\n1,2,0\n2,3,1\n");
 
-        var merge = await TrainingDataFiles.MergeAsync([table, WorkbookWithNoCells("b.xlsx")], weightColumn: null, Path.Combine(_workspace, "merged.csv"));
+        var merge = await TrainingDataFiles.MergeAsync([table, WorkbookWithNoCells("b.xlsx")], weightColumn: null, splitGroup: null, Path.Combine(_workspace, "merged.csv"));
 
         Assert.Null(merge.Path);
         Assert.Contains("b.xlsx is empty", merge.Error, StringComparison.Ordinal);

@@ -90,21 +90,24 @@ public record TrainingConfig
     /// Key: column name, Value: type string (text, categorical, numeric, ignore)
     /// </summary>
     /// <remarks>
-    /// Includes <see cref="WeightColumn"/> as <c>ignore</c>: a weight is not a feature, and every path
+    /// Includes <see cref="WeightColumn"/> and <see cref="SplitGroup"/> as <c>ignore</c>: a weight is not a feature, and every path
     /// that keeps a column out of the features (the saved schema, AutoML's column information) reads
     /// this one map. It is also in <see cref="ClaimedColumns"/>, so no exclusion heuristic removes it from the data. A weight that leaked into the features would let the model
-    /// learn the sampling — a 1/π weight correlates with the label wherever the sampling did.
+    /// learn the sampling — a 1/π weight correlates with the label wherever the sampling did. Which group a row belongs to is as
+    /// little a feature: the model is meant for groups it has not seen.
     /// </remarks>
     public Dictionary<string, string>? ColumnOverrides
     {
         get
         {
-            if (string.IsNullOrEmpty(WeightColumn))
+            string[] roles = [.. new[] { WeightColumn, SplitGroup }.OfType<string>().Where(c => c.Length > 0)];
+            if (roles.Length == 0)
                 return _columnOverrides;
             var merged = _columnOverrides is null
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(_columnOverrides, StringComparer.OrdinalIgnoreCase);
-            merged[WeightColumn] = "ignore";
+            foreach (var role in roles)
+                merged[role] = "ignore";
             return merged;
         }
         init => _columnOverrides = value;
@@ -125,6 +128,13 @@ public record TrainingConfig
     /// row sampled with probability π, 1/π). Null for unweighted training. Never a feature.
     /// </summary>
     public string? WeightColumn { get; init; }
+
+    /// <summary>
+    /// The column that says which group a row belongs to — its lot, machine or person. No group is on both sides of the test split
+    /// or of a fold of the search (<see cref="MLoop.Search.Validation.GroupedParts"/>), so the reported score is for groups the model has not
+    /// seen. Null splits by row. Never a feature. Not <see cref="GroupColumn"/>, a ranking's query, which the model reads when it answers.
+    /// </summary>
+    public string? SplitGroup { get; init; }
 
     /// <summary>
     /// prep 통계 변환을 ML.NET AutoML에 fold-내 fit으로 위임하기 위한 pre-featurizer.
@@ -297,6 +307,7 @@ public record TrainingConfig
             if (!string.IsNullOrEmpty(UserColumn)) claimed.Add(UserColumn);
             if (!string.IsNullOrEmpty(ItemColumn)) claimed.Add(ItemColumn);
             if (!string.IsNullOrEmpty(WeightColumn)) claimed.Add(WeightColumn);
+            if (!string.IsNullOrEmpty(SplitGroup)) claimed.Add(SplitGroup);
             if (PreFeaturizerColumns is { Count: > 0 }) claimed.AddRange(PreFeaturizerColumns);
             if (TextEncoders is { Count: > 0 }) claimed.AddRange(TextEncoders.Keys);
             if (ColumnOverrides is not null)

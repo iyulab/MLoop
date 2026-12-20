@@ -47,7 +47,7 @@ public static partial class TrainCommand
     private static async Task<TrainSetup?> ResolveSetupAsync(
         string? modelName, string? label, string? task, int? time, int? maxTrials, int? epochs, string? metric, double? testSplit,
         string? groupColumn, string? weight, string? balance, bool portable, bool ensemble, string? encoder, int? bankSize,
-        string? userColumn, string? itemColumn, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
+        string? userColumn, string? itemColumn, string? splitGroup, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
     {
         // Find project root
         string projectRoot;
@@ -118,13 +118,16 @@ public static partial class TrainCommand
         // that silently did nothing would train an unweighted model the user believes weighted.
         if (!string.IsNullOrEmpty(weight))
             effectiveDefinition.Weight = weight;
+        if (!string.IsNullOrWhiteSpace(splitGroup))
+            effectiveDefinition.SplitGroup = splitGroup.Trim();
         if ((ModelTrainingConfig.MaxTrialsConflict(effectiveDefinition)
              ?? ModelTrainingConfig.TestSplitConflict(effectiveDefinition)
              ?? ModelTrainingConfig.EpochsConflict(effectiveDefinition)
              ?? ModelTrainingConfig.AnomalyThresholdConflict(effectiveDefinition)
              ?? ModelTrainingConfig.ContaminationConflict(effectiveDefinition)
              ?? TrainingInput.BalanceConflict(effectiveDefinition, balance)
-             ?? ModelTrainingConfig.WeightConflict(effectiveDefinition, balance)) is { } weightError)
+             ?? ModelTrainingConfig.WeightConflict(effectiveDefinition, balance)
+             ?? ModelTrainingConfig.SplitGroupConflict(effectiveDefinition)) is { } weightError)
         {
             ErrorConsole.Error(Markup.Escape(weightError));
             return null;
@@ -278,7 +281,7 @@ public static partial class TrainCommand
                 }
 
                 var merge = await TrainingDataFiles.MergeAsync(
-                    resolvedPaths, effectiveDefinition.Weight, Path.Combine(datasetsPath, CsvMerger.MergedFileName), records);
+                    resolvedPaths, effectiveDefinition.Weight, effectiveDefinition.SplitGroup, Path.Combine(datasetsPath, CsvMerger.MergedFileName), records);
                 if (merge.Path is null)
                 {
                     ErrorConsole.Error(Markup.Escape(merge.Error!), Markup.Escape(merge.Guidance!));
@@ -507,6 +510,12 @@ public static partial class TrainCommand
             return PreparedData.Exit(1);
         }
 
+        if (TrainingInput.SplitGroupRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } splitGroupRefusal)
+        {
+            ShowRefusal(splitGroupRefusal);
+            return PreparedData.Exit(1);
+        }
+
         if (TrainingInput.DuplicateColumnRefusal(resolvedDataFile, effectiveDefinition.Task, reportedAs: namedDataFile) is { } duplicateRefusal)
         {
             ErrorConsole.Error(Markup.Escape(duplicateRefusal), TrainingInput.DuplicateColumnGuidance);
@@ -686,7 +695,7 @@ public static partial class TrainCommand
         if (!string.IsNullOrEmpty(balance) && isClassificationTask && !string.IsNullOrEmpty(effectiveDefinition.Label))
         {
             var balanced = TrainingInput.Balance(resolvedDataFile, effectiveDefinition.Label, balance,
-                effectiveDefinition.Training?.TestSplit ?? ConfigDefaults.DefaultTestSplit);
+                effectiveDefinition.Training?.TestSplit ?? ConfigDefaults.DefaultTestSplit, effectiveDefinition.SplitGroup);
             var balanceResult = balanced.Result;
 
             if (balanced.Split is { } splitResult)

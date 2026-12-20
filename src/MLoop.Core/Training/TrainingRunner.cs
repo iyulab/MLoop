@@ -273,6 +273,8 @@ public partial class TrainingRunner
             preserveColumns.AddRange(config.PreFeaturizerColumns);
         // The weight is read by name to resample the rows; merged into the feature vector it is gone.
         if (!string.IsNullOrEmpty(config.WeightColumn)) preserveColumns.Add(config.WeightColumn);
+        if (!string.IsNullOrEmpty(config.SplitGroup) && !RowWeights.Supports(config.Task))
+            throw new InvalidOperationException($"Splitting by the groups of '{config.SplitGroup}' applies to binary-classification, multiclass-classification and regression, not '{config.Task}'.");
         // A column declared `ignore` is kept out of the features by its role, and a role names a column of the
         // loaded view. A numeric one is inside the merged Features vector — no column of its name — so the
         // model read it, while the saved schema (which marks it Exclude) had evaluate and predict drop it
@@ -284,6 +286,9 @@ public partial class TrainingRunner
         var preserve = preserveColumns.Count > 0 ? preserveColumns : null;
         // Columns declared `categorical` or `text` are read as text (IDataProvider.LoadData, columnKinds).
         var declaredKinds = DeclaredTextKinds(config.ColumnOverrides);
+        // A group is told by its name: read as a number, the lots 100000001 and 100000002 are one value of a Single.
+        if (!string.IsNullOrEmpty(config.SplitGroup))
+            declaredKinds = new Dictionary<string, DataKind>(declaredKinds ?? new Dictionary<string, DataKind>(), StringComparer.OrdinalIgnoreCase) { [config.SplitGroup] = DataKind.String };
 
         // Directory-based tasks (image classification) need a different loader than the
         // injected CSV loader. The factory keeps the tabular path byte-for-byte unchanged.
@@ -333,9 +338,14 @@ public partial class TrainingRunner
             // query whose other documents were trained on, and the reported ranking score is for queries the model has seen.
             (trainSet, testSet) = GroupedSplit.Applies(config.Task, config.GroupColumn, dataView)
                 ? GroupedSplit.Of(_mlContext, dataView, config.GroupColumn!, config.TestSplit)
-                : loader.SplitData(dataView, config.TestSplit);
+                : !string.IsNullOrEmpty(config.SplitGroup)
+                    ? SplitByGroup(dataView, config)
+                    : loader.SplitData(dataView, config.TestSplit);
             mergedColumnGroups = loader.GetMergedColumnGroups();
         }
+
+        if (!string.IsNullOrEmpty(config.SplitGroup))
+            SayGroups(trainSet, testSet, config);
 
         // A number-valued label that the loader read as text fails every trainer the same opaque way; say which values did it, now.
         if (NumericLabelCheck.Refusal(trainSet, config.Task, config.LabelColumn) is { } labelRefusal)
@@ -436,6 +446,42 @@ public partial class TrainingRunner
         }
 
         return result with { EvaluationData = result.EvaluationData ?? testSet, TextEncodings = textEncodings };
+    }
+
+    // A classification's classes are spread over the two sides as the split by row spreads them (CsvSplitter).
+    private (IDataView Train, IDataView Test) SplitByGroup(IDataView data, TrainingConfig config)
+    {
+        var classColumn = IsClassification(config.Task) ? config.LabelColumn : null;
+        if (GroupedSplit.Refusal(config.SplitGroup!, GroupedParts.Keys(data, config.SplitGroup!),
+                classColumn is null ? null : FoldPlan.LabelKeys(data, classColumn)) is { } refusal)
+            throw new InvalidOperationException(refusal);
+        return GroupedSplit.Dealt(_mlContext, data, config.SplitGroup!, classColumn, config.TestSplit);
+    }
+
+    private void SayGroups(IDataView trainSet, IDataView testSet, TrainingConfig config)
+    {
+        var train = GroupedParts.Keys(trainSet, config.SplitGroup!);
+        var test = GroupedParts.Keys(testSet, config.SplitGroup!);
+        var held = GroupedParts.Count(test);
+        _logger.Info($"Split by '{config.SplitGroup}': {GroupedParts.Count(train)} of its values to train on ({train.Length} rows), {held} others to test on ({test.Length} rows)");
+        if (held < GroupedSplit.FewTestGroups)
+            _logger.Warning($"The test rows are of {held} value(s) of '{config.SplitGroup}': the score says how the model does on those, and {held} others could score quite differently. More of them, not more rows of each, make it steadier.");
+        if ((train.Count(k => k.Length == 0) + test.Count(k => k.Length == 0)) is > 0 and var unnamed)
+            _logger.Warning($"{unnamed} row(s) have no '{config.SplitGroup}': each is taken as a group of its own, so it can be on the other side of the split from rows it belongs with.");
+        if (!IsClassification(config.Task))
+            return;
+        var unseen = FoldPlan.LabelKeys(testSet, config.LabelColumn).Except(FoldPlan.LabelKeys(trainSet, config.LabelColumn)).ToList();
+        var untested = FoldPlan.LabelKeys(trainSet, config.LabelColumn).Except(FoldPlan.LabelKeys(testSet, config.LabelColumn)).ToList();
+        if (unseen.Count > 0)
+            _logger.Warning($"No training row is of class {Named(unseen)}: all of its rows are in values of '{config.SplitGroup}' held out to test on, so the model cannot answer it.");
+        var heldClasses = FoldPlan.LabelKeys(testSet, config.LabelColumn).Select((c, row) => (Class: c, Group: test[row])).GroupBy(x => x.Class).ToList();
+        if (held >= GroupedSplit.FewTestGroups && heldClasses.Count == 2
+            && heldClasses.Select(c => (c.Key, Values: GroupedParts.Count([.. c.Select(x => x.Group)]))).MinBy(c => c.Values) is var (rare, values) && values < GroupedSplit.FewTestGroups / 2)
+            _logger.Warning($"Test rows of class '{rare}' are of {values} value(s) of '{config.SplitGroup}': a score that ranks the classes depends on those few and could be quite different on others.");
+        if (untested.Count > 0)
+            _logger.Warning($"No test row is of class {Named(untested)}: it is found in too few values of '{config.SplitGroup}', so the score says nothing about it.");
+
+        static string Named(List<string> classes) => string.Join(", ", classes.Take(5).Select(c => $"'{c}'")) + (classes.Count > 5 ? $" and {classes.Count - 5} more" : "");
     }
 
     /// <summary>
@@ -757,7 +803,8 @@ public partial class TrainingRunner
             KeepOutOfFold: IsBinary(config) || IsMulticlass(config) || UsesEnsemble(config),
             KeepTopOutOfFold: UsesEnsemble(config) ? 2 * EnsembleSelection.DefaultMaxMembers : 0,
             // A multiclass part is measured as the run will serve it - tempered, by a temperature fitted once to the whole part.
-            AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null);
+            AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
+            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup);
 
         SearchResult search;
         try
@@ -1263,6 +1310,7 @@ public partial class TrainingRunner
     /// <param name="confidenceLevels">Coverage levels to certify (default 0.80/0.90/0.95).</param>
     /// <param name="scoreColumn">Name of the main model's point-prediction column (default "Score").</param>
     /// <param name="seed">Deterministic seed for the C1/C2 fold split (reproducibility).</param>
+    /// <param name="splitGroup">The column whose values must not be on both sides of that split (<see cref="TrainingConfig.SplitGroup"/>); null splits by row.</param>
     public static NormalizedConformalResult? ComputeNormalizedConformal(
         MLContext ml,
         IDataView scoredPredictions,
@@ -1270,7 +1318,8 @@ public partial class TrainingRunner
         IReadOnlyList<string> numericFeatureColumns,
         IReadOnlyList<double>? confidenceLevels = null,
         string scoreColumn = "Score",
-        int seed = 42)
+        int seed = 42,
+        string? splitGroup = null)
     {
         var levels = confidenceLevels ?? new[] { 0.80, 0.90, 0.95 };
 
@@ -1299,9 +1348,18 @@ public partial class TrainingRunner
         var withTarget = mapping.Fit(view).Transform(view);
 
         // Disjoint folds: C1 fits σ(x), C2 calibrates the normalized quantile q (coverage validity).
-        var split = ml.Data.TrainTestSplit(withTarget, testFraction: 0.5, seed: seed);
-        var c1 = split.TrainSet;
-        var c2 = split.TestSet;
+        IDataView c1, c2;
+        if (!string.IsNullOrEmpty(splitGroup))
+        {
+            if (GroupedParts.Count(GroupedParts.Keys(withTarget, splitGroup)) < 2)
+                return null;
+            (c1, c2) = GroupedSplit.Dealt(ml, withTarget, splitGroup, classColumn: null, testFraction: 0.5, seed);
+        }
+        else
+        {
+            var split = ml.Data.TrainTestSplit(withTarget, testFraction: 0.5, seed: seed);
+            (c1, c2) = (split.TrainSet, split.TestSet);
+        }
 
         var c1Residuals = ReadColumn(ml, c1, "Target");
         if (c1Residuals.Count < 5 || GetRowCount(ml, c2) < 5)
@@ -1473,14 +1531,14 @@ public partial class TrainingRunner
             OptimizingMetric(config), ScoreRegression, progress, cancellationToken,
             (model, predictions, _) =>
             {
-                var (metrics, residualModel) = FinishRegression(predictions, config.LabelColumn);
+                var (metrics, residualModel) = FinishRegression(predictions, config.LabelColumn, config.SplitGroup);
                 return (model, metrics, residualModel, null);
             });
     /// <summary>
     /// A regression model's test results: its metrics on the test predictions, the prediction-interval
     /// widths, and the σ-model that widens or narrows the band per row when one fits — on either search.
     /// </summary>
-    private (Dictionary<string, double> Metrics, ITransformer? ResidualModel) FinishRegression(IDataView predictions, string labelColumn)
+    private (Dictionary<string, double> Metrics, ITransformer? ResidualModel) FinishRegression(IDataView predictions, string labelColumn, string? splitGroup)
     {
         predictions = ScoredOnce(predictions);   // read by the metrics, the interval widths and the σ-model's every step
         var metricsDict = ScoreRegression(predictions, labelColumn);
@@ -1521,7 +1579,7 @@ public partial class TrainingRunner
             NormalizedConformalResult? normalized;
             try
             {
-                normalized = ComputeNormalizedConformal(_mlContext, predictions, labelColumn, featureColumns);
+                normalized = ComputeNormalizedConformal(_mlContext, predictions, labelColumn, featureColumns, splitGroup: splitGroup);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

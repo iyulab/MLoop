@@ -9,7 +9,12 @@ namespace MLoop.Core.Diagnostics;
 /// <param name="Baseline">Classification: the share of rows the most common class holds. Regression: 0.</param>
 /// <param name="Reduction">Classification: the share of the most-common-class errors the column removes (λ). Regression: same as <paramref name="Score"/>.</param>
 /// <param name="IsRegression">Which of the two readings the numbers carry.</param>
-public sealed record SingleColumnFinding(string Column, double Score, double Baseline, double Reduction, bool IsRegression);
+/// <param name="NamesGroups">
+/// Whether the column could as well be the name of what the rows came from — a lot, a machine, a person: ten values or more, none of them
+/// cut into bins, each on two rows or more on average. Such a column is near the label because its rows share an outcome, and the answer is to hold
+/// its values out whole, not only to drop it.
+/// </param>
+public sealed record SingleColumnFinding(string Column, double Score, double Baseline, double Reduction, bool IsRegression, bool NamesGroups = false);
 
 /// <summary>
 /// A column that by itself nearly is the label. A column computed from the label, or recorded after it, scores almost as well
@@ -134,6 +139,8 @@ public static class SingleColumnLabelCheck
             var raw = usable.Select(r => r[c].Trim()).ToArray();
             var (levels, numeric) = LevelsOf(raw);
             if (levels.Max() < 1) continue;
+            var distinct = raw.Distinct(StringComparer.Ordinal).Count();
+            var namesGroups = levels.Max() + 1 == distinct && distinct >= 10 && distinct * 2 <= raw.Length;
 
             if (regression)
             {
@@ -141,13 +148,13 @@ public static class SingleColumnLabelCheck
                 if (numeric is not null)
                     r2 = Math.Max(r2, SquaredRankCorrelation(numeric, target!));
                 if (r2 >= RegressionThreshold)
-                    findings.Add(new SingleColumnFinding(name, r2, 0, r2, true));
+                    findings.Add(new SingleColumnFinding(name, r2, 0, r2, true, namesGroups));
             }
             else
             {
                 var (accuracy, baseline, lambda) = LeaveOneOutReduction(levels, classes!);
                 if (lambda >= ClassificationThreshold)
-                    findings.Add(new SingleColumnFinding(name, accuracy, baseline, lambda, false));
+                    findings.Add(new SingleColumnFinding(name, accuracy, baseline, lambda, false, namesGroups));
             }
         }
         return [.. findings.OrderByDescending(f => f.Reduction)];

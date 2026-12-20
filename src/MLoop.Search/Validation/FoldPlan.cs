@@ -7,7 +7,8 @@ namespace MLoop.Search.Validation;
 /// Which rows of a training partition validate which fold: <see cref="Folds"/> folds averaged when the
 /// partition is small, one holdout fold when it is large. A classification label is spread
 /// over the folds in proportion — every fold sees every class it can — and the assignment depends on the
-/// seed alone.
+/// seed alone. Rows that come in groups are dealt by the group (<see cref="GroupedParts"/>): a fold is then scored on groups its model
+/// has not seen.
 /// </summary>
 public sealed class FoldPlan
 {
@@ -67,15 +68,45 @@ public sealed class FoldPlan
     }
 
     /// <summary>The plan for rows whose label keys (<see cref="LabelKeys"/>) are already read — the same plan <see cref="For"/> makes from the data.</summary>
-    internal static FoldPlan ForKeys(IReadOnlyList<string> keys, bool stratify, int seed, int folds = DefaultFolds)
+    /// <param name="keys">The rows' label keys.</param>
+    /// <param name="stratify">Whether the keys are classes to spread over the folds.</param>
+    /// <param name="seed">The seed of the assignment.</param>
+    /// <param name="folds">The folds averaged below the holdout's threshold.</param>
+    /// <param name="groups">The rows' group keys (<see cref="GroupedParts.Keys"/>), when no group may be on both sides of a fold.</param>
+    internal static FoldPlan ForKeys(IReadOnlyList<string> keys, bool stratify, int seed, int folds = DefaultFolds, IReadOnlyList<string>? groups = null)
     {
         if (folds < 2)
             throw new ArgumentOutOfRangeException(nameof(folds), "At least two folds.");
+        if (groups is not null)
+            return ForGroups(stratify ? keys : null, groups, seed, folds);
         var holdout = keys.Count >= HoldoutThreshold;
         var parts = holdout ? HoldoutParts : folds;
         var (foldOf, dealt) = Deal(keys, stratify, parts, seed);
         return new FoldPlan(foldOf, parts, holdout ? [0] : [.. Enumerable.Range(0, parts)], holdout ? Slices(foldOf, dealt) : null);
     }
+
+    // Fewer folds than asked when there are fewer groups. A holdout's standard error is the spread over its slices, and a slice is groups
+    // as well: a tenth of the groups must fill the slices, or the folds are averaged however many rows there are — forty lots
+    // hold four in a tenth, and a score on four says little whatever number of rows they have.
+    private static FoldPlan ForGroups(IReadOnlyList<string>? keys, IReadOnlyList<string> groups, int seed, int folds)
+    {
+        var count = GroupedParts.Count(groups);
+        if (groups.Count >= HoldoutThreshold && count >= HoldoutParts * Validator.HoldoutSlices)
+        {
+            var holdoutOf = GroupedParts.Assign(keys, groups, Even(HoldoutParts), seed);
+            var held = Enumerable.Range(0, groups.Count).Where(i => holdoutOf[i] == 0).ToArray();
+            string[] heldGroups = [.. held.Select(i => groups[i])];
+            if (GroupedParts.Count(heldGroups) >= Validator.HoldoutSlices)
+                return new FoldPlan(holdoutOf, HoldoutParts, [0],
+                    GroupedParts.Assign(keys is null ? null : [.. held.Select(i => keys[i])], heldGroups, Even(Validator.HoldoutSlices), seed));
+        }
+        if (count < 2)
+            throw new ArgumentException("The training rows are of one group: there is no other to validate on.", nameof(groups));
+        var parts = Math.Min(folds, count);
+        return new FoldPlan(GroupedParts.Assign(keys, groups, Even(parts), seed), parts, [.. Enumerable.Range(0, parts)], null);
+    }
+
+    private static double[] Even(int parts) => [.. Enumerable.Repeat(1.0 / parts, parts)];
 
     // The holdout's rows in the order they were dealt — shuffled within each class, the classes one after another —
     // dealt round the slices as the rows were dealt round the parts, then read back in the partition's order. Cut
@@ -126,7 +157,8 @@ public sealed class FoldPlan
         return (foldOf, [.. order]);
     }
 
-    internal static string[] LabelKeys(IDataView data, string labelColumn)
+    /// <summary>The label of every row as the text its class is told apart by.</summary>
+    public static string[] LabelKeys(IDataView data, string labelColumn)
     {
         var column = data.Schema.GetColumnOrNull(labelColumn)
             ?? throw new ArgumentException($"The data has no label column '{labelColumn}'.", nameof(labelColumn));

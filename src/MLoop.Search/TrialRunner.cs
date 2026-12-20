@@ -41,6 +41,11 @@ namespace MLoop.Search;
 /// measured: the holdout and each of its slices are measured on the one rewrite, so a calibration is fitted once per part, not once per
 /// slice. The answers kept for a calibration of the refit model (<see cref="KeepOutOfFold"/>) stay the model's own. Null: measured as scored.
 /// </param>
+/// <param name="Group">
+/// The column that says which group a row belongs to — its lot, machine or person: no group is on both sides of a fold
+/// (<see cref="GroupedParts"/>), so a trial is scored, and a calibration fitted, on groups its model has not seen. Never a feature: its role is
+/// <see cref="ColumnRole.Ignored"/>. Null: the folds are dealt by row.
+/// </param>
 public sealed record SearchRequest(
     IReadOnlyList<TrainerCandidate> Candidates,
     IMetricPolicy Metric,
@@ -54,7 +59,8 @@ public sealed record SearchRequest(
     bool KeepOutOfFold = false,
     int KeepTopOutOfFold = 0,
     bool SampleLargeTables = true,
-    Func<IDataView, IDataView>? AsServed = null);
+    Func<IDataView, IDataView>? AsServed = null,
+    string? Group = null);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -233,6 +239,7 @@ public sealed class TrialRunner
         var clock = new SearchClock(_time);
         var settings = _request.Settings;
         var keys = FoldPlan.LabelKeys(train, roles.Label);
+        var groups = _request.Group is { } group ? GroupedParts.Keys(train, group) : null;
         // Every fold of every trial reads the training rows several times, and from a file each read parses them again — measured, a
         // linear or SDCA trial of a few seconds took a fifth of that once the rows were in memory, and sixteen public tables made 28 %
         // more trials in the same minute. Kept in memory when they fit (about four bytes a numeric cell, a kilobyte a text one); a table past the limit is
@@ -255,25 +262,28 @@ public sealed class TrialRunner
         // more than the search can spend, the search runs on a sample (SearchSample). Below the threshold none of this runs.
         var searchTrain = train;
         var searchKeys = (IReadOnlyList<string>)keys;
+        var searchGroups = groups;
         SamplingOutcome? sampling = null;
         if (_request.SampleLargeTables && keys.Length >= SearchSample.ProbeRows)
         {
-            var probe = ProbeSeconds(train, roles, keys, schemas, classes, withMissingValues, columns, trainInMemory, clock, cancellationToken);
+            var probe = ProbeSeconds(train, roles, keys, groups, schemas, classes, withMissingValues, columns, trainInMemory, clock, cancellationToken);
             var probeSeconds = probe?.Seconds;
             // A probe cut short says even the smallest sample's first trial is over the allowance: the search runs on that sample.
             var searchRows = probe is not { } timed ? keys.Length
                 : timed.Cut ? Math.Min(SearchSample.ProbeSample, keys.Length)
-                : SearchSample.RowsToSearch(keys.Length, _request.Budget.TotalSeconds, timed.Seconds, SearchSample.ProbeSample);
+                : SearchSample.RowsToSearch(keys.Length, _request.Budget.TotalSeconds, timed.Seconds, SearchSample.ProbeSample,
+                    folds: groups is not null && !FoldPlan.ForKeys(keys, _request.Stratify, settings.Seed, groups: groups).IsHoldout);
             if (searchRows < keys.Length)
             {
                 var keep = SearchSample.Stratified(keys, _request.Stratify, searchRows, settings.Seed);
                 searchTrain = SearchSample.Rows(new MLContext(settings.Seed), train, keep,
                     cache: trainInMemory ? searchRows * SearchSample.CopyBelow <= keys.Length : KeepsRowsInMemory(searchRows, train.Schema.Count, textColumns));
                 searchKeys = [.. keys.Where((_, i) => keep[i])];
+                searchGroups = searchGroups?.Where((_, i) => keep[i]).ToArray();
             }
             sampling = new SamplingOutcome(keys.Length, searchRows, keys.Length, probeSeconds ?? 0);
         }
-        var plan = FoldPlan.ForKeys(searchKeys, _request.Stratify, settings.Seed);
+        var plan = FoldPlan.ForKeys(searchKeys, _request.Stratify, settings.Seed, groups: searchGroups);
         // What a refit of the winner costs against the fit the trial measured: on all the rows, the sample's fit scaled by the rows.
         var scale = (double)keys.Length / searchKeys.Count;
 
@@ -580,7 +590,7 @@ public sealed class TrialRunner
     // is stopped at SearchSample.ProbeCutShare of the allowance for a first trial — a table so wide or a trainer so slow that 10,000 rows
     // already pass the allowance would otherwise spend the budget on measuring it — and reports that it was cut.
     private (double Seconds, bool Cut)? ProbeSeconds(
-        IDataView train, ColumnRoles roles, string[] keys, List<(string Id, TrainerCandidate Candidate)> schemas, int classes,
+        IDataView train, ColumnRoles roles, string[] keys, string[]? groups, List<(string Id, TrainerCandidate Candidate)> schemas, int classes,
         IReadOnlySet<string> withMissingValues, TrainerColumns columns, bool trainInMemory, SearchClock clock, CancellationToken cancellationToken)
     {
         var settings = _request.Settings;
@@ -590,7 +600,7 @@ public sealed class TrialRunner
         try
         {
             var data = SearchSample.Rows(new MLContext(settings.Seed), train, keep, cache: !trainInMemory);
-            var probePlan = FoldPlan.ForKeys(probeKeys, _request.Stratify, settings.Seed);
+            var probePlan = FoldPlan.ForKeys(probeKeys, _request.Stratify, settings.Seed, groups: groups?.Where((_, i) => keep[i]).ToArray());
             var first = new EciSchemaProposer([.. schemas.Select(s => (s.Id, s.Candidate.CostFor(classes)))], settings.Seed).Propose();
             var schema = schemas.First(s => s.Id == first);
             var point = new CostFrugalTuner(schema.Candidate.Space, settings.Seed, startingPoints: [.. schema.Candidate.StartingPoints.Select(schema.Candidate.Space.PointOf)]).Propose(0);

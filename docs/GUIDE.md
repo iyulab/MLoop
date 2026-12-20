@@ -166,6 +166,9 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #   --item-column <column>      Item column for the recommendation task (what was rated)
 #   --weight <column>           Column that weights the rows (binary, multiclass, regression);
 #                               never a feature. Same as `weight:` in mloop.yaml
+#   --split-group <column>      Column that names what a row belongs to (a lot, a patient, a machine):
+#                               its rows are trained on together or tested on together (binary,
+#                               multiclass, regression); never a feature. Same as `split_group:`
 #   --portable                  Train only with steps ONNX can express, so `mloop export onnx`
 #                               works (binary, multiclass, regression). Same as `portable: true`
 #   --ensemble                  Answer with a weighted blend of the search's best trials when it
@@ -252,6 +255,32 @@ distribution. Training therefore does not promote a model over a production mode
 way (it says so and leaves production unchanged; promote explicitly once both are scored on one
 evaluation set with `mloop evaluate … --weight`), and `mloop compare` warns, adds a Weight row, and
 carries `weightsDiffer` and each experiment's `weightColumn` in `--json`.
+
+**Split by group** (`--split-group <column>`, or `split_group: <column>` under the model in
+`mloop.yaml`): for a table with several rows of one thing — pieces of a lot, visits of a patient,
+readings of a machine — whose outcome those rows share. Split row by row, the test asks about things the
+model has already seen rows of; it can recognise each and score well, then fail on the next one. With
+this declared, the rows of one value go to training together or to the test together. The folds the
+search compares models on, the rows probabilities are calibrated on, and a regression's interval
+are split the same way, so the score is that of values the model has not seen. The column is never a
+feature. Classes are spread over the parts as evenly as whole groups allow, and training says how many values went to
+each side. It warns when fewer than ten are tested on, and when a class is found in fewer than five of them: the score then
+rests on those few. A row with an empty value is a group of its own.
+
+It applies to binary-classification, multiclass-classification and regression. Training refuses it on
+any other task, on the label or weight column, on a column also declared a feature, and when the column has too few
+values to train, choose and test on. A column that names a thing and that the answer follows is
+pointed out when one column alone predicts the label: the warning then names `--split-group`.
+
+`POST /train` takes `"splitGroup"` for the same, and a job and an experiment report it as `splitGroup`.
+
+It does not order rows by time: when the next rows will come from a drifting process, test on the latest
+ones with `mloop evaluate`.
+
+A score on unseen groups and a score on unseen rows answer different questions. As with weights, training
+does not promote a model over a production model tested the other way, `promote --best` does not choose
+between the two kinds, and `mloop compare` warns and carries `splitsDiffer` and each experiment's
+`splitGroup` in `--json`. Score both on one file of new groups with `mloop evaluate` to compare them.
 
 **Portable training** (`--portable`, or `portable: true` under the model in `mloop.yaml`) trains with
 steps an ONNX runtime computes exactly, so `mloop export onnx` can export the model. The difference
@@ -764,7 +793,8 @@ experiment the gate accepts (with `--force`, the best of all of them), and `mloo
 left a model in staging. `--best` compares only experiments measured under one row weighting: when
 weighted and unweighted experiments (or ones weighted by different columns) are both candidates it
 refuses and lists them by weighting — score them on one evaluation set with
-`mloop evaluate <experiment> <file> --weight <column>` and promote one by its ID.
+`mloop evaluate <experiment> <file> --weight <column>` and promote one by its ID. The same holds for
+experiments tested on different kinds of rows (`--split-group` and not).
 
 A binary model that **ranks the classes well but answers one class at its default decision
 threshold** is not refused: its predicted labels carry no information, but its scores do, and a

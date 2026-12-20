@@ -96,6 +96,13 @@ public class ModelDefinition
     public string? Weight { get; set; }
 
     /// <summary>
+    /// Column that says which group a row belongs to — its lot, machine or person. The rows of one group are held out together, from the
+    /// test split and from the folds of the search alike, so the scores are for groups the model has not seen. Never used as a feature.
+    /// Supported for binary-classification, multiclass-classification and regression.
+    /// </summary>
+    public string? SplitGroup { get; set; }
+
+    /// <summary>
     /// The image encoder a model reads its pictures through (an installed encoder's id): an <c>image-anomaly</c> model embeds its
     /// images with it (unset: the only image encoder installed), and an <c>image-classification</c> model given one is a linear
     /// head on its vectors instead of a TensorFlow transfer-learning model (unset: TensorFlow).

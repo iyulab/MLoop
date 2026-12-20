@@ -41,6 +41,7 @@ public sealed record JobDetailResponse(
     double? TestSplit,
     int? MaxRows,
     string? Weight,
+    string? SplitGroup,
     string? Balance,
     bool Promote,
     string Status,

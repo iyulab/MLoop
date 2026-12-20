@@ -310,6 +310,7 @@ public class TrainingEngine : ITrainingEngine
                     UserColumn = config.UserColumn,
                     ItemColumn = config.ItemColumn,
                     WeightColumn = config.WeightColumn,
+                    SplitGroup = config.SplitGroup,
                     Portable = config.Portable,
                     InputContract = config.InputContract,
                     Ensemble = config.Ensemble,
@@ -384,6 +385,7 @@ public class TrainingEngine : ITrainingEngine
                     UserColumn = config.UserColumn,
                     ItemColumn = config.ItemColumn,
                     WeightColumn = config.WeightColumn,
+                    SplitGroup = config.SplitGroup,
                     Portable = config.Portable,
                     InputContract = config.InputContract,
                     Ensemble = config.Ensemble
@@ -438,7 +440,7 @@ public class TrainingEngine : ITrainingEngine
             .Where(kv => string.Equals(kv.Value?.Trim(), "ignore", StringComparison.OrdinalIgnoreCase))
             .Select(kv => kv.Key)
             .ToList();
-        var otherRoles = new[] { config.WeightColumn, config.GroupColumn, config.UserColumn, config.ItemColumn }
+        var otherRoles = new[] { config.WeightColumn, config.SplitGroup, config.GroupColumn, config.UserColumn, config.ItemColumn }
             .Where(c => !string.IsNullOrEmpty(c)).Select(c => c!);
         var left = CsvDataLoader.FeatureColumnsLeft(dataFilePath, config.LabelColumn,
             exclusions.Select(c => c.Name), ignored.Concat(otherRoles));
@@ -461,7 +463,7 @@ public class TrainingEngine : ITrainingEngine
         var parts = new List<string>();
         if (removed.Count > 0) parts.Add("excluded from the features — " + string.Join("; ", removed));
         if (ignored.Count > 0) parts.Add("declared `type: ignore` — " + string.Join(", ", ignored));
-        var why = parts.Count > 0 ? string.Join(", and ", parts) : "given another role (weight, group, user or item)";
+        var why = parts.Count > 0 ? string.Join(", and ", parts) : "given another role (weight, split group, group, user or item)";
         return "No column is left to train on: every column except the label was " + why
             + ". To keep a column as a feature, declare how it is read under the model's `columns:` in mloop.yaml "
             + "(`type: text`, `categorical` or `numeric`) — a declared column is never excluded"
@@ -479,11 +481,16 @@ public class TrainingEngine : ITrainingEngine
         if (finding.IsRegression)
             return $"Column '{finding.Column}' alone explains {finding.Score:P0} of the label's variance — a column this close to the label is often computed from it " +
                    $"or recorded after it, and is then missing, or not the same, where the model is used. If it will not exist as it is now when the model is used, " +
-                   $"exclude it: mloop features select --drop {finding.Column}. Training keeps it.";
+                   $"exclude it: mloop features select --drop {finding.Column}. Training keeps it.{OrHoldItOut(finding)}";
         return $"Column '{finding.Column}' alone names the label for {finding.Score:P0} of rows (the most common class alone gets {finding.Baseline:P0}) — a column this " +
                $"close to the label is often computed from it or recorded after it, and is then missing, or not the same, where the model is used. If it will not exist " +
-               $"as it is now when the model is used, exclude it: mloop features select --drop {finding.Column}. Training keeps it.";
+               $"as it is now when the model is used, exclude it: mloop features select --drop {finding.Column}. Training keeps it.{OrHoldItOut(finding)}";
     }
+
+    // Dropping a lot's name leaves its rows on both sides of the split, where the other columns still tell the lots apart.
+    private static string OrHoldItOut(MLoop.Core.Diagnostics.SingleColumnFinding finding) => finding.NamesGroups
+        ? $" If its values name the lots, machines or people the rows came from, hold them out whole instead, so that the score is for ones the model has not seen: mloop train --split-group {finding.Column}."
+        : "";
 
     /// <summary>The columns after the first that are as close to the label: their names and what each reaches, in one line.</summary>
     internal static string SingleColumnCopyAlso(IReadOnlyList<MLoop.Core.Diagnostics.SingleColumnFinding> others)
@@ -516,6 +523,8 @@ public class TrainingEngine : ITrainingEngine
     private static bool RequiresStratifiedSplit(TrainingConfig config) =>
         config.TestSplit > 0
         && string.IsNullOrEmpty(config.TestDataFile)
+        // Rows split by their group are dealt by TrainingRunner, which spreads the classes over the sides too.
+        && string.IsNullOrEmpty(config.SplitGroup)
         && !string.IsNullOrEmpty(config.LabelColumn)
         // "Can I stratify on a class column" — classification, minus the tasks whose labels are
         // directory names. text-classification reads a CSV like the other two and had been left
@@ -829,7 +838,7 @@ public class TrainingEngine : ITrainingEngine
             // Capture input schema before training (using enhanced detection).
             // Deliberately from the full dataset, not the train split — the schema must describe
             // every category the model may be asked to predict on.
-            inputSchema = CaptureInputSchemaEnhanced(dataFilePath, config.LabelColumn, config.Task, config.ColumnOverrides, featureExclusions, config.CategoryColumns, config.WeightColumn);
+            inputSchema = CaptureInputSchemaEnhanced(dataFilePath, config.LabelColumn, config.Task, config.ColumnOverrides, featureExclusions, config.CategoryColumns, config.WeightColumn, config.SplitGroup);
 
             // The label's type, decided from the whole file once — the schema just captured is what
             // evaluate and predict will load it as, so both partitions are loaded the same way.
@@ -1176,7 +1185,7 @@ public class TrainingEngine : ITrainingEngine
 
     private InputSchemaInfo? CaptureInputSchemaEnhanced(string dataFile, string labelColumn, string? taskType = null, Dictionary<string, string>? columnOverrides = null,
         IReadOnlyList<ExcludedColumn>? featureExclusions = null, IReadOnlyCollection<string>? categoryColumns = null,
-        string? weightColumn = null)
+        string? weightColumn = null, string? splitGroup = null)
     {
         try
         {
@@ -1332,7 +1341,8 @@ public class TrainingEngine : ITrainingEngine
                         // The weight joins the overrides as `ignore` (TrainingConfig.ColumnOverrides) whether
                         // it came from mloop.yaml or --weight; name it for what it is, not where it was not.
                         var origin = string.Equals(colName, weightColumn, StringComparison.OrdinalIgnoreCase)
-                            ? "weight column" : "mloop.yaml";
+                            ? "weight column"
+                            : string.Equals(colName, splitGroup, StringComparison.OrdinalIgnoreCase) ? "split group" : "mloop.yaml";
                         Notices.Narrate($"[Info] Column '{colName}' overridden: {originalType}/{originalPurpose} → {dataType}/{purpose} ({origin})");
                     }
                 }

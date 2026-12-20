@@ -68,9 +68,24 @@ public class ExperimentRankingTests
         var pick = ExperimentRanking.SelectBest(exps)!;
 
         Assert.Equal("exp-3", pick.Best.ExperimentId);
-        Assert.Equal(new ExperimentRanking.Measurement("auc", Weighting.Of("w")), pick.Measurement);
+        Assert.Equal(new ExperimentRanking.Measurement("auc", Weighting.Of("w"), HeldOut.By(null)), pick.Measurement);
         Assert.Equal(1, pick.NotCompared);
         Assert.Equal("auc, weighted by 'W'", pick.Measurement.ToString());   // as the picked experiment recorded it
+    }
+
+    [Fact]
+    public void SelectBest_DoesNotRankAScoreByRowAgainstOneOnUnseenGroups()
+    {
+        var pick = ExperimentRanking.SelectBest(
+        [
+            Summary("exp-1", "auc", 0.99, ageDays: 3),
+            Summary("exp-2", "auc", 0.70, ageDays: 2, splitGroup: "lot"),
+            Summary("exp-3", "auc", 0.65, ageDays: 1, splitGroup: "lot"),
+        ])!;
+
+        Assert.Equal("exp-2", pick.Best.ExperimentId);
+        Assert.Equal(1, pick.NotCompared);
+        Assert.Equal("auc, on values of 'lot' held out whole", pick.Measurement.ToString());
     }
 
     [Fact]
@@ -119,13 +134,14 @@ public class ExperimentRankingTests
         Assert.Equal(0, pick.NotCompared);
     }
 
-    private static ExperimentSummary Summary(string id, string metric, double? value, int ageDays = 0, string? weight = null)
+    private static ExperimentSummary Summary(string id, string metric, double? value, int ageDays = 0, string? weight = null, string? splitGroup = null)
         => new()
         {
             ModelName = "m",
             ExperimentId = id,
             Timestamp = new DateTime(2026, 1, 10).AddDays(-ageDays),
             WeightColumn = weight,
+            SplitGroup = splitGroup,
             Status = "Completed",
             MetricName = metric,
             BestMetric = value,

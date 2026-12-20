@@ -64,6 +64,7 @@ public class TrainingJobStore
             TestSplit = request.TestSplit,
             MaxRows = request.MaxRows,
             Weight = request.Weight,
+            SplitGroup = request.SplitGroup,
             Balance = request.Balance,
             Promote = request.Promote,
             RequestedBy = requestedBy,
@@ -293,6 +294,7 @@ public class TrainingJob
     public double? TestSplit { get; set; }
     public int? MaxRows { get; set; }
     public string? Weight { get; set; }
+    public string? SplitGroup { get; set; }
     public string? Balance { get; set; }
     /// <summary>Whether the job may promote its experiment; <c>false</c> is <c>--no-promote</c>.</summary>
     public bool Promote { get; init; } = true;
@@ -364,6 +366,10 @@ public class TrainingJob
 /// returned by <c>GET /experiments</c> and <c>GET /info</c>. <c>POST /predict?inputContract=</c> is refused (409) when it names
 /// another one, and answered with <c>inputContractUnchecked</c> when only one side names one. MLoop compares it and reads nothing in it.
 /// </param>
+/// <param name="SplitGroup">
+/// The column that says which lot, machine or person a row belongs to, as <c>mloop train --split-group</c>: its values are held out whole, so
+/// the reported metrics are for ones the model has not seen. Absent leaves it to mloop.yaml.
+/// </param>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public record TrainingJobRequest(
     string? DataFile,
@@ -383,7 +389,8 @@ public record TrainingJobRequest(
     bool Ensemble = false,
     bool Portable = false,
     bool AllowUnreadText = false,
-    string? InputContract = null)
+    string? InputContract = null,
+    string? SplitGroup = null)
 {
     /// <summary>The model the job trains into — a method, not a property: a property would be a field of the request body
     /// (the schema listed <c>modelName</c> as an input the binder then ignored): the name through the model-name gate - it becomes a directory, and a name with

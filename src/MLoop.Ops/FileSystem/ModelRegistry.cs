@@ -529,7 +529,8 @@ public class ModelRegistry : IModelRegistry
     /// <summary>
     /// Why <paramref name="experiment"/>'s metrics cannot be compared with production's, or
     /// <c>null</c> when they can: the two were measured with rows weighted by different columns, or
-    /// one weighted and the other not — the same metric names over different distributions.
+    /// one weighted and the other not — the same metric names over different distributions — or one on groups held out whole
+    /// and the other on rows (<see cref="HeldOut"/>).
     /// </summary>
     public async Task<string?> IncomparableWithProductionAsync(
         string modelName, ExperimentData experiment, ModelInfo? production, CancellationToken cancellationToken = default)
@@ -537,10 +538,10 @@ public class ModelRegistry : IModelRegistry
         if (production is null || production.ExperimentId == experiment.ExperimentId)
             return null;
 
-        string? productionWeight;
+        ExperimentConfig? productionConfig;
         try
         {
-            productionWeight = (await _experimentStore.LoadAsync(modelName, production.ExperimentId, cancellationToken)).Config?.WeightColumn;
+            productionConfig = (await _experimentStore.LoadAsync(modelName, production.ExperimentId, cancellationToken)).Config;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or InvalidOperationException)
         {
@@ -548,7 +549,12 @@ public class ModelRegistry : IModelRegistry
         }
 
         var weighting = Weighting.Of(experiment.Config?.WeightColumn);
-        var productionWeighting = Weighting.Of(productionWeight);
+        var productionWeighting = Weighting.Of(productionConfig?.WeightColumn);
+        var heldOut = HeldOut.By(experiment.Config?.SplitGroup);
+        var productionHeldOut = HeldOut.By(productionConfig?.SplitGroup);
+        if (heldOut != productionHeldOut)
+            return $"its metrics are {heldOut} and production's ({production.ExperimentId}) are {productionHeldOut} — " +
+                   "a split by row also scores what a model remembers of the groups it was trained on";
         if (weighting == productionWeighting)
             return null;
 

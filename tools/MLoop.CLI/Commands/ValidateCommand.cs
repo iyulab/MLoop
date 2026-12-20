@@ -276,6 +276,8 @@ public static class ValidateCommand
             errors.Add(new ValidationError($"{prefix}.anomaly_threshold", thresholdProblem));
         if (MLoop.Ops.Configuration.ModelTrainingConfig.ContaminationConflict(model) is { } contaminationProblem)
             errors.Add(new ValidationError($"{prefix}.contamination", contaminationProblem));
+        if (MLoop.Ops.Configuration.ModelTrainingConfig.SplitGroupConflict(model) is { } splitGroupProblem)
+            errors.Add(new ValidationError($"{prefix}.split_group", splitGroupProblem));
         if (taskName.Equals("forecasting", StringComparison.OrdinalIgnoreCase) && (model.Horizon ?? 0) <= 0)
         {
             errors.Add(new ValidationError($"{prefix}.horizon",
