@@ -265,7 +265,7 @@ public class DataPipelineExecutor
 
         var columns = ResolveColumns(step);
         var method = ParseAggregationMethod(step.Method ?? "mean");
-        var suffix = step.OutputSuffix ?? "_rolling";
+        var suffix = step.OutputSuffix ?? RollingSuffix;
 
         pipeline.Rolling(step.WindowSize, method, columns, suffix);
         return pipeline;
@@ -375,6 +375,23 @@ public class DataPipelineExecutor
             ? parsed
             : throw new InvalidOperationException(
                 $"Unknown aggregation method: '{method}'. Valid methods: {string.Join(", ", PrepStepRules.AggregationMethods)}");
+
+    private const string RollingSuffix = "_rolling";
+
+    /// <summary>The columns <paramref name="step"/> makes of <paramref name="column"/> under a name of its own choosing; none for a step that makes no such column.</summary>
+    internal static IReadOnlyList<string> ColumnsMade(PrepStep step, string column)
+    {
+        switch (PrepStepRules.Canonical(step.Type))
+        {
+            case "extract-date":
+                var features = ParseDateFeatures(step.Features);
+                return [.. Enum.GetValues<DateFeatures>().Where(f => f is not (DateFeatures.None or DateFeatures.All) && features.HasFlag(f)).Select(f => $"{column}_{f}")];
+            case "rolling":
+                return [column + (step.OutputSuffix ?? RollingSuffix)];
+            default:
+                return [];
+        }
+    }
 
     private static DateFeatures ParseDateFeatures(List<string>? features)
     {

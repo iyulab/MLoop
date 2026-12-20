@@ -84,6 +84,21 @@ public class ScoringPrepTests
     }
 
     [Fact]
+    public void A_column_a_step_already_made_is_read_as_it_is()
+    {
+        // The prepared file keeps the column the new one is made from.
+        var schema = Schema(
+            new PrepStep { Type = "extract-date", Column = "d", Features = ["year", "month"] },
+            new PrepStep { Type = "rolling", Columns = ["x"], WindowSize = 2, Method = "sum" });
+
+        string[] prepared = ["d,x,d_Year,d_Month,x_rolling", "2024-02-03,1,2024,2,1", "2024-03-03,2,2024,3,3"];
+
+        Assert.Equal(prepared, Prepared("d,x\n2024-02-03,1\n2024-03-03,2\n", schema));
+        // Its last row alone: the window is the one it had, not one over the rows that are here.
+        Assert.Equal([prepared[0], prepared[2]], Prepared($"{prepared[0]}\n{prepared[2]}\n", schema));
+    }
+
+    [Fact]
     public void Rows_already_prepared_are_read_as_they_are()
     {
         var rename = Schema(new PrepStep { Type = "rename-columns", Mapping = new() { ["raw"] = "x" } });

@@ -14,7 +14,7 @@ namespace MLoop.Core.Preprocessing;
 /// <remarks>
 /// Two differences from training. A step that only chooses rows (<c>filter-rows</c>, <c>sample</c>, <c>drop-duplicates</c>) is not
 /// applied: it decided what to learn from, and every row that is asked about is answered. And a step whose source columns the rows do not
-/// have is passed over, so rows that were already prepared are read as they are; a column the model needs and does not find is
+/// have, or whose new columns they have already, is passed over, so rows that were already prepared are read as they are; a column the model needs and does not find is
 /// reported by the checks that follow.
 /// </remarks>
 public static class ScoringPrep
@@ -186,6 +186,8 @@ public static class ScoringPrep
                 return mapping.Count == 0 ? null : step.For(mapping: mapping);
             case "add-column":
                 return Sources(step).ToList() is { Count: > 0 } sources && sources.All(s => Here(s) is null) ? null : step;
+            case "extract-date" when Here(step.Column) is { } dated && DataPipelineExecutor.ColumnsMade(step.For([dated]), dated).All(c => Here(c) is not null):
+                return null;
             case "extract-date" or "parse-datetime" or "parse-korean-time" or "parse-excel-date":
                 return Here(step.Column) is { } column ? step.For([column]) : null;
             case "resample" when Here(step.TimeColumn) is null:
@@ -196,6 +198,7 @@ public static class ScoringPrep
                 var fills = PrepStepRules.Canonical(step.Type) == "fill-missing";
                 var columns = ColumnsOf(step).Select(Here).OfType<string>()
                     .Where(c => !removes || keep is null || !keep.Contains(c, StringComparer.OrdinalIgnoreCase))
+                    .Where(c => DataPipelineExecutor.ColumnsMade(step, c) is not { Count: > 0 } made || made.Any(m => Here(m) is null))
                     .Where(c => !fills || !string.Equals(c, label, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal).ToList();
                 return columns.Count == 0 ? null : step.For(columns);
         }

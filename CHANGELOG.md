@@ -19,6 +19,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
 
+### Fixed
+
+- Rows that were already prepared keep the columns `extract-date` and `rolling` made in them when they are scored. The steps were applied again, so a window was worked out
+  anew over the rows of that file.
+
 ## [0.59.1] - 2026-12-20
 
 ### Changed
