@@ -14,7 +14,7 @@ namespace MLoop.Core.Preprocessing;
 /// <remarks>
 /// Two differences from training. A step that only chooses rows (<c>filter-rows</c>, <c>sample</c>, <c>drop-duplicates</c>) is not
 /// applied: it decided what to learn from, and every row that is asked about is answered. And a step whose source columns the rows do not
-/// have is passed over, so rows that were already prepared are read as they are; a column the model needs and does not find is
+/// have, or whose new columns they have already, is passed over, so rows that were already prepared are read as they are; a column the model needs and does not find is
 /// reported by the checks that follow.
 /// </remarks>
 public static class ScoringPrep
@@ -182,20 +182,34 @@ public static class ScoringPrep
         {
             case "rename-columns":
                 var mapping = (step.Mapping ?? []).Select(m => (Old: Here(m.Key), New: m.Value)).Where(m => m.Old is not null && m.Old != m.New)
+                    // A new name that is there is the column renamed before, unless this step gives that column another name in turn.
+                    .Where(m => !header.Contains(m.New, StringComparer.Ordinal) || step.Mapping!.ContainsKey(m.New))
                     .ToDictionary(m => m.Old!, m => m.New, StringComparer.Ordinal);
                 return mapping.Count == 0 ? null : step.For(mapping: mapping);
             case "add-column":
                 return Sources(step).ToList() is { Count: > 0 } sources && sources.All(s => Here(s) is null) ? null : step;
-            case "extract-date" or "parse-datetime" or "parse-korean-time" or "parse-excel-date":
+            case "extract-date":
+                // The parts that are there were made when the rows were prepared; a later step may have taken others away again.
+                if (Here(step.Column) is not { } dated)
+                    return null;
+                var parts = DataPipelineExecutor.DateParts(step).Where(part => Here($"{dated}_{part}") is null).ToList();
+                if (parts.Count == 0)
+                    return null;
+                var extract = step.For([dated]);
+                extract.Features = parts;
+                return extract;
+            case "parse-datetime" or "parse-korean-time" or "parse-excel-date":
                 return Here(step.Column) is { } column ? step.For([column]) : null;
             case "resample" when Here(step.TimeColumn) is null:
                 return null;
             default:
+                var rolls = PrepStepRules.Canonical(step.Type) == "rolling";
                 var removes = PrepStepRules.Canonical(step.Type) == "remove-columns";
                 // An answer nobody gave is not a truth to score against, though training was told to learn from one.
                 var fills = PrepStepRules.Canonical(step.Type) is "fill-missing" or "replace-values";
                 var columns = ColumnsOf(step).Select(Here).OfType<string>()
                     .Where(c => !removes || keep is null || !keep.Contains(c, StringComparer.OrdinalIgnoreCase))
+                    .Where(c => !rolls || Here(DataPipelineExecutor.RollingColumn(step, c)) is null)
                     .Where(c => !fills || !string.Equals(c, label, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal).ToList();
                 return columns.Count == 0 ? null : step.For(columns);
         }
