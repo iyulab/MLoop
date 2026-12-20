@@ -20,7 +20,7 @@ public static class ConfigValidator
     /// <summary>
     /// Validates a list of prep steps and returns errors.
     /// </summary>
-    public static List<string> ValidatePrepSteps(List<PrepStep> steps)
+    public static List<string> ValidatePrepSteps(List<PrepStep> steps, string? label = null)
     {
         var errors = new List<string>();
 
@@ -42,6 +42,8 @@ public static class ConfigValidator
             }
 
             errors.AddRange(PrepStepRules.Problems(step).Select(p => $"{prefix}: {p}"));
+            if (PrepStepRules.LabelProblem(step, label) is { } labelProblem)
+                errors.Add($"{prefix}: {labelProblem}");
         }
 
         return errors;

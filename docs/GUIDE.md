@@ -407,6 +407,7 @@ column that happens to be constant inside one split cannot give that split a dif
 ```bash
 mloop features select --drop customerID,notes   # excluded from features
 mloop features select --keep age,income,region  # everything else excluded
+mloop features select --drop "visits_*"         # every column of that name pattern
 mloop features select --reset                   # clear the policy
 ```
 
@@ -1055,6 +1056,7 @@ the metric `mloop evaluate` reports for the task, taken the way `evaluate` takes
 mloop explain --data datasets/test.csv              # the production model
 mloop explain exp-004 --data datasets/test.csv      # a staged candidate
 mloop explain --data datasets/test.csv --repeats 5 --rows 5000 --seed 7 --json
+mloop explain --group "visits=visits_*" --group "place=city,region"   # columns shuffled together
 ```
 
 ```
@@ -1076,14 +1078,22 @@ The table lists the 20 columns the model relies on most and says how many it lef
 | `--data`, `-d` | The labeled file to score (default: `datasets/test.csv`); it needs the label column |
 | `--name`, `-n` | Model name |
 | `--weight` | Column that weights the rows (defaults as `evaluate --weight` does) |
+| `--group` | Columns to shuffle together, as one: `name=columns`, by name, pattern or `@file` (as `features select`). Once a group; only the groups are then measured |
 | `--repeats` | Shuffles per column; the importance is their mean (default 3) |
 | `--rows` | Most rows scored (default 2,000); a larger file is sampled — every column costs `--repeats` scorings |
 | `--seed` | Seed of the sample and the shuffles; the same seed gives the same numbers (default 1) |
-| `--json` | `features` (`column`, `importance`, `standardDeviation`), `metric`, `higherIsBetter`, `baseline`, `rows`, `repeats`, `notShuffled` |
+| `--json` | `features` (`column`, `importance`, `standardDeviation`), or with `--group` `groups` (`group`, `columns`, and the same two), `metric`, `higherIsBetter`, `baseline`, `rows`, `repeats`, `notShuffled` |
 
 **Cost.** One scoring of 2,000 rows takes about a tenth of a second on a laptop, and the whole run is columns × `--repeats` of them: a table of 50 columns takes about 4 seconds with one shuffle each
 (12 seconds at the default of three) and 150 columns about 13 seconds (40 at three). A progress bar shows where it is (with `--json`, a line on stderr at each tenth of a run of 300 scorings or more); lower `--rows` or `--repeats` for a very wide table.
 A scoring also grows with the width of the table, so the cost climbs faster than the column count: 1,000 numeric columns on 1,000 rows take about 6 minutes at the default (0.13 s a scoring), and 47 seconds with `--repeats 1 --rows 200` (0.05 s a scoring). A column the model cannot use costs as much as one it relies on.
+
+**Groups.** Columns that came from one source - the questions of a survey, the counts of one kind of event - often say nearly the same, and
+each then falls the score by little while the model leans on the rest. `--group visits=visits_*` shuffles all of them in one order, so the rows of
+the group stay whole, and measures what the model takes from them together; it costs one column's scorings, however many columns the group
+has. A group may share columns with another. An entry that matches no column is refused. The fall is still this model's reliance: whether a
+model *trained without* the group would do better is another question, answered by training one (`mloop features select --drop "visits_*"`) and
+comparing the two.
 
 **Reading it.** A column near zero is one the model does not use, however strongly it relates to the label; a column that carries the score
 falls it by about what it carried. A negative fall is chance (shuffling happened to help) and is shown, not hidden — compare it with `± sd`.
@@ -1248,6 +1258,10 @@ The local outlier factor that `outliers` and `info --analyze` run costs more the
 When an analysis cannot run - too few rows or numeric columns, or every value undefined - or leaves columns out because they are constant or empty, the command says so (a warning in the table output, and in `warnings` with `--json`); an empty result is then not a finding. Notes about the data itself, such as repeated rows, are not repeated here.
 
 `profile` flags, besides constant and mostly-empty columns and likely indexes, a column that holds numbers but that the profile does not read as numbers (so it has no mean or range): `numbers-read-as-text: <column> (…)` when a few cells are not numbers (`N/A`, `--`), with their count and the first one's line, and `formatted-numbers: <column> (…)` when the numbers carry a thousands separator, a percent sign or a currency sign — the same two causes `train` and `info` warn of.
+
+`unknown-code-candidate: <column> (…)` is a number that may stand for "unknown" or "not applicable" - `99` on a scale of 1 to 4, one far-off value that many rows share. It is read as a
+number by every statistic and model until it is made missing, which the prep step `replace-values` does; the flag gives the cells as they are written. It is a candidate: a true
+value can be as far off, and nothing is changed for you.
 
 Every subcommand takes the same arguments, except that `series` has no label and no model: it takes `--column` / `-c` (the series; optional when the CSV has one column), `--max-lag` and `--around-trend` (test around a linear trend instead of a constant level) in their place.
 
@@ -2582,6 +2596,7 @@ comments stay as written — and `prep run` applies it to a file so you can look
 ```bash
 mloop prep plan --set normalize:z-score --columns age,income   # add or replace a step
 mloop prep plan --set fill-missing:mean --columns income
+mloop prep plan --set replace-values --columns grade --values 98,99   # codes for "unknown" become missing
 mloop prep plan --remove normalize                             # remove steps of a type
 mloop prep plan --list                                         # the plan, with each step's leakage class
 mloop prep run --dry-run                                       # the steps that would run
@@ -2589,10 +2604,27 @@ mloop prep run -i datasets/train.csv -o datasets/train_prep.csv   # --input (any
 ```
 
 Step types: `fill-missing` (mean · median · mode · constant · forward · backward), `normalize`, `scale`,
-`remove-columns`, `rename-columns`, `drop-duplicates`, `extract-date`, `parse-datetime`, `filter-rows`,
+`remove-columns`, `rename-columns`, `replace-values`, `drop-duplicates`, `extract-date`, `parse-datetime`, `filter-rows`,
 `add-column`, `parse-korean-time`, `parse-excel-date`, `rolling`, `resample`, `sample`, `explode`, `split-list`.
 
 `rolling` and `resample` aggregate with `method:` `mean` (default) · `min` · `max` · `sum` · `count` · `std` · `var` · `median` · `first` · `last` (`std` and `var` divide by the window's own row count, as the window is the population described; a `rolling` window not yet full holds the rows so far); `filter-rows` compares with `operator:` `gt` · `gte` · `lt` · `lte` (the value must be a number; a cell that is not one is dropped) or `eq` · `neq` · `contains` · `not-contains` (`contains` ignores case). `mloop validate` checks the method and the operator before anything runs.
+
+`replace-values` replaces whole cells of `columns`. Surveys and registers often write "unknown" as a number (`99` in a
+column of grades 1 to 4), which a model reads as the largest grade; replaced by nothing, the cell is missing. With `to` it unifies
+spellings. A number in `values` stands for every spelling of it: `99` also finds `99.0`, as a program that keeps whole numbers with gaps as
+decimals writes it. Text is compared as the file writes it, case included, and so is a number with a leading zero (`007` is a code, not 7).
+The label column is refused: leave rows with an unknown answer out with `filter-rows`.
+
+```yaml
+prep:
+  - type: replace-values      # no `to`: the cell becomes missing
+    columns: [grade, stage]
+    values: ["98", "99"]
+  - type: replace-values
+    columns: [region]
+    values: [N/A, unknown]
+    to: none
+```
 
 `explode` and `split-list` reshape list columns — a list per cell, the way a Parquet or JSON list is read. A file
 holding a group per row (a query with its documents' grades and feature vectors) becomes one row per document with
@@ -2633,19 +2665,50 @@ when another fill (median, a constant) is the one you mean.
 
 ### `mloop features`
 
-Declares which columns are features — policy in `mloop.yaml` (`columns: {name: {type: ignore}}`), no data
-change. The automatic exclusions (dates, identifiers, constants — see `mloop train`) apply on top.
+Declares which columns are features — policy in `mloop.yaml` (`features:`), no data change. The automatic exclusions
+(dates, identifiers, constants — see `mloop train`) apply on top, and a column declared `type: ignore` under `columns:` is
+excluded as well.
 
 ```bash
 mloop features select --drop customerID,notes   # these are not features
 mloop features select --keep age,income,region  # only these (and the label) are
-mloop features select --reset                   # remove every 'ignore' override
+mloop features select --drop "visits_*,@notes.txt"   # by pattern, and by a file of names
+mloop features select --drop "visits_*" --all-models # for every model of the project
+mloop features select --reset                   # remove the selection, and every 'ignore' override
 mloop features select --drop notes --name churn --json
 ```
 
-`--drop` checks the names against the training data's header and skips one that is not there, saying so —
-a misspelt name would otherwise be recorded while the real column stayed a feature. `--keep` needs the
-training data, to know what "all others" are. Use one of the three at a time.
+An entry is a column's name; a pattern, where `*` is any run of characters and `?` is one (`\*` and `\?` are the characters
+themselves, and upper and lower case differ — the reading FilePrepper gives a list of columns); or `@file`, a text file of names and
+patterns, one a line, `#` starting a comment, found from the project's folder. A column whose own name starts with `@` is
+written `\@name`. Quote a pattern, or the shell may expand it into file names.
+
+The selection is kept as it was written:
+
+```yaml
+features:                # the project's: every model without a features: of its own
+  drop:
+  - visits_*
+models:
+  churn:
+    task: binary-classification
+    label: churned
+    features:            # in place of the project's, not beside it
+      keep:
+      - age
+      - visits_*
+      drop:
+      - visits_total     # taken out of what keep lists
+```
+
+**Training** reads it against the columns of its file, so a column that joins the data later is under the same policy, and an entry
+that matches no column is said. The columns it came to are recorded with the experiment: `predict`, `evaluate` and `serve` read that
+record, and a later change of the policy does not change how an earlier model reads its rows. The label, the weight and the group, user
+and item columns are never features and no entry needs to spare them. `features: {}` on a model is no selection, whatever the project's is.
+
+`--drop` adds to what is dropped already (for a model without a selection, to the project's) and `--keep` replaces what was kept. With
+training data at hand, a name or pattern that matches none of its columns is skipped, saying so; without it the entry is recorded as given.
+Use one of the three at a time.
 
 ### Quick Examples
 

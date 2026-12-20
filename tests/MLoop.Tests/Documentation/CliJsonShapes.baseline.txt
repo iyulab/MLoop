@@ -274,6 +274,7 @@ $.data.columns[].name: string
 $.data.columns[].stdDev: null|number
 $.data.columns[].uniqueCount: number
 $.data.columns[].uniqueCountCapped: boolean
+$.data.columns[].unknownCodes: array
 $.flags: array
 $.summary: string
 $.warnings: null
@@ -442,6 +443,7 @@ $.features[]: object
 $.features[].column: string
 $.features[].importance: number
 $.features[].standardDeviation: number
+$.groups: null
 $.higherIsBetter: boolean
 $.metric: string
 $.model: string
@@ -746,6 +748,10 @@ $.applied.columns: array
 $.applied.columns[]: string
 $.applied.resetCount: null
 $.command: string
+$.features: object
+$.features.drop: array
+$.features.drop[]: string
+$.features.keep: null
 $.ignored: array
 $.ignored[]: string
 $.model: string

@@ -117,6 +117,10 @@ public static class ValidateCommand
                 warnings.Add(new ValidationWarning("project", "Project name is not specified"));
             }
 
+            ValidateFeatureSelection("features", config.Features, errors);
+            foreach (var (path, selection) in (config.Models ?? []).Select(m => ($"models.{m.Key}.features", m.Value?.Features)).Prepend(("features", config.Features)))
+                ValidateListFiles(path, selection, ctx.ProjectRoot, errors);
+
             // Validate models section
             if (config.Models == null || config.Models.Count == 0)
             {
@@ -307,11 +311,13 @@ public static class ValidateCommand
         // Validate prep steps
         if (model.Prep is { Count: > 0 })
         {
-            ValidatePrepSteps($"{prefix}.prep", model.Prep, model.Task ?? "", errors, warnings);
+            ValidatePrepSteps($"{prefix}.prep", model.Prep, model.Task ?? "", errors, warnings, model.Label);
         }
 
         if (model.Gate is { } gate)
             ValidateGatePolicy($"{prefix}.gate", gate, model.Task, errors, warnings);
+
+        ValidateFeatureSelection($"{prefix}.features", model.Features, errors);
 
         // Validate column overrides
         if (model.Columns is { Count: > 0 })
@@ -343,6 +349,25 @@ public static class ValidateCommand
                 warnings.Add(new ValidationWarning($"{prefix}.columns.{model.Label}",
                     "Overriding the label column type may cause unexpected behavior"));
             }
+        }
+    }
+
+    internal static void ValidateFeatureSelection(string prefix, MLoop.Core.Models.FeatureSelection? features, List<ValidationError> errors)
+    {
+        foreach (var (key, entries) in new[] { ("drop", features?.Drop), ("keep", features?.Keep) })
+        {
+            if (entries?.Any(string.IsNullOrWhiteSpace) == true)
+                errors.Add(new ValidationError($"{prefix}.{key}", "An entry is a column's name, a pattern or @file; one is empty"));
+        }
+    }
+
+    private static void ValidateListFiles(
+        string prefix, MLoop.Core.Models.FeatureSelection? features, string projectRoot, List<ValidationError> errors)
+    {
+        foreach (var entry in (features?.Drop ?? []).Concat(features?.Keep ?? []).Where(entry => !string.IsNullOrWhiteSpace(entry)))
+        {
+            if (MLoop.Core.Models.FeatureSelection.ListFile(entry.Trim(), projectRoot) is { } file && !File.Exists(file))
+                errors.Add(new ValidationError(prefix, $"The list of columns '{entry}' is not there; it is looked for from the folder of mloop.yaml"));
         }
     }
 
@@ -537,7 +562,8 @@ public static class ValidateCommand
         List<PrepStep> steps,
         string task,
         List<ValidationError> errors,
-        List<ValidationWarning> warnings)
+        List<ValidationWarning> warnings,
+        string? label = null)
     {
         for (int i = 0; i < steps.Count; i++)
         {
@@ -559,6 +585,8 @@ public static class ValidateCommand
 
             foreach (var problem in PrepStepRules.Problems(step))
                 errors.Add(new ValidationError(stepPrefix, problem));
+            if (PrepStepRules.LabelProblem(step, label) is { } labelProblem)
+                errors.Add(new ValidationError(stepPrefix, labelProblem));
         }
 
         // Emit task-aware leakage warnings (always-leaky steps + PreFeaturizer steps on tasks

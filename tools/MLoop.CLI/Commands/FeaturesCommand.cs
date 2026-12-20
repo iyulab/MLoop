@@ -2,6 +2,7 @@ using System.CommandLine;
 using MLoop.CLI.Commands.Policy;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Data;
+using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.Ops.Configuration;
@@ -10,8 +11,8 @@ using Spectre.Console;
 namespace MLoop.CLI.Commands;
 
 /// <summary>
-/// mloop features select — declare feature include/exclude in mloop.yaml via
-/// ColumnOverride (Type:"ignore"). Records policy only; never changes data.
+/// mloop features select — declare which columns are features, under <c>features:</c> in mloop.yaml, as written: training reads
+/// the names, patterns and list files against its file. Records policy only; never changes data.
 /// </summary>
 public sealed class FeaturesCommand : Command
 {
@@ -22,10 +23,11 @@ public sealed class FeaturesCommand : Command
 
     private static Command CreateSelectCommand()
     {
-        var dropOption = new Option<string?>("--drop") { Description = "Comma-separated columns to exclude from features" };
-        var keepOption = new Option<string?>("--keep") { Description = "Comma-separated columns to keep (all others excluded)" };
-        var resetOption = new Option<bool>("--reset") { Description = "Remove all 'ignore' overrides" };
+        var dropOption = new Option<string?>("--drop") { Description = "Columns to exclude from features, comma-separated: names, patterns (visits_*) or @file with one a line" };
+        var keepOption = new Option<string?>("--keep") { Description = "The only columns to keep as features, written as for --drop" };
+        var resetOption = new Option<bool>("--reset") { Description = "Remove the selection, and every 'ignore' override" };
         var nameOption = new Option<string>("--name", "-n") { Description = "Model name", DefaultValueFactory = _ => ConfigDefaults.DefaultModelName };
+        var allModelsOption = new Option<bool>("--all-models") { Description = "Declare it for the project: every model without a selection of its own" };
         var jsonOption = new Option<bool>("--json") { Description = "Output the resulting selection as structured JSON instead of console text" };
 
         var cmd = new Command("select", "Include/exclude features in mloop.yaml (policy only, no data change)");
@@ -33,6 +35,7 @@ public sealed class FeaturesCommand : Command
         cmd.Options.Add(keepOption);
         cmd.Options.Add(resetOption);
         cmd.Options.Add(nameOption);
+        cmd.Options.Add(allModelsOption);
         cmd.Options.Add(jsonOption);
 
         cmd.SetAction(parseResult => ExecuteAsync(
@@ -40,12 +43,13 @@ public sealed class FeaturesCommand : Command
             parseResult.GetValue(keepOption),
             parseResult.GetValue(resetOption),
             parseResult.GetValue(nameOption)!,
+            parseResult.GetValue(allModelsOption),
             parseResult.GetValue(jsonOption)));
 
         return cmd;
     }
 
-    private static async Task<int> ExecuteAsync(string? dropCsv, string? keepCsv, bool reset, string modelName, bool json)
+    private static async Task<int> ExecuteAsync(string? dropCsv, string? keepCsv, bool reset, string modelName, bool allModels, bool json)
     {
         // In --json mode stdout must be pure JSON, so narration routes to stderr for the
         // duration — and the scope guarantees stdout still carries a document on an exit
@@ -64,7 +68,6 @@ public sealed class FeaturesCommand : Command
                     $"Available models: {string.Join(", ", config.Models.Keys)}");
                 return 1;
             }
-            model.Columns ??= new Dictionary<string, ColumnOverride>();
 
             // Mutual exclusion: at most one of --reset, --drop, --keep may be set.
             var modeCount = (reset ? 1 : 0)
@@ -78,61 +81,76 @@ public sealed class FeaturesCommand : Command
 
             FeaturesApplied? applied;
             var warnings = new List<string>();
+            var written = allModels ? config.Features : model.Features;
+            var columns = await TrainColumnsAsync(ctx, config);
 
             if (reset)
             {
-                var n = FeatureSelector.Reset(model.Columns);
-                applied = new FeaturesApplied("reset", Columns: null, ResetCount: n);
-                if (!json) AnsiConsole.MarkupLine($"[green]Reset {n} ignore override(s).[/]");
-            }
-            else if (!string.IsNullOrWhiteSpace(dropCsv))
-            {
-                var requested = SplitCsv(dropCsv);
-                // Validate against the data header so a hallucinated/typo'd column name (an agent
-                // dropping "검사항기" when the real column is "검사호기") is flagged and skipped rather
-                // than silently recorded as a phantom ignore while the real column stays a feature.
-                // Best-effort: when no train data is resolvable, keep the prior unconditional behaviour.
-                var dropTrainPath = ResolveTrainPath(ctx, config);
-                List<string> dropped;
-                if (dropTrainPath != null && TabularDataFile.Exists(dropTrainPath))
+                var count = (written?.Drop?.Count ?? 0) + (written?.Keep?.Count ?? 0);
+                written = null;
+                if (!allModels && model.Columns is not null)
                 {
-                    // The header of a workbook or a Parquet file is read from the table it holds, not from its bytes.
-                    var (known, unknown) = FeatureSelector.PartitionByHeader(
-                        requested, ReadHeaderColumns(await TabularDataFile.AsCsvAsync(dropTrainPath)));
-                    if (unknown.Count > 0)
-                        warnings.Add($"Not found in train data header, skipped: {string.Join(", ", unknown)}");
-                    dropped = known.ToList();
-                }
-                else
-                {
-                    dropped = requested;
+                    count += FeatureSelector.Reset(model.Columns);
+                    // Drop an empty overrides map so OmitNull keeps `columns:` out of mloop.yaml.
+                    if (model.Columns.Count == 0) model.Columns = null;
+                    if (!await ctx.ConfigLoader.SaveModelKeyAsync(config, modelName, "columns", m => m.Columns))
+                        WarningConsole.Warn(ConfigLoader.RewrittenWarning);
                 }
 
-                FeatureSelector.Drop(model.Columns, dropped);
-                applied = new FeaturesApplied("drop", dropped, ResetCount: null);
-                if (!json)
-                {
-                    foreach (var w in warnings)
-                        AnsiConsole.MarkupLine($"[yellow]Warning:[/] {Spectre.Console.Markup.Escape(w)}");
-                    AnsiConsole.MarkupLine(dropped.Count > 0
-                        ? $"[green]Excluded:[/] {Spectre.Console.Markup.Escape(string.Join(", ", dropped))}"
-                        : "[grey]No matching columns to exclude.[/]");
-                }
+                applied = new FeaturesApplied("reset", Columns: null, ResetCount: count);
+                if (!json) AnsiConsole.MarkupLine($"[green]Removed {count} exclusion(s).[/]");
+                if (!allModels && config.Features is not null)
+                    warnings.Add("The project's own `features:` now applies to this model; --reset --all-models removes it.");
             }
-            else if (!string.IsNullOrWhiteSpace(keepCsv))
+            else if ((dropCsv ?? keepCsv) is { } csv && !string.IsNullOrWhiteSpace(csv))
             {
-                var trainPath = ResolveTrainPath(ctx, config);
-                if (trainPath == null || !TabularDataFile.Exists(trainPath))
+                var dropping = !string.IsNullOrWhiteSpace(dropCsv);
+                if (!dropping) csv = keepCsv!;
+                var entries = SplitCsv(csv);
+                foreach (var entry in entries)
                 {
-                    ErrorConsole.Error("--keep requires train data to compute the complement.",
-                        "Expected datasets/train.csv or data.train in mloop.yaml.");
+                    if (FeatureSelection.ListFile(entry, ctx.ProjectRoot) is { } file && !File.Exists(file))
+                    {
+                        ErrorConsole.Error($"The list of columns '{entry}' is not there.", $"Looked for {file}; a list is named from the project's folder.");
+                        return 1;
+                    }
+                }
+
+                // A name that is no column (an agent dropping "검사항기" when the column is "검사호기") is said and not recorded: the real
+                // column would stay a feature under a policy that seems to exclude it. Without training data the entry is
+                // taken as it is, and training says what matched nothing.
+                if (columns is not null)
+                {
+                    var unknown = entries.Where(entry => FeatureSelection.ListFile(entry, ctx.ProjectRoot) is null
+                        && new FeatureSelection { Drop = [entry] }.Read(columns, ctx.ProjectRoot, []).Unmatched.Count > 0).ToList();
+                    if (unknown.Count > 0)
+                        warnings.Add($"Not found in train data header, skipped: {string.Join(", ", unknown)}");
+                    entries = [.. entries.Except(unknown, StringComparer.Ordinal)];
+                }
+
+                if (!dropping && entries.Count == 0)
+                {
+                    ErrorConsole.Error("--keep names no column of the train data, which would leave no feature.", $"Columns: {string.Join(", ", columns!.Take(20))}");
                     return 1;
                 }
-                var kept = SplitCsv(keepCsv);
-                var allColumns = ReadHeaderColumns(await TabularDataFile.AsCsvAsync(trainPath));
-                FeatureSelector.ApplyKeep(model.Columns, allColumns, kept, model.Label);
-                applied = new FeaturesApplied("keep", kept, ResetCount: null);
-                if (!json) AnsiConsole.MarkupLineInterpolated($"[green]Kept:[/] {keepCsv} [grey](+ label {model.Label}); others excluded[/]");
+
+                // A model's selection stands in place of the project's, so it starts from it: dropping one more column must not bring back the rest.
+                var start = written ?? (allModels ? null : config.Features);
+                written = new FeatureSelection
+                {
+                    Drop = dropping ? [.. (start?.Drop ?? []).Union(entries, StringComparer.Ordinal)] : start?.Drop,
+                    Keep = dropping ? start?.Keep : entries,
+                };
+                if (written.Drop is { Count: 0 }) written.Drop = null;
+                if (written is { Drop: null, Keep: null }) written = null;
+
+                applied = new FeaturesApplied(dropping ? "drop" : "keep", entries, ResetCount: null);
+                if (!json)
+                {
+                    AnsiConsole.MarkupLine(entries.Count == 0
+                        ? "[grey]No matching columns to exclude.[/]"
+                        : $"[green]{(dropping ? "Excluded:" : "Kept:")}[/] {Spectre.Console.Markup.Escape(string.Join(", ", entries))}");
+                }
             }
             else
             {
@@ -140,24 +158,40 @@ public sealed class FeaturesCommand : Command
                 return 1;
             }
 
-            var ignored = model.Columns
+            if (allModels)
+                config.Features = written;
+            else
+                model.Features = written;
+            if (!(allModels
+                    ? await ctx.ConfigLoader.SaveProjectFeaturesAsync(config)
+                    : await ctx.ConfigLoader.SaveModelKeyAsync(config, modelName, "features", m => m.Features)))
+                WarningConsole.Warn(ConfigLoader.RewrittenWarning);
+
+            var effective = allModels ? written : written ?? config.Features;
+            var ignored = (model.Columns ?? [])
                 .Where(kv => string.Equals(kv.Value.Type, "ignore", StringComparison.OrdinalIgnoreCase))
                 .Select(kv => kv.Key)
+                .Union(columns is null || effective is null
+                    ? []
+                    : effective.Read(columns, ctx.ProjectRoot, [model.Label, model.Weight, model.GroupColumn, model.UserColumn, model.ItemColumn]).Excluded)
                 .ToList();
-
-            // Drop an empty overrides map so OmitNull keeps `columns:` out of mloop.yaml.
-            if (model.Columns is { Count: 0 }) model.Columns = null;
-            if (!await ctx.ConfigLoader.SaveModelKeyAsync(config, modelName, "columns", m => m.Columns))
-                WarningConsole.Warn(ConfigLoader.RewrittenWarning);
+            if (!json)
+            {
+                foreach (var w in warnings)
+                    AnsiConsole.MarkupLine($"[yellow]Warning:[/] {Spectre.Console.Markup.Escape(w)}");
+            }
 
             if (json)
             {
-                var env = new FeaturesSelectEnvelope("features select", modelName, applied, ignored, Warnings: [.. warnings, .. JsonOutputScope.Warnings ?? []]);
+                var env = new FeaturesSelectEnvelope("features select", modelName, applied, effective, ignored, Warnings: [.. warnings, .. JsonOutputScope.Warnings ?? []]);
                 Console.WriteLine(PolicyJson.Serialize(env));
             }
             else
             {
-                PrintIgnored(ignored);
+                if (columns is null && effective is not null)
+                    AnsiConsole.MarkupLine("[grey]No train data to read it against yet; training does.[/]");
+                else
+                    PrintIgnored(ignored);
             }
             return 0;
         }
@@ -197,6 +231,16 @@ public sealed class FeaturesCommand : Command
         }
     }
 
+    /// <summary>The columns of the project's training data, or <c>null</c> when it has none yet.</summary>
+    private static async Task<IReadOnlyList<string>?> TrainColumnsAsync(CommandContext ctx, MLoopConfig config)
+    {
+        var path = ResolveTrainPath(ctx, config);
+        // The header of a workbook or a Parquet file is read from the table it holds, not from its bytes.
+        return path is not null && TabularDataFile.Exists(path)
+            ? [.. ReadHeaderColumns(await TabularDataFile.AsCsvAsync(path)).Select(column => column.Trim())]
+            : null;
+    }
+
     private static string? ResolveTrainPath(CommandContext ctx, MLoopConfig config) =>
         !string.IsNullOrEmpty(config.Data?.Train)
             ? ctx.FileSystem.CombinePath(ctx.ProjectRoot, config.Data.Train)
@@ -209,6 +253,6 @@ public sealed class FeaturesCommand : Command
     {
         AnsiConsole.MarkupLine(ignored.Count == 0
             ? "[grey]No columns excluded.[/]"
-            : $"[grey]Excluded columns ({ignored.Count}): {string.Join(", ", ignored)}[/]");
+            : $"[grey]Excluded columns ({ignored.Count}): {Spectre.Console.Markup.Escape(string.Join(", ", ignored))}[/]");
     }
 }

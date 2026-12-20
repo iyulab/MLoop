@@ -6,19 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Changed
-
-- Requires DataLens 0.28 and FilePrepper 0.18.
-- **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
-  table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
-  the hundreds. Such a table is now ranked by `spearman`, and the flag `permutation-importance-withheld` says why. `--json` carries
-  `data.metric`, what a permutation score is a fall of (`r2`).
-
-- **The warning that one column alone predicts the label names `--split-group` when that column names things.** The other reading of such a
-  column — a lot or a patient whose rows share their outcome — now comes with what to do about it.
-
 ### Added
 
+- **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
+  makes them missing.
+- **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the
+  model leans on the others. Columns are given by name, pattern or `@file`, as for `features select`; `--json` has the groups under `groups`.
+- **Features can be selected by pattern and by a list file, for one model or all.** `mloop features select --drop "visits_*,@notes.txt"` (and `--keep`)
+  writes the entries as given under a new key `features: {drop, keep}`, of a model or - with `--all-models` - of the project, whose selection holds
+  for every model without its own. Training reads them against the columns of its file, says which entry matches none, and records the result
+  with the experiment, which is what scoring reads. A table of hundreds of like-named columns needed each name, in each model.
+- **The prep step `replace-values`** replaces whole cells of its `columns`: `values` lists what they hold, a number standing for every spelling of it
+  (`99` is also `99.0`), and `to` is what they become - without it the cell is missing. Surveys and registers often write "unknown" as a number (`99` in a column of grades 1 to 4),
+  which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
+  column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one.
+- `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
+  "unknown" (`99` in a column of 1 to 4).
 - **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has
   several rows of one lot, patient or machine, splitting row by row tests a model on things it has seen rows of, and the score does not hold
   on the next one. With the column declared, rows with one value are trained on together or tested on together, and the folds trainers are
@@ -27,8 +30,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Scores on unseen groups are not compared with scores on unseen rows: training keeps a production model tested the other way and says so,
   `promote --best` refuses to choose between the two, `compare` warns. `compare --json` carries `splitsDiffer` and
   `experiments[].splitGroup`; `GET /experiments/{id}` (`config`) and training jobs carry `splitGroup`.
-- `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
-  "unknown" (`99` in a column of 1 to 4).
+
+### Changed
+
+- Requires DataLens 0.28 and FilePrepper 0.18.
+- **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
+  table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
+  the hundreds. Such a table is now ranked by `spearman`, and the flag `permutation-importance-withheld` says why. `--json` carries
+  `data.metric`, what a permutation score is a fall of (`r2`).
+- **`mloop features select` writes `features:`** where it wrote `type: ignore` under `columns:`, which is still read. `--keep` no longer needs the training data,
+  nor fixes "all others" to the columns it had that day. In `--json`, `features` is the selection in force and `ignored` the columns it comes to.
+- **The warning that one column alone predicts the label names `--split-group` when that column names things.** The other reading of such a
+  column — a lot or a patient whose rows share their outcome — now comes with what to do about it.
+
+### Fixed
+
+- **The search's first SDCA trial reads the weak columns of a wide table.** A weight stays at zero until its column says more than L1 times L2,
+  and from an L1 of 1 most did: on 60 columns of which 20 carry a little signal, two were read and the trial scored an AUC of 0.65 where 0.77 was within
+  reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.
+- **`predict` says when it reads an empty yes/no cell as a "no".** A yes/no column that was full in training has no missing value, so a later file's empty cell is
+  answered as a "no". `predict` on a file was silent about it, and `predict --json` and `serve` called it a missing value.
 
 ## [0.59.1] - 2026-12-20
 

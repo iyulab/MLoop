@@ -723,8 +723,11 @@ public static partial class TrainCommand
     /// 반환: (굽힌 데이터 경로, preFeaturizer, 경고 목록, preFeaturizer 컬럼, 채점할 행에 다시 적용할 스텝).
     /// </summary>
     internal static async Task<(string dataFile, IEstimator<ITransformer>? preFeaturizer, List<string> warnings, List<string> preFeaturizerColumns, List<PrepStep> appliedSteps)>
-        ApplyPrepAsync(string dataFile, List<PrepStep> prep, MLContext ctx, string task)
+        ApplyPrepAsync(string dataFile, List<PrepStep> prep, MLContext ctx, string task, string? label = null)
     {
+        if (prep.Select(step => PrepStepRules.LabelProblem(step, label)).OfType<string>().FirstOrDefault() is { } labelProblem)
+            throw new InvalidOperationException($"prep: {labelProblem}");
+
         var route = new PrepRouter().Route(ctx, prep, TrainingRunner.SupportsPreFeaturizer(task));
 
         // A copy of this run's own, not a file beside the user's data: two runs on one file wrote and read one copy.

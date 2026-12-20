@@ -293,7 +293,7 @@ public class PredictionService
                         warnings.Add($"Column '{col.Name}': unseen value '{value}' in {rowsText} replaced with '{fallbackValue}'");
                         break;
                     default:
-                        warnings.Add($"Column '{col.Name}': unseen value '{value}' in {rowsText} read as missing");
+                        warnings.Add($"Column '{col.Name}': unseen value '{value}' in {rowsText} {ServedRowAudit.EmptyReadsAs(col, "missing")}");
                         break;
                 }
             }

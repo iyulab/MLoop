@@ -418,12 +418,14 @@ public static class CandidateCatalog
     ]);
 
     /// <summary>
-    /// SDCA: <c>sdca_search_space.json</c>, with a weaker L2. SDCA penalizes the loss averaged over the rows, where L-BFGS penalizes the
+    /// SDCA: <c>sdca_search_space.json</c>, with a weaker L2 and a weaker start. SDCA penalizes the loss averaged over the rows, where L-BFGS penalizes the
     /// sum, so the file's range (0.03125 up, from 0.1) is far too strong here: where the signal is weak it left every weight at zero.
     /// The floor is where a weaker penalty stopped scoring better on most tables and took several times as long to fit a small one.
+    /// A weight stays at zero until its column says more than L1 times L2: from an L1 of 1 the first trial, often the only one, read two
+    /// of sixty weak columns.
     /// </summary>
     public static SearchSpace SdcaSpace { get; } = new([
-        SearchDimension.Single("L1Regularization", 0.03125f, 32768, logBase: true, defaultValue: 1),
+        SearchDimension.Single("L1Regularization", 0.03125f, 32768, logBase: true, defaultValue: 0.1f),
         SearchDimension.Single("L2Regularization", 1e-3f, 32768, logBase: true, defaultValue: 1e-2f),
     ]);
 }

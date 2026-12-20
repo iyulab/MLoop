@@ -295,6 +295,43 @@ public class ConfigLoader
         return text is null;   // no file, so nothing of the user's to keep
     }
 
+    /// <summary>
+    /// Writes <paramref name="config"/>'s project-wide <c>features:</c> on that key's lines, as <see cref="SaveModelKeyAsync"/> writes a
+    /// model's key; <see langword="null"/> removes it.
+    /// </summary>
+    /// <returns><see langword="true"/> when the file was edited in place; <see langword="false"/> when it was rewritten.</returns>
+    public async Task<bool> SaveProjectFeaturesAsync(MLoopConfig config, CancellationToken cancellationToken = default)
+    {
+        var yamlPath = _fileSystem.CombinePath(_projectDiscovery.FindRoot(), MLoopYamlFileName);
+        var text = _fileSystem.FileExists(yamlPath) ? await _fileSystem.ReadTextAsync(yamlPath, cancellationToken) : null;
+        if (text is not null)
+        {
+            var block = config.Features is null ? null : Serializer().Serialize(new Dictionary<string, object> { ["features"] = config.Features });
+            var edited = MLoopYamlEdit.SetTopLevelBlock(text, "features", block);
+            if (ReadsAs(edited, config))
+            {
+                await _fileSystem.WriteTextAsync(yamlPath, edited, cancellationToken);
+                return true;
+            }
+        }
+
+        await SaveUserConfigAsync(config, cancellationToken);
+        return text is null;
+    }
+
+    // The edited text parses to the whole configuration that was meant, compared as YAML.
+    private static bool ReadsAs(string yaml, MLoopConfig intended)
+    {
+        try
+        {
+            return Serializer().Serialize(Deserializer().Deserialize<MLoopConfig>(yaml) ?? new()) == Serializer().Serialize(intended);
+        }
+        catch (YamlDotNet.Core.YamlException)
+        {
+            return false;
+        }
+    }
+
     private static ISerializer Serializer() => new SerializerBuilder()
         .WithNamingConvention(UnderscoredNamingConvention.Instance)
         .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitNull)

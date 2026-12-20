@@ -469,7 +469,7 @@ public static partial class TrainCommand
                 var mlCtxForPrep = new MLContext(seed: 42);
                 List<string> prepWarnings;
                 (resolvedDataFile, preFeaturizer, prepWarnings, preFeaturizerColumns, appliedPrepSteps) =
-                    await ApplyPrepAsync(resolvedDataFile, effectiveDefinition.Prep, mlCtxForPrep, effectiveDefinition.Task);
+                    await ApplyPrepAsync(resolvedDataFile, effectiveDefinition.Prep, mlCtxForPrep, effectiveDefinition.Task, effectiveDefinition.Label);
 
                 allDataFilesUsed.Add(resolvedDataFile);
                 if (TrainingInput.PrepColumnsRefusal(resolvedDataFile, preFeaturizerColumns, reportedAs: namedDataFile) is { } prepColumnsRefusal)
@@ -625,7 +625,8 @@ public static partial class TrainCommand
             var issues = await analyzer.AnalyzeAsync(resolvedDataFile, effectiveDefinition.Label);
 
             // What training would refuse is the first thing a preflight owes: the same judgment, on the same exclusions.
-            var checkConfig = ModelTrainingConfig.From(effectiveDefinition, "preflight", resolvedDataFile, 0, 0);
+            var checkConfig = MLoop.Core.Models.FeatureSelection.Applied(
+                ModelTrainingConfig.From(effectiveDefinition, "preflight", resolvedDataFile, 0, 0), resolvedDataFile, projectRoot, Notices.Warn);
             if (TrainingRunner.ReadsFeatureColumns(checkConfig.Task)
                 && TrainingEngine.NoFeatureColumnRefusal(checkConfig, resolvedDataFile,
                     CsvDataLoader.DetermineExcludedColumns(resolvedDataFile, checkConfig.LabelColumn, log: null, checkConfig.ClaimedColumns)) is { } noFeatures)

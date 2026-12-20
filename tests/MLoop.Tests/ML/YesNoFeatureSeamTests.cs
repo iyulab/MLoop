@@ -3,6 +3,7 @@ using MLoop.Core.Data;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
+using MLoop.Ops;
 using MLoop.Ops.FileSystem;
 using MLoop.Ops.ML;
 
@@ -44,7 +45,21 @@ public class YesNoFeatureSeamTests : IDisposable
         // An empty cell in a later file made the column text there, and two yes/no columns no longer folded into the vector the model reads.
         await AssertEveryReaderAnswersByTheFlag(modelPath, schema, WriteTable("gaps.csv", 120, yesNoColumns, emptyCells: true));
         // A boolean has no missing value, so that empty cell is answered as a "no", and by every reader alike.
-        await AssertEveryReaderAnswersByTheFlag(modelPath, schema, EmptyEveryThirdYesAndExpectNo(WriteTable("no.csv", 120, yesNoColumns)));
+        var emptied = EmptyEveryThirdYesAndExpectNo(WriteTable("no.csv", 120, yesNoColumns));
+        await AssertEveryReaderAnswersByTheFlag(modelPath, schema, emptied);
+        await AssertBothPathsSayTheEmptyCellsAreReadAsNo(modelPath, schema, emptied);
+    }
+
+    private async Task AssertBothPathsSayTheEmptyCellsAreReadAsNo(string modelPath, InputSchemaInfo schema, string csv)
+    {
+        const string Said = "Column 'flag' is missing from 14 of 120 row(s); it is read as \"no\".";
+        using var said = Notices.Collect();
+        await new PredictionEngine().PredictAsync(modelPath, csv, Path.Combine(_tempDir, "said.csv"), schema, CategoricalMapper.UnknownValueStrategy.Auto,
+            labelColumnOverride: "label", taskType: "binary-classification");
+        Assert.Single(said.Warnings, Said);
+
+        var served = new PredictionEngine().PredictWithService(PredictionEngine.LoadCsvAsRows(csv, schema, "label"), schema, modelPath, "binary-classification", "label");
+        Assert.Single(served.Warnings!, Said);
     }
 
     private static string EmptyEveryThirdYesAndExpectNo(string csv)
