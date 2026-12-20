@@ -299,6 +299,40 @@ public sealed class ValidationAndCatalogTests
         }
     }
 
+    private sealed class WideRow
+    {
+        public bool Flag { get; set; }
+
+        [VectorType(60)]
+        public float[] Features { get; set; } = [];
+    }
+
+    /// <summary>
+    /// A weight stays at zero until its column says more than L1 times L2, so L1 decides with L2 how much of a wide table the first trial
+    /// reads - often the only one SDCA gets. From 1 it kept two of the sixty columns here.
+    /// </summary>
+    [Fact]
+    public void AnSdcaStart_ReadsTheWeakColumnsOfAWideTable()
+    {
+        var ml = new MLContext(seed: 1);
+        var random = new Random(11);
+        double Normal() => Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());
+        var weights = Enumerable.Range(0, 60).Select(i => i % 3 == 0 ? Normal() * 0.25 : 0).ToArray();
+        var raw = ml.Data.LoadFromEnumerable(Enumerable.Range(0, 20000).Select(_ =>
+        {
+            var x = Enumerable.Range(0, 60).Select(_ => (float)Normal()).ToArray();
+            var odds = -2.3 + x.Zip(weights, (a, b) => a * b).Sum();
+            return new WideRow { Flag = random.NextDouble() < 1 / (1 + Math.Exp(-odds)), Features = x };
+        }).ToList());
+        var data = ml.Transforms.NormalizeMinMax("Features").Fit(raw).Transform(raw);
+
+        var candidate = CandidateCatalog.Binary().Single(c => c.Name == "SdcaLogisticRegression");
+        var model = candidate.Build(ml, candidate.Space.PointAt(candidate.Space.Default), new TrainerColumns("Flag", "Features"), new SearchSettings(Seed: 1, Threads: 1)).Fit(data);
+
+        var auc = ml.BinaryClassification.EvaluateNonCalibrated(model.Transform(data), "Flag").AreaUnderRocCurve;
+        Assert.True(auc > 0.74, $"auc {auc}");
+    }
+
     private sealed class ClassRow
     {
         public string Label { get; set; } = "";
