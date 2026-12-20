@@ -14,8 +14,9 @@ namespace MLoop.Core.Preprocessing;
 /// <remarks>
 /// Two differences from training. A step that only chooses rows (<c>filter-rows</c>, <c>sample</c>, <c>drop-duplicates</c>) is not
 /// applied: it decided what to learn from, and every row that is asked about is answered. And a step whose source columns the rows do not
-/// have, or whose new columns they have already, is passed over, so rows that were already prepared are read as they are; a column the model needs and does not find is
-/// reported by the checks that follow.
+/// have, or whose new columns they have already, is passed over, so rows that were already prepared are read as they are - but for a
+/// step that changes a column in place: a prepared value looks like any other, and <c>normalize</c> scales it once more. A column the model needs and
+/// does not find is reported by the checks that follow.
 /// </remarks>
 public static class ScoringPrep
 {
@@ -129,14 +130,56 @@ public static class ScoringPrep
             .SelectMany(Sources).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// <paramref name="step"/> as it is to be applied to other rows than these: a <c>fill-missing</c> by median, mean or mode becomes a fill with the
-    /// value each column had in the training file, and a <c>normalize</c> carries the scale it came to (<see cref="PrepStep.Scale"/>), one step a
-    /// column. Any other step is itself.
+    /// <paramref name="trainingRows"/> after <paramref name="step"/>, which <paramref name="learned"/> receives as it is to be applied to rows scored
+    /// later: with the value a fill came to, or the scale a normalization came to.
     /// </summary>
-    internal static IEnumerable<PrepStep> Learned(DataPipeline trainingRows, PrepStep step)
+    internal static DataPipeline ApplyLearning(DataPipeline trainingRows, PrepStep step, ICollection<PrepStep> learned)
     {
-        if (PrepStepRules.Canonical(step.Type) == "normalize")
-            return ColumnsOf(step).Distinct(StringComparer.Ordinal).SelectMany(column => Scaled(trainingRows, step, column));
+        if (PrepStepRules.Canonical(step.Type) != "normalize")
+        {
+            foreach (var asLearned in Learned(trainingRows, step))
+                learned.Add(asLearned);
+            return DataPipelineExecutor.Apply(trainingRows, step);
+        }
+
+        // The rows of each column's smallest and largest number, read before the step and after it: every method is linear between them.
+        var ends = ColumnsOf(step).Distinct(StringComparer.Ordinal).Where(c => trainingRows.ColumnNames.Contains(c, StringComparer.Ordinal))
+            .Select(column => (Column: column, Ends: EndsOf(trainingRows.GetColumn(column)))).ToList();
+        var after = DataPipelineExecutor.Apply(trainingRows, step);
+        foreach (var (column, found) in ends)
+        {
+            // A column without a number was left as it was.
+            if (found is not { } e)
+                continue;
+            var became = after.GetColumn(column).ToList();
+            var scaled = step.For([column]);
+            scaled.Scale = new LearnedScale([e.Low, e.High], [Number(became[e.LowRow]), Number(became[e.HighRow])]);
+            learned.Add(scaled);
+        }
+        return after;
+
+        static double Number(string text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
+
+    private static (int LowRow, double Low, int HighRow, double High)? EndsOf(IEnumerable<string> cells)
+    {
+        (int LowRow, double Low, int HighRow, double High)? ends = null;
+        foreach (var (row, text) in cells.Index())
+        {
+            if (!DataPipelineExecutor.TryReadNumber(text, out var value))
+                continue;
+            var e = ends ?? (row, value, row, value);
+            ends = (value < e.Low ? row : e.LowRow, Math.Min(value, e.Low), value > e.High ? row : e.HighRow, Math.Max(value, e.High));
+        }
+        return ends;
+    }
+
+    /// <summary>
+    /// <paramref name="step"/> as it is to be applied to other rows than these: a <c>fill-missing</c> by median, mean or mode becomes a fill with the
+    /// value each column had in the training file, one step a column. Any other step is itself.
+    /// </summary>
+    private static IEnumerable<PrepStep> Learned(DataPipeline trainingRows, PrepStep step)
+    {
         if (PrepStepRules.Canonical(step.Type) != "fill-missing" || !PrepStepRules.TryParseFill(step.Method, out var method)
             || method is not (FillMethod.Mean or FillMethod.Median or FillMethod.Mode))
             return [step];
@@ -151,26 +194,6 @@ public static class ScoringPrep
                 ? step.For([column])
                 : new PrepStep { Type = step.Type, Column = column, Method = "constant", Value = value };
         });
-    }
-
-    private static IEnumerable<PrepStep> Scaled(DataPipeline trainingRows, PrepStep step, string column)
-    {
-        var scaled = step.For([column]);
-        if (!trainingRows.ColumnNames.Contains(column, StringComparer.Ordinal) || !PrepStepRules.TryParseNormalization(step.Method, out var method))
-            return [scaled];
-        var numbers = trainingRows.GetColumn(column).Where(text => DataPipelineExecutor.TryReadNumber(text, out _)).ToList();
-        // A column without a number was left as it was.
-        if (numbers.Count == 0)
-            return [];
-        // What FilePrepper itself makes of the two ends: every method it has is linear.
-        var became = DataPipeline.FromData(numbers.Select(text => new Dictionary<string, string> { [column] = text }))
-            .Normalize([column], method).GetColumn(column).Select(Number).ToList();
-        var ends = numbers.Select(Number).Zip(became).ToList();
-        var (low, high) = (ends.MinBy(e => e.First), ends.MaxBy(e => e.First));
-        scaled.Scale = new LearnedScale([low.First, high.First], [low.Second, high.Second]);
-        return [scaled];
-
-        static double Number(string text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 
     private static List<PrepStep> ToApply(InputSchemaInfo? schema)

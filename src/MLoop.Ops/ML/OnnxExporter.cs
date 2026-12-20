@@ -153,11 +153,12 @@ public sealed partial class OnnxExporter
         // That training file can be a copy prepared from the one the caller named, outside the project or since deleted.
         // The named file stands in for it when it has every column the model reads; where preparation made columns the
         // named file lacks, the refusal below speaks of the training file as before.
+        var asTrained = !named;
         if (!named && !IsReadable(dataPath, request) && experiment.Config?.SourceDataFile is { Length: > 0 } source)
         {
             var sourcePath = ProjectPaths.Resolve(source, request.ProjectRoot);
             if (IsReadable(sourcePath, request) && await HasEveryColumnReadAsync(sourcePath, experiment.Config, cancellationToken))
-                dataPath = sourcePath;
+                (dataPath, asTrained) = (sourcePath, false);
         }
         if (dataPath is not null && request.DataWithinProject && !ProjectPaths.IsWithinReal(dataPath, request.ProjectRoot))
         {
@@ -182,8 +183,10 @@ public sealed partial class OnnxExporter
         var tempFiles = new List<string>();
         try
         {
-            dataPath = MLoop.Core.Preprocessing.ScoringPrep.Apply(
-                await ScoringTable.OpenAsync(dataPath, experiment.Task, Notices.Warn), experiment.Config?.InputSchema, experiment.Task);
+            dataPath = await ScoringTable.OpenAsync(dataPath, experiment.Task, Notices.Warn);
+            // The file training read had the prep steps applied already.
+            if (!asTrained)
+                dataPath = MLoop.Core.Preprocessing.ScoringPrep.Apply(dataPath, experiment.Config?.InputSchema, experiment.Task);
 
             var labelColumn = string.IsNullOrEmpty(experiment.Config?.LabelColumn) ? null : experiment.Config.LabelColumn;
             var engine = new PredictionEngine();
