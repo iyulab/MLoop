@@ -92,6 +92,18 @@ public class ConfidencePolicyTests
     }
 
     [Fact]
+    public void Regression_ABandThatIsAFactor_IsAsSureOfASmallValueAsOfALargeOne()
+    {
+        // Twice and half the score: a half-width of ln 2 between logarithms, against three of their spread.
+        var expected = 1 - Math.Log(2) / (3 * 0.5);
+        foreach (var score in new[] { 5.0, 5000.0 })
+        {
+            var row = new PredictionRow { Score = score, ScoreLowerBound = score / 2, ScoreUpperBound = score * 2 };
+            Assert.Equal(expected, ConfidencePolicy.Compute(row, "regression", residualStd: 0.5, ratioInterval: true)!.Value, 6);
+        }
+    }
+
+    [Fact]
     public void Regression_BandWithoutResidualStd_FallsBackToScoreRelative()
     {
         // No residual scale (old model): 1 - min(half/|Score|, 1). half=3, |Score|=15 -> 0.8.

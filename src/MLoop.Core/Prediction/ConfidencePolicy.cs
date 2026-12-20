@@ -57,7 +57,8 @@ public static class ConfidencePolicy
     /// <param name="taskType">Canonical task type (e.g. "regression", "binary-classification").</param>
     /// <param name="residualStd">The model's residual standard deviation (regression only, from metrics).</param>
     /// <param name="anomalyThreshold">The score above which the model calls a row anomalous (anomaly detection only); unset: 0.5.</param>
-    public static double? Compute(PredictionRow row, string? taskType, double? residualStd = null, double? anomalyThreshold = null)
+    /// <param name="ratioInterval">Whether the band is a factor around the score (<see cref="RegressionInterval.Ratio"/>): its half-width, like <paramref name="residualStd"/>, is then one between logarithms.</param>
+    public static double? Compute(PredictionRow row, string? taskType, double? residualStd = null, double? anomalyThreshold = null, bool ratioInterval = false)
     {
         // Classification: the winning class probability.
         if (row.Probabilities is { Count: > 0 } probs)
@@ -77,7 +78,7 @@ public static class ConfidencePolicy
         // Regression with a conformal band: narrower band = higher confidence.
         if (row.ScoreUpperBound is double upper && row.ScoreLowerBound is double lower)
         {
-            double half = Math.Abs(upper - lower) / 2.0;
+            double half = ratioInterval ? Math.Log(upper / lower) / 2.0 : Math.Abs(upper - lower) / 2.0;
             if (residualStd is double std && std > 0)
                 return Clamp(1.0 - half / (RegressionBandSigmaMultiple * std));
             // No residual scale (older model) → normalize by the prediction magnitude as a fallback.

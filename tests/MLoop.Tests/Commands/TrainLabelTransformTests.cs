@@ -118,6 +118,32 @@ public sealed class TrainLabelTransformTests : IDisposable
     }
 
     [Fact]
+    public async Task AnIntervalOfAModelThatLearnedTheLogarithm_IsAsWideAsTheValueIsLarge_AndHoldsWhatItSays()
+    {
+        await ProjectAsync(Sizes(1200));
+        await TrainAsync("--label-transform", "log");
+        var metrics = (await ExperimentAsync("exp-001")).Metrics!;
+        Assert.Contains("interval_log_half_width_90", metrics.Keys);
+        Assert.DoesNotContain("interval_half_width_90", metrics.Keys);
+
+        // Rows made the way the trained ones were, after them.
+        var fresh = Sizes(2000).Split('\n', StringSplitOptions.RemoveEmptyEntries)[1201..].Select(l => l.Split(',')).ToArray();
+        await File.WriteAllTextAsync("asked.csv", "size,x,z\n" + string.Join('\n', fresh.Select(r => string.Join(',', r[..3]))) + "\n");
+        var (exit, json, error) = await CliRunner.RunAsync("predict", "asked.csv", "--experiment", "exp-001", "--json");
+        Assert.True(exit == 0, json + error);
+        var answers = JsonDocument.Parse(json).RootElement.GetProperty("predictions").EnumerateArray().ToArray();
+        Assert.Equal(fresh.Length, answers.Length);
+        foreach (var size in fresh.Zip(answers).GroupBy(p => p.First[0]))
+        {
+            var bounds = size.Select(p => (Y: double.Parse(p.First[3], CultureInfo.InvariantCulture),
+                Lower: p.Second.GetProperty("scoreLowerBound").GetDouble(), Upper: p.Second.GetProperty("scoreUpperBound").GetDouble())).ToArray();
+            Assert.All(bounds, b => Assert.True(b.Lower > 0 && b.Upper / b.Lower < 4, $"{size.Key}: {b}"));
+            var held = bounds.Count(b => b.Y >= b.Lower && b.Y <= b.Upper) / (double)bounds.Length;
+            Assert.True(held > .75, $"{size.Key}: {held:P0} of the 90 % stated");
+        }
+    }
+
+    [Fact]
     public async Task ABlendOfModelsThatLearnedTheLogarithm_AnswersInTheLabelsUnit()
     {
         // A curve that steps: neither the linear trials nor the trees have it to themselves, so a blend scores better than either.

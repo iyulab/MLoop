@@ -318,7 +318,8 @@ the trials by it with `--metric mape`: `r_squared` and `rmse` are decided by the
 
 - Every label must be above zero; a row that is not is named and the run refused before it starts.
 - An answer is nearer the median than the mean of what could happen, so a **sum** of answers comes out low. Where totals matter, train on the label itself.
-- A prediction's interval is still made of errors in the label's unit: for a small value it can be far too wide, and reach below zero.
+- A prediction's interval is a factor around the answer (from the answer divided by 1.3 to the answer times 1.3, say), so it is as wide as the value is large and never
+  reaches zero. The run's numbers for it are logarithms, under names of their own: `interval_log_half_width_90` of 0.26 is a factor of 1.3.
 - The model cannot be exported to ONNX, so it is refused together with `portable`. `POST /train` takes `"labelTransform"`.
 
 **`mape`** is the mean absolute error as a share of the label: 0.1 is ten per cent. Training and `evaluate` report it for a regression, weighted

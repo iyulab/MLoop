@@ -43,8 +43,10 @@ public class CrossPathConformalBandTests : IDisposable
         public float Y { get; set; }
     }
 
-    [Fact]
-    public async Task Heteroscedastic_CsvPath_And_ServicePath_ProduceIdenticalBands()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]   // the band of a model that learned the logarithm of its label: a factor around the score
+    public async Task Heteroscedastic_CsvPath_And_ServicePath_ProduceIdenticalBands(bool ratio)
     {
         // Build a hetero regression model whose residual magnitude grows with X, exactly as the serve-path
         // test (PredictionServiceTests.Predict_Regression_Heteroscedastic_...) does, so the σ-model widens
@@ -60,13 +62,14 @@ public class CrossPathConformalBandTests : IDisposable
             .Append(ml.Regression.Trainers.SingleThreadSdca(labelColumnName: "Y")).Fit(data);
         var scored = mainModel.Transform(data);
 
-        var norm = TrainingRunner.ComputeNormalizedConformal(ml, scored, "Y", new[] { "Features" });
+        var norm = TrainingRunner.ComputeNormalizedConformal(ml, scored, "Y", new[] { "Features" }, ratio: ratio);
         Assert.NotNull(norm);
-        var metrics = new Dictionary<string, double>(TrainingRunner.ComputeConformalIntervals(scored, "Y"));
+        var metrics = new Dictionary<string, double>(TrainingRunner.ComputeConformalIntervals(scored, "Y", ratio: ratio));
         foreach (var kv in norm!.Metrics) metrics[kv.Key] = kv.Value;
         var interval = RegressionInterval.FromMetrics("regression", metrics);
         Assert.NotNull(interval);
         Assert.True(interval!.IsHeteroscedastic);
+        Assert.Equal(ratio, interval.Ratio);
 
         var dir = Path.Combine(Path.GetTempPath(), "mloop-crosspath-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);

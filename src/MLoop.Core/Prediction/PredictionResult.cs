@@ -55,8 +55,10 @@ public record PredictionRow
 /// is itself the regression escalate signal. Falls back to constant-width when no
 /// residual model is available for a row.</item>
 /// </list>
+/// Either is a distance in the label's unit, or, for a model that learned the logarithm of its label (<see cref="Ratio"/>), one between
+/// logarithms: the interval is then the score divided and multiplied by the same factor, so it is as wide as the value is large and never reaches zero.
 /// </summary>
-public record RegressionInterval(double HalfWidth, double Confidence, double? NormalizedQ = null, double? Beta = null, double? ResidualStd = null)
+public record RegressionInterval(double HalfWidth, double Confidence, double? NormalizedQ = null, double? Beta = null, double? ResidualStd = null, bool Ratio = false)
 {
     /// <summary>
     /// The primary coverage level exposed at predict time. Training stores the 80/90/95 bands
@@ -73,6 +75,23 @@ public record RegressionInterval(double HalfWidth, double Confidence, double? No
     public double WidthFor(double sigmaRaw) =>
         IsHeteroscedastic ? NormalizedQ!.Value * (Math.Max(sigmaRaw, 0.0) + Beta!.Value) : HalfWidth;
 
+    /// <summary>The bounds around one row's <paramref name="score"/>, given its σ-model raw output when the row has one. The one place a width
+    /// becomes bounds: served answers and prediction files both ask here.</summary>
+    public (double Lower, double Upper) Around(double score, double? sigmaRaw = null)
+    {
+        var half = sigmaRaw is { } sigma ? WidthFor(sigma) : HalfWidth;
+        return Ratio
+            ? (score * Math.Exp(-half), Math.Min(score * Math.Exp(Math.Min(half, 700)), float.MaxValue))   // a Single column carries it
+            : (score - half, score + half);
+    }
+
+    // The names the numbers are stored under. A width between logarithms has names of its own: read as one in the label's unit - by a version
+    // that knows only that one - it would be an interval far too narrow, where a name it does not know is no interval.
+    internal static string HalfWidthKey(int pct, bool ratio) => ratio ? $"interval_log_half_width_{pct}" : $"interval_half_width_{pct}";
+    internal static string NormalizedQKey(int pct, bool ratio) => ratio ? $"norm_interval_log_q_{pct}" : $"norm_interval_q_{pct}";
+    internal static string BetaKey(bool ratio) => ratio ? "interval_log_beta" : "interval_beta";
+    internal static string ResidualStdKey(bool ratio) => ratio ? "interval_log_residual_std" : "residual_std";
+
     /// <summary>
     /// Builds the primary prediction interval from stored experiment metrics, or <c>null</c> when the
     /// task is not regression or the model carries no conformal band. Prefers the heteroscedastic band
@@ -87,19 +106,21 @@ public record RegressionInterval(double HalfWidth, double Confidence, double? No
 
         int pct = (int)Math.Round(PrimaryConfidence * 100);
 
+        bool ratio = metrics.ContainsKey(HalfWidthKey(pct, ratio: true));
+
         // residual_std (typical error scale) normalizes the regression band into a [0,1] confidence in
         // ConfidencePolicy — MLoop owns it, consumers don't easily have it. Absent on old models → null.
-        double? residualStd = metrics.TryGetValue("residual_std", out var rs) ? rs : null;
+        double? residualStd = metrics.TryGetValue(ResidualStdKey(ratio), out var rs) ? rs : null;
 
         // Heteroscedastic band takes precedence: it needs the constant-width half-width as its fallback
         // (rows the σ-model can't score) plus the normalized quantile and β.
-        if (metrics.TryGetValue($"interval_half_width_{pct}", out var halfWidth))
+        if (metrics.TryGetValue(HalfWidthKey(pct, ratio), out var halfWidth))
         {
-            if (metrics.TryGetValue($"norm_interval_q_{pct}", out var q) &&
-                metrics.TryGetValue("interval_beta", out var beta))
-                return new RegressionInterval(halfWidth, PrimaryConfidence, q, beta, residualStd);
+            if (metrics.TryGetValue(NormalizedQKey(pct, ratio), out var q) &&
+                metrics.TryGetValue(BetaKey(ratio), out var beta))
+                return new RegressionInterval(halfWidth, PrimaryConfidence, q, beta, residualStd, ratio);
 
-            return new RegressionInterval(halfWidth, PrimaryConfidence, ResidualStd: residualStd);
+            return new RegressionInterval(halfWidth, PrimaryConfidence, ResidualStd: residualStd, Ratio: ratio);
         }
 
         return null;

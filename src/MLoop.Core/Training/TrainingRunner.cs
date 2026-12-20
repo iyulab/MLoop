@@ -8,6 +8,7 @@ using MLoop.Core.Detection;
 using MLoop.Core.Diagnostics;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
+using MLoop.Core.Prediction;
 using MLoop.Core.Scripting;
 using MLoop.Extensibility;
 using MLoop.Extensibility.Hooks;
@@ -1227,12 +1228,15 @@ public partial class TrainingRunner
     /// Returns an empty dictionary (graceful) when the score/label columns are absent or the holdout
     /// is empty. Note: the marginal-coverage guarantee holds only when <paramref name="predictions"/>
     /// is a genuine holdout not seen during training (MLoop's test-set split satisfies this).
+    /// With <paramref name="ratio"/> the residuals are measured between logarithms (a model that learned the logarithm of its label) and the
+    /// numbers stored under the names of <see cref="RegressionInterval.Ratio"/>.
     /// </summary>
     public static Dictionary<string, double> ComputeConformalIntervals(
         IDataView predictions,
         string labelColumn,
         IReadOnlyList<double>? confidenceLevels = null,
-        string scoreColumn = "Score")
+        string scoreColumn = "Score",
+        bool ratio = false)
     {
         var levels = confidenceLevels ?? new[] { 0.80, 0.90, 0.95 };
         var result = new Dictionary<string, double>();
@@ -1243,7 +1247,7 @@ public partial class TrainingRunner
             return result;
 
         var absResiduals = new List<double>();
-        double sumSquares = 0;
+        double sumSquares = 0, sumLogSquares = 0;
         using (var cursor = predictions.GetRowCursor(new[] { labelCol.Value, scoreCol.Value }))
         {
             var labelGetter = cursor.GetGetter<float>(labelCol.Value);
@@ -1254,8 +1258,13 @@ public partial class TrainingRunner
                 labelGetter(ref label);
                 scoreGetter(ref score);
                 double residual = Math.Abs((double)label - score);
-                absResiduals.Add(residual);
                 sumSquares += residual * residual;
+                if (ratio)
+                {
+                    residual = LogDistance(label, score);
+                    sumLogSquares += residual * residual;
+                }
+                absResiduals.Add(residual);
             }
         }
 
@@ -1273,6 +1282,8 @@ public partial class TrainingRunner
         var residualStd = Math.Sqrt(sumSquares / n);
         if (double.IsFinite(residualStd))
             result["residual_std"] = residualStd;
+        if (ratio && Math.Sqrt(sumLogSquares / n) is var logStd && double.IsFinite(logStd))
+            result[RegressionInterval.ResidualStdKey(ratio)] = logStd;
 
         foreach (var level in levels)
         {
@@ -1285,11 +1296,15 @@ public partial class TrainingRunner
             double q = rank > n ? absResiduals[n - 1] : absResiduals[rank - 1];
             int pct = (int)Math.Round(level * 100);
             if (double.IsFinite(q))
-                result[$"interval_half_width_{pct}"] = q;
+                result[RegressionInterval.HalfWidthKey(pct, ratio)] = q;
         }
 
         return result;
     }
+
+    // How far apart two values are as a ratio. An answer of zero (an exponent below what a Single holds) is the smallest one instead of infinitely far.
+    private static double LogDistance(float label, float score)
+        => Math.Abs(Math.Log(Math.Max(label, float.Epsilon)) - Math.Log(Math.Max(score, float.Epsilon)));
 
     /// <summary>
     /// True when a scored view has at least one row and EVERY row's <paramref name="scoreColumn"/> is
@@ -1351,6 +1366,7 @@ public partial class TrainingRunner
     /// <param name="scoreColumn">Name of the main model's point-prediction column (default "Score").</param>
     /// <param name="seed">Deterministic seed for the C1/C2 fold split (reproducibility).</param>
     /// <param name="splitGroup">The column whose values must not be on both sides of that split (<see cref="TrainingConfig.SplitGroup"/>); null splits by row.</param>
+    /// <param name="ratio">Measure the residuals between logarithms (a model that learned the logarithm of its label) and store the numbers under the names of <see cref="Prediction.RegressionInterval.Ratio"/>.</param>
     public static NormalizedConformalResult? ComputeNormalizedConformal(
         MLContext ml,
         IDataView scoredPredictions,
@@ -1359,7 +1375,8 @@ public partial class TrainingRunner
         IReadOnlyList<double>? confidenceLevels = null,
         string scoreColumn = "Score",
         int seed = 42,
-        string? splitGroup = null)
+        string? splitGroup = null,
+        bool ratio = false)
     {
         var levels = confidenceLevels ?? new[] { 0.80, 0.90, 0.95 };
 
@@ -1384,7 +1401,7 @@ public partial class TrainingRunner
             view = ml.Transforms.CopyColumns("Score", scoreColumn).Fit(view).Transform(view);
 
         var mapping = ml.Transforms.CustomMapping<ConformalLabelScore, ConformalResidual>(
-            (input, output) => output.Target = Math.Abs(input.Label - input.Score), contractName: null);
+            (input, output) => output.Target = ratio ? (float)LogDistance(input.Label, input.Score) : Math.Abs(input.Label - input.Score), contractName: null);
         var withTarget = mapping.Fit(view).Transform(view);
 
         // Disjoint folds: C1 fits σ(x), C2 calibrates the normalized quantile q (coverage validity).
@@ -1449,14 +1466,14 @@ public partial class TrainingRunner
         }
         alphas.Sort();
 
-        var metrics = new Dictionary<string, double> { ["interval_beta"] = beta };
+        var metrics = new Dictionary<string, double> { [RegressionInterval.BetaKey(ratio)] = beta };
         int n = alphas.Count;
         foreach (var level in levels)
         {
             int rank = (int)Math.Ceiling((n + 1) * level);
             double q = rank > n ? alphas[n - 1] : alphas[rank - 1];
             int pct = (int)Math.Round(level * 100);
-            metrics[$"norm_interval_q_{pct}"] = q;
+            metrics[RegressionInterval.NormalizedQKey(pct, ratio)] = q;
         }
 
         // Omit any non-finite descriptive stat (same graceful contract as ComputeConformalIntervals):
@@ -1572,14 +1589,14 @@ public partial class TrainingRunner
             OptimizingMetric(config), (scored, label) => ScoreRegression(scored, label, shareOfLabel: OptimizingMetric(config) == "mape"), progress, cancellationToken,
             (model, predictions, _) =>
             {
-                var (metrics, residualModel) = FinishRegression(predictions, config.LabelColumn, config.SplitGroup);
+                var (metrics, residualModel) = FinishRegression(predictions, config.LabelColumn, config.SplitGroup, ratio: config.LabelTransform == LogLabel.Name);
                 return (model, metrics, residualModel, null);
             });
     /// <summary>
     /// A regression model's test results: its metrics on the test predictions, the prediction-interval
     /// widths, and the σ-model that widens or narrows the band per row when one fits — on either search.
     /// </summary>
-    private (Dictionary<string, double> Metrics, ITransformer? ResidualModel) FinishRegression(IDataView predictions, string labelColumn, string? splitGroup)
+    private (Dictionary<string, double> Metrics, ITransformer? ResidualModel) FinishRegression(IDataView predictions, string labelColumn, string? splitGroup, bool ratio)
     {
         predictions = ScoredOnce(predictions);   // read by the metrics, the interval widths and the σ-model's every step
         var metricsDict = ScoreRegression(predictions, labelColumn, shareOfLabel: true);
@@ -1608,7 +1625,7 @@ public partial class TrainingRunner
             // ② regression wave: derive split-conformal prediction-interval half-widths from the same
             // held-out test predictions used for metrics, so predict/serve can surface an uncertainty
             // band [Score ± q] (the regression analogue of the confidence signal binary/multiclass expose).
-            foreach (var interval in ComputeConformalIntervals(predictions, labelColumn))
+            foreach (var interval in ComputeConformalIntervals(predictions, labelColumn, ratio: ratio))
                 metricsDict[interval.Key] = interval.Value;
 
             // ② regression wave (heteroscedastic): fit the per-row σ(x) band on top of the constant-width
@@ -1620,7 +1637,7 @@ public partial class TrainingRunner
             NormalizedConformalResult? normalized;
             try
             {
-                normalized = ComputeNormalizedConformal(_mlContext, predictions, labelColumn, featureColumns, splitGroup: splitGroup);
+                normalized = ComputeNormalizedConformal(_mlContext, predictions, labelColumn, featureColumns, splitGroup: splitGroup, ratio: ratio);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

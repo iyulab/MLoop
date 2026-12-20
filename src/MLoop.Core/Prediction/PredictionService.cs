@@ -639,7 +639,7 @@ public class PredictionService
     {
         double? residualStd = interval?.ResidualStd;
         for (int r = 0; r < rows.Count; r++)
-            rows[r] = rows[r] with { Confidence = ConfidencePolicy.Compute(rows[r], taskType, residualStd, anomalyThreshold) };
+            rows[r] = rows[r] with { Confidence = ConfidencePolicy.Compute(rows[r], taskType, residualStd, anomalyThreshold, interval?.Ratio == true) };
     }
 
     /// <summary>
@@ -904,11 +904,7 @@ public class PredictionService
             }
             else if (score.HasValue && interval != null)
             {
-                double half = perRowSigma != null && i < perRowSigma.Count
-                    ? interval.WidthFor(perRowSigma[i])
-                    : interval.HalfWidth;
-                lower = score.Value - half;
-                upper = score.Value + half;
+                (lower, upper) = interval.Around(score.Value, perRowSigma != null && i < perRowSigma.Count ? perRowSigma[i] : null);
                 confidence = interval.Confidence;
             }
 

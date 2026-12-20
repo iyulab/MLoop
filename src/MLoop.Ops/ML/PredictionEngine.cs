@@ -921,13 +921,13 @@ public class PredictionEngine
                     var band = _mlContext.Transforms.CustomMapping<PointSigma, ScoreBand>(
                         (input, output) =>
                         {
-                            // Single source for the per-row half-width: q·(max(σ,0)+β) lives only in
-                            // RegressionInterval.WidthFor, shared with PredictionService's regression path
+                            // Single source for the per-row bounds: q·(max(σ,0)+β) around the score lives only in
+                            // RegressionInterval.Around, shared with PredictionService's regression path
                             // so the CSV and the serve JSON can't drift on the band. input.Score
                             // here is the σ-model's raw residual estimate.
-                            double half = interval.WidthFor(input.Score);
-                            output.ScoreLowerBound = (float)(input.PointScore - half);
-                            output.ScoreUpperBound = (float)(input.PointScore + half);
+                            var (lower, upper) = interval.Around(input.PointScore, input.Score);
+                            output.ScoreLowerBound = (float)lower;
+                            output.ScoreUpperBound = (float)upper;
                         },
                         contractName: null).Fit(withSigma).Transform(withSigma);
                     // Restore Score to the point prediction (aux had shadowed it with σ).
@@ -940,12 +940,12 @@ public class PredictionEngine
             }
         }
 
-        float halfWidth = (float)interval.HalfWidth;
         var bandTransform = _mlContext.Transforms.CustomMapping<ScoreOnly, ScoreBand>(
             (input, output) =>
             {
-                output.ScoreLowerBound = input.Score - halfWidth;
-                output.ScoreUpperBound = input.Score + halfWidth;
+                var (lower, upper) = interval.Around(input.Score);
+                output.ScoreLowerBound = (float)lower;
+                output.ScoreUpperBound = (float)upper;
             },
             contractName: null);
         return bandTransform.Fit(predictions).Transform(predictions);
