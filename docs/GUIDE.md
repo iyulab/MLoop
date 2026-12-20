@@ -2614,6 +2614,8 @@ column of grades 1 to 4), which a model reads as the largest grade; replaced by 
 spellings. A number in `values` stands for every spelling of it: `99` also finds `99.0`, as a program that keeps whole numbers with gaps as
 decimals writes it. Text is compared as the file writes it, case included, and so is a number with a leading zero (`007` is a code, not 7).
 The label column is refused: leave rows with an unknown answer out with `filter-rows`.
+`prep plan --set` keeps one step of a type for the same columns, and of `replace-values` one for each `--to`: setting `98` to missing and then `x` to `other`
+leaves both. A cell has one replacement, so a value given again with another `--to` leaves the step it was in.
 
 ```yaml
 prep:
