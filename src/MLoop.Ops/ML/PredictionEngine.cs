@@ -55,6 +55,8 @@ public class PredictionEngine
         if (trainedSchema != null)
         {
             var spelled = HeaderSpelling.AsTrained(inputDataPath, trainedSchema);
+            foreach (var warning in MLoop.Core.Prediction.ServedRowAudit.DescribeEmptyYesNo(ReadCsvRows(spelled, trainedSchema, labelColumnOverride), trainedSchema))
+                Notices.Warn(warning);
             var mappingResult = _categoricalMapper.PreprocessPredictionData(
                 spelled,
                 trainedSchema,

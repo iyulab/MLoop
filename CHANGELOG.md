@@ -35,6 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The search's first SDCA trial reads the weak columns of a wide table.** A weight stays at zero until its column says more than L1 times L2,
   and from an L1 of 1 most did: on 60 columns of which 20 carry a little signal, two were read and the trial scored an AUC of 0.65 where 0.77 was within
   reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.
+- **`predict` says when it reads an empty yes/no cell as a "no".** A yes/no column that was full in training has no missing value, so a later file's empty cell is
+  answered as a "no". `predict` on a file was silent about it, and `predict --json` and `serve` called it a missing value.
 
 ## [0.59.1] - 2026-12-20
 

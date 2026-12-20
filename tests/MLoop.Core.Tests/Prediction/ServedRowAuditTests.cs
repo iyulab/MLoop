@@ -49,6 +49,46 @@ public class ServedRowAuditTests
         Assert.Contains("Column 'a' is missing from 1 of 2 row(s)", Assert.Single(warnings));
     }
 
+    // A boolean has no missing value: the loader reads an empty cell as false, and the model answers as for a "no".
+    [Theory]
+    [InlineData(SchemaDataTypes.Boolean, null, "no")]
+    [InlineData(SchemaDataTypes.Categorical, new[] { "No", "Yes" }, "No")]
+    [InlineData(SchemaDataTypes.Categorical, new[] { "False", "True" }, "False")]
+    public void AYesNoColumnLeftOut_IsSaidToBeReadAsItsNo_OfRowsServedAndOfAFile(string dataType, string[]? values, string no)
+    {
+        var schema = new InputSchemaInfo
+        {
+            CapturedAt = DateTime.UtcNow,
+            Columns = [new() { Name = "flag", DataType = dataType, Purpose = "Feature", CategoricalValues = values?.ToList() }],
+        };
+        Dictionary<string, object>[] rows = [Row(("flag", "")), Row(), Row(("flag", "yes"))];
+
+        var expected = $"Column 'flag' is missing from 2 of 3 row(s); it is read as \"{no}\".";
+        Assert.Equal(expected, Assert.Single(ServedRowAudit.Describe(rows, schema)));
+        Assert.Equal(expected, Assert.Single(ServedRowAudit.DescribeEmptyYesNo(rows, schema)));
+
+        if (values is null)
+            return;
+        // A word training never saw is emptied, and so read the same.
+        var warnings = new List<string>();
+        PredictionService.MapCategoricalValues([Row(("flag", "maybe"))], schema, warnings);
+        Assert.EndsWith($"read as \"{no}\"", Assert.Single(warnings));
+    }
+
+    // Trained with an empty cell, the column is text to the model, which has a place for a missing value.
+    [Fact]
+    public void AYesNoColumnReadAsText_HasAMissingValue()
+    {
+        var schema = new InputSchemaInfo
+        {
+            CapturedAt = DateTime.UtcNow,
+            Columns = [new() { Name = "flag", DataType = SchemaDataTypes.Categorical, Purpose = "Feature", CategoricalValues = ["no", "yes"], ReadAsText = true }],
+        };
+
+        Assert.EndsWith("it is read as a missing value.", Assert.Single(ServedRowAudit.Describe([Row(("flag", ""))], schema)));
+        Assert.Empty(ServedRowAudit.DescribeEmptyYesNo([Row(("flag", ""))], schema));
+    }
+
     [Fact]
     public void AValueInANumericColumnThatIsNotANumber_IsNamedWithAnExample()
     {
