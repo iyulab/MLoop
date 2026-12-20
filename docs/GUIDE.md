@@ -313,7 +313,7 @@ as scores by group are, with `splitTime` beside `splitGroup` in `--json`.
 **Learning the logarithm of the label** (`--label-transform log`, or `label_transform: log` under the model in `mloop.yaml`) is for a
 regression whose label spans orders of magnitude and whose error matters as a share of the value - sales of small and large shops, prices,
 durations. Trained on the label itself, the large rows decide what is learned and the small ones can be answered many times over. Predictions,
-intervals and metrics stay in the label's own unit, so the experiment compares with the others as it is. Judge it by `mape` (below), and rank
+their intervals and the error metrics stay in the label's own unit, so the experiment compares with the others as it is. Judge it by `mape` (below), and rank
 the trials by it with `--metric mape`: `r_squared` and `rmse` are decided by the large rows again.
 
 - Every label must be above zero; a row that is not is named and the run refused before it starts.

@@ -6,7 +6,8 @@ namespace MLoop.Core.Training;
 /// <summary>
 /// A regression that learns the logarithm of its label (<c>label_transform: log</c>): the squared error the trainers reduce is then one of
 /// ratios, so rows of 5 and of 5,000 count alike. The logarithm is a column beside the label that only the trainers read, and the model ends in
-/// the step that undoes it - its <c>Score</c> is in the label's own unit wherever the model is read, and so is every metric and interval.
+/// the step that undoes it - its <c>Score</c> is in the label's own unit wherever the model is read, and so are its errors and the
+/// bounds of its intervals; only the widths those bounds are made of are stored as logarithms (<see cref="Prediction.RegressionInterval.Ratio"/>).
 /// </summary>
 public static class LogLabel
 {

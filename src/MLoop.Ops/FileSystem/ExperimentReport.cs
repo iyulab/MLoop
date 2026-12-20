@@ -103,7 +103,7 @@ internal static class ExperimentReport
         if (!string.IsNullOrEmpty(config.SplitTime))
             Row(sb, "Split by", $"{config.SplitTime} (the latest rows are held out)");
         if (!string.IsNullOrEmpty(config.LabelTransform))
-            Row(sb, "Learned", $"the {config.LabelTransform} of the label (answers and metrics are in the label's own unit)");
+            Row(sb, "Learned", $"the {config.LabelTransform} of the label (answers and errors are in the label's own unit, interval_log_* are logarithms)");
         foreach (var encoded in experiment.TextEncodings?.Columns ?? [])
         {
             var e = encoded.Encoder;

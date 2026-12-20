@@ -121,7 +121,7 @@ public class ModelDefinition
 
     /// <summary>
     /// What a regression learns in the label's place: <c>log</c>, for a label whose sizes lie orders of magnitude apart and whose error matters as a
-    /// share of it. Answers, intervals and metrics stay in the label's own unit. Every label must be above zero.
+    /// share of it. Answers, their intervals and the error metrics stay in the label's own unit. Every label must be above zero.
     /// </summary>
     public string? LabelTransform { get; set; }
 
