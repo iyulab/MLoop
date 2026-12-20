@@ -31,7 +31,7 @@ def pair(dataset, gain):
     for seed in (0, 1, 2):
         base = .7 + seed / 100
         rows.append(row(dataset, seed, 'mloop', base, learner='LightGbm', trial_log=[
-            {'metrics': {'auc': .5}}, {'metrics': {'auc': .7512}, 'selected': True}]))
+            {'metrics': {'auc': .5}}, {'metrics': {'auc': .7512}}, {'error': 'stopped'}]))
         rows.append(row(dataset, seed, 'mloop-ensemble', base + gain + seed / 1000, ensemble={
             'blend': True, 'oof': .7634, 'oof_single': .7423, 'members': [{'trainer': 'FastTree', 'count': 3}, {'trainer': 'FastForest', 'count': 1}]}))
         rows.append(row(dataset, seed, 'autogluon', base + .01))
@@ -44,6 +44,19 @@ class TheBlendView(unittest.TestCase):
         view = [l for l in said.split('Where the blend did not help')[1].split('\n\n')[0].splitlines() if l.startswith('| ') and 'dataset' not in l]
         self.assertEqual(3, len(view))
         self.assertEqual('| worse | 0 | auc | 9 | 9 | 0.7512 | 0.7423 | 0.7634 | 0.7000 | 0.6800 | LightGbm | FastTree×3 + FastForest×1 |', view[0])
+
+    def test_the_single_model_is_the_trial_marked_as_chosen_and_the_best_one_when_none_is(self):
+        trials = [{'metrics': {'rmse': 3}}, {'metrics': {'rmse': 2}}, {'metrics': {'rmse': 2.5}, 'selected': True}]
+        self.assertEqual(2.5, run.validated({'trial_log': trials}, 'rmse', -1))
+        self.assertEqual(2, run.validated({'trial_log': trials[:2]}, 'rmse', -1))
+        self.assertEqual(3, run.validated({'trial_log': trials[:2]}, 'rmse', +1))
+        self.assertIsNone(run.validated({'trial_log': []}, 'rmse', -1))
+
+    def test_a_multiclass_blend_is_judged_against_a_single_model_tempered_as_it_is(self):
+        rows = [{**row('m', seed, system, 0), 'task': 'multiclass', 'test': {'log_loss': loss + seed / 100}}
+                for seed in (0, 1, 2) for system, loss in (('ens-single', .9), ('ens-fwd', .5), ('ens-single-cal', .4), ('ens-fwd-cal', .45), ('ens-log-cal', .3))]
+        said = summary(rows)
+        self.assertIn('- - - (behind) | + + + (ahead) |', said.split('Tempered as the product serves them')[1])
 
     def test_a_blend_is_judged_against_autogluon(self):
         said = summary(pair('worse', -.02) + pair('better', .02))

@@ -99,12 +99,12 @@ double AverageMetric(int k) => Metric(task, Average(members.Take(k).Select(m => 
 // chosen without the test rows, which only score the result. The out-of-fold answers come from a five-fold split of the train rows, a plain one
 // (ML.NET has no stratified split) made once and shared by every member. A failure here drops only this arm: the equal-weight rows stay.
 object? forward = null;
+object? calibrated = null;
 string? forwardError = null;
 if (members.Count > 1)
 {
     try
     {
-        const int Steps = 20;
         var folds = ml.Data.CrossValidationSplit(train, numberOfFolds: 5, seed: seed);
         var oof = new List<double[][]>();
         var oofTruth = new List<double>();
@@ -124,27 +124,7 @@ if (members.Count > 1)
             oof.Add([.. rows]);
         }
         var oofTruthArray = oofTruth.ToArray();
-        bool Better(double a, double b) => higherIsBetter ? a > b : a < b;
-
-        var counts = new int[members.Count];
-        double[][]? sum = null;
-        var total = 0;
-        var bestScore = double.NaN;
-        var bestCounts = (int[])counts.Clone();
-        for (var step = 0; step < Steps; step++)
-        {
-            var (pick, pickScore) = (-1, double.NaN);
-            for (var j = 0; j < members.Count; j++)
-            {
-                var score = Metric(task, Blend(sum, oof[j], total), oofTruthArray);
-                if (double.IsFinite(score) && (pick < 0 || Better(score, pickScore))) (pick, pickScore) = (j, score);
-            }
-            if (pick < 0) break;
-            sum = Add(sum, oof[pick]);
-            counts[pick]++;
-            total++;
-            if (double.IsNaN(bestScore) || Better(pickScore, bestScore)) (bestScore, bestCounts) = (pickScore, (int[])counts.Clone());
-        }
+        var (bestCounts, bestScore) = Select(oof, rows => Metric(task, rows, oofTruthArray), higherIsBetter);
         var weighted = Weighted(members.Select(m => m.Scores).ToList(), bestCounts);
         var oofSingles = oof.Select(o => Metric(task, o, oofTruthArray)).ToArray();
         var oofBest = higherIsBetter ? oofSingles.Max() : oofSingles.Min();
@@ -161,6 +141,23 @@ if (members.Count > 1)
             oof_pick_test = members[oofPick].Test,
             test = Metric(task, weighted, truth!),
         };
+        if (task == "multiclass")
+        {
+            // As the product serves them: a temperature fitted on the out-of-fold answers and applied to the held-out ones. An average of
+            // overconfident models is also a softer one, so against an untempered single model a blend is credited with what a temperature gives.
+            var tests = members.Select(m => m.Scores).ToList();
+            var (logOof, logTests) = (oof.Select(Logs).ToList(), tests.Select(Logs).ToList());
+            var (logCounts, _) = Select(logOof, rows => Metric(task, Softmax(rows), oofTruthArray), higherIsBetter);
+            double Tempered(double[][] fitOn, double[][] answers) => Metric(task, Temper(fitOn, oofTruthArray, answers), truth!);
+            calibrated = new
+            {
+                single = Tempered(oof[0], tests[0]),
+                forward = Tempered(Weighted(oof, bestCounts), weighted),
+                // the normalized geometric mean: an average of logarithms
+                log_forward = Tempered(Softmax(Weighted(logOof, logCounts)), Softmax(Weighted(logTests, logCounts))),
+                log_counts = logCounts,
+            };
+        }
     }
     catch (Exception e)
     {
@@ -180,6 +177,7 @@ var result = new
     members = members.Select(m => new { m.Trial.Trainer, validation = m.Trial.Metrics![metricName], test = m.Test, reference = m.Reference }),
     average = Enumerable.Range(2, Math.Max(0, Math.Min(maxK, members.Count) - 1)).ToDictionary(k => "k" + k, AverageMetric),
     forward,
+    calibrated,
     forward_error = forwardError,
 };
 Console.WriteLine(JsonSerializer.Serialize(result, new JsonSerializerOptions { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals }));
@@ -240,6 +238,48 @@ static double[][] Blend(double[][]? sum, double[][] add, int n)
 
 static double[][] Add(double[][]? sum, double[][] add)
     => [.. add.Select((row, r) => row.Select((x, c) => (sum is null ? 0 : sum[r][c]) + x).ToArray())];
+
+// Forward selection with replacement over the members' answers: the counts of the best prefix of 20 additions, and its score.
+static (int[] Counts, double Score) Select(IReadOnlyList<double[][]> answers, Func<double[][], double> metric, bool higherIsBetter)
+{
+    bool Better(double a, double b) => higherIsBetter ? a > b : a < b;
+    var counts = new int[answers.Count];
+    double[][]? sum = null;
+    var best = (Counts: (int[])counts.Clone(), Score: double.NaN);
+    for (var total = 0; total < 20; total++)
+    {
+        var (pick, pickScore) = (-1, double.NaN);
+        for (var j = 0; j < answers.Count; j++)
+        {
+            var score = metric(Blend(sum, answers[j], total));
+            if (double.IsFinite(score) && (pick < 0 || Better(score, pickScore))) (pick, pickScore) = (j, score);
+        }
+        if (pick < 0) break;
+        sum = Add(sum, answers[pick]);
+        counts[pick]++;
+        if (double.IsNaN(best.Score) || Better(pickScore, best.Score)) best = ((int[])counts.Clone(), pickScore);
+    }
+    return best;
+}
+
+// A tree model can say exactly zero; a logarithm of it would let one member rule a class out for all of them.
+static double[][] Logs(double[][] rows) => [.. rows.Select(r => r.Select(p => Math.Log(Math.Max(p, 1e-6))).ToArray())];
+
+static double[][] Softmax(double[][] rows) => [.. rows.Select(r =>
+{
+    var max = r.Max();
+    var e = r.Select(x => Math.Exp(x - max)).ToArray();
+    var total = e.Sum();
+    return e.Select(x => x / total).ToArray();
+})];
+
+// The answers at the temperature the product fits (ProbabilityCalibration), fitted on other rows.
+static double[][] Temper(double[][] fitOn, double[] fitTruth, double[][] answers)
+{
+    var rows = fitOn.Select((r, i) => (r.Select(x => (float)x).ToArray(), (int)fitTruth[i], 1.0)).ToList();
+    var calibration = MLoop.Core.Models.ProbabilityCalibration.FitTemperature(rows, "out of fold", null, DateTimeOffset.UtcNow)!;
+    return [.. answers.Select(r => calibration.Temper(r.Select(x => (float)x).ToArray()).Select(x => (double)x).ToArray())];
+}
 
 // The members' answers averaged with the given counts as weights.
 static double[][] Weighted(IReadOnlyList<double[][]> members, int[] counts)

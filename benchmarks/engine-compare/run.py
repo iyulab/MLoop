@@ -59,6 +59,9 @@ REFIT_HOLDOUT_ROWS = 10
 ENSEMBLE_ROWS = ['ens-single', 'ens-k3', 'ens-k5', 'ens-oofpick', 'ens-fwd']
 # the arms that ask the product for a blend
 BLENDED = ('mloop-ensemble', 'mloop-ensemble-refit')
+# multiclass only: the probe's best single model, its forward-selected blend and one of averaged logarithms, each tempered as the product
+# tempers a multiclass model (a temperature fitted on the train rows' out-of-fold answers)
+CALIBRATED_ROWS = {'ens-single-cal': 'single', 'ens-fwd-cal': 'forward', 'ens-log-cal': 'log_forward'}
 # what `mloop train --metric` is given so the search optimizes the metric the table reports
 OPTIMIZE = {'binary': 'auc', 'multiclass': 'log_loss', 'regression': 'rmse'}
 
@@ -288,6 +291,7 @@ def run_ensemble(command, entry, work, budget, seed):
             wall = round(time.time() - started, 1)
             metric = probe['metric']
             values = {'ens-single': probe['best_single'], 'ens-k3': probe['average'].get('k3'), 'ens-k5': probe['average'].get('k5'),
+                      **{name: (probe.get('calibrated') or {}).get(key) for name, key in CALIBRATED_ROWS.items()},
                       'ens-oofpick': (probe.get('forward') or {}).get('oof_pick_test'), 'ens-fwd': (probe.get('forward') or {}).get('test')}
             return {name: {'test': {metric: value}, 'wall_s': wall, 'trials': probe['trials']} for name, value in values.items() if value is not None}
     return {'ens-single': {'error': 'ensemble-probe failed: ' + (done.stdout + done.stderr)[-400:]}}
@@ -638,17 +642,35 @@ def summarize(paths):
         print()
         for k, tally in counts.items():
             print(f'{k} vs ens-single: {dict(tally)}')
+        calibrated_view(by, meta, mean_se, verdict)
 
     if 'mloop' in {s for name in by for s in by[name]} and any(s in by[name] for name in by for s in ('flaml', 'mloop-ensemble')):
         seed_view(by, meta, wall, budget, ece, verdict)
 
 
-def validated(row, metric):
-    """What the search's folds gave the trial a run's single model came from, or None."""
-    for trial in row.get('trial_log') or []:
-        if trial.get('selected'):
-            return (trial.get('metrics') or {}).get(metric)
-    return None
+def validated(row, metric, direction):
+    """What the search's folds gave the trial a run's single model came from, or None: the one marked as chosen over the top-scoring
+    one, which is the only time a trial is marked, and otherwise the top-scoring one."""
+    trials = [t for t in row.get('trial_log') or [] if (t.get('metrics') or {}).get(metric) is not None]
+    chosen = [t for t in trials if t.get('selected')] or sorted(trials, key=lambda t: t['metrics'][metric] * direction)[-1:]
+    return chosen[0]['metrics'][metric] if chosen else None
+
+
+def calibrated_view(by, meta, mean_se, verdict):
+    """The multiclass blends against the single model once each is tempered: what an average gains beyond the temperature the product fits anyway."""
+    names = [n for n in by if 'ens-single-cal' in by[n]]
+    if not names:
+        return
+    blends = [s for s in CALIBRATED_ROWS if s != 'ens-single-cal']
+    print('\nTempered as the product serves them (per split seed: + the blend is better, - worse):')
+    print('| dataset | rows | metric | ' + ' | '.join(CALIBRATED_ROWS) + ' | ' + ' | '.join(f'{b} vs ens-single-cal' for b in blends) + ' |')
+    print('|---|---|---|' + '---|' * (len(CALIBRATED_ROWS) + len(blends)))
+    for name in sorted(names, key=lambda n: meta[n][1]):
+        metric, direction = PRIMARY[meta[name][0]]
+        single = by[name]['ens-single-cal']
+        cells = ['%.4f±%.4f' % mean_se(by[name][s]) if s in by[name] else '—' for s in CALIBRATED_ROWS]
+        signed = [f'{signs(by[name].get(b, {}), single, direction)} ({verdict(by[name].get(b, {}), single, direction)})' for b in blends]
+        print(f'| {name} | {meta[name][1]} | {metric} | ' + ' | '.join(cells) + ' | ' + ' | '.join(signed) + ' |')
 
 
 def blend_view(by, meta, runs, verdict):
@@ -666,12 +688,12 @@ def blend_view(by, meta, runs, verdict):
     print('| dataset | seed | metric | trials off | trials on | folds: single off | folds: single on | folds: blend | file: off | file: on | model off | members on |')
     print('|---|---|---|---|---|---|---|---|---|---|---|---|')
     for name in sorted(names, key=lambda n: (meta[n][0], meta[n][1])):
-        metric = PRIMARY[meta[name][0]][0]
+        metric, direction = PRIMARY[meta[name][0]]
         for seed in sorted(set(runs[name]['mloop']) & set(runs[name]['mloop-ensemble'])):
             off, on = runs[name]['mloop'][seed], runs[name]['mloop-ensemble'][seed]
             outcome = on.get('ensemble') or {}
             members = ' + '.join(f"{m.get('trainer')}×{m.get('count')}" for m in outcome.get('members') or []) or f"single ({on.get('learner')})"
-            print(f"| {name} | {seed} | {metric} | {off.get('trials')} | {on.get('trials')} | {number(validated(off, metric))} | {number(outcome.get('oof_single'))} | "
+            print(f"| {name} | {seed} | {metric} | {off.get('trials')} | {on.get('trials')} | {number(validated(off, metric, direction))} | {number(outcome.get('oof_single'))} | "
                   f"{number(outcome.get('oof'))} | {number(off['test'].get(metric))} | {number(on['test'].get(metric))} | {off.get('learner')} | {members} |")
 
 

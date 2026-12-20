@@ -12,6 +12,7 @@
     <PackageReference Include="Microsoft.ML" />
     <PackageReference Include="Microsoft.ML.LightGbm" />
     <ProjectReference Include="../../../src/MLoop.Search/MLoop.Search.csproj" />
+    <ProjectReference Include="../../../src/MLoop.Core/MLoop.Core.csproj" />
   </ItemGroup>
 
 </Project>
