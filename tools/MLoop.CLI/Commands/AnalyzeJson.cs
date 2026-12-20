@@ -99,11 +99,18 @@ public static class AnalyzeJson
                 mean = p?.Mean,
                 stdDev = p?.StdDev,
                 min = p?.Min,
-                max = p?.Max
+                max = p?.Max,
+                unknownCodes = (p?.UnknownCodes ?? []).Select(code => new { value = code.Value, count = code.Count, spellings = code.Spellings })
             });
 
             if (isConstant) flags.Add($"constant-column: {name}");
             else if (missingPct > 30) flags.Add($"high-null: {name} ({missingPct:F1}%)");
+
+            if (p?.UnknownCodes is { Count: > 0 } codes)
+            {
+                flags.Add($"unknown-code-candidate: {name} ({string.Join(", ", codes.Select(code => $"{code.Spellings[0]} in {code.Count} rows"))}, far from every other value; " +
+                    $"if it stands for \"unknown\", the prep step replace-values makes it missing: --columns {name} --values {string.Join(",", codes.SelectMany(code => code.Spellings))})");
+            }
 
             // strictly-increasing integer columns are likely ID/index — using them as
             // features causes leakage/overfitting. train already warns (CsvDataLoader.DetectMonotonicColumns);

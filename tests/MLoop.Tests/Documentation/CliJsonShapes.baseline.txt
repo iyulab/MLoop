@@ -274,6 +274,7 @@ $.data.columns[].name: string
 $.data.columns[].stdDev: null|number
 $.data.columns[].uniqueCount: number
 $.data.columns[].uniqueCountCapped: boolean
+$.data.columns[].unknownCodes: array
 $.flags: array
 $.summary: string
 $.warnings: null
