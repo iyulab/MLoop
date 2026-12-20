@@ -378,19 +378,14 @@ public class DataPipelineExecutor
 
     private const string RollingSuffix = "_rolling";
 
-    /// <summary>The columns <paramref name="step"/> makes of <paramref name="column"/> under a name of its own choosing; none for a step that makes no such column.</summary>
-    internal static IReadOnlyList<string> ColumnsMade(PrepStep step, string column)
+    /// <summary>The column a <c>rolling</c> step makes of <paramref name="column"/>.</summary>
+    internal static string RollingColumn(PrepStep step, string column) => column + (step.OutputSuffix ?? RollingSuffix);
+
+    /// <summary>The parts of a date an <c>extract-date</c> step makes, each a column <c>{column}_{part}</c>.</summary>
+    internal static IEnumerable<string> DateParts(PrepStep step)
     {
-        switch (PrepStepRules.Canonical(step.Type))
-        {
-            case "extract-date":
-                var features = ParseDateFeatures(step.Features);
-                return [.. Enum.GetValues<DateFeatures>().Where(f => f is not (DateFeatures.None or DateFeatures.All) && features.HasFlag(f)).Select(f => $"{column}_{f}")];
-            case "rolling":
-                return [column + (step.OutputSuffix ?? RollingSuffix)];
-            default:
-                return [];
-        }
+        var features = ParseDateFeatures(step.Features);
+        return Enum.GetValues<DateFeatures>().Where(f => f is not (DateFeatures.None or DateFeatures.All) && features.HasFlag(f)).Select(f => f.ToString());
     }
 
     private static DateFeatures ParseDateFeatures(List<string>? features)

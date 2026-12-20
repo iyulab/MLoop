@@ -182,23 +182,34 @@ public static class ScoringPrep
         {
             case "rename-columns":
                 var mapping = (step.Mapping ?? []).Select(m => (Old: Here(m.Key), New: m.Value)).Where(m => m.Old is not null && m.Old != m.New)
+                    // A new name that is there is the column renamed before, unless this step gives that column another name in turn.
+                    .Where(m => !header.Contains(m.New, StringComparer.Ordinal) || step.Mapping!.ContainsKey(m.New))
                     .ToDictionary(m => m.Old!, m => m.New, StringComparer.Ordinal);
                 return mapping.Count == 0 ? null : step.For(mapping: mapping);
             case "add-column":
                 return Sources(step).ToList() is { Count: > 0 } sources && sources.All(s => Here(s) is null) ? null : step;
-            case "extract-date" when Here(step.Column) is { } dated && DataPipelineExecutor.ColumnsMade(step.For([dated]), dated).All(c => Here(c) is not null):
-                return null;
-            case "extract-date" or "parse-datetime" or "parse-korean-time" or "parse-excel-date":
+            case "extract-date":
+                // The parts that are there were made when the rows were prepared; a later step may have taken others away again.
+                if (Here(step.Column) is not { } dated)
+                    return null;
+                var parts = DataPipelineExecutor.DateParts(step).Where(part => Here($"{dated}_{part}") is null).ToList();
+                if (parts.Count == 0)
+                    return null;
+                var extract = step.For([dated]);
+                extract.Features = parts;
+                return extract;
+            case "parse-datetime" or "parse-korean-time" or "parse-excel-date":
                 return Here(step.Column) is { } column ? step.For([column]) : null;
             case "resample" when Here(step.TimeColumn) is null:
                 return null;
             default:
+                var rolls = PrepStepRules.Canonical(step.Type) == "rolling";
                 var removes = PrepStepRules.Canonical(step.Type) == "remove-columns";
                 // An answer nobody gave is not a truth to score against, though training was told to learn from one.
                 var fills = PrepStepRules.Canonical(step.Type) == "fill-missing";
                 var columns = ColumnsOf(step).Select(Here).OfType<string>()
                     .Where(c => !removes || keep is null || !keep.Contains(c, StringComparer.OrdinalIgnoreCase))
-                    .Where(c => DataPipelineExecutor.ColumnsMade(step, c) is not { Count: > 0 } made || made.Any(m => Here(m) is null))
+                    .Where(c => !rolls || Here(DataPipelineExecutor.RollingColumn(step, c)) is null)
                     .Where(c => !fills || !string.Equals(c, label, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal).ToList();
                 return columns.Count == 0 ? null : step.For(columns);
         }

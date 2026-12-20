@@ -99,6 +99,39 @@ public class ScoringPrepTests
     }
 
     [Fact]
+    public void A_part_of_a_date_that_was_made_and_removed_again_does_not_make_the_others_anew()
+    {
+        var schema = Schema(
+            new PrepStep { Type = "extract-date", Column = "d", Features = ["year", "month"] },
+            new PrepStep { Type = "remove-columns", Columns = ["d_Month"] });
+
+        string[] prepared = ["d,x,d_Year", "2024-02-03,1,2024"];
+
+        Assert.Equal(prepared, Prepared("d,x\n2024-02-03,1\n", schema));
+        Assert.Equal(prepared, Prepared("d,x,d_Year\n2024-02-03,1,2024\n", schema));
+    }
+
+    [Fact]
+    public void A_part_of_a_date_that_was_made_and_renamed_is_not_renamed_onto_itself()
+    {
+        var schema = Schema(
+            new PrepStep { Type = "extract-date", Column = "d", Features = ["year"] },
+            new PrepStep { Type = "rename-columns", Mapping = new() { ["d_Year"] = "year" } });
+
+        Assert.Equal(["d,x,year", "2024-02-03,1,2024"], Prepared("d,x\n2024-02-03,1\n", schema));
+        // The part is made again beside the renamed one, which keeps its values.
+        Assert.Equal(["d,x,year,d_Year", "2024-02-03,1,kept,2024"], Prepared("d,x,year\n2024-02-03,1,kept\n", schema));
+    }
+
+    [Fact]
+    public void Names_given_on_in_one_step_are_still_given_on()
+    {
+        var schema = Schema(new PrepStep { Type = "rename-columns", Mapping = new() { ["b"] = "c", ["a"] = "b" } });
+
+        Assert.Equal(["b,c", "1,2"], Prepared("a,b\n1,2\n", schema));
+    }
+
+    [Fact]
     public void Rows_already_prepared_are_read_as_they_are()
     {
         var rename = Schema(new PrepStep { Type = "rename-columns", Mapping = new() { ["raw"] = "x" } });

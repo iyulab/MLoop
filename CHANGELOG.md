@@ -21,8 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Rows that were already prepared keep the columns `extract-date` and `rolling` made in them when they are scored. The steps were applied again, so a window was worked out
-  anew over the rows of that file.
+- Rows that were already prepared keep the columns `extract-date`, `rolling` and `rename-columns` made in them when they are scored. The steps were applied again, so a window
+  was worked out anew over the rows of that file.
 
 ## [0.59.1] - 2026-12-20
 
