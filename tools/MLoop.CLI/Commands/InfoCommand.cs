@@ -156,14 +156,20 @@ public static class InfoCommand
 
             // Get column overrides from config
             Dictionary<string, string>? columnOverrides = null;
-            if (config?.Models != null && config.Models.TryGetValue(modelName, out var modelDefForOverrides))
+            ModelDefinition? modelDefForOverrides = null;
+            if (config?.Models != null && config.Models.TryGetValue(modelName, out modelDefForOverrides))
             {
                 columnOverrides = modelDefForOverrides.Columns?.ToDictionary(
                     kvp => kvp.Key, kvp => kvp.Value.Type);
             }
 
+            // The columns `features:` leaves out are no features either, the model's selection standing before the project's as in training.
+            Func<IReadOnlyList<string>, IReadOnlyList<string>>? leftOut = null;
+            if ((modelDefForOverrides?.Features ?? config?.Features) is { } selection && projectRoot != null)
+                leftOut = columns => selection.Read(columns, projectRoot, [labelColumn]).Excluded;
+
             // Profile the dataset
-            return await ProfileDatasetAsync(resolvedDataFile, labelColumn, labelSource, analyze, sampleSize, columnOverrides, jsonOutput, records);
+            return await ProfileDatasetAsync(resolvedDataFile, labelColumn, labelSource, analyze, sampleSize, columnOverrides, jsonOutput, records, leftOut);
         }
         catch (Exception ex)
         {
@@ -215,7 +221,8 @@ public static class InfoCommand
 
     private static async Task<int> ProfileDatasetAsync(
         string dataFile, string? labelColumn, string? labelSource, bool analyze, int sampleSize,
-        Dictionary<string, string>? columnOverrides = null, bool jsonOutput = false, string? records = null)
+        Dictionary<string, string>? columnOverrides = null, bool jsonOutput = false, string? records = null,
+        Func<IReadOnlyList<string>, IReadOnlyList<string>>? leftOut = null)
     {
         var reportedDataFile = dataFile;
         var mlContext = new MLContext(seed: 42);
@@ -282,6 +289,12 @@ public static class InfoCommand
             Path.GetFileName(reportedDataFile), reportedSize, lineCount, reportedWritten);
 
         var columns = CsvFieldParser.ParseFields(firstLine);
+        if (leftOut?.Invoke(columns) is { Count: > 0 } unselected)
+        {
+            columnOverrides = new Dictionary<string, string>(columnOverrides ?? [], StringComparer.OrdinalIgnoreCase);
+            foreach (var column in unselected)
+                columnOverrides[column] = "ignore";
+        }
 
         // Determine label for InferColumns
         string inferLabel;

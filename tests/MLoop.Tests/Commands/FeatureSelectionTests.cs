@@ -122,6 +122,27 @@ public sealed class FeatureSelectionTests : IDisposable
             .Where(c => c.GetProperty("purpose").GetString() == "Exclude").Select(c => c.GetProperty("name").GetString()!)];
     }
 
+    /// <summary><c>info</c> reads the selection as training does: a dropped column is shown as ignored, not judged as a feature.</summary>
+    [Fact]
+    public async Task Info_shows_a_column_the_selection_leaves_out_as_ignored()
+    {
+        await RunAsync("init", "p", "--task", "regression", "--label", "y");
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        await File.WriteAllTextAsync("t.csv", "visits_2023,visits_2024,size,y\n" + string.Concat(Enumerable.Range(1, 30).Select(i => $"{i},{i * 2},{i % 7},{i * 3}\n")));
+        await RunAsync("features", "select", "--drop", "visits_*");
+
+        var (exit, stdout, _) = await CliRunner.RunAsync("info", "t.csv", "--json");
+
+        Assert.Equal(0, exit);
+        using var json = JsonDocument.Parse(stdout);
+        var overrides = json.RootElement.GetProperty("columns").EnumerateArray()
+            .ToDictionary(c => c.GetProperty("name").GetString()!, c => c.TryGetProperty("override", out var o) ? o.GetString() : null, StringComparer.Ordinal);
+        Assert.Equal("ignore", overrides["visits_2023"]);
+        Assert.Equal("ignore", overrides["visits_2024"]);
+        Assert.Null(overrides["size"]);
+        Assert.Null(overrides["y"]);
+    }
+
     [Fact]
     public async Task A_list_file_that_is_not_there_is_an_error_of_the_file_that_names_it()
     {
