@@ -824,8 +824,7 @@ public partial class TrainingRunner
             candidates,
             RankingPolicy.For(metric),
             scored => ScoreFold(scored, config, score),
-            // A blend is fitted after the search, so the search leaves part of the budget for it.
-            TimeSpan.FromSeconds(config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1)),
+            TimeSpan.FromSeconds(config.TimeLimitSeconds),
             config.SearchSettings ?? Settings,
             Weight: string.IsNullOrEmpty(config.WeightColumn) ? null : config.WeightColumn,
             Stratify: !IsRegression(config),
@@ -835,7 +834,9 @@ public partial class TrainingRunner
             KeepTopOutOfFold: UsesEnsemble(config) ? 2 * EnsembleSelection.DefaultMaxMembers : 0,
             // A multiclass part is measured as the run will serve it - tempered, by a temperature fitted once to the whole part.
             AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
-            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup);
+            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup,
+            // A blend is fitted after the search, so the search leaves the time its members need.
+            Follow: UsesEnsemble(config) ? new FitsToFollow(EnsembleSelection.DefaultMaxMembers, EnsembleBudget.MostShare) : null);
 
         SearchResult search;
         try
@@ -848,7 +849,7 @@ public partial class TrainingRunner
             throw new NoSuccessfulTrialException(config.TimeLimitSeconds, ex);
         }
 
-        if (FirstTrialOverrun(search.Trials, config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1)) is { } overrun)
+        if (FirstTrialOverrun(search.Trials, config.TimeLimitSeconds) is { } overrun)
             _logger.Warning(overrun);
         if (SampledSearchNotice(search.Sampling, config.TimeLimitSeconds) is { } sampled)
             _logger.Warning(sampled);
@@ -988,7 +989,7 @@ public partial class TrainingRunner
         }
 
         // The members are fitted again on the whole partition, one after another: their estimated fit times, summed, have to fit in
-        // what is left of the time budget (the search was given a share of it for this).
+        // what is left of the time budget (the search left time for them).
         var limit = TimeSpan.FromSeconds(config.TimeLimitSeconds);
         if (EnsembleBudget.Shortfall(plan.Members, limit - elapsed()) is { } shortfall)
             return Single(shortfall, plan);

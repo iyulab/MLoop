@@ -11,7 +11,7 @@ namespace MLoop.Search;
 /// <param name="Candidates">The trainers to try (<see cref="CandidateCatalog"/>).</param>
 /// <param name="Metric">The metric trials are ranked by.</param>
 /// <param name="Score">The metrics of a scored validation part — the host's metric authority, weights included.</param>
-/// <param name="Budget">Wall-clock time for the search, the refit of the best included.</param>
+/// <param name="Budget">Wall-clock time for the search, the refit of the best and the fits that follow it (<paramref name="Follow"/>) included.</param>
 /// <param name="Settings">Seed and threads.</param>
 /// <param name="Weight">The column that weights rows, if any — trained on, never a feature.</param>
 /// <param name="Stratify">Whether folds keep the label's proportions (classification).</param>
@@ -46,6 +46,7 @@ namespace MLoop.Search;
 /// (<see cref="GroupedParts"/>), so a trial is scored, and a calibration fitted, on groups its model has not seen. Never a feature: its role is
 /// <see cref="ColumnRole.Ignored"/>. Null: the folds are dealt by row.
 /// </param>
+/// <param name="Follow">What the host fits afterwards from <see cref="SearchResult.Retained"/>, which the search leaves time for; null: nothing.</param>
 public sealed record SearchRequest(
     IReadOnlyList<TrainerCandidate> Candidates,
     IMetricPolicy Metric,
@@ -60,7 +61,24 @@ public sealed record SearchRequest(
     int KeepTopOutOfFold = 0,
     bool SampleLargeTables = true,
     Func<IDataView, IDataView>? AsServed = null,
-    string? Group = null);
+    string? Group = null,
+    FitsToFollow? Follow = null);
+
+/// <summary>
+/// Models the host fits after the search, from the best trials it kept, within the same budget: the search leaves the time they need by its
+/// own measurements and uses the rest.
+/// </summary>
+/// <param name="Count">How many at most.</param>
+/// <param name="MostShare">The largest share of the budget left for them, whatever they need: the search is worth the more of it.</param>
+public sealed record FitsToFollow(int Count, double MostShare)
+{
+    /// <summary>The estimates are of one fold's fit on a machine that does other work too.</summary>
+    private const double Slack = 1.2;
+
+    /// <summary>The seconds to leave: which of the kept trials will be fitted is not known yet, so as many as the slowest of them take.</summary>
+    internal double Seconds(IEnumerable<double> keptFits, double budgetSeconds) =>
+        Math.Min(Slack * keptFits.OrderDescending().Take(Count).Sum(), MostShare * budgetSeconds);
+}
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -307,6 +325,11 @@ public sealed class TrialRunner
         {
             cancellationToken.ThrowIfCancellationRequested();
             var reserve = best is null ? 0 : RefitReserve(Choose(scored, best).FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1), scale);
+            if (best is not null && _request.Follow is { } follow)
+            {
+                var kept = BestFirst([.. scored.Where(t => t.OutOfFold is not null)]).Take(_request.KeepTopOutOfFold);
+                reserve += follow.Seconds(kept.Select(t => t.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1) * scale), _request.Budget.TotalSeconds);
+            }
             var deadline = _request.Budget.TotalSeconds - reserve;
             if (best is not null && clock.Elapsed.TotalSeconds >= deadline)
                 break;

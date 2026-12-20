@@ -3,14 +3,14 @@ using MLoop.Search;
 namespace MLoop.Core.Training;
 
 /// <summary>
-/// How a run asked for a blend (<see cref="Models.TrainingConfig.Ensemble"/>) keeps to its time budget: the trainer search is given
-/// a share of it, and the members are fitted on the whole partition only if the estimated time of fitting them all fits in
+/// How a run asked for a blend (<see cref="Models.TrainingConfig.Ensemble"/>) keeps to its time budget: the trainer search leaves
+/// the time the members need by its own measurements (<see cref="FitsToFollow"/>), and the members are fitted on the whole partition only if the estimated time of fitting them all fits in
 /// what is left. A run never spends time it was not given on a blend — the single best model is the answer instead.
 /// </summary>
 internal static class EnsembleBudget
 {
-    /// <summary>The share of the time budget the trainer search is given when a blend is asked for.</summary>
-    public const double SearchShare = 0.7;
+    /// <summary>The largest share of the time budget the trainer search leaves for the members, when they are slow to fit.</summary>
+    public const double MostShare = 0.3;
 
     /// <summary>
     /// Why the members cannot be fitted in the time left, or <see langword="null"/> when they can. The estimates are the

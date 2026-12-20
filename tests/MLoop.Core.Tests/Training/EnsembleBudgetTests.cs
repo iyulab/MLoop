@@ -52,5 +52,5 @@ public sealed class EnsembleBudgetTests
     }
 
     [Fact]
-    public void TheSearchIsGivenOnlyAShareOfTheBudget() => Assert.InRange(EnsembleBudget.SearchShare, 0.5, 0.9);
+    public void TheSearchKeepsMostOfTheBudgetHoweverSlowTheMembersAre() => Assert.InRange(EnsembleBudget.MostShare, 0.1, 0.5);
 }
