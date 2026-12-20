@@ -425,6 +425,11 @@ public class PerformanceDiagnostics
                 else
                 {
                     // A macro average counts a class of one row as much as the largest: many rare classes keep it low in a model that answers most rows right.
+                    if (rowsRight >= 0.6)
+                    {
+                        result.OverallAssessment = PerformanceLevel.Low;
+                        result.Summary = $"Uneven multiclass classification (Micro Accuracy = {rowsRight:F4}, {primaryMetricName} = {primaryMetricValue:F4})";
+                    }
                     result.Warnings.Add($"{Share(rowsRight)} of the rows are answered right, against {Share(constant.Score)} by always answering {constant.Answer.Described}; the average over classes is low, so classes with few rows are often missed");
                     result.Suggestions.Add("Give the classes with few rows more rows, or group those too rare to learn");
                 }

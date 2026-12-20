@@ -815,7 +815,7 @@ mloop promote --best --decide-only --json   # Report which experiment would be p
 
 `promote` applies the quality gate training applies before it promotes. A model no better than a
 trivial baseline — no better by its metric than the best answer that reads no feature scored on the same test rows
-(`baseline`, see "What a score is read against"), or, where none was recorded or scored by that metric, at or below its
+(`baseline`, see "What a score is read against"; an accuracy must also beat guessing one class in N), or, where none was recorded or scored by that metric, at or below its
 fixed floor (AUC 0.5, the accuracy of always answering the most common class, R² 0) — or a binary model that answers one class for every row and ranks no
 better than chance (AUC 0.5 or below, or no AUC) — is refused with the reason, and the command exits
 1. `--force` promotes it anyway and prints the reason as a warning. `--best` picks the best
