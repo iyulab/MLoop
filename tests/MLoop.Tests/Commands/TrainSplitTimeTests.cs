@@ -87,7 +87,7 @@ public sealed class TrainSplitTimeTests : IDisposable
     /// <summary>What the run said, its line wrapping undone.</summary>
     private static async Task<string> TrainAsync(params string[] more)
     {
-        var (exit, output, error) = await CliRunner.RunAsync(["train", "datasets/train.csv", "--label", "y", "--time", "60", "--max-trials", "4", .. more]);
+        var (exit, output, error) = await CliRunner.RunAsync(["train", "datasets/train.csv", "--label", "y", "--time", "60", .. more.Contains("--max-trials") ? more : ["--max-trials", "4", .. more]]);
         Assert.True(exit == 0, error + "\n---\n" + output);
         return string.Join(' ', $"{output} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
@@ -194,7 +194,7 @@ public sealed class TrainSplitTimeTests : IDisposable
             csv.Append(CultureInfo.InvariantCulture, $"{Start.AddDays(i / 2):yyyy-MM-dd},{a:F4},{b:F4},{c:F4},{4 * a + (b > .5 ? 2 : 0) * c + 2 * (rng.NextDouble() - .5):F4}\n");
         }
         await ProjectAsync(csv.ToString());
-        await TrainAsync("--no-promote", "--split-time", "day", "--ensemble");
+        await TrainAsync("--no-promote", "--split-time", "day", "--ensemble", "--max-trials", "12");
         var experiment = await ExperimentAsync("exp-001");
         Assert.Equal("day", experiment.Config.SplitTime);
         Assert.True(experiment.Result!.Ensemble!.IsBlend, experiment.Result.Ensemble.SkippedBecause);
