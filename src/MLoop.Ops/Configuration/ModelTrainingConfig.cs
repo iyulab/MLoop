@@ -59,6 +59,7 @@ public static class ModelTrainingConfig
             WeightColumn = string.IsNullOrWhiteSpace(definition.Weight) ? null : definition.Weight.Trim(),
             SplitGroup = string.IsNullOrWhiteSpace(definition.SplitGroup) ? null : definition.SplitGroup.Trim(),
             SplitTime = string.IsNullOrWhiteSpace(definition.SplitTime) ? null : definition.SplitTime.Trim(),
+            LabelTransform = LabelTransformOf(definition),
             Portable = definition.Portable == true,
             Ensemble = definition.Ensemble == true,
         };
@@ -261,6 +262,25 @@ public static class ModelTrainingConfig
             && !string.Equals(declared.Value.Type, "ignore", StringComparison.OrdinalIgnoreCase))
             return $"split time '{time}' is also declared as a {declared.Value.Type} column in mloop.yaml; the time itself is never a feature — the model is asked about times past the ones it has seen. Make a feature of its parts with the prep step extract-date.";
         return null;
+    }
+
+    /// <summary>What the definition asks a regression to learn in the label's place, as it is spelled in <see cref="MLoop.Core.Training.LogLabel.Name"/>; null for the label itself.</summary>
+    public static string? LabelTransformOf(ModelDefinition definition)
+        => string.IsNullOrWhiteSpace(definition.LabelTransform) ? null : definition.LabelTransform.Trim().ToLowerInvariant();
+
+    /// <summary>Why the label cannot be transformed as <paramref name="definition"/> asks, or <c>null</c>.</summary>
+    public static string? LabelTransformConflict(ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (LabelTransformOf(definition) is not { } transform)
+            return null;
+        if (transform != MLoop.Core.Training.LogLabel.Name)
+            return $"label transform '{definition.LabelTransform!.Trim()}' is not one: the only one is '{MLoop.Core.Training.LogLabel.Name}'.";
+        if (!string.Equals(definition.Task, "regression", StringComparison.OrdinalIgnoreCase))
+            return $"label transform '{transform}': it applies to regression, not '{definition.Task}'.";
+        return definition.Portable == true
+            ? $"label transform '{transform}': the step that puts the answers back in the label's unit cannot be exported to ONNX, which a portable model promises; use one of label_transform and portable."
+            : null;
     }
 
     /// <summary>

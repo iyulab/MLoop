@@ -91,6 +91,7 @@ public class ConfigMerger
             Weight = baseDefinition?.Weight,
             SplitGroup = baseDefinition?.SplitGroup,
             SplitTime = baseDefinition?.SplitTime,
+            LabelTransform = baseDefinition?.LabelTransform,
             Encoder = baseDefinition?.Encoder,
             BankSize = baseDefinition?.BankSize,
             Portable = baseDefinition?.Portable,

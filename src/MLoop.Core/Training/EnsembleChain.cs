@@ -125,11 +125,12 @@ public static class EnsembleChain
     /// </summary>
     internal const string LogitLambda = "(p) => log(max(p, 0.000001) / max(1 - p, 0.000001))";
 
-    // The visible columns a step left under their own names but made new: the name now points at a later column of the output
-    // schema than it did in the input's (the old one is hidden behind it).
+    // The visible columns a step left under their own names but made new: the output holds the name once more than the input, the old
+    // column hidden behind the new one. A later index alone says nothing - a column made new moves every column after it, the label and any
+    // other the rows to answer need not have.
     private static string[] RewrittenColumns(DataViewSchema input, DataViewSchema output)
         => [.. input.Where(c => !c.IsHidden)
-            .Where(c => output.GetColumnOrNull(c.Name) is { } after && after.Index != c.Index)
+            .Where(c => output.Count(o => o.Name == c.Name) > input.Count(i => i.Name == c.Name))
             .Select(c => c.Name)];
 
     /// <summary>The log-odds of <paramref name="probability"/> as <see cref="LogitLambda"/> computes them, for rows built outside the chain.</summary>

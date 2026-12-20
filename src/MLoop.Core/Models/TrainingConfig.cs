@@ -149,6 +149,9 @@ public record TrainingConfig
     /// </summary>
     public string? SplitTime { get; init; }
 
+    /// <summary>What a regression learns in the label's place: <c>log</c> (<see cref="MLoop.Core.Training.LogLabel"/>), or null for the label itself. Answers and metrics are in the label's unit either way.</summary>
+    public string? LabelTransform { get; init; }
+
     /// <summary>
     /// prep 통계 변환을 ML.NET AutoML에 fold-내 fit으로 위임하기 위한 pre-featurizer.
     /// null이면 미적용. PrepFeaturizerBuilder가 생성한다.

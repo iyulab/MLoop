@@ -102,6 +102,8 @@ internal static class ExperimentReport
             Row(sb, "Split by", $"{config.SplitGroup} (its values are held out whole)");
         if (!string.IsNullOrEmpty(config.SplitTime))
             Row(sb, "Split by", $"{config.SplitTime} (the latest rows are held out)");
+        if (!string.IsNullOrEmpty(config.LabelTransform))
+            Row(sb, "Learned", $"the {config.LabelTransform} of the label (answers and metrics are in the label's own unit)");
         foreach (var encoded in experiment.TextEncodings?.Columns ?? [])
         {
             var e = encoded.Encoder;

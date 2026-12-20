@@ -542,6 +542,8 @@ public class EvaluationEngine
     private Dictionary<string, double> EvaluateRegression(IDataView predictions, string labelColumn)
     {
         var metrics = MetricReport.Describe(_mlContext.Regression.Evaluate(predictions, labelColumnName: labelColumn, scoreColumnName: "Score"));
+        if (WeightedMetrics.MeanAbsolutePercentageError(predictions, labelColumn) is { } mape)
+            metrics["mape"] = mape;
 
         // A file of no row, one row, or one label value cannot give an r²: the evaluator answers zeros or a number in
         // the millions. Marked undefined here, the sanitizer at the end of EvaluateAsync records the worst value.

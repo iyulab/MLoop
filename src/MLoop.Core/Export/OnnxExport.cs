@@ -64,16 +64,18 @@ public static class OnnxExport
     // with an internal KeyNotFoundException that names neither the transform nor the column.
     private static readonly (string TypeName, string Reason)[] NotExportable =
     [
-        ("Microsoft.ML.Transforms.Text.TextFeaturizingEstimator+Transformer",
-            "it featurizes a string column as free text (ML.NET FeaturizeText), which has no ONNX form"),
-        (ExpressionTransformerTypeName, EnsembleReason),
+        ("Microsoft.ML.Transforms.Text.TextFeaturizingEstimator+Transformer", FreeTextReason),
     ];
 
-    // The only thing in a MLoop model that runs a lambda is the weighted blend of an ensemble (EnsembleChain): the graph of an
-    // average of several models' answers, written as a lambda, has no ONNX form.
+    private const string FreeTextReason = "it featurizes a string column as free text (ML.NET FeaturizeText), which has no ONNX form";
+
+    // Two things in a MLoop model run a lambda: the weighted blend of an ensemble (EnsembleChain), and the step that undoes the logarithm a
+    // regression learned (LogLabel). A lambda has no ONNX form.
     private const string ExpressionTransformerTypeName = "Microsoft.ML.Transforms.ExpressionTransformer";
     private const string EnsembleReason =
         "it is a blend of several models (an ensemble), and the weighted average that joins them has no ONNX form";
+    private const string LogLabelReason =
+        "it learned the logarithm of its label, and the step that puts its answers back in the label's unit has no ONNX form; train it without label_transform";
 
     /// <summary>
     /// Converts <paramref name="model"/> to ONNX and writes it to <paramref name="destination"/>.
@@ -180,8 +182,17 @@ public static class OnnxExport
     /// </summary>
     public static IReadOnlyList<string> FindNotExportable(ITransformer model)
     {
-        var typeNames = Flatten(model).Select(step => step.GetType().FullName).ToHashSet(StringComparer.Ordinal);
-        return [.. NotExportable.Where(entry => typeNames.Contains(entry.TypeName)).Select(entry => entry.Reason)];
+        static bool IsLambda(ITransformer? step) => step?.GetType().FullName == ExpressionTransformerTypeName;
+        var steps = Flatten(model).ToList();
+        var typeNames = steps.Select(step => step.GetType().FullName).ToHashSet(StringComparer.Ordinal);
+        List<string> reasons = [.. NotExportable.Where(entry => typeNames.Contains(entry.TypeName)).Select(entry => entry.Reason)];
+        // A blend ends in the step that drops its members' answers, after its lambdas. A model of a logarithm ends in the lambda that undoes it,
+        // and so does each member of a blend of such models.
+        if (steps.Any(IsLambda) && !IsLambda(steps[^1]))
+            reasons.Add(EnsembleReason);
+        if (steps.OfType<IEnumerable<ITransformer>>().Any(chain => IsLambda(chain.LastOrDefault())))
+            reasons.Add(LogLabelReason);
+        return reasons;
     }
 
     private static string RefusalMessage(IReadOnlyList<string> reasons, IDataView input, string? labelColumn)
@@ -189,8 +200,8 @@ public static class OnnxExport
         const string singleModel = "Train without `ensemble` (`ensemble: false` in mloop.yaml, or leave out `mloop train --ensemble`) to export the single best model";
         var isBlend = reasons.Contains(EnsembleReason);
         var otherReasons = reasons.Where(r => !string.Equals(r, EnsembleReason, StringComparison.Ordinal)).ToList();
-        if (isBlend && otherReasons.Count == 0)
-            return $"This model cannot be exported to ONNX: {EnsembleReason}. {singleModel}.";
+        if (!reasons.Contains(FreeTextReason))
+            return $"This model cannot be exported to ONNX: {string.Join(", and ", reasons)}.{(isBlend ? $" {singleModel}." : "")}";
 
         var stringColumns = input.Schema
             .Where(c => !c.IsHidden && c.Type is TextDataViewType

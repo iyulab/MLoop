@@ -118,6 +118,27 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task ALabelTransform_IsRefusedOffRegression_AndRecordedOnIt()
+    {
+        var rng = new Random(6);
+        var sizes = Path.Combine(_factory.TestProjectRoot, "datasets", "sizes.csv");
+        File.WriteAllText(sizes, "x,z,y\n" + string.Concat(Enumerable.Range(0, 200).Select(_ => rng.NextDouble())
+            .Select(x => string.Create(CultureInfo.InvariantCulture, $"{x:F4},{rng.NextDouble():F4},{Math.Exp(7 * x):F3}\n"))));
+        var refused = await _client.PostAsJsonAsync("/train", new { dataFile = sizes, labelColumn = "y", task = "multiclass-classification", name = "gsizes", labelTransform = "log" });
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("applies to regression");
+
+        var response = await _client.PostAsJsonAsync("/train", new { dataFile = sizes, labelColumn = "y", task = "regression", name = "gsizes", labelTransform = "log", timeLimitSeconds = 60, maxTrials = 2 });
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString()!;
+        var job = await JobWait.UntilDoneAsync(_client, jobId);
+        job.GetProperty("labelTransform").GetString().Should().Be("log");
+        var experiment = await _client.GetFromJsonAsync<JsonElement>($"/experiments/{job.GetProperty("experimentId").GetString()}?name=gsizes");
+        experiment.GetProperty("config").GetProperty("labelTransform").GetString().Should().Be("log");
+        experiment.GetProperty("metrics").GetProperty("mape").GetDouble().Should().BeInRange(0, 1);
+    }
+
+    [Fact]
     public async Task ANewModelWithNoTask_IsRefusedInTheWordsOfTheRequest_NotOfTheCommandLine()
     {
         var data = WriteData();

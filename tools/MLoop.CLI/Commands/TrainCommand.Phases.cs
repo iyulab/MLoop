@@ -47,7 +47,7 @@ public static partial class TrainCommand
     private static async Task<TrainSetup?> ResolveSetupAsync(
         string? modelName, string? label, string? task, int? time, int? maxTrials, int? epochs, string? metric, double? testSplit,
         string? groupColumn, string? weight, string? balance, bool portable, bool ensemble, string? encoder, int? bankSize,
-        string? userColumn, string? itemColumn, string? splitGroup, string? splitTime, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
+        string? userColumn, string? itemColumn, string? splitGroup, string? splitTime, string? labelTransform, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
     {
         // Find project root
         string projectRoot;
@@ -122,6 +122,8 @@ public static partial class TrainCommand
             effectiveDefinition.SplitGroup = splitGroup.Trim();
         if (!string.IsNullOrWhiteSpace(splitTime))
             effectiveDefinition.SplitTime = splitTime.Trim();
+        if (!string.IsNullOrWhiteSpace(labelTransform))
+            effectiveDefinition.LabelTransform = labelTransform.Trim();
         if ((ModelTrainingConfig.MaxTrialsConflict(effectiveDefinition)
              ?? ModelTrainingConfig.TestSplitConflict(effectiveDefinition)
              ?? ModelTrainingConfig.EpochsConflict(effectiveDefinition)
@@ -130,7 +132,8 @@ public static partial class TrainCommand
              ?? TrainingInput.BalanceConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.WeightConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.SplitGroupConflict(effectiveDefinition)
-             ?? ModelTrainingConfig.SplitTimeConflict(effectiveDefinition)) is { } weightError)
+             ?? ModelTrainingConfig.SplitTimeConflict(effectiveDefinition)
+             ?? ModelTrainingConfig.LabelTransformConflict(effectiveDefinition)) is { } weightError)
         {
             ErrorConsole.Error(Markup.Escape(weightError));
             return null;
@@ -524,6 +527,12 @@ public static partial class TrainCommand
         if (TrainingInput.SplitTimeRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } splitTimeRefusal)
         {
             ShowRefusal(splitTimeRefusal);
+            return PreparedData.Exit(1);
+        }
+
+        if (TrainingInput.LabelRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } unusableLabel)
+        {
+            ShowRefusal(unusableLabel);
             return PreparedData.Exit(1);
         }
 

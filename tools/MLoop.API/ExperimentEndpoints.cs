@@ -110,7 +110,8 @@ public static class ExperimentEndpoints
                         HasSchema: experiment.Config.InputSchema != null,
                         InputContract: experiment.Config.InputContract,
                         SplitGroup: experiment.Config.SplitGroup,
-                        SplitTime: experiment.Config.SplitTime),
+                        SplitTime: experiment.Config.SplitTime,
+                        LabelTransform: experiment.Config.LabelTransform),
                     experiment.Result != null
                         ? new ExperimentResultView(experiment.Result.BestTrainer, experiment.Result.TrainingTimeSeconds)
                         : null,

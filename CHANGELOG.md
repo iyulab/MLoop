@@ -36,6 +36,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the rows left. The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
   periods, and the `result` event of `train --json` and the experiment's `metadata.json` carry them as `testPeriod`, as does `GET /experiments/{id}`. Binary and multiclass classification and regression; not
   together with `split_group`. A cell that is no time, or a period that holds one class of two, is refused before an experiment is made.
+- **A regression can learn the logarithm of its label: `mloop train --label-transform log`, `label_transform: log` in `mloop.yaml`, `"labelTransform"` for
+  `POST /train`.** On a label whose sizes lie orders of magnitude apart the large rows decide what is learned, and the small ones are answered badly as a
+  share of their size. Predictions, intervals and metrics stay in the label's own unit wherever the model is read. Every label must be above zero - a row that
+  is not is named and the run refused - and the model cannot be exported to ONNX. An answer is nearer a median than a mean, so a sum of answers comes out low.
+- **Regression reports `mape`** (0.1 is ten per cent) in training and `evaluate`, weighted when the run is, and `--metric mape` ranks trials by it. It is left out when a label is
+  zero, and refused as the metric then.
 - Training says so when `extract-date` makes features of a date and the rows are split without looking at time.
 - Scores on later rows are kept apart from scores by row as those on unseen groups are; `compare --json` and the HTTP answers that carry `splitGroup` carry `splitTime`.
 

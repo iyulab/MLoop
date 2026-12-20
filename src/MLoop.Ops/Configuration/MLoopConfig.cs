@@ -120,6 +120,12 @@ public class ModelDefinition
     public string? SplitTime { get; set; }
 
     /// <summary>
+    /// What a regression learns in the label's place: <c>log</c>, for a label whose sizes lie orders of magnitude apart and whose error matters as a
+    /// share of it. Answers, intervals and metrics stay in the label's own unit. Every label must be above zero.
+    /// </summary>
+    public string? LabelTransform { get; set; }
+
+    /// <summary>
     /// The image encoder a model reads its pictures through (an installed encoder's id): an <c>image-anomaly</c> model embeds its
     /// images with it (unset: the only image encoder installed), and an <c>image-classification</c> model given one is a linear
     /// head on its vectors instead of a TensorFlow transfer-learning model (unset: TensorFlow).

@@ -43,6 +43,7 @@ public sealed record JobDetailResponse(
     string? Weight,
     string? SplitGroup,
     string? SplitTime,
+    string? LabelTransform,
     string? Balance,
     bool Promote,
     string Status,

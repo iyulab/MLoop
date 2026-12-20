@@ -1,4 +1,6 @@
+using System.Globalization;
 using MLoop.Core.Data;
+using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Runtime;
@@ -193,6 +195,33 @@ public static class TrainingInput
             classes?.Add(value);
         }
         return TimedSplit.Refusal(time, times, classes, definition.Training?.TestSplit ?? ConfigDefaults.DefaultTestSplit) is { } refusal ? new Refusal(refusal) : null;
+    }
+
+    /// <summary>
+    /// Why a regression cannot learn or be measured on the labels of <paramref name="dataFile"/> as the definition asks, or <c>null</c>: a label that is not above
+    /// zero has no logarithm (<c>label_transform: log</c>), and an error is no share of a label of zero (<c>metric: mape</c>).
+    /// </summary>
+    public static Refusal? LabelRefusal(string dataFile, ModelDefinition definition, string? reportedAs = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var log = ModelTrainingConfig.LabelTransformOf(definition) is not null;
+        var share = MetricNames.Canonical(definition.Training?.Metric ?? "") == "mape" && string.Equals(definition.Task, "regression", StringComparison.OrdinalIgnoreCase);
+        if (!log && !share || HeaderColumns(dataFile)?.ToList().IndexOf(definition.Label) is not (>= 0 and var at))
+            return null;
+        var row = 0;
+        foreach (var record in TableRows.ReadRecords(dataFile))
+        {
+            row++;
+            if (at >= record.Length || !double.TryParse(record[at].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || (log ? value > 0 : value != 0))
+                continue;
+            var where = $"row {row} of {Path.GetFileName(reportedAs ?? dataFile)} holds {record[at].Trim()}";
+            return log
+                ? new Refusal($"The label '{definition.Label}' cannot be learned as its logarithm: {where}, and every label must be above zero.",
+                    "Leave out the rows where nothing was measured, or train on the label itself (no label_transform).")
+                : new Refusal($"The metric mape cannot be measured on the label '{definition.Label}': {where}, and an error is no share of zero.",
+                    "Leave out those rows, or choose mae or rmse.");
+        }
+        return null;
     }
 
     /// <summary>The different values of the label column of <paramref name="dataFile"/>, as they are written; an empty cell is one of them, as it is for the search (a run leaves such rows out first, unless it is told not to).</summary>
@@ -707,6 +736,8 @@ public static class TrainingInput
             throw new InvalidOperationException(groupRefusal.Hint is null ? groupRefusal.Message : $"{groupRefusal.Message} {groupRefusal.Hint}");
         if (SplitTimeRefusal(file, definition, reportedAs: dataFile) is { } timeRefusal)
             throw new InvalidOperationException(timeRefusal.Hint is null ? timeRefusal.Message : $"{timeRefusal.Message} {timeRefusal.Hint}");
+        if (LabelRefusal(file, definition, reportedAs: dataFile) is { } unusable)
+            throw new InvalidOperationException($"{unusable.Message} {unusable.Hint}");
 
         if (maxRows is > 0)
             file = await TrainingSample.ApplySamplingIfNeededAsync(

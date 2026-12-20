@@ -188,6 +188,9 @@ public class ExperimentConfig
     /// <summary>The column by whose time the latest rows were held out (<c>--split-time</c>); null when the split did not look at time.</summary>
     public string? SplitTime { get; init; }
 
+    /// <summary>What the model learned in the label's place (<c>log</c>); null for the label itself. The recorded metrics are in the label's unit either way.</summary>
+    public string? LabelTransform { get; init; }
+
     /// <summary>
     /// The group (ranking) and user and item (recommendation) columns: the model turns each into a key by its own name, so
     /// none of them is a slot of the merged feature vector - a numeric group id read as a feature widens the vector and the

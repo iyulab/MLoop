@@ -62,9 +62,13 @@ public class MetricReportTests
     public void Regression_ReportsEveryMetricItsOptimizerAccepts()
     {
         var rows = new[] { (1f, 1.1f), (2f, 1.9f), (3f, 3.2f) }.Select(r => new RegressionScored { Label = r.Item1, Score = r.Item2 });
-        var metrics = MetricReport.Describe(_ml.Regression.Evaluate(_ml.Data.LoadFromEnumerable(rows)));
+        var scored = _ml.Data.LoadFromEnumerable(rows);
+        var metrics = MetricReport.Describe(_ml.Regression.Evaluate(scored));
+        // The evaluator has no share of the label; it is read from the scored rows beside it.
+        metrics["mape"] = WeightedMetrics.MeanAbsolutePercentageError(scored, "Label")!.Value;
 
         Assert.Subset(metrics.Keys.ToHashSet(), MetricNames.OptimizableFor("regression")!.ToHashSet());
+        Assert.Equal((.1 + .05 + .2 / 3) / 3, metrics["mape"], 5);
     }
 
     private sealed class Point

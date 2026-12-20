@@ -50,6 +50,11 @@ namespace MLoop.Search;
 /// The column that says when a row is from: trials are validated on the latest rows and fitted on those before (<see cref="TimedParts"/>). Never a
 /// feature, as <paramref name="Group"/>, and not together with it.
 /// </param>
+/// <param name="Learned">
+/// The column the trainers learn in the label's place - a transformation of it, made ahead of the search. Folds, scores and the answers kept still
+/// read the label, so <paramref name="Answer"/> has to undo it. Null: the label itself.
+/// </param>
+/// <param name="Answer">A step after the trainer that rewrites its <c>Score</c>; part of every trial's pipeline and of the refit model.</param>
 public sealed record SearchRequest(
     IReadOnlyList<TrainerCandidate> Candidates,
     IMetricPolicy Metric,
@@ -65,7 +70,9 @@ public sealed record SearchRequest(
     bool SampleLargeTables = true,
     Func<IDataView, IDataView>? AsServed = null,
     string? Group = null,
-    string? Time = null);
+    string? Time = null,
+    string? Learned = null,
+    Func<MLContext, IEstimator<ITransformer>>? Answer = null);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -259,7 +266,7 @@ public sealed class TrialRunner
         var trainInMemory = KeepsRowsInMemory(keys.Length, train.Schema.Count, textColumns);
         if (trainInMemory)
             train = RowCache.Of(new MLContext(settings.Seed), train);
-        var columns = new TrainerColumns(roles.Label, "Features", _request.Weight);
+        var columns = new TrainerColumns(_request.Learned ?? roles.Label, "Features", _request.Weight);
         var withMissingValues = Featurizer.ColumnsWithMissingValues(train, roles);
 
         var schemas = _request.Candidates.Select(c => (Id: c.Name, Candidate: c)).ToList();
@@ -592,7 +599,8 @@ public sealed class TrialRunner
         var featurizer = Featurizer.Build(context, schema, roles, withMissingValues, columns.Features)
             ?? throw new InvalidOperationException("No column is a feature: every column is the label or ignored.");
         var featurized = _request.Preprocess is { } preprocess ? preprocess.Append(featurizer) : featurizer;
-        return featurized.Append(candidate.Build(context, TrainerCandidate.FittedToRows(point, rows), columns, _request.Settings));
+        var trained = featurized.Append(candidate.Build(context, TrainerCandidate.FittedToRows(point, rows), columns, _request.Settings));
+        return _request.Answer is { } answer ? trained.Append(answer(context)) : trained;
     }
 
     // The search's own first trial — the cheapest schema at its starting setting — on a stratified sample of SearchSample.ProbeSample rows,

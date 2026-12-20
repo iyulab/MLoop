@@ -312,6 +312,7 @@ public class TrainingEngine : ITrainingEngine
                     WeightColumn = config.WeightColumn,
                     SplitGroup = config.SplitGroup,
                     SplitTime = config.SplitTime,
+                    LabelTransform = config.LabelTransform,
                     Portable = config.Portable,
                     InputContract = config.InputContract,
                     Ensemble = config.Ensemble,
@@ -390,6 +391,7 @@ public class TrainingEngine : ITrainingEngine
                     WeightColumn = config.WeightColumn,
                     SplitGroup = config.SplitGroup,
                     SplitTime = config.SplitTime,
+                    LabelTransform = config.LabelTransform,
                     Portable = config.Portable,
                     InputContract = config.InputContract,
                     Ensemble = config.Ensemble

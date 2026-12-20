@@ -279,6 +279,8 @@ public partial class TrainingRunner
             throw new InvalidOperationException($"Splitting by the time in '{config.SplitTime}' applies to binary-classification, multiclass-classification and regression, not '{config.Task}'.");
         if (!string.IsNullOrEmpty(config.SplitTime) && !string.IsNullOrEmpty(config.SplitGroup))
             throw new InvalidOperationException($"The rows are split by the groups of '{config.SplitGroup}' or by the time in '{config.SplitTime}', not by both.");
+        if (!string.IsNullOrEmpty(config.LabelTransform) && !(IsRegression(config) && config.LabelTransform == LogLabel.Name))
+            throw new InvalidOperationException($"label_transform '{config.LabelTransform}' on '{config.Task}': a regression can learn its label as '{LogLabel.Name}', and no other task or transformation is supported.");
         // A column declared `ignore` is kept out of the features by its role, and a role names a column of the
         // loaded view. A numeric one is inside the merged Features vector — no column of its name — so the
         // model read it, while the saved schema (which marks it Exclude) had evaluate and predict drop it
@@ -726,7 +728,7 @@ public partial class TrainingRunner
         ["accuracy", "precision", "recall", "negative_precision", "negative_recall", "f1_score", "auc", "auprc", "ece"];
     private static readonly string[] WeightedMulticlassKeys =
         ["micro_accuracy", "macro_accuracy", "log_loss", "log_loss_reduction", "macro_f1", "ece"];
-    private static readonly string[] WeightedRegressionKeys = ["r_squared", "rmse", "mae", "mse"];
+    private static readonly string[] WeightedRegressionKeys = ["r_squared", "rmse", "mae", "mse", "mape"];
 
     private Task<TrainedModel> RunBinaryClassificationAsync(
         IDataView trainSet,
@@ -818,6 +820,10 @@ public partial class TrainingRunner
         ITransformer? portableText = null;
         if (config.Portable)
             (roles, portableText, trainSet, _) = PortableTextFeaturizer.FitAndApply(_mlContext, roles, trainSet, null);
+        // Added after the roles are read, so the column has none: only the trainers read it, and the model asks no file for it.
+        var learnsLog = config.LabelTransform == LogLabel.Name;
+        if (learnsLog)
+            trainSet = LogLabel.Add(_mlContext, trainSet, config.LabelColumn);
 
         var channel = CreateTrialChannel(progress);
         var request = new SearchRequest(
@@ -836,7 +842,9 @@ public partial class TrainingRunner
             // A multiclass part is measured as the run will serve it - tempered, by a temperature fitted once to the whole part.
             AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
             Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup,
-            Time: string.IsNullOrEmpty(config.SplitTime) ? null : config.SplitTime);
+            Time: string.IsNullOrEmpty(config.SplitTime) ? null : config.SplitTime,
+            Learned: learnsLog ? LogLabel.Column : null,
+            Answer: learnsLog ? LogLabel.Answer : null);
 
         SearchResult search;
         try
@@ -1560,7 +1568,8 @@ public partial class TrainingRunner
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
             CandidateCatalog.Regression(name => name != "LightGbm" || LightGbmLoads.Value),
-            OptimizingMetric(config), ScoreRegression, progress, cancellationToken,
+            // A share of the label costs another pass over the scored rows, so a trial is measured by it only when it is what trials are ranked by.
+            OptimizingMetric(config), (scored, label) => ScoreRegression(scored, label, shareOfLabel: OptimizingMetric(config) == "mape"), progress, cancellationToken,
             (model, predictions, _) =>
             {
                 var (metrics, residualModel) = FinishRegression(predictions, config.LabelColumn, config.SplitGroup);
@@ -1573,7 +1582,7 @@ public partial class TrainingRunner
     private (Dictionary<string, double> Metrics, ITransformer? ResidualModel) FinishRegression(IDataView predictions, string labelColumn, string? splitGroup)
     {
         predictions = ScoredOnce(predictions);   // read by the metrics, the interval widths and the σ-model's every step
-        var metricsDict = ScoreRegression(predictions, labelColumn);
+        var metricsDict = ScoreRegression(predictions, labelColumn, shareOfLabel: true);
 
         // A test partition too small to score (none, or one row): the evaluator still answers, with zeros or an r² of 1e7.
         var holdout = RegressionHoldout.Count(predictions, labelColumn);
@@ -1630,7 +1639,7 @@ public partial class TrainingRunner
     }
 
     // A regression model's metrics on scored rows, for the test partition and, on MLoop's search, each fold.
-    private Dictionary<string, double> ScoreRegression(IDataView scored, string labelColumn)
+    private Dictionary<string, double> ScoreRegression(IDataView scored, string labelColumn, bool shareOfLabel)
     {
         // ML.NET's Regression.Evaluate silently drops rows whose Score is non-finite. When a
         // model is degenerate (e.g. FastForest fitted on a handful of rows scores NaN for EVERY input)
@@ -1642,6 +1651,8 @@ public partial class TrainingRunner
         // gate logic and no way for the fabricated zeros to masquerade as a boundary-passing model.
         // A fold scored this way counts as a failed trial's loss, so such a model never wins the search either.
         var metrics = MetricReport.Describe(_mlContext.Regression.Evaluate(scored, labelColumn));
+        if (shareOfLabel && WeightedMetrics.MeanAbsolutePercentageError(scored, labelColumn) is { } mape)
+            metrics["mape"] = mape;
         if (AllScoresNonFinite(scored))
         {
             foreach (var key in metrics.Keys.ToArray())
