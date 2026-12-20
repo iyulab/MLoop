@@ -130,7 +130,7 @@ public static class EnsembleSelection
 
     /// <summary>
     /// What a multiclass blend averages: the logarithm of each class's probability. The weighted mean of these, normalized, is the
-    /// weighted geometric mean of the members — measured against the arithmetic one, as good or better on five of six tables.
+    /// weighted geometric mean of the members. Measured on six tables with both calibrated, it beat the best single trial on five; the arithmetic mean did on four.
     /// </summary>
     public static IEnumerable<float> LogProbabilities(float[] probabilities)
         => probabilities.Select(p => (float)Math.Log(Math.Max(p, SmallestProbability)));
