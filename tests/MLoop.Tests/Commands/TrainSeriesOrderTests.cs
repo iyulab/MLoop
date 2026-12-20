@@ -56,7 +56,7 @@ public sealed class TrainSeriesOrderTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_workspace, "models", "default", "staging")) && Directory.GetDirectories(Path.Combine(_workspace, "models", "default", "staging")).Length > 0, "no experiment is made");
     }
 
-    [Fact]
+    [TimeSeriesNativeFact]
     public async Task DaysLeftOut_AreTrainedOn_AndSaid_AndABackwardTestFileIsNotScored()
     {
         await ProjectAsync("forecasting", Rows(160).Where((_, i) => i % 10 != 5));
