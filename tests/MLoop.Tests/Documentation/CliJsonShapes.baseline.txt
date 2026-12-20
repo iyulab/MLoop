@@ -452,6 +452,29 @@ $.repeats: number
 $.rows: number
 $.warnings: null
 $.weightColumn: null
+## explain-groups | explain -> exit 0
+$: object
+$.baseline: number
+$.data: string
+$.experimentId: string
+$.features: array
+$.groups: array
+$.groups[]: object
+$.groups[].columns: array
+$.groups[].columns[]: string
+$.groups[].group: string
+$.groups[].importance: number
+$.groups[].notRead: array
+$.groups[].notRead[]: string
+$.groups[].standardDeviation: number
+$.higherIsBetter: boolean
+$.metric: string
+$.model: string
+$.notShuffled: array
+$.repeats: number
+$.rows: number
+$.warnings: null
+$.weightColumn: null
 ## predict | predict -> exit 0
 $: object
 $.count: number

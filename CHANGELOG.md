@@ -11,7 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
   makes them missing.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the
-  model leans on the others. Columns are given by name, pattern or `@file`, as for `features select`; `--json` has the groups under `groups`.
+  model leans on the others. Columns are given by name, pattern or `@file`, as for `features select`; `--json` has the groups under `groups`, each with the `columns` shuffled and those
+  the model does not read (`notRead`), which the table names too.
 - **Features can be selected by pattern and by a list file, for one model or all.** `mloop features select --drop "visits_*,@notes.txt"` (and `--keep`)
   writes the entries as given under a new key `features: {drop, keep}`, of a model or - with `--all-models` - of the project, whose selection holds
   for every model without its own. Training reads them against the columns of its file, says which entry matches none, and records the result

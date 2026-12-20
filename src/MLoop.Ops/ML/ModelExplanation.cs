@@ -40,17 +40,20 @@ public static class ModelExplanation
         IReadOnlyList<FeatureImportance> Features, IReadOnlyList<string> NotShuffled, IReadOnlyList<ColumnGroup>? Groups = null);
 
     /// <summary>Columns shuffled together, under one name.</summary>
-    public sealed record ColumnGroup(string Name, IReadOnlyList<string> Columns);
+    /// <param name="Name">The name the group was given.</param>
+    /// <param name="Columns">The columns that were shuffled.</param>
+    /// <param name="NotRead">The columns its entries name that the model does not read as features: they were not shuffled, and the group's fall says nothing of them.</param>
+    public sealed record ColumnGroup(string Name, IReadOnlyList<string> Columns, IReadOnlyList<string> NotRead);
 
     /// <summary>
     /// The groups that <paramref name="written"/> names, each <c>name=entries</c> with the entries of <c>features select</c> (names, patterns,
     /// <c>@file</c>), read against the columns of the file that the model reads as features.
     /// </summary>
     /// <exception cref="ArgumentException">A group is not written so, repeats a name, or holds an entry that matches no column, or no column the model reads.</exception>
-    private static List<(string Name, List<(string Column, int Index)> Columns)> ReadGroups(
+    private static List<(string Name, List<(string Column, int Index)> Columns, List<string> NotRead)> ReadGroups(
         IReadOnlyList<string> written, IReadOnlyList<string> header, IReadOnlyList<(string Column, int Index)> features, string projectRoot)
     {
-        var groups = new List<(string Name, List<(string Column, int Index)> Columns)>();
+        var groups = new List<(string Name, List<(string Column, int Index)> Columns, List<string> NotRead)>();
         string[] columns = [.. header.Select(name => name.Trim())];
         foreach (var group in written)
         {
@@ -68,7 +71,7 @@ public static class ModelExplanation
             var read = features.Where(f => reading.Excluded.Contains(f.Column, StringComparer.Ordinal)).ToList();
             if (read.Count == 0)
                 throw new ArgumentException($"Group '{name}': the model reads none of its columns as a feature ({string.Join(", ", reading.Excluded.Take(10))}).");
-            groups.Add((name, read));
+            groups.Add((name, read, [.. reading.Excluded.Where(column => !read.Any(f => f.Column.Equals(column, StringComparison.Ordinal)))]));
         }
 
         return groups;
@@ -182,7 +185,7 @@ public static class ModelExplanation
             return new Explanation(
                 primary.Name, higherIsBetter, primary.Value, rows.Count, repeats,
                 PermutationImportance.Summarize(primary.Value, higherIsBetter, scores), notShuffled,
-                grouped?.Select(g => new ColumnGroup(g.Name, [.. g.Columns.Select(c => c.Column)])).ToList());
+                grouped?.Select(g => new ColumnGroup(g.Name, [.. g.Columns.Select(c => c.Column)], g.NotRead)).ToList());
         }
         finally
         {

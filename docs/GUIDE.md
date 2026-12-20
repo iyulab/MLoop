@@ -1082,7 +1082,7 @@ The table lists the 20 columns the model relies on most and says how many it lef
 | `--repeats` | Shuffles per column; the importance is their mean (default 3) |
 | `--rows` | Most rows scored (default 2,000); a larger file is sampled — every column costs `--repeats` scorings |
 | `--seed` | Seed of the sample and the shuffles; the same seed gives the same numbers (default 1) |
-| `--json` | `features` (`column`, `importance`, `standardDeviation`), or with `--group` `groups` (`group`, `columns`, and the same two), `metric`, `higherIsBetter`, `baseline`, `rows`, `repeats`, `notShuffled` |
+| `--json` | `features` (`column`, `importance`, `standardDeviation`), or with `--group` `groups` (`group`, `columns`, `notRead`: columns of the group the model does not read, which were not shuffled, and the same two), `metric`, `higherIsBetter`, `baseline`, `rows`, `repeats`, `notShuffled` |
 
 **Cost.** One scoring of 2,000 rows takes about a tenth of a second on a laptop, and the whole run is columns × `--repeats` of them: a table of 50 columns takes about 4 seconds with one shuffle each
 (12 seconds at the default of three) and 150 columns about 13 seconds (40 at three). A progress bar shows where it is (with `--json`, a line on stderr at each tenth of a run of 300 scorings or more); lower `--rows` or `--repeats` for a very wide table.
