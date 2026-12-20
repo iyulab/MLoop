@@ -226,7 +226,7 @@ public class TrainingJobRunner : BackgroundService
             experimentId = result.ExperimentId;
 
             var diagnostics = new MLoop.Core.Diagnostics.PerformanceDiagnostics().Analyze(
-                config.Task, result.Metrics, rowCount: (int)Math.Min(result.RowCount, int.MaxValue));
+                config.Task, result.Metrics, rowCount: (int)Math.Min(result.RowCount, int.MaxValue), baseline: result.Baseline);
             _jobStore.SetResult(job.JobId, result.ExperimentId, result.Metrics, result.BestTrainer,
                 [.. warnings.Warnings.Concat(diagnostics.Warnings).Distinct(StringComparer.Ordinal)], result.Validated, result.Baseline);
 

@@ -481,28 +481,20 @@ public class ModelRegistry : IModelRegistry
             return $"its {metricKey} could not be measured (the evaluator produced no usable value)";
         }
 
-        // Check minimum metric threshold (quality gate) — only when the metric is present.
-        // Threshold and error-direction are computed from the RESOLVED canonical key, not the
-        // raw user/project metric: "auto" and aliases ("f1", "r2") have no entry in the
-        // threshold table, so using the raw value silently skipped the gate — the root of both.
-        if (metricKey != null && !MetricPolicy.IsErrorMetric(metricKey))
+        // The floor is read by the RESOLVED canonical key, not the raw user/project metric: "auto" and aliases ("f1", "r2") have
+        // no floor, so using the raw value silently skipped the gate.
+        var floor = metricKey is null ? null : MetricPolicy.FloorOf(metricKey, classCount, majorityClassRatio, experiment.Result?.Baseline);
+        if (floor is not null && floor.Refuses(metrics[metricKey!]))
         {
-            // <=, not <: every threshold here is a "must be better than the trivial baseline"
-            // floor (R² > 0 beats mean-prediction, AUC > 0.5 beats random, accuracy beats the
-            // majority-class predictor, …) — sitting exactly on the floor means the model is
-            // exactly as good as the trivial baseline, not better than it. A strict `<` let a
-            // model that scored precisely at the floor (e.g. R² == 0.0 on a degenerate test
-            // split) through as if it had passed.
-            var minThreshold = MetricPolicy.GetMinimumMetricThreshold(metricKey, classCount, majorityClassRatio);
-            if (minThreshold.HasValue && metrics[metricKey] <= minThreshold.Value)
-            {
-                return string.Create(CultureInfo.InvariantCulture,
-                    $"its {metricKey} {metrics[metricKey]:F4} is at or below {minThreshold.Value:F4}, what a model that learned nothing scores");
-            }
+            return floor.SetBy is { } constant
+                ? string.Create(CultureInfo.InvariantCulture,
+                    $"its {metricKey} {metrics[metricKey!]:F4} is no better than {floor.Value:F4}, what answering every test row with {constant.Described} scores")
+                : string.Create(CultureInfo.InvariantCulture,
+                    $"its {metricKey} {metrics[metricKey!]:F4} is at or below {floor.Value:F4}, what a model that learned nothing scores");
         }
 
-        // An error metric has no floor of its own; R² at or below 0 says the model is no better than the mean.
-        if (metricKey != null && MetricPolicy.NoBetterThanTheMean(metricKey, metrics) is { } rSquared)
+        // An error metric without a recorded baseline has no floor of its own; R² at or below 0 says the model is no better than the mean.
+        if (metricKey != null && floor is null && MetricPolicy.NoBetterThanTheMean(metricKey, metrics) is { } rSquared)
         {
             return string.Create(CultureInfo.InvariantCulture,
                 $"its r_squared {rSquared:F4} is no better than predicting the mean");
@@ -576,7 +568,7 @@ public class ModelRegistry : IModelRegistry
         var (classCount, majorityClassRatio) = LabelShape(experiment);
         var chance = metricKey != null && metrics.TryGetValue(metricKey, out var score)
             ? MetricPolicy.IndistinguishableFromTheFloor(
-                metricKey, score, MetricPolicy.GetMinimumMetricThreshold(metricKey, classCount, majorityClassRatio), experiment.Result?.TestRows)
+                metricKey, score, MetricPolicy.FloorOf(metricKey, classCount, majorityClassRatio, experiment.Result?.Baseline)?.Value, experiment.Result?.TestRows)
             : null;
         var warnings = new[] { MetricPolicy.SingleClassAtThreshold(metrics), chance }.Where(w => w != null).ToList();
         return warnings.Count == 0 ? null : string.Join("; ", warnings);

@@ -894,14 +894,14 @@ public static partial class TrainCommand
         var displayMetricKey = result.Metrics != null
             ? MetricPolicy.ResolveCanonicalMetricKey(primaryMetric, trainingConfig.Task, result.Metrics.Keys)
             : null;
-        var minThreshold = displayMetricKey != null
-            ? MetricPolicy.GetMinimumMetricThreshold(displayMetricKey, classCount, majorityClassRatio)
+        var floor = displayMetricKey != null
+            ? MetricPolicy.FloorOf(displayMetricKey, classCount, majorityClassRatio, result.Baseline)
             : null;
         // Report the resolved key, not the raw request: the presenter both names the metric
         // in its messages and looks it up in result.Metrics. An unresolved sentinel made
         // every TryGetValue miss, so the staging *reason* silently vanished instead of
         // being shown.
-        TrainPresenter.DisplayPromotionResult(promoted, displayMetricKey ?? primaryMetric, result, production, minThreshold, majorityClassRatio, gateRefusal, incomparable, decision.PolicyRefusal, decision.SameRows);
+        TrainPresenter.DisplayPromotionResult(promoted, displayMetricKey ?? primaryMetric, result, production, floor, majorityClassRatio, gateRefusal, incomparable, decision.PolicyRefusal, decision.SameRows);
 
         events?.Promotion(result.ExperimentId, promoted, decision.KeptReason);
 
@@ -911,7 +911,7 @@ public static partial class TrainCommand
 
         // A score above the gate's floor by less than the noise of measuring it on this many held-out rows is told so too.
         if (result.Metrics != null && displayMetricKey != null && result.Metrics.TryGetValue(displayMetricKey, out var heldOutScore)
-            && MetricPolicy.IndistinguishableFromTheFloor(displayMetricKey, heldOutScore, minThreshold, result.TestRows) is { } chanceWarning)
+            && MetricPolicy.IndistinguishableFromTheFloor(displayMetricKey, heldOutScore, floor?.Value, result.TestRows) is { } chanceWarning)
             WarningConsole.Warn($"Quality: {chanceWarning}.");
     }
 }

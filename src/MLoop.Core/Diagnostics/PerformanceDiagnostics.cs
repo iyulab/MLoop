@@ -1,4 +1,5 @@
 using MLoop.Core.Evaluation;
+using MLoop.Core.Models;
 
 namespace MLoop.Core.Diagnostics;
 
@@ -15,12 +16,14 @@ public class PerformanceDiagnostics
     /// <param name="metrics">Dictionary of metric name to value</param>
     /// <param name="featureCount">Number of features used</param>
     /// <param name="rowCount">Number of training rows</param>
+    /// <param name="baseline">What answers that read no feature score on the same rows, when the run recorded it: a low score is read against them.</param>
     /// <returns>Performance diagnostic result</returns>
     public PerformanceDiagnosticResult Analyze(
         string taskType,
         Dictionary<string, double> metrics,
         int featureCount = 0,
-        int rowCount = 0)
+        int rowCount = 0,
+        IReadOnlyList<ConstantAnswer>? baseline = null)
     {
         var result = new PerformanceDiagnosticResult
         {
@@ -39,13 +42,13 @@ public class PerformanceDiagnostics
         switch (normalizedTask)
         {
             case "regression":
-                AnalyzeRegression(result);
+                AnalyzeRegression(result, baseline);
                 break;
             case "binary-classification":
                 AnalyzeBinaryClassification(result);
                 break;
             case "multiclass-classification":
-                AnalyzeMulticlassClassification(result);
+                AnalyzeMulticlassClassification(result, baseline);
                 break;
             case "anomaly-detection":
                 AnalyzeAnomalyDetection(result);
@@ -198,7 +201,7 @@ public class PerformanceDiagnostics
         return false;
     }
 
-    private void AnalyzeRegression(PerformanceDiagnosticResult result)
+    private void AnalyzeRegression(PerformanceDiagnosticResult result, IReadOnlyList<ConstantAnswer>? baseline = null)
     {
         var metrics = result.Metrics;
 
@@ -238,7 +241,13 @@ public class PerformanceDiagnostics
             {
                 result.OverallAssessment = PerformanceLevel.Poor;
                 result.Summary = $"Poor model fit (R² = {MetricSanitizer.Display("r_squared", rSquared)})";
-                result.Warnings.Add("Model performance is near random");
+                // "Near random" is a claim about an answer that reads no feature: made against the one that was scored, where there is one.
+                if (ConstantAnswers.Best(baseline, "r_squared") is not { } constant)
+                    result.Warnings.Add("Model performance is near random");
+                else if (rSquared <= constant.Score)
+                    result.Warnings.Add($"The model is no better than answering every row with {constant.Answer.Described} (R² = {MetricSanitizer.Display("r_squared", constant.Score)})");
+                else
+                    result.Warnings.Add($"The features explain little of the label here: answering every row with {constant.Answer.Described} has R² = {MetricSanitizer.Display("r_squared", constant.Score)}");
                 result.Suggestions.Add("Verify label column is correct");
                 result.Suggestions.Add("Check if the problem is actually predictable with available features");
                 result.Suggestions.Add("Consider if the target variable has high natural variance");
@@ -343,7 +352,9 @@ public class PerformanceDiagnostics
         }
     }
 
-    private void AnalyzeMulticlassClassification(PerformanceDiagnosticResult result)
+    private static string Share(double rate) => rate.ToString("P1", System.Globalization.CultureInfo.InvariantCulture);
+
+    private void AnalyzeMulticlassClassification(PerformanceDiagnosticResult result, IReadOnlyList<ConstantAnswer>? baseline = null)
     {
         var metrics = result.Metrics;
 
@@ -401,8 +412,22 @@ public class PerformanceDiagnostics
             {
                 result.OverallAssessment = PerformanceLevel.Poor;
                 result.Summary = $"Poor multiclass classification ({primaryMetricName} = {primaryMetricValue:F4})";
-                result.Warnings.Add("Model performance is near random");
-                result.Suggestions.Add("Verify class labels and data quality");
+                if (!TryMetric(metrics, "micro_accuracy", out var rowsRight) || ConstantAnswers.Best(baseline, "micro_accuracy") is not { } constant)
+                {
+                    result.Warnings.Add("Model performance is near random");
+                    result.Suggestions.Add("Verify class labels and data quality");
+                }
+                else if (rowsRight <= constant.Score)
+                {
+                    result.Warnings.Add($"The model is no better than answering every row with {constant.Answer.Described}, which is right for {Share(constant.Score)} of them");
+                    result.Suggestions.Add("Verify class labels and data quality");
+                }
+                else
+                {
+                    // A macro average counts a class of one row as much as the largest: many rare classes keep it low in a model that answers most rows right.
+                    result.Warnings.Add($"{Share(rowsRight)} of the rows are answered right, against {Share(constant.Score)} by always answering {constant.Answer.Described}; the average over classes is low, so classes with few rows are often missed");
+                    result.Suggestions.Add("Give the classes with few rows more rows, or group those too rare to learn");
+                }
             }
         }
 

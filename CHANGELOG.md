@@ -45,6 +45,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Breaking: the quality gate holds a model to what an answer that reads no feature scores on the same test rows** (`baseline`), in place of R² 0 and
+  the most common class's share of the whole table. Where the label moves between the rows trained on and those tested on, as with groups held out
+  whole, R² 0 asked for the test rows' own mean, and a model much better than any constant was kept in staging. Error metrics and a multiclass
+  `log_loss` are held to it too: a model with a larger `mae` than the training rows' median passed when its R² was above 0, and nothing held `log_loss`.
+  Experiments recorded without a baseline are judged as before.
 - Requires DataLens 0.28 and FilePrepper 0.18.
 - **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
   table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
@@ -57,6 +62,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A classification of many rare classes is no longer called near random for its macro accuracy alone.** The diagnostics after training read the score
+  against always answering the most common class, and say which of the two a low average over classes is: a model that learned nothing, or one that
+  answers most rows right and misses classes with few rows. A regression's are read against the mean the same way.
 - **The search's first SDCA trial reads the weak columns of a wide table.** A weight stays at zero until its column says more than L1 times L2,
   and from an L1 of 1 most did: on 60 columns of which 20 carry a little signal, two were read and the trial scored an AUC of 0.65 where 0.77 was within
   reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.

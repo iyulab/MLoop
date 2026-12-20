@@ -421,7 +421,7 @@ internal static class TrainPresenter
         string primaryMetric,
         TrainingResult result,
         ModelInfo? production,
-        double? minThreshold,
+        MetricFloor? floor,
         double? majorityClassRatio = null,
         string? gateRefusal = null,
         string? incomparable = null,
@@ -461,9 +461,9 @@ internal static class TrainPresenter
             AnsiConsole.MarkupLine("[yellow]Model saved to staging[/]");
 
             // `<=`, as the gate applies it: a model sitting exactly on the floor is refused too.
-            if (minThreshold.HasValue && result.Metrics != null &&
+            if (floor is { SetBy: null, Value: var minThreshold } && result.Metrics != null &&
                 result.Metrics.TryGetValue(primaryMetric, out var metricValue) &&
-                metricValue <= minThreshold.Value)
+                metricValue <= minThreshold)
             {
                 // The quality gate blocking promotion is a warning-class fact: it goes through the
                 // warning seam so a --json consumer receives it as an event instead of losing it
@@ -471,15 +471,15 @@ internal static class TrainPresenter
                 // Name the opponent the model lost to. "Near-random" was the only explanation on
                 // offer, and on imbalanced data it is the wrong one — a model can sit far above
                 // chance and still be beaten by answering with the most common class every time.
-                var beatenBy = majorityClassRatio.HasValue && minThreshold.Value >= majorityClassRatio.Value - 1e-9
+                var beatenBy = majorityClassRatio.HasValue && minThreshold >= majorityClassRatio.Value - 1e-9
                     ? $"always predicting the most common class scores {majorityClassRatio.Value:P1} here"
                     : "that floor is the accuracy of random guessing";
                 WarningConsole.Warn(
-                    $"Model {primaryMetric} ({metricValue:F4}) is below minimum threshold ({minThreshold.Value:F4}) " +
+                    $"Model {primaryMetric} ({metricValue:F4}) is below minimum threshold ({minThreshold:F4}) " +
                     $"— saved to staging, not promoted. The threshold is what a model that learned nothing would score: " +
                     $"{beatenBy}. Check data quality, feature relevance, and class balance.");
             }
-            else if (result.Metrics != null && MetricPolicy.NoBetterThanTheMean(primaryMetric, result.Metrics) is { } r2)
+            else if (floor is null && result.Metrics != null && MetricPolicy.NoBetterThanTheMean(primaryMetric, result.Metrics) is { } r2)
             {
                 WarningConsole.Warn(
                     $"Model r_squared ({r2:F4}) is at or below 0 — no better than answering every row with the mean of " +

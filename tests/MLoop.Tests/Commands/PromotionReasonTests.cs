@@ -91,7 +91,7 @@ public class PromotionReasonTests
                     ModelPath = Path.Combine(Path.GetTempPath(), "unused", "model.zip"),
                 },
                 production: production,
-                minThreshold: null,
+                floor: null,
                 gateRefusal: gateRefusal);
 
             return buffer.ToString();
