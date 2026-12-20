@@ -236,6 +236,13 @@ public class ExperimentResult
     public long? TestRows { get; init; }
 
     /// <summary>
+    /// What answers that read no feature — the training rows' mean, median or most common class — score on the same test rows, by the names of
+    /// <see cref="ExperimentData.Metrics"/>. Absent on experiments recorded before the field and for a task that has none.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MLoop.Core.Models.ConstantAnswer>? Baseline { get; init; }
+
+    /// <summary>
     /// What the search validated the kept model's score at on the training rows, with its standard error — recorded so a reader
     /// that does not load the trials (<c>GET /experiments/{id}</c>) says what <c>mloop train</c> printed. Absent on experiments
     /// recorded before the field and where the path scores one split.

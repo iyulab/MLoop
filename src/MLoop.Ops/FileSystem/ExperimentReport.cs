@@ -220,6 +220,14 @@ internal static class ExperimentReport
         foreach (var (name, value) in experiment.Metrics.OrderBy(m => m.Key, StringComparer.Ordinal))
             Row(sb, name, Measured(name, value));
         sb.AppendLine();
+
+        if (experiment.Result?.Baseline is not { Count: > 0 } baseline)
+            return;
+        sb.AppendLine("What an answer that reads no feature scores on the same rows:");
+        sb.AppendLine();
+        foreach (var constant in baseline)
+            sb.AppendLine($"- {constant.Described}: {string.Join(", ", constant.Metrics.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => $"{m.Key} {Measured(m.Key, m.Value)}"))}");
+        sb.AppendLine();
     }
 
     private static void RenderTrials(

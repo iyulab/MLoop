@@ -518,7 +518,8 @@ public static class CompareCommand
                     isProduction = productionByModel.TryGetValue(e.ModelName, out var prodExpId)
                         && prodExpId == e.ExperimentId,
                     metrics = e.Metrics ?? [],
-                    validated = e.Result?.Validated
+                    validated = e.Result?.Validated,
+                    baseline = e.Result?.Baseline
                 })
                 .ToList()
         };

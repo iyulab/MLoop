@@ -323,6 +323,7 @@ public class TrainingEngine : ITrainingEngine
                     TrainingTimeSeconds = stopwatch.Elapsed.TotalSeconds,
                     Ensemble = trained.Ensemble,
                     TestRows = trained.TestRows,
+                    Baseline = trained.Baseline,
                     Validated = validated
                 },
                 Metrics = trained.Metrics,
@@ -355,6 +356,7 @@ public class TrainingEngine : ITrainingEngine
                 Schema = inputSchema ?? trained.Schema,
                 RowCount = trained.RowCount,
                 TestRows = trained.TestRows,
+                Baseline = trained.Baseline,
                 Validated = validated,
                 HookRefusal = hookRefusal
             };

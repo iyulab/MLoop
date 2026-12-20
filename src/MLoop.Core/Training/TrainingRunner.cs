@@ -445,7 +445,12 @@ public partial class TrainingRunner
             };
         }
 
-        return result with { EvaluationData = result.EvaluationData ?? testSet, TextEncodings = textEncodings };
+        return result with
+        {
+            EvaluationData = result.EvaluationData ?? testSet,
+            TextEncodings = textEncodings,
+            Baseline = Evaluation.ConstantAnswers.Of(trainSet, testSet, config.Task, config.LabelColumn, config.WeightColumn, result.Metrics.Keys),
+        };
     }
 
     // A classification's classes are spread over the two sides as the split by row spreads them (CsvSplitter).
@@ -2866,6 +2871,9 @@ public record TrainedModel
     /// 6,000 rows and another on 240).
     /// </summary>
     public long? TestRows { get; init; }
+
+    /// <summary>What answers that read no feature score on the same test rows (<see cref="ConstantAnswer"/>). Null for a task that has none.</summary>
+    public IReadOnlyList<ConstantAnswer>? Baseline { get; init; }
 
     /// <summary>
     /// Input schema captured during training — required for prediction.

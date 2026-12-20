@@ -408,6 +408,9 @@ public class ExperimentStore : IExperimentStore
             Validated = resultElement.TryGetProperty("validated", out var vs) && vs.ValueKind == JsonValueKind.Object
                 ? vs.Deserialize<ValidatedScore>(TrialJsonOptions)
                 : null,
+            Baseline = resultElement.TryGetProperty("baseline", out var bl) && bl.ValueKind == JsonValueKind.Array
+                ? bl.Deserialize<List<ConstantAnswer>>(TrialJsonOptions)
+                : null,
             TestRows = resultElement.TryGetProperty("testRows", out var tr) && tr.ValueKind == JsonValueKind.Number && tr.TryGetInt64(out var rows) ? rows : null
         };
     }

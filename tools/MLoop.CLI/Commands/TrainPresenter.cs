@@ -198,6 +198,18 @@ internal static class TrainPresenter
     }
 
     /// <summary>
+    /// What the better of the answers that read no feature scores on the same held-out rows, beside the table: what the model's own number is
+    /// read against. Null when none was scored by a metric the run reports an answer's score by.
+    /// </summary>
+    internal static string? BaselineLine(IReadOnlyList<ConstantAnswer>? baseline, string? metric)
+    {
+        // A ranking metric (auc) has no score for an answer that does not rank: its accuracy is said instead.
+        var by = new[] { metric, "accuracy", "micro_accuracy" }.FirstOrDefault(m => ConstantAnswers.Best(baseline, m) is not null);
+        return ConstantAnswers.Best(baseline, by) is not { } best ? null
+            : $"Answering every row with {best.Answer.Described}: {by!.Replace("_", " ").ToUpperInvariant()} {MetricSanitizer.Display(by, best.Score)}";
+    }
+
+    /// <summary>
     /// The score the search validated the model at on the training rows, with its standard error, beside the held-out table:
     /// the table is one split, and on a small one it can sit far from this. The same sentence, in the same units, as the report's row.
     /// </summary>
@@ -257,6 +269,8 @@ internal static class TrainPresenter
         AnsiConsole.Write(metricsTable);
         if (result.Validated is { } validated)
             AnsiConsole.MarkupLineInterpolated($"[grey]{ValidatedLine(validated, result.TestRows)}[/]");
+        if (BaselineLine(result.Baseline, result.RankingMetric ?? TaskMetadata.PrimaryMetric(taskType)) is { } baseline)
+            AnsiConsole.MarkupLineInterpolated($"[grey]{baseline}[/]");
         if (!string.IsNullOrEmpty(weightColumn))
             AnsiConsole.MarkupLineInterpolated($"[grey]Each test row counts by its {weightColumn}.[/]");
         AnsiConsole.WriteLine();

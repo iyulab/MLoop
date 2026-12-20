@@ -234,6 +234,7 @@ public static class TrainingEndpoints
                 job.ExperimentId,
                 job.Metrics,
                 job.Validated,
+                job.Baseline,
                 job.BestTrainer,
                 job.Promoted,
                 ProjectRelativeText.In(job.KeptInStagingReason, projectRoot),

@@ -226,7 +226,7 @@ public class TrainingJobRunner : BackgroundService
             var diagnostics = new MLoop.Core.Diagnostics.PerformanceDiagnostics().Analyze(
                 config.Task, result.Metrics, rowCount: (int)Math.Min(result.RowCount, int.MaxValue));
             _jobStore.SetResult(job.JobId, result.ExperimentId, result.Metrics, result.BestTrainer,
-                [.. warnings.Warnings.Concat(diagnostics.Warnings).Distinct(StringComparer.Ordinal)], result.Validated);
+                [.. warnings.Warnings.Concat(diagnostics.Warnings).Distinct(StringComparer.Ordinal)], result.Validated, result.Baseline);
 
             // The last point a cancellation stops the job: past it the job decides its promotion and finishes. A promotion
             // is not interrupted half way — it runs on the server's token, not the job's.

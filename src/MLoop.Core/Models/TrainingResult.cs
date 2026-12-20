@@ -32,6 +32,9 @@ public class TrainingResult
     /// <summary>The rows of the held-out partition <see cref="Metrics"/> were measured on; null where the task path keeps none.</summary>
     public long? TestRows { get; init; }
 
+    /// <summary>What answers that read no feature score on the same test rows (<see cref="ConstantAnswer"/>). Null for a task that has none.</summary>
+    public IReadOnlyList<ConstantAnswer>? Baseline { get; init; }
+
     /// <summary>
     /// What the search validated the model's score at on the training rows, with its standard error — the spread the held-out
     /// score (<see cref="Metrics"/>) alone does not show. Null where the path scores one split or ranked nothing.

@@ -587,6 +587,11 @@ $.promoted: boolean
 $.ts: string
 ## train#result | train -> exit 0
 $: object
+$.baseline: array
+$.baseline[]: object
+$.baseline[].answer: string
+$.baseline[].metrics: object
+$.baseline[].metrics.accuracy: number
 $.bestTrainer: string
 $.event: string
 $.experimentId: string
@@ -635,6 +640,11 @@ $.excluded: array
 $.experiments: array
 $.experiments[]: object
 $.experiments[].autoTime: null
+$.experiments[].baseline: array|null
+$.experiments[].baseline[]: object
+$.experiments[].baseline[].answer: string
+$.experiments[].baseline[].metrics: object
+$.experiments[].baseline[].metrics.accuracy: number
 $.experiments[].bestTrainer: null|string
 $.experiments[].id: string
 $.experiments[].isProduction: boolean
