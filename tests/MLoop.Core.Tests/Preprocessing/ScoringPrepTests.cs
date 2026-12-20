@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FilePrepper.Pipeline;
 using MLoop.Core.Data;
 using MLoop.Core.Models;
@@ -55,6 +56,56 @@ public class ScoringPrepTests
         // The other rows of the file do not move it.
         Assert.Equal($"2,{value},1", Prepared("x,c,y\n1,900,1\n2,,1\n", Schema(step))[2]);
     }
+
+    [Theory]
+    [InlineData("min-max")]
+    [InlineData("z-score")]
+    [InlineData("robust")]
+    public async Task A_row_is_scaled_as_it_was_in_the_training_file_whatever_the_other_rows(string method)
+    {
+        var (file, learned) = await Trained("x,c,y\n1,10,1\n2,10,1\n3,20,1\n4,,1\n5,n/a,1\n", new PrepStep { Type = "normalize", Method = method, Columns = ["x", "c"] });
+
+        Assert.All(learned, s => Assert.NotNull(s.Scale));
+        // As the experiment's record gives them back.
+        var schema = Schema([.. JsonSerializer.Deserialize<List<PrepStep>>(JsonSerializer.Serialize(learned))!]);
+        Assert.Equal(Cells(file[2]), Cells(Prepared("x,c,y\n2,10,1\n", schema)[1]));
+        Assert.Equal(Cells(file[5]), Cells(Prepared("x,c,y\n900,7,1\n5,n/a,1\n", schema)[2]));
+
+        var warnings = new List<string>();
+        var row = Assert.Single(ScoringPrep.Apply([new() { ["x"] = 2, ["c"] = 10 }], schema, warnings));
+        Assert.Equal(Cells(file[2])[..2], Cells($"{row["x"]},{row["c"]}"));
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public async Task A_column_of_one_number_and_one_without_numbers_are_scaled_as_they_were()
+    {
+        var (file, learned) = await Trained("x,c,y\n3,a,1\n3,b,1\n", new PrepStep { Type = "normalize", Method = "min-max", Columns = ["x", "c"] });
+
+        Assert.Equal("0,a,1", file[1]);
+        Assert.Equal("0,5,1", Prepared("x,c,y\n8,5,1\n", Schema([.. learned]))[1]);
+    }
+
+    [Fact]
+    public void A_file_is_not_scaled_by_its_own_rows_when_the_scale_of_training_is_not_known()
+    {
+        var schema = Schema(new PrepStep { Type = "normalize", Method = "min-max", Columns = ["x"] });
+
+        Assert.Contains("Train it again", Assert.Throws<InvalidDataException>(() => Prepared("x,c,y\n1,5,1\n2,5,1\n", schema)).Message, StringComparison.Ordinal);
+    }
+
+    private static async Task<(string[] File, List<PrepStep> Learned)> Trained(string csv, params PrepStep[] steps)
+    {
+        var input = ScratchFiles.New("mloop_test_", ".csv");
+        var output = ScratchFiles.New("mloop_test_", ".csv");
+        File.WriteAllText(input, csv);
+        var learned = new List<PrepStep>();
+        await new DataPipelineExecutor(new TestLogger()).ExecuteAsync(input, [.. steps], output, learned);
+        return (File.ReadAllLines(output), learned);
+    }
+
+    private static object[] Cells(string line) =>
+        [.. line.Split(',').Select(c => double.TryParse(c, System.Globalization.CultureInfo.InvariantCulture, out var v) ? Math.Round(v, 12) + 0.0 : (object)c)];
 
     [Fact]
     public void A_step_that_chooses_rows_is_not_applied_every_row_is_answered()

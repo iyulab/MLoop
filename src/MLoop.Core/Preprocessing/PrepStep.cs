@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json.Serialization;
 using YamlDotNet.Serialization;
 
 namespace MLoop.Core.Preprocessing;
@@ -124,6 +125,14 @@ public class PrepStep
     [DefaultValue(42)]
     public int Seed { get; set; } = 42;
 
+    /// <summary>
+    /// For a <c>normalize</c> step recorded with an experiment: how the training file's values were scaled, so a row scored later is scaled the
+    /// same way. Not an option of <c>mloop.yaml</c>.
+    /// </summary>
+    [YamlIgnore]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LearnedScale? Scale { get; set; }
+
     /// <summary>This step on <paramref name="columns"/> (or renaming by <paramref name="mapping"/>) instead of its own.</summary>
     internal PrepStep For(IReadOnlyList<string>? columns = null, Dictionary<string, string>? mapping = null)
     {
@@ -137,4 +146,14 @@ public class PrepStep
         step.Columns = string.IsNullOrEmpty(Column) || Columns is { Count: > 0 } ? [.. columns] : null;
         return step;
     }
+}
+
+/// <summary>
+/// A linear scale, by the smallest and the largest number of the training column (<see cref="From"/>) and what they became (<see cref="To"/>).
+/// </summary>
+public sealed record LearnedScale(double[] From, double[] To)
+{
+    /// <summary><paramref name="value"/> on the scale. A column that held one number gives what that number became.</summary>
+    public double Of(double value) =>
+        From[0] == From[1] ? To[0] : To[0] + (value - From[0]) * ((To[1] - To[0]) / (From[1] - From[0]));
 }

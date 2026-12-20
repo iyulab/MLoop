@@ -90,6 +90,53 @@ public class PrepRouterTests
         Assert.Single(result.Warnings);                            // median fill 누수 경고
     }
 
+    [Theory]
+    [InlineData("filter-rows", false)]
+    [InlineData("add-column", false)]
+    [InlineData("rename-columns", false)]
+    [InlineData("remove-columns", false)]
+    [InlineData("fill-missing", false)]
+    [InlineData("drop-duplicates", true)]
+    [InlineData("other-column", true)]
+    public void A_statistical_step_whose_column_a_later_step_reads_stays_before_it(string later, bool fitted)
+    {
+        PrepStep reader = later switch
+        {
+            "add-column" => new() { Type = later, Column = "copy", Expression = "copy:age" },
+            "rename-columns" => new() { Type = later, Mapping = new() { ["age"] = "years" } },
+            "drop-duplicates" => new() { Type = later, KeyColumns = ["age"] },
+            "other-column" => new() { Type = "remove-columns", Columns = ["id"] },
+            "fill-missing" => new() { Type = later, Method = "constant", Value = "0", Columns = ["age"] },
+            _ => new() { Type = later, Column = "age", Operator = "gt", Value = "0" },
+        };
+        List<PrepStep> steps = [new() { Type = "normalize", Columns = ["age"] }, reader];
+
+        var result = new PrepRouter().Route(new MLContext(seed: 42), steps);
+
+        Assert.Equal(fitted ? [reader] : steps, result.CsvSteps);
+        Assert.Equal(fitted, result.PreFeaturizer is not null);
+        Assert.Equal(fitted ? 0 : 1, result.Warnings.Count);
+        // Declared after it, the step is fitted inside training again - the step that removes or renames its column aside.
+        Assert.NotNull(new PrepRouter().Route(new MLContext(seed: 42), [reader, steps[0]]).PreFeaturizer);
+    }
+
+    [Fact]
+    public void A_statistical_step_stays_before_another_that_stays_in_the_file()
+    {
+        List<PrepStep> steps =
+        [
+            new() { Type = "fill-missing", Method = "mean", Columns = ["x"] },
+            new() { Type = "normalize", Columns = ["x", "z"] },
+            new() { Type = "add-column", Column = "copy", Expression = "copy:z" },
+            new() { Type = "normalize", Columns = ["w"] },
+        ];
+
+        var result = new PrepRouter().Route(new MLContext(seed: 42), steps);
+
+        Assert.Equal(steps[..3], result.CsvSteps);
+        Assert.Equal(["w"], result.PreFeaturizerColumns);
+    }
+
     [Fact]
     public void Route_returns_null_prefeaturizer_when_no_statistical_steps()
     {

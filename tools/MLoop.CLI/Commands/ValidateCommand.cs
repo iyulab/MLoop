@@ -488,20 +488,8 @@ public static class ValidateCommand
     internal static List<string> InspectPrepLeakage(List<PrepStep> prep, string task)
     {
         var supportsPreFeaturizer = TrainingRunner.SupportsPreFeaturizer(task);
-        var warnings = new List<string>();
-        foreach (var step in prep)
-        {
-            switch (PrepStepClassifier.Classify(step))
-            {
-                case PrepCategory.UnsupportedLeakageWarn:
-                    warnings.Add(PrepStepClassifier.LeakageWarning(step));
-                    break;
-                case PrepCategory.PreFeaturizer when !supportsPreFeaturizer:
-                    warnings.Add(PrepStepClassifier.UnsupportedTaskLeakageWarning(step));
-                    break;
-            }
-        }
-        return warnings;
+        return [.. Enumerable.Range(0, prep.Count)
+            .Select(i => PrepStepClassifier.LeakageWarning(prep, i, supportsPreFeaturizer)).OfType<string>()];
     }
 
     /// <summary>
@@ -519,9 +507,9 @@ public static class ValidateCommand
             return [];
 
         var notes = new List<string>();
-        foreach (var step in prep)
+        foreach (var (i, step) in prep.Index())
         {
-            if (PrepStepClassifier.Classify(step) == PrepCategory.PreFeaturizer)
+            if (PrepStepClassifier.IsFittedInTraining(prep, i, supportsPreFeaturizer: true))
             {
                 notes.Add($"prep '{step.Type}'({step.Method}): AutoML picks the trainer — this matters when it picks a " +
                           "linear or distance-based one (e.g. SDCA, L-BFGS) and little for a tree. Context, not a prohibition.");

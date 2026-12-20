@@ -21,6 +21,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A `normalize` step applied to the file scales the rows a model scores as it scaled the training rows.** For clustering, anomaly detection, ranking and
+  recommendation the step was worked out anew from the file being scored, so a row's answer changed with the other rows - three rows of one cluster came back
+  as three clusters - and `POST /predict` left it out. The experiment now records the scale (`scale` of the step, in the ONNX manifest too). *Breaking*: a model
+  trained before this refuses a file and asks to be trained again.
+- **`mloop train` keeps the declared order when a later `prep:` step reads a column that `normalize`, `scale` or `fill-missing: mean` changed.** Those steps moved
+  inside training, after every step of the file: a mean fill followed by a filter on the column lost the rows it was to fill, a copy took the unscaled values, and a
+  rename stopped the run. Such a step is now applied to the file where it stands, with a warning that the evaluation keeps a leak; `validate` and `prep plan` say so too.
 - Rows that were already prepared keep the columns `extract-date`, `rolling` and `rename-columns` made in them when they are scored. The steps were applied again, so a window
   was worked out anew over the rows of that file.
 

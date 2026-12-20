@@ -88,11 +88,22 @@ public class DataPipelineExecutor
     private static DataPipeline ApplyNormalize(DataPipeline pipeline, PrepStep step)
     {
         var columns = ResolveColumns(step);
-        var method = ParseNormalizationMethod(step.Method ?? "min-max");
+        if (step.Scale is { } scale)
+        {
+            foreach (var column in columns)
+                pipeline.AddColumn(column, row => row.GetValueOrDefault(column, "") is var text && TryReadNumber(text, out var value)
+                    ? scale.Of(value).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : text);
+            return pipeline;
+        }
 
-        pipeline.Normalize(columns, method);
+        pipeline.Normalize(columns, ParseNormalizationMethod(step.Method ?? "min-max"));
         return pipeline;
     }
+
+    /// <summary>Reads a cell as FilePrepper's normalization does: one that is not a finite number is left as it is.</summary>
+    internal static bool TryReadNumber(string? text, out double value) =>
+        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
 
     private static DataPipeline ApplyRemoveColumns(DataPipeline pipeline, PrepStep step)
     {

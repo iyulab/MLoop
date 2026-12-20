@@ -31,33 +31,17 @@ public class PrepRouter
         var csvSteps = new List<PrepStep>();
         var warnings = new List<string>();
 
-        foreach (var step in steps)
+        var fitted = new List<PrepStep>();
+
+        for (var i = 0; i < steps.Count; i++)
         {
-            var category = PrepStepClassifier.Classify(step);
-
-            if (category == PrepCategory.PreFeaturizer)
-            {
-                if (supportsPreFeaturizer)
-                    continue; // preFeaturizer가 흡수 — CSV에서 제외
-
-                // Task ignores preFeaturizer: keep in CSV (applied, but leaky) + task-aware warn.
-                // Use UnsupportedTaskLeakageWarning (not LeakageWarning) to avoid telling the user
-                // to "replace normalize with normalize" — self-contradictory for PreFeaturizer steps.
-                csvSteps.Add(step);
-                warnings.Add(PrepStepClassifier.UnsupportedTaskLeakageWarning(step));
-                continue;
-            }
-
-            csvSteps.Add(step);
-            if (category == PrepCategory.UnsupportedLeakageWarn)
-                warnings.Add(PrepStepClassifier.LeakageWarning(step));
+            (PrepStepClassifier.IsFittedInTraining(steps, i, supportsPreFeaturizer) ? fitted : csvSteps).Add(steps[i]);
+            if (PrepStepClassifier.LeakageWarning(steps, i, supportsPreFeaturizer) is { } warning)
+                warnings.Add(warning);
         }
 
-        // Only build/expose the preFeaturizer for tasks that actually consume it.
-        var preFeaturizer = supportsPreFeaturizer ? new PrepFeaturizerBuilder().Build(ctx, steps) : null;
-        var preFeaturizerColumns = supportsPreFeaturizer
-            ? PrepFeaturizerBuilder.ResolvePreFeaturizerColumns(steps).ToList()
-            : new List<string>();
+        var preFeaturizer = new PrepFeaturizerBuilder().Build(ctx, fitted);
+        var preFeaturizerColumns = PrepFeaturizerBuilder.ResolvePreFeaturizerColumns(fitted).ToList();
 
         return new PrepRouteResult(preFeaturizer, csvSteps, warnings, preFeaturizerColumns);
     }

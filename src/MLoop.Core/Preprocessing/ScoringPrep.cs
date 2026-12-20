@@ -45,6 +45,9 @@ public static class ScoringPrep
             foreach (var step in steps)
                 if (Fitting(step, pipeline.ColumnNames, keepColumns, label) is { } fitting)
                 {
+                    if (PrepStepRules.Canonical(fitting.Type) == "normalize" && fitting.Scale is null)
+                        throw new InvalidDataException(
+                            $"The rows cannot be prepared as the training rows were: the scale its prep step '{step.Type}' had in training is not recorded with the model. Train it again.");
                     pipeline = Run(pipeline, fitting);
                     applied = true;
                 }
@@ -127,10 +130,13 @@ public static class ScoringPrep
 
     /// <summary>
     /// <paramref name="step"/> as it is to be applied to other rows than these: a <c>fill-missing</c> by median, mean or mode becomes a fill with the
-    /// value each column had in the training file, one step a column. Any other step is itself.
+    /// value each column had in the training file, and a <c>normalize</c> carries the scale it came to (<see cref="PrepStep.Scale"/>), one step a
+    /// column. Any other step is itself.
     /// </summary>
     internal static IEnumerable<PrepStep> Learned(DataPipeline trainingRows, PrepStep step)
     {
+        if (PrepStepRules.Canonical(step.Type) == "normalize")
+            return ColumnsOf(step).Distinct(StringComparer.Ordinal).SelectMany(column => Scaled(trainingRows, step, column));
         if (PrepStepRules.Canonical(step.Type) != "fill-missing" || !PrepStepRules.TryParseFill(step.Method, out var method)
             || method is not (FillMethod.Mean or FillMethod.Median or FillMethod.Mode))
             return [step];
@@ -145,6 +151,26 @@ public static class ScoringPrep
                 ? step.For([column])
                 : new PrepStep { Type = step.Type, Column = column, Method = "constant", Value = value };
         });
+    }
+
+    private static IEnumerable<PrepStep> Scaled(DataPipeline trainingRows, PrepStep step, string column)
+    {
+        var scaled = step.For([column]);
+        if (!trainingRows.ColumnNames.Contains(column, StringComparer.Ordinal) || !PrepStepRules.TryParseNormalization(step.Method, out var method))
+            return [scaled];
+        var numbers = trainingRows.GetColumn(column).Where(text => DataPipelineExecutor.TryReadNumber(text, out _)).ToList();
+        // A column without a number was left as it was.
+        if (numbers.Count == 0)
+            return [];
+        // What FilePrepper itself makes of the two ends: every method it has is linear.
+        var became = DataPipeline.FromData(numbers.Select(text => new Dictionary<string, string> { [column] = text }))
+            .Normalize([column], method).GetColumn(column).Select(Number).ToList();
+        var ends = numbers.Select(Number).Zip(became).ToList();
+        var (low, high) = (ends.MinBy(e => e.First), ends.MaxBy(e => e.First));
+        scaled.Scale = new LearnedScale([low.First, high.First], [low.Second, high.Second]);
+        return [scaled];
+
+        static double Number(string text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 
     private static List<PrepStep> ToApply(InputSchemaInfo? schema)
@@ -166,7 +192,7 @@ public static class ScoringPrep
     private static bool ReadsOtherRows(PrepStep step, DataPipeline rows)
     {
         var type = PrepStepRules.Canonical(step.Type);
-        return type is not null && WholeFile.Contains(type)
+        return type is not null && WholeFile.Contains(type) && step.Scale is null
             || type == "fill-missing" && PrepStepRules.TryParseFill(step.Method, out var method) && method != FillMethod.Constant
                 && ColumnsOf(step).Any(c => rows.GetColumn(c).Any(string.IsNullOrWhiteSpace));
     }
@@ -215,11 +241,11 @@ public static class ScoringPrep
         }
     }
 
-    private static IEnumerable<string> ColumnsOf(PrepStep step)
+    internal static IEnumerable<string> ColumnsOf(PrepStep step)
         => step.Columns is { Count: > 0 } ? step.Columns : string.IsNullOrEmpty(step.Column) ? [] : [step.Column];
 
     /// <summary>The columns <paramref name="step"/> reads.</summary>
-    private static IEnumerable<string> Sources(PrepStep step) => PrepStepRules.Canonical(step.Type) switch
+    internal static IEnumerable<string> Sources(PrepStep step) => PrepStepRules.Canonical(step.Type) switch
     {
         "rename-columns" => step.Mapping?.Keys ?? Enumerable.Empty<string>(),
         "add-column" => DataPipelineExecutor.ColumnsRead(step),
