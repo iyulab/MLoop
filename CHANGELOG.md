@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: a time series whose rows go back in time is refused.** `forecasting` and `time-series-anomaly` read the rows as they stand in the
+  file and never saw the date beside them, so a file sorted newest first trained without a word, on an error that could look better than
+  the right order's. `train`, `POST /train`, `validate` and `evaluate` now read the table's one date column, name the first row that goes back, and
+  warn of times that repeat and of steps longer than the usual one. *Migration:* sort the file by its date, and keep one series in it.
+- **`--max-rows` keeps the latest rows of a time series.** It drew rows at random, which left holes the model read across as if no time had
+  passed. `--sampling-strategy` is refused for these tasks.
+
 ### Added
 
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that

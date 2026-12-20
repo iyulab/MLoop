@@ -8,7 +8,7 @@ public static class TrainingSample
 {
     /// <summary>
     /// Applies data sampling if the dataset exceeds maxRows.
-    /// Uses task-aware default strategy: stratified for classification, random for others.
+    /// Uses task-aware default strategy: stratified for classification, the latest rows of a time series, random for others.
     /// Returns the (possibly sampled) data file path.
     /// </summary>
     public static async Task<string> ApplySamplingIfNeededAsync(
@@ -50,6 +50,11 @@ public static class TrainingSample
 
         // Determine sampling strategy
         var strategy = SamplingStrategies.Normalize(explicitStrategy);
+        // Rows drawn from a series leave holes in it, and its model would read across them as if no time had passed: the last
+        // rows are the same series, shorter.
+        var latest = TrainingRunner.IsTimeSeriesTask(taskType);
+        if (latest && strategy is not null)
+            throw new ArgumentException($"A time series is cut to its latest rows; a {strategy} sample would leave holes in it. Leave --sampling-strategy out.", nameof(explicitStrategy));
         if (strategy is null)
         {
             // Task-aware default: stratified sampling needs classes it can count in the label
@@ -73,7 +78,13 @@ public static class TrainingSample
         FilePrepper.Pipeline.DataPipeline sampled;
         string strategyLabel;
 
-        if (strategy == SamplingStrategies.Stratified && !string.IsNullOrEmpty(labelColumn))
+        if (latest)
+        {
+            int filterIdx = 0;
+            sampled = pipeline.FilterRows(_ => filterIdx++ >= totalRows - maxRows);
+            strategyLabel = "the latest";
+        }
+        else if (strategy == SamplingStrategies.Stratified && !string.IsNullOrEmpty(labelColumn))
         {
             // Stratified: proportional sampling per class
             var ratio = (double)maxRows / totalRows;
@@ -121,7 +132,7 @@ public static class TrainingSample
         var sampledPath = Path.Combine(originalDir, "train_sampled.csv");
         await sampled.ToCsvAsync(sampledPath).ConfigureAwait(false);
 
-        Notices.Narrate($"Sampled {rowCount:N0} → {sampled.RowCount:N0} rows ({strategyLabel}, seed={seed})");
+        Notices.Narrate($"Sampled {rowCount:N0} → {sampled.RowCount:N0} rows ({strategyLabel}{(latest ? "" : $", seed={seed}")})");
 
         return sampledPath;
     }

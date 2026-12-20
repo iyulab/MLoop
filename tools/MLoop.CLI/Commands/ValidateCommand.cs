@@ -168,7 +168,10 @@ public static class ValidateCommand
                         }
 
                         if (table is not null)
+                        {
                             ValidateLabelColumnsInCsv(table, config.Models, errors, warnings);
+                            ValidateSeriesOrder(table, config.Models, errors, warnings);
+                        }
                     }
                 }
             }
@@ -636,6 +639,29 @@ public static class ValidateCommand
         {
             warnings.Add(new ValidationWarning("data.train",
                 $"Could not read training CSV headers: {ex.Message}"));
+        }
+    }
+
+    /// <summary>
+    /// Says what the dates of the training file say about the order of a time-series model's rows, as <c>train</c> does. A model with prep
+    /// steps is left to <c>train</c>: the steps may drop or gather rows, and it is their result that has to be in order.
+    /// </summary>
+    internal static void ValidateSeriesOrder(
+        string csvPath, Dictionary<string, ModelDefinition> models, List<ValidationError> errors, List<ValidationWarning> warnings)
+    {
+        foreach (var (modelName, model) in models.Where(m => m.Value.Prep is not { Count: > 0 }))
+        {
+            try
+            {
+                var (refusal, doubts) = MLoop.Ops.ML.TrainingInput.SeriesOrderOf(csvPath, model);
+                if (refusal is not null)
+                    errors.Add(new ValidationError("data.train", $"Model '{modelName}': {refusal.Message} {refusal.Hint}"));
+                warnings.AddRange(doubts.Select(doubt => new ValidationWarning("data.train", $"Model '{modelName}': {doubt}")));
+            }
+            catch (Exception ex) when (ex is IOException or CsvHelper.CsvFormatException or CsvHelper.CsvValidationException)
+            {
+                warnings.Add(new ValidationWarning("data.train", $"Could not read the order of the training rows: {ex.Message}"));
+            }
         }
     }
 

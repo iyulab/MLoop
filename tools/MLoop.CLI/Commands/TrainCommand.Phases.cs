@@ -516,6 +516,15 @@ public static partial class TrainCommand
             return PreparedData.Exit(1);
         }
 
+        var (orderRefusal, orderDoubts) = TrainingInput.SeriesOrderOf(resolvedDataFile, effectiveDefinition);
+        if (orderRefusal is not null)
+        {
+            ShowRefusal(orderRefusal);
+            return PreparedData.Exit(1);
+        }
+        foreach (var doubt in orderDoubts)
+            WarningConsole.Warn(doubt);
+
         if (TrainingInput.DuplicateColumnRefusal(resolvedDataFile, effectiveDefinition.Task, reportedAs: namedDataFile) is { } duplicateRefusal)
         {
             ErrorConsole.Error(Markup.Escape(duplicateRefusal), TrainingInput.DuplicateColumnGuidance);

@@ -156,8 +156,10 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #   --drop-missing-labels       Drop rows with a missing label (default: on wherever the label is
 #                               a target to learn; off for a time series, whose label is the series)
 #   --max-rows <n>              Cap on training rows; larger data is sampled (random for
-#                               regression/anomaly, stratified for classification)
-#   --sampling-strategy <s>     'random' or 'stratified' when --max-rows applies (alias: --sampling)
+#                               regression/anomaly, stratified for classification; a time series
+#                               keeps its latest rows)
+#   --sampling-strategy <s>     'random' or 'stratified' when --max-rows applies (alias: --sampling);
+#                               refused for a time series
 #   --seed <n>                  Random seed for sampling (default: 42)
 #   --balance [strategy]        Class balancing: 'auto' (to 10:1 when the ratio exceeds 10:1),
 #                               'none', or a target ratio such as '5'; bare --balance means 'auto'
@@ -1346,6 +1348,13 @@ A series is a file of one column of numbers (or a table whose `label:` column is
 `time-series-anomaly` read it in order, so a missing point — an empty cell, or a blank line in a one-column file — is
 refused by name rather than closed up; fill it first (`mloop prep plan --set fill-missing:forward --columns <series>`). That step fills
 *empty* cells: a point written `NA`, `N/A` or `?` is a gap too (the refusal names its row) but is not empty to it, so clear those cells first.
+
+The model never sees the dates beside the series, so `train`, `POST /train`, `validate` and `evaluate` read them: where the table has exactly
+one date column, rows that **go back in time** are refused (a file sorted newest first, shuffled rows, several series one after another), and
+two things are said as warnings — **times that repeat** (several series, or a finer time in another column) and **steps longer than the usual
+one** (a day left out; days of the week the series never has are not counted). Dates with the day or the month first are read the way that
+puts the rows in order. With no date column, several of them, or a cell in it that is no date, the file is taken to be in order. Training
+checks the table its prep steps made; `validate` leaves a model with `prep:` steps to training.
 
 **Forecasting.** The model forecasts the `horizon` points after the end of the series it was trained on, and
 `mloop predict` (and `POST /predict`) replay that series (kept beside the model, `series.csv`; a model trained before

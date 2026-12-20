@@ -102,7 +102,15 @@ public class EvaluationEngine
                 // A series with a gap is not scored: its values would reach the model as NaN, and every metric is NaN with them
                 if (MLoop.Core.Training.TrainingRunner.IsTimeSeriesTask(taskType) && !string.IsNullOrEmpty(labelColumn)
                     && testData.Schema.GetColumnOrNull(labelColumn) is not null)
+                {
                     MLoop.Core.Data.MissingNumbers.RefuseGapsInSeries(testData, labelColumn);
+                    // nor is one whose rows go back in time: it would be scored against points of another order
+                    var order = MLoop.Core.Data.SeriesOrder.Read(testDataPath, labelColumn);
+                    if (order.Problem is { } problem)
+                        throw new MLoop.Core.Data.SeriesGapException($"{problem} {order.Mend}");
+                    foreach (var doubt in order.Doubts)
+                        Notices.Warn(doubt);
+                }
 
                 // Make predictions on test data
                 // Model pipeline transforms the label column (e.g. MapValueToKey for classification)
