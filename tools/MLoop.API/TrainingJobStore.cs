@@ -340,7 +340,7 @@ public class TrainingJob
 /// <param name="TimeLimitSeconds">The training budget; null leaves it to mloop.yaml, then the default — as an absent <c>--time</c> does.</param>
 /// <param name="MaxTrials">At most this many trials of the trainer search, as <c>--max-trials</c>; null leaves it to mloop.yaml, then the time budget alone.</param>
 /// <param name="Epochs">Epochs a deep-learning task trains for, as <c>--epochs</c>; null leaves it to mloop.yaml, then 10.</param>
-/// <param name="Ensemble"><c>true</c> asks for a blend of the search's best trials, as <c>--ensemble</c> (binary classification and regression); absent or <c>false</c> leaves it to mloop.yaml's <c>ensemble:</c>.</param>
+/// <param name="Ensemble"><c>true</c> asks for a blend of the search's best trials, as <c>--ensemble</c> (binary and multiclass classification and regression); absent or <c>false</c> leaves it to mloop.yaml's <c>ensemble:</c>.</param>
 /// <param name="Portable"><c>true</c> trains with ONNX-expressible steps only, as <c>--portable</c> (binary and multiclass classification, regression), so the experiment can be exported with <c>POST /experiments/{id}/export/onnx</c>; absent or <c>false</c> leaves it to mloop.yaml's <c>portable:</c>.</param>
 /// <param name="TestSplit">The held-out share; null leaves it to mloop.yaml, then the default.</param>
 /// <param name="Weight">The column that weights the rows, as <c>--weight</c> — the <c>weightColumn</c> <c>POST /samples</c> answers with.</param>
