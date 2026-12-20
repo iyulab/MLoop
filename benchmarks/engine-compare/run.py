@@ -48,15 +48,17 @@ def within_one_se(mean, se):
 SYSTEMS = ['mloop', 'mloop-defaults', 'flaml', 'flaml-nogbm', 'lightgbm', 'xgboost', 'automl-legacy']
 # run only when named in --systems: the blend is for binary classification and regression, and costs an extra search's worth of time;
 # the single-family FLAML arms attribute a gap to a learner family
-OPTIONAL_SYSTEMS = ['mloop-ensemble', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
+OPTIONAL_SYSTEMS = ['mloop-ensemble', 'mloop-refit', 'mloop-ensemble-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # the optional systems that stand for another searcher (or a restriction of one) and are read against `mloop` in their own table
-OTHER_SYSTEMS = ['mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
-# rows `mloop-refit` holds back for the model's own test; `mloop` holds back 5 % (the product's own `train` needs a test partition)
+OTHER_SYSTEMS = ['mloop-refit', 'mloop-ensemble-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
+# rows the `-refit` arms hold back for the model's own test; `mloop` holds back 5 % (the product's own `train` needs a test partition)
 REFIT_HOLDOUT_ROWS = 10
 # `ensemble` is a probe, not a system: one search yields four rows - its best single model, the equal-weight average of its best 3 and 5 trials,
 # the member the train rows' out-of-fold answers pick (what forward selection collapses to on one member), and a forward-selected blend of its
 # best 5 (weights chosen on those same out-of-fold answers)
 ENSEMBLE_ROWS = ['ens-single', 'ens-k3', 'ens-k5', 'ens-oofpick', 'ens-fwd']
+# the arms that ask the product for a blend
+BLENDED = ('mloop-ensemble', 'mloop-ensemble-refit')
 # what `mloop train --metric` is given so the search optimizes the metric the table reports
 OPTIMIZE = {'binary': 'auc', 'multiclass': 'log_loss', 'regression': 'rmse'}
 
@@ -468,11 +470,11 @@ def run_all(args):
                         print(entry['name'], seed, name, json.dumps(result.get('test') or result.get('error'))[:100], flush=True)
                     continue
                 try:
-                    if system == 'mloop-ensemble' and entry['task'] not in ('binary', 'regression'):
+                    if system in BLENDED and entry['task'] not in ('binary', 'regression'):
                         continue   # a blend is made for binary classification and regression
-                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-refit'):
-                        result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system == 'mloop-ensemble',
-                                           train_rows=len(train) if system == 'mloop-refit' else None)
+                    if system in ('mloop', 'mloop-defaults', 'mloop-refit', *BLENDED):
+                        result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system in BLENDED,
+                                           train_rows=len(train) if system.endswith('-refit') else None)
                     elif system == 'automl-legacy':
                         result = run_automl_legacy(shlex.split(args.automl_legacy), entry, work, args.budget)
                     elif system == 'flaml':
@@ -504,6 +506,7 @@ def summarize(paths):
     wall = collections.defaultdict(dict)    # dataset -> system -> seed -> seconds the `mloop train` process took
     blend = collections.defaultdict(dict)   # dataset -> seed -> what the blend run came to (system mloop-ensemble)
     budget = {}                             # dataset -> the time budget the rows were run with
+    runs = collections.defaultdict(dict)    # dataset -> system -> seed -> the row itself (the two arms the blend view sets side by side)
     ece = collections.defaultdict(dict)     # dataset -> system -> seed -> expected calibration error on the held-out file (MLoop rows only)
     for path in paths:
         for line in open(path):
@@ -519,6 +522,8 @@ def summarize(paths):
             budget[r['dataset']] = r.get('budget')
             if (r.get('test') or {}).get('ece') is not None:
                 ece[r['dataset']].setdefault(r['system'], {})[r['seed']] = r['test']['ece']
+            if r['system'] in ('mloop', 'mloop-ensemble'):
+                runs[r['dataset']].setdefault(r['system'], {})[r['seed']] = r
             if r['system'] == 'mloop-ensemble':
                 blend[r['dataset']][r['seed']] = r.get('ensemble') or {}
 
@@ -572,6 +577,7 @@ def summarize(paths):
         reasons = collections.Counter((o.get('skipped') or '')[:70] for per in blend.values() for o in per.values() if not o.get('blend'))
         for reason, n in reasons.most_common():
             print(f'  single model kept ({n}): {reason or "(no reason recorded)"}')
+        blend_view(by, meta, runs, verdict)
     others = [o for o in OTHER_SYSTEMS if any(o in by[name] for name in by)]
     if others:
         # The restricted FLAML arms and AutoGluon against `mloop` and `flaml` on the tables they ran on.
@@ -635,6 +641,38 @@ def summarize(paths):
 
     if 'mloop' in {s for name in by for s in by[name]} and any(s in by[name] for name in by for s in ('flaml', 'mloop-ensemble')):
         seed_view(by, meta, wall, budget, ece, verdict)
+
+
+def validated(row, metric):
+    """What the search's folds gave the trial a run's single model came from, or None."""
+    for trial in row.get('trial_log') or []:
+        if trial.get('selected'):
+            return (trial.get('metrics') or {}).get(metric)
+    return None
+
+
+def blend_view(by, meta, runs, verdict):
+    """Where a blend did not help: what the folds promised beside what the held-out file gave, split seed by split seed.
+
+    Three readings tell the causes apart. The blend run's best single trial below the plain run's: its search, given less of the time, found less. The
+    blend above its own best single trial out of fold and below it on the file: the folds do not speak for new rows, and choosing by them overfits.
+    Neither: the members."""
+    names = [n for n in by if by[n].get('mloop') and by[n].get('mloop-ensemble')
+             and verdict(by[n]['mloop-ensemble'], by[n]['mloop'], PRIMARY[meta[n][0]][1]) not in ('ahead', 'n/a')]
+    if not names:
+        return
+    number = lambda v: '—' if v is None else '%.4f' % v
+    print('\nWhere the blend did not help (folds = the search\'s validation, file = the held-out test):')
+    print('| dataset | seed | metric | trials off | trials on | folds: single off | folds: single on | folds: blend | file: off | file: on | model off | members on |')
+    print('|---|---|---|---|---|---|---|---|---|---|---|---|')
+    for name in sorted(names, key=lambda n: (meta[n][0], meta[n][1])):
+        metric = PRIMARY[meta[name][0]][0]
+        for seed in sorted(set(runs[name]['mloop']) & set(runs[name]['mloop-ensemble'])):
+            off, on = runs[name]['mloop'][seed], runs[name]['mloop-ensemble'][seed]
+            outcome = on.get('ensemble') or {}
+            members = ' + '.join(f"{m.get('trainer')}×{m.get('count')}" for m in outcome.get('members') or []) or f"single ({on.get('learner')})"
+            print(f"| {name} | {seed} | {metric} | {off.get('trials')} | {on.get('trials')} | {number(validated(off, metric))} | {number(outcome.get('oof_single'))} | "
+                  f"{number(outcome.get('oof'))} | {number(off['test'].get(metric))} | {number(on['test'].get(metric))} | {off.get('learner')} | {members} |")
 
 
 def pair_verdict(a, b, direction):
@@ -773,7 +811,10 @@ def seed_view(by, meta, wall, budget, ece, verdict):
     pairs = [(label, a, b) for label, a, b in (('mloop vs flaml', lambda n: by[n].get('mloop', {}), lambda n: by[n].get('flaml', {})),
                                                ('ensemble vs flaml', lambda n: by[n].get('mloop-ensemble', {}), lambda n: by[n].get('flaml', {})),
                                                ('ensemble where run vs flaml', shipped, lambda n: by[n].get('flaml', {})),
-                                               ('ensemble vs mloop', lambda n: by[n].get('mloop-ensemble', {}), lambda n: by[n].get('mloop', {})))
+                                               ('ensemble vs mloop', lambda n: by[n].get('mloop-ensemble', {}), lambda n: by[n].get('mloop', {})),
+                                               ('ensemble vs autogluon', lambda n: by[n].get('mloop-ensemble', {}), lambda n: by[n].get('autogluon', {})),
+                                               ('ensemble-refit vs autogluon', lambda n: by[n].get('mloop-ensemble-refit', {}), lambda n: by[n].get('autogluon', {})),
+                                               ('ensemble-refit vs flaml', lambda n: by[n].get('mloop-ensemble-refit', {}), lambda n: by[n].get('flaml', {})))
              if any(a(name) and b(name) for name in by)]
     print('\nPer split seed (+ the first system is better, - worse, = the same value; seeds in order):')
     print('| dataset | task | ' + ' | '.join(f'{label} (verdict)' for label, _, _ in pairs) + ' | over budget mloop | over budget ensemble | test ECE mloop | test ECE ensemble |')

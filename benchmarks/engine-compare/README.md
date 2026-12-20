@@ -115,6 +115,11 @@ budget): per table the paired verdict and signs, the trials each ran, the runs o
 the train file, as FLAML and AutoGluon fit theirs. Read a gap against them on this arm: the `mloop` arm fits on 95%. `summarize` prints it next to
 `mloop` and `flaml` with `refit vs mloop`, `refit vs flaml` and `mloop vs flaml`, so the share of a gap the held-out 5% explains is one number.
 
+`mloop-ensemble-refit` (named in `--systems`) is the same with a blend asked for: the product at its strongest, on the footing of the searchers it is read against.
+
+Where the blend arm is not ahead of `mloop`, `summarize` sets out each split seed: what the folds gave the single model and the blend beside what the held-out
+file gave them, the trials each search had time for, and the members. It tells a search that found less in its shorter time from folds that promised what new rows did not keep.
+
 `autogluon` (named in `--systems`) runs AutoGluon-Tabular with `time_limit` set to the budget and its default preset. It has no seed of its own, so a table's
 split seed is the only thing that changes between its runs. The workflow installs the package only when it is named, and AutoGluon pins its own
 versions of LightGBM, XGBoost and scikit-learn: read an AutoGluon dispatch against the `flaml` and `mloop` rows of the same dispatch, not against another one.
