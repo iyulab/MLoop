@@ -34,6 +34,48 @@ public class PrepStepRulesTests : IDisposable
     public void An_unknown_type_has_no_canonical_name(string type)
         => Assert.Null(PrepStepRules.Canonical(type));
 
+    private static PrepStep Rolling(string column, string? suffix = null) => new() { Type = "rolling", Columns = [column], WindowSize = 2, OutputSuffix = suffix };
+    private static PrepStep Added(string column, string expression) => new() { Type = "add_column", Column = column, Expression = expression };
+    private static PrepStep Removed(string column) => new() { Type = "remove-columns", Columns = [column] };
+    private static PrepStep Renamed(string from, string to) => new() { Type = "rename-columns", Mapping = new() { [from] = to } };
+
+    public static TheoryData<string, PrepStep[], string> ColumnsMadeOfTheLabel => new()
+    {
+        { "a window over it", [Rolling("y")], "y_rolling" },
+        { "in another case", [Rolling("Y", "_mean")], "Y_mean" },
+        { "a copy", [Added("z", "copy:y")], "z" },
+        { "a join", [Added("z", "concat:x,y,-")], "z" },
+        { "a copy of a window", [Rolling("y"), Added("z", "copy:y_rolling"), Removed("y_rolling")], "z" },
+        { "under a new name", [Added("z", "copy:y"), Renamed("z", "w")], "w" },
+        { "before the label has its name", [Rolling("answer"), Renamed("answer", "y")], "answer_rolling" },
+        { "removed and made again", [Added("z", "copy:y"), Removed("z"), Added("z", "copy:y")], "z" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ColumnsMadeOfTheLabel))]
+    public void A_column_made_of_the_label_is_refused(string why, PrepStep[] steps, string column)
+    {
+        var problem = PrepStepRules.LabelProblem(steps, "y");
+
+        Assert.True(problem is not null, why);
+        Assert.Contains($"makes '{column}' from the label column 'y'", problem, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<string, PrepStep[], string?> NoColumnMadeOfTheLabelIsLeft => new()
+    {
+        { "other columns", [Rolling("x"), Added("z", "copy:x"), new() { Type = "add-column", Column = "c", Value = "y" }], "y" },
+        { "removed again", [Rolling("y"), Removed("y_rolling")], "y" },
+        { "the smoothed series is the label", [Rolling("y"), Removed("y"), Renamed("y_rolling", "y")], "y" },
+        { "the window is the label", [Rolling("y"), Removed("y")], "y_rolling" },
+        { "the label is a copy", [Added("y", "copy:x")], "y" },
+        { "no label", [Rolling("y")], null },
+    };
+
+    [Theory]
+    [MemberData(nameof(NoColumnMadeOfTheLabelIsLeft))]
+    public void Steps_that_leave_no_column_made_of_the_label_are_taken(string why, PrepStep[] steps, string? label)
+        => Assert.True(PrepStepRules.LabelProblem(steps, label) is null, why);
+
     [Fact]
     public async Task The_executor_dispatches_every_step_type()
     {

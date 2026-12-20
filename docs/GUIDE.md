@@ -2615,6 +2615,9 @@ spellings. A number in `values` stands for every spelling of it: `99` also finds
 decimals writes it. Text is compared as the file writes it, case included, and so is a number with a leading zero (`007` is a code, not 7).
 The label column is refused: leave rows with an unknown answer out with `filter-rows`.
 
+A column made of the label is refused too - a `rolling` window over it, which holds the row's own answer, or an `add-column` that copies it - unless
+a later step removes it or makes it the label: the model would learn the answer from it, and the rows it scores later do not have one.
+
 ```yaml
 prep:
   - type: replace-values      # no `to`: the cell becomes missing

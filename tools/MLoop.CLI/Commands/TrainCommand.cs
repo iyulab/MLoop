@@ -725,7 +725,7 @@ public static partial class TrainCommand
     internal static async Task<(string dataFile, IEstimator<ITransformer>? preFeaturizer, List<string> warnings, List<string> preFeaturizerColumns, List<PrepStep> appliedSteps)>
         ApplyPrepAsync(string dataFile, List<PrepStep> prep, MLContext ctx, string task, string? label = null)
     {
-        if (prep.Select(step => PrepStepRules.LabelProblem(step, label)).OfType<string>().FirstOrDefault() is { } labelProblem)
+        if (prep.Select(step => PrepStepRules.LabelProblem(step, label)).Append(PrepStepRules.LabelProblem(prep, label)).OfType<string>().FirstOrDefault() is { } labelProblem)
             throw new InvalidOperationException($"prep: {labelProblem}");
 
         var route = new PrepRouter().Route(ctx, prep, TrainingRunner.SupportsPreFeaturizer(task));

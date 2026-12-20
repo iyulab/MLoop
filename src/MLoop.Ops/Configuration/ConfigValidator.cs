@@ -46,6 +46,9 @@ public static class ConfigValidator
                 errors.Add($"{prefix}: {labelProblem}");
         }
 
+        if (PrepStepRules.LabelProblem(steps, label) is { } madeOfTheLabel)
+            errors.Add($"prep: {madeOfTheLabel}");
+
         return errors;
     }
 }

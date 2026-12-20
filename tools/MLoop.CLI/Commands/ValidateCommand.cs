@@ -589,6 +589,9 @@ public static class ValidateCommand
                 errors.Add(new ValidationError(stepPrefix, labelProblem));
         }
 
+        if (PrepStepRules.LabelProblem(steps, label) is { } madeOfTheLabel)
+            errors.Add(new ValidationError(prefix, madeOfTheLabel));
+
         // Emit task-aware leakage warnings (always-leaky steps + PreFeaturizer steps on tasks
         // that ignore the preFeaturizer, mirroring train-time PrepRouter routing).
         foreach (var w in InspectPrepLeakage(steps, task))
