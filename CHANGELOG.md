@@ -49,7 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the most common class's share of the whole table. Where the label moves between the rows trained on and those tested on, as with groups held out
   whole, R² 0 asked for the test rows' own mean, and a model much better than any constant was kept in staging. Error metrics and a multiclass
   `log_loss` are held to it too: a model with a larger `mae` than the training rows' median passed when its R² was above 0, and nothing held `log_loss`.
-  Experiments recorded without a baseline are judged as before.
+  Experiments recorded without a baseline are judged as before. A regression split by time is also held to the level of the latest rows trained on:
+  where the label drifts, a model better than the mean of the whole past can be worse than answering that nothing will change.
 - Requires DataLens 0.28 and FilePrepper 0.18.
 - **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
   table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in

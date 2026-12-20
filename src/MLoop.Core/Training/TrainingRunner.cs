@@ -458,7 +458,8 @@ public partial class TrainingRunner
             EvaluationData = result.EvaluationData ?? testSet,
             TextEncodings = textEncodings,
             TestPeriod = testPeriod,
-            Baseline = Evaluation.ConstantAnswers.Of(trainSet, testSet, config.Task, config.LabelColumn, config.WeightColumn, result.Metrics.Keys),
+            Baseline = Evaluation.ConstantAnswers.Of(trainSet, testSet, config.Task, config.LabelColumn, config.WeightColumn, result.Metrics.Keys,
+                testPeriod is null ? null : config.SplitTime),
         };
     }
 

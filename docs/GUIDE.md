@@ -866,7 +866,8 @@ cannot pair. Rows that exist but cannot be scored keep production in place.
 
 A regression or a classification of a table also records what answers that read no feature score on the rows the model was tested on, as
 `baseline`: each has the `answer`, the `value` for a regression, and its `metrics` under the names the model's have. The answers are taken
-from the training rows — `mean` and `median` of the label, or `most_common_class` and, for a multiclass `log_loss`, `class_shares` — and count
+from the training rows — `mean` and `median` of the label, its `latest` level when the rows are split by time (the mean label of the latest
+time trained on), or `most_common_class` and, for a multiclass `log_loss`, `class_shares` — and count
 rows by the weight column when there is one. `mloop train` prints the better one by the run's metric under its table (an answer that does not
 rank has no `auc`, so its accuracy is said), and the result event of `train --json`, `compare --json`, `GET /jobs/{id}`,
 `GET /experiments/{id}` and the experiment's `report.md` carry them all. A metric that is undefined for an answer is left out: a class no
