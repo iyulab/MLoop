@@ -275,6 +275,10 @@ public partial class TrainingRunner
         if (!string.IsNullOrEmpty(config.WeightColumn)) preserveColumns.Add(config.WeightColumn);
         if (!string.IsNullOrEmpty(config.SplitGroup) && !RowWeights.Supports(config.Task))
             throw new InvalidOperationException($"Splitting by the groups of '{config.SplitGroup}' applies to binary-classification, multiclass-classification and regression, not '{config.Task}'.");
+        if (!string.IsNullOrEmpty(config.SplitTime) && !RowWeights.Supports(config.Task))
+            throw new InvalidOperationException($"Splitting by the time in '{config.SplitTime}' applies to binary-classification, multiclass-classification and regression, not '{config.Task}'.");
+        if (!string.IsNullOrEmpty(config.SplitTime) && !string.IsNullOrEmpty(config.SplitGroup))
+            throw new InvalidOperationException($"The rows are split by the groups of '{config.SplitGroup}' or by the time in '{config.SplitTime}', not by both.");
         // A column declared `ignore` is kept out of the features by its role, and a role names a column of the
         // loaded view. A numeric one is inside the merged Features vector — no column of its name — so the
         // model read it, while the saved schema (which marks it Exclude) had evaluate and predict drop it
@@ -287,8 +291,9 @@ public partial class TrainingRunner
         // Columns declared `categorical` or `text` are read as text (IDataProvider.LoadData, columnKinds).
         var declaredKinds = DeclaredTextKinds(config.ColumnOverrides);
         // A group is told by its name: read as a number, the lots 100000001 and 100000002 are one value of a Single.
-        if (!string.IsNullOrEmpty(config.SplitGroup))
-            declaredKinds = new Dictionary<string, DataKind>(declaredKinds ?? new Dictionary<string, DataKind>(), StringComparer.OrdinalIgnoreCase) { [config.SplitGroup] = DataKind.String };
+        // A time is kept as it is written for the same reason: a Single has no room for a Unix time's seconds.
+        if ((string.IsNullOrEmpty(config.SplitGroup) ? config.SplitTime : config.SplitGroup) is { Length: > 0 } splitColumn)
+            declaredKinds = new Dictionary<string, DataKind>(declaredKinds ?? new Dictionary<string, DataKind>(), StringComparer.OrdinalIgnoreCase) { [splitColumn] = DataKind.String };
 
         // Directory-based tasks (image classification) need a different loader than the
         // injected CSV loader. The factory keeps the tabular path byte-for-byte unchanged.
@@ -340,12 +345,15 @@ public partial class TrainingRunner
                 ? GroupedSplit.Of(_mlContext, dataView, config.GroupColumn!, config.TestSplit)
                 : !string.IsNullOrEmpty(config.SplitGroup)
                     ? SplitByGroup(dataView, config)
+                : !string.IsNullOrEmpty(config.SplitTime)
+                    ? SplitByTime(dataView, config)
                     : loader.SplitData(dataView, config.TestSplit);
             mergedColumnGroups = loader.GetMergedColumnGroups();
         }
 
         if (!string.IsNullOrEmpty(config.SplitGroup))
             SayGroups(trainSet, testSet, config);
+        var testPeriod = string.IsNullOrEmpty(config.SplitTime) || ReferenceEquals(trainSet, testSet) ? null : SayPeriods(trainSet, testSet, config);
 
         // A number-valued label that the loader read as text fails every trainer the same opaque way; say which values did it, now.
         if (NumericLabelCheck.Refusal(trainSet, config.Task, config.LabelColumn) is { } labelRefusal)
@@ -445,7 +453,7 @@ public partial class TrainingRunner
             };
         }
 
-        return result with { EvaluationData = result.EvaluationData ?? testSet, TextEncodings = textEncodings };
+        return result with { EvaluationData = result.EvaluationData ?? testSet, TextEncodings = textEncodings, TestPeriod = testPeriod };
     }
 
     // A classification's classes are spread over the two sides as the split by row spreads them (CsvSplitter).
@@ -457,6 +465,30 @@ public partial class TrainingRunner
             throw new InvalidOperationException(refusal);
         return GroupedSplit.Dealt(_mlContext, data, config.SplitGroup!, classColumn, config.TestSplit);
     }
+
+    private (IDataView Train, IDataView Test) SplitByTime(IDataView data, TrainingConfig config)
+    {
+        if (TimedSplit.Refusal(config.SplitTime!, GroupedParts.Keys(data, config.SplitTime!),
+                IsClassification(config.Task) ? FoldPlan.LabelKeys(data, config.LabelColumn) : null, config.TestSplit) is { } refusal)
+            throw new InvalidOperationException(refusal);
+        return TimedSplit.Of(_mlContext, data, config.SplitTime!, config.TestSplit);
+    }
+
+    private TestPeriod SayPeriods(IDataView trainSet, IDataView testSet, TrainingConfig config)
+    {
+        var (train, test) = (GroupedParts.Keys(trainSet, config.SplitTime!), GroupedParts.Keys(testSet, config.SplitTime!));
+        var period = TimedSplit.Describe(config.SplitTime!, train, test);
+        _logger.Info($"Split by the time in '{period.Column}': {period.TrainFrom} to {period.TrainTo} to train on ({train.Length} rows), {period.TestFrom} to {period.TestTo} to test on ({test.Length} rows)");
+        if (period.TestTimes < TimedSplit.FewTestTimes)
+            _logger.Warning($"The test rows are of {period.TestTimes} time(s) of '{period.Column}': the score says how the model does then, and another moment could score quite differently. A larger --test-split tests on a longer period.");
+        if (IsClassification(config.Task)
+            && FoldPlan.LabelKeys(testSet, config.LabelColumn).Except(FoldPlan.LabelKeys(trainSet, config.LabelColumn)).ToList() is { Count: > 0 } unseen)
+            _logger.Warning($"No training row is of class {Named(unseen)}: it is first found in the period tested on, so the model cannot answer it.");
+        return period;
+    }
+
+    private static string Named(List<string> classes)
+        => string.Join(", ", classes.Take(5).Select(c => $"'{c}'")) + (classes.Count > 5 ? $" and {classes.Count - 5} more" : "");
 
     private void SayGroups(IDataView trainSet, IDataView testSet, TrainingConfig config)
     {
@@ -481,7 +513,6 @@ public partial class TrainingRunner
         if (untested.Count > 0)
             _logger.Warning($"No test row is of class {Named(untested)}: it is found in too few values of '{config.SplitGroup}', so the score says nothing about it.");
 
-        static string Named(List<string> classes) => string.Join(", ", classes.Take(5).Select(c => $"'{c}'")) + (classes.Count > 5 ? $" and {classes.Count - 5} more" : "");
     }
 
     /// <summary>
@@ -804,7 +835,8 @@ public partial class TrainingRunner
             KeepTopOutOfFold: UsesEnsemble(config) ? 2 * EnsembleSelection.DefaultMaxMembers : 0,
             // A multiclass part is measured as the run will serve it - tempered, by a temperature fitted once to the whole part.
             AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
-            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup);
+            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup,
+            Time: string.IsNullOrEmpty(config.SplitTime) ? null : config.SplitTime);
 
         SearchResult search;
         try
@@ -2866,6 +2898,9 @@ public record TrainedModel
     /// 6,000 rows and another on 240).
     /// </summary>
     public long? TestRows { get; init; }
+
+    /// <summary>The periods trained and tested on, when the rows were split by time (<see cref="TrainingConfig.SplitTime"/>).</summary>
+    public TestPeriod? TestPeriod { get; init; }
 
     /// <summary>
     /// Input schema captured during training — required for prediction.

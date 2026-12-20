@@ -427,7 +427,7 @@ public static class PromoteCommand
                     + "(mloop evaluate <experiment> <file> --weight <column>) and promote one by its ID.");
 
             // Nor is a score on groups the model has not seen one scale with a score on more rows of the groups it has.
-            var splits = scored.GroupBy(e => HeldOut.By(e.SplitGroup)).ToList();
+            var splits = scored.GroupBy(e => HeldOut.By(e.SplitGroup, e.SplitTime)).ToList();
             if (splits.Count > 1)
                 return (null, null,
                     $"Experiments for model '{modelName}' were measured on different kinds of test rows ("

@@ -169,6 +169,8 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #   --split-group <column>      Column that names what a row belongs to (a lot, a patient, a machine):
 #                               its rows are trained on together or tested on together (binary,
 #                               multiclass, regression); never a feature. Same as `split_group:`
+#   --split-time <column>       Column that says when a row is from: the latest rows are tested on
+#                               (binary, multiclass, regression); never a feature. Same as `split_time:`
 #   --portable                  Train only with steps ONNX can express, so `mloop export onnx`
 #                               works (binary, multiclass, regression). Same as `portable: true`
 #   --ensemble                  Answer with a weighted blend of the search's best trials when it
@@ -274,13 +276,37 @@ pointed out when one column alone predicts the label: the warning then names `--
 
 `POST /train` takes `"splitGroup"` for the same, and a job and an experiment report it as `splitGroup`.
 
-It does not order rows by time: when the next rows will come from a drifting process, test on the latest
-ones with `mloop evaluate`.
+It does not order rows by time: when the model will be asked about later rows, split by time instead.
 
 A score on unseen groups and a score on unseen rows answer different questions. As with weights, training
 does not promote a model over a production model tested the other way, `promote --best` does not choose
 between the two kinds, and `mloop compare` warns and carries `splitsDiffer` and each experiment's
 `splitGroup` in `--json`. Score both on one file of new groups with `mloop evaluate` to compare them.
+
+**Split by time** (`--split-time <column>`, or `split_time: <column>` under the model in `mloop.yaml`):
+for a model that will be asked about a later period than the one it is trained on — sales of next month,
+the next weeks of a machine. Split row by row, a tested day has the days around it in training, and the
+model is scored on filling it in. With this declared, the latest rows (the share `test_split` asks for)
+are tested on and the search compares models on the latest fifth of the rest; rows of one time are never
+on both sides. The share is of the rows, so a busier period counts for more time.
+
+The column holds dates (`2024-01-15`, `2024-01-15 09:30`) or numbers that grow with time (a year, a step,
+a Unix time), in every row; a date with its day first (`31/12/2023`) is not guessed at and is refused. It is
+never a feature: every time the model will be asked about is past the ones it has seen. Parts that come round
+again are — make them with the `extract-date` prep step, without `remove_original`. Training says so when a model
+reads parts of a date and its rows are split without looking at time.
+
+Training names the two periods, and `testPeriod` carries them in the `result` event of `train --json` and
+in the experiment's `metadata.json` and `GET /experiments/{id}` (`column`, `trainFrom`, `trainTo`, `testFrom`, `testTo`, `testTimes`). Read
+them beside the score: one tested on two months says little about three years ahead. One later period is also one
+draw: a quiet or a turbulent one moves the score either way. The saved model was trained on the rows before
+the cut, so it has not seen the latest ones, and on a process that drifts it can answer worse than a model
+trained on every period - what the split gives is a score to judge by, not a better model.
+
+It applies to binary-classification, multiclass-classification and regression, and not together with `split_group`.
+Forecasting and time-series anomaly detection hold out the end of their series already. A two-class label needs
+both classes in each period. `POST /train` takes `"splitTime"`. Scores by time are kept apart from the others
+as scores by group are, with `splitTime` beside `splitGroup` in `--json`.
 
 **Portable training** (`--portable`, or `portable: true` under the model in `mloop.yaml`) trains with
 steps an ONNX runtime computes exactly, so `mloop export onnx` can export the model. The difference

@@ -282,6 +282,8 @@ public static class ValidateCommand
             errors.Add(new ValidationError($"{prefix}.contamination", contaminationProblem));
         if (MLoop.Ops.Configuration.ModelTrainingConfig.SplitGroupConflict(model) is { } splitGroupProblem)
             errors.Add(new ValidationError($"{prefix}.split_group", splitGroupProblem));
+        if (MLoop.Ops.Configuration.ModelTrainingConfig.SplitTimeConflict(model) is { } splitTimeProblem)
+            errors.Add(new ValidationError($"{prefix}.split_time", splitTimeProblem));
         if (taskName.Equals("forecasting", StringComparison.OrdinalIgnoreCase) && (model.Horizon ?? 0) <= 0)
         {
             errors.Add(new ValidationError($"{prefix}.horizon",

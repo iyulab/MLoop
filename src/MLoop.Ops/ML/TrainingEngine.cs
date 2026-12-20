@@ -311,6 +311,7 @@ public class TrainingEngine : ITrainingEngine
                     ItemColumn = config.ItemColumn,
                     WeightColumn = config.WeightColumn,
                     SplitGroup = config.SplitGroup,
+                    SplitTime = config.SplitTime,
                     Portable = config.Portable,
                     InputContract = config.InputContract,
                     Ensemble = config.Ensemble,
@@ -323,6 +324,7 @@ public class TrainingEngine : ITrainingEngine
                     TrainingTimeSeconds = stopwatch.Elapsed.TotalSeconds,
                     Ensemble = trained.Ensemble,
                     TestRows = trained.TestRows,
+                    TestPeriod = trained.TestPeriod,
                     Validated = validated
                 },
                 Metrics = trained.Metrics,
@@ -355,6 +357,7 @@ public class TrainingEngine : ITrainingEngine
                 Schema = inputSchema ?? trained.Schema,
                 RowCount = trained.RowCount,
                 TestRows = trained.TestRows,
+                TestPeriod = trained.TestPeriod,
                 Validated = validated,
                 HookRefusal = hookRefusal
             };
@@ -386,6 +389,7 @@ public class TrainingEngine : ITrainingEngine
                     ItemColumn = config.ItemColumn,
                     WeightColumn = config.WeightColumn,
                     SplitGroup = config.SplitGroup,
+                    SplitTime = config.SplitTime,
                     Portable = config.Portable,
                     InputContract = config.InputContract,
                     Ensemble = config.Ensemble
@@ -440,7 +444,7 @@ public class TrainingEngine : ITrainingEngine
             .Where(kv => string.Equals(kv.Value?.Trim(), "ignore", StringComparison.OrdinalIgnoreCase))
             .Select(kv => kv.Key)
             .ToList();
-        var otherRoles = new[] { config.WeightColumn, config.SplitGroup, config.GroupColumn, config.UserColumn, config.ItemColumn }
+        var otherRoles = new[] { config.WeightColumn, config.SplitGroup, config.SplitTime, config.GroupColumn, config.UserColumn, config.ItemColumn }
             .Where(c => !string.IsNullOrEmpty(c)).Select(c => c!);
         var left = CsvDataLoader.FeatureColumnsLeft(dataFilePath, config.LabelColumn,
             exclusions.Select(c => c.Name), ignored.Concat(otherRoles));
@@ -463,7 +467,7 @@ public class TrainingEngine : ITrainingEngine
         var parts = new List<string>();
         if (removed.Count > 0) parts.Add("excluded from the features — " + string.Join("; ", removed));
         if (ignored.Count > 0) parts.Add("declared `type: ignore` — " + string.Join(", ", ignored));
-        var why = parts.Count > 0 ? string.Join(", and ", parts) : "given another role (weight, split group, group, user or item)";
+        var why = parts.Count > 0 ? string.Join(", and ", parts) : "given another role (weight, split group, split time, group, user or item)";
         return "No column is left to train on: every column except the label was " + why
             + ". To keep a column as a feature, declare how it is read under the model's `columns:` in mloop.yaml "
             + "(`type: text`, `categorical` or `numeric`) — a declared column is never excluded"
@@ -525,6 +529,8 @@ public class TrainingEngine : ITrainingEngine
         && string.IsNullOrEmpty(config.TestDataFile)
         // Rows split by their group are dealt by TrainingRunner, which spreads the classes over the sides too.
         && string.IsNullOrEmpty(config.SplitGroup)
+        // And the latest rows are the test rows whatever their classes: a stratified draw would be from every period.
+        && string.IsNullOrEmpty(config.SplitTime)
         && !string.IsNullOrEmpty(config.LabelColumn)
         // "Can I stratify on a class column" — classification, minus the tasks whose labels are
         // directory names. text-classification reads a CSV like the other two and had been left
@@ -840,7 +846,7 @@ public class TrainingEngine : ITrainingEngine
             // Capture input schema before training (using enhanced detection).
             // Deliberately from the full dataset, not the train split — the schema must describe
             // every category the model may be asked to predict on.
-            inputSchema = CaptureInputSchemaEnhanced(dataFilePath, config.LabelColumn, config.Task, config.ColumnOverrides, featureExclusions, config.CategoryColumns, config.WeightColumn, config.SplitGroup);
+            inputSchema = CaptureInputSchemaEnhanced(dataFilePath, config.LabelColumn, config.Task, config.ColumnOverrides, featureExclusions, config.CategoryColumns, config.WeightColumn, config.SplitGroup, config.SplitTime);
 
             // The label's type, decided from the whole file once — the schema just captured is what
             // evaluate and predict will load it as, so both partitions are loaded the same way.
@@ -1187,7 +1193,7 @@ public class TrainingEngine : ITrainingEngine
 
     private InputSchemaInfo? CaptureInputSchemaEnhanced(string dataFile, string labelColumn, string? taskType = null, Dictionary<string, string>? columnOverrides = null,
         IReadOnlyList<ExcludedColumn>? featureExclusions = null, IReadOnlyCollection<string>? categoryColumns = null,
-        string? weightColumn = null, string? splitGroup = null)
+        string? weightColumn = null, string? splitGroup = null, string? splitTime = null)
     {
         try
         {
@@ -1344,7 +1350,8 @@ public class TrainingEngine : ITrainingEngine
                         // it came from mloop.yaml or --weight; name it for what it is, not where it was not.
                         var origin = string.Equals(colName, weightColumn, StringComparison.OrdinalIgnoreCase)
                             ? "weight column"
-                            : string.Equals(colName, splitGroup, StringComparison.OrdinalIgnoreCase) ? "split group" : "mloop.yaml";
+                            : string.Equals(colName, splitGroup, StringComparison.OrdinalIgnoreCase) ? "split group"
+                            : string.Equals(colName, splitTime, StringComparison.OrdinalIgnoreCase) ? "split time" : "mloop.yaml";
                         Notices.Narrate($"[Info] Column '{colName}' overridden: {originalType}/{originalPurpose} → {dataType}/{purpose} ({origin})");
                     }
                 }

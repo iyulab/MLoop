@@ -263,7 +263,7 @@ public static class CompareCommand
             var splitsDiffer = SplitsDiffer(experimentsToCompare);
             if (splitsDiffer)
                 AddComparisonRow(table, "Split by", experimentsToCompare,
-                    e => string.IsNullOrEmpty(e.Config.SplitGroup) ? "row" : Markup.Escape(e.Config.SplitGroup));
+                    e => Markup.Escape(!string.IsNullOrEmpty(e.Config.SplitGroup) ? e.Config.SplitGroup : !string.IsNullOrEmpty(e.Config.SplitTime) ? $"{e.Config.SplitTime} (latest)" : "row"));
 
             // What each model was validated at on its training rows, beside the held-out numbers below: a difference between two
             // experiments that is smaller than these spreads is not one a held-out split can tell from the split.
@@ -325,8 +325,8 @@ public static class CompareCommand
                                     "or some weighted and some not — so the best values above are not a ranking. Score them on one " +
                                     "evaluation set: mloop evaluate <experiment> <file> --weight <column>.");
             if (splitsDiffer)
-                WarningConsole.Warn("These experiments were tested on different kinds of rows — groups held out whole, or rows held out one by one, which " +
-                                    "also scores what a model remembers of the groups it was trained on — so the best values above are not a ranking. Compare " +
+                WarningConsole.Warn("These experiments were tested on different kinds of rows — groups held out whole, the latest rows, or rows held out one by one, which " +
+                                    "also scores what a model remembers of the groups and the period it was trained on — so the best values above are not a ranking. Compare " +
                                     "two on an evaluation set neither was trained on: mloop evaluate <experiment> <file> --against <experiment>.");
             AnsiConsole.WriteLine();
 
@@ -417,7 +417,7 @@ public static class CompareCommand
         => Weighting.Differ(experiments.Select(e => Weighting.Of(e.Config.WeightColumn)));
 
     private static bool SplitsDiffer(IReadOnlyCollection<ExperimentData> experiments)
-        => HeldOut.Differ(experiments.Select(e => HeldOut.By(e.Config.SplitGroup)));
+        => HeldOut.Differ(experiments.Select(e => HeldOut.By(e.Config.SplitGroup, e.Config.SplitTime)));
 
     private static async Task<int> EmitLocalComparisonJsonAsync(
         List<ExperimentData> experiments,
@@ -514,6 +514,7 @@ public static class CompareCommand
                     labelColumn = e.Config.LabelColumn,
                     weightColumn = e.Config.WeightColumn,
                     splitGroup = e.Config.SplitGroup,
+                    splitTime = e.Config.SplitTime,
                     bestTrainer = e.Result?.BestTrainer,
                     isProduction = productionByModel.TryGetValue(e.ModelName, out var prodExpId)
                         && prodExpId == e.ExperimentId,

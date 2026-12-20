@@ -550,11 +550,11 @@ public class ModelRegistry : IModelRegistry
 
         var weighting = Weighting.Of(experiment.Config?.WeightColumn);
         var productionWeighting = Weighting.Of(productionConfig?.WeightColumn);
-        var heldOut = HeldOut.By(experiment.Config?.SplitGroup);
-        var productionHeldOut = HeldOut.By(productionConfig?.SplitGroup);
+        var heldOut = HeldOut.By(experiment.Config?.SplitGroup, experiment.Config?.SplitTime);
+        var productionHeldOut = HeldOut.By(productionConfig?.SplitGroup, productionConfig?.SplitTime);
         if (heldOut != productionHeldOut)
             return $"its metrics are {heldOut} and production's ({production.ExperimentId}) are {productionHeldOut} — " +
-                   "a split by row also scores what a model remembers of the groups it was trained on";
+                   "rows like the ones trained on, rows of a new group and rows of a later time are not equally hard to answer";
         if (weighting == productionWeighting)
             return null;
 

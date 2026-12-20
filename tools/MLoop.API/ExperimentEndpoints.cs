@@ -109,12 +109,14 @@ public static class ExperimentEndpoints
                         experiment.Config.GroupColumn,
                         HasSchema: experiment.Config.InputSchema != null,
                         InputContract: experiment.Config.InputContract,
-                        SplitGroup: experiment.Config.SplitGroup),
+                        SplitGroup: experiment.Config.SplitGroup,
+                        SplitTime: experiment.Config.SplitTime),
                     experiment.Result != null
                         ? new ExperimentResultView(experiment.Result.BestTrainer, experiment.Result.TrainingTimeSeconds)
                         : null,
                     experiment.Metrics,
-                    experiment.Result?.Validated));
+                    experiment.Result?.Validated,
+                    experiment.Result?.TestPeriod));
             }
             catch (Exception ex)
             {

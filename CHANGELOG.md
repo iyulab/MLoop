@@ -30,6 +30,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Scores on unseen groups are not compared with scores on unseen rows: training keeps a production model tested the other way and says so,
   `promote --best` refuses to choose between the two, `compare` warns. `compare --json` carries `splitsDiffer` and
   `experiments[].splitGroup`; `GET /experiments/{id}` (`config`) and training jobs carry `splitGroup`.
+- **Split by time: `mloop train --split-time <column>`, `split_time:` in `mloop.yaml`, `"splitTime"` for `POST /train`.** A model that will be asked about
+  later dates is tested, split by row, on days whose neighbours it was trained on, and the score does not hold on the next period. With the
+  column declared, the latest rows are tested on, every row of one time goes to one side, and the search chooses its model on the latest of
+  the rows left. The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
+  periods, and the `result` event of `train --json` and the experiment's `metadata.json` carry them as `testPeriod`, as does `GET /experiments/{id}`. Binary and multiclass classification and regression; not
+  together with `split_group`. A cell that is no time, or a period that holds one class of two, is refused before an experiment is made.
+- Training says so when `extract-date` makes features of a date and the rows are split without looking at time.
+- Scores on later rows are kept apart from scores by row as those on unseen groups are; `compare --json` and the HTTP answers that carry `splitGroup` carry `splitTime`.
 
 ### Changed
 

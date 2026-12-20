@@ -408,6 +408,9 @@ public class ExperimentStore : IExperimentStore
             Validated = resultElement.TryGetProperty("validated", out var vs) && vs.ValueKind == JsonValueKind.Object
                 ? vs.Deserialize<ValidatedScore>(TrialJsonOptions)
                 : null,
+            TestPeriod = resultElement.TryGetProperty("testPeriod", out var tp) && tp.ValueKind == JsonValueKind.Object
+                ? tp.Deserialize<TestPeriod>(TrialJsonOptions)
+                : null,
             TestRows = resultElement.TryGetProperty("testRows", out var tr) && tr.ValueKind == JsonValueKind.Number && tr.TryGetInt64(out var rows) ? rows : null
         };
     }
@@ -617,7 +620,7 @@ public class ExperimentStore : IExperimentStore
     {
         foreach (var entry in index.Experiments)
         {
-            if (entry.SplitGroup is not null)
+            if (entry.SplitTime is not null)
                 continue;
             var configPath = _fileSystem.CombinePath(
                 GetExperimentPath(modelName, entry.ExperimentId), ConfigFileName);
@@ -628,12 +631,13 @@ public class ExperimentStore : IExperimentStore
                 var config = await _fileSystem.ReadJsonAsync<ExperimentConfig>(configPath, cancellationToken);
                 entry.WeightColumn = config.WeightColumn;
                 entry.SplitGroup = config.SplitGroup;
+                entry.SplitTime = config.SplitTime;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                                            or System.Text.Json.JsonException)
             {
                 // A record that cannot be read leaves the entry as it was: unweighted and split by row is what every
-                // experiment written before either existed was.
+                // experiment written before any of them existed was.
             }
         }
         index.Version = ExperimentIndex.CurrentVersion;
@@ -709,7 +713,8 @@ public class ExperimentStore : IExperimentStore
             MetricName = best?.Name ?? experiment.Config.Metric,
             TrainingTimeSeconds = experiment.Result?.TrainingTimeSeconds,
             WeightColumn = experiment.Config.WeightColumn,
-            SplitGroup = experiment.Config.SplitGroup
+            SplitGroup = experiment.Config.SplitGroup,
+            SplitTime = experiment.Config.SplitTime
         };
     }
 

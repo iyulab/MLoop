@@ -65,6 +65,7 @@ public class TrainingJobStore
             MaxRows = request.MaxRows,
             Weight = request.Weight,
             SplitGroup = request.SplitGroup,
+            SplitTime = request.SplitTime,
             Balance = request.Balance,
             Promote = request.Promote,
             RequestedBy = requestedBy,
@@ -295,6 +296,7 @@ public class TrainingJob
     public int? MaxRows { get; set; }
     public string? Weight { get; set; }
     public string? SplitGroup { get; set; }
+    public string? SplitTime { get; set; }
     public string? Balance { get; set; }
     /// <summary>Whether the job may promote its experiment; <c>false</c> is <c>--no-promote</c>.</summary>
     public bool Promote { get; init; } = true;
@@ -370,6 +372,10 @@ public class TrainingJob
 /// The column that says which lot, machine or person a row belongs to, as <c>mloop train --split-group</c>: its values are held out whole, so
 /// the reported metrics are for ones the model has not seen. Absent leaves it to mloop.yaml.
 /// </param>
+/// <param name="SplitTime">
+/// The column that says when a row is from, as <c>mloop train --split-time</c>: the latest rows are held out, so the reported metrics are for a
+/// period after the one trained on. Not together with <paramref name="SplitGroup"/>. Absent leaves it to mloop.yaml.
+/// </param>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public record TrainingJobRequest(
     string? DataFile,
@@ -390,7 +396,8 @@ public record TrainingJobRequest(
     bool Portable = false,
     bool AllowUnreadText = false,
     string? InputContract = null,
-    string? SplitGroup = null)
+    string? SplitGroup = null,
+    string? SplitTime = null)
 {
     /// <summary>The model the job trains into — a method, not a property: a property would be a field of the request body
     /// (the schema listed <c>modelName</c> as an input the binder then ignored): the name through the model-name gate - it becomes a directory, and a name with

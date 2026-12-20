@@ -47,7 +47,7 @@ public static partial class TrainCommand
     private static async Task<TrainSetup?> ResolveSetupAsync(
         string? modelName, string? label, string? task, int? time, int? maxTrials, int? epochs, string? metric, double? testSplit,
         string? groupColumn, string? weight, string? balance, bool portable, bool ensemble, string? encoder, int? bankSize,
-        string? userColumn, string? itemColumn, string? splitGroup, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
+        string? userColumn, string? itemColumn, string? splitGroup, string? splitTime, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
     {
         // Find project root
         string projectRoot;
@@ -120,6 +120,8 @@ public static partial class TrainCommand
             effectiveDefinition.Weight = weight;
         if (!string.IsNullOrWhiteSpace(splitGroup))
             effectiveDefinition.SplitGroup = splitGroup.Trim();
+        if (!string.IsNullOrWhiteSpace(splitTime))
+            effectiveDefinition.SplitTime = splitTime.Trim();
         if ((ModelTrainingConfig.MaxTrialsConflict(effectiveDefinition)
              ?? ModelTrainingConfig.TestSplitConflict(effectiveDefinition)
              ?? ModelTrainingConfig.EpochsConflict(effectiveDefinition)
@@ -127,11 +129,14 @@ public static partial class TrainCommand
              ?? ModelTrainingConfig.ContaminationConflict(effectiveDefinition)
              ?? TrainingInput.BalanceConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.WeightConflict(effectiveDefinition, balance)
-             ?? ModelTrainingConfig.SplitGroupConflict(effectiveDefinition)) is { } weightError)
+             ?? ModelTrainingConfig.SplitGroupConflict(effectiveDefinition)
+             ?? ModelTrainingConfig.SplitTimeConflict(effectiveDefinition)) is { } weightError)
         {
             ErrorConsole.Error(Markup.Escape(weightError));
             return null;
         }
+        if (ModelTrainingConfig.TimeNotice(effectiveDefinition) is { } timeNotice)
+            WarningConsole.Warn(timeNotice);
 
         if (!string.IsNullOrWhiteSpace(encoder))
             effectiveDefinition.Encoder = encoder;
@@ -281,7 +286,7 @@ public static partial class TrainCommand
                 }
 
                 var merge = await TrainingDataFiles.MergeAsync(
-                    resolvedPaths, effectiveDefinition.Weight, effectiveDefinition.SplitGroup, Path.Combine(datasetsPath, CsvMerger.MergedFileName), records);
+                    resolvedPaths, effectiveDefinition.Weight, effectiveDefinition.SplitGroup ?? effectiveDefinition.SplitTime, Path.Combine(datasetsPath, CsvMerger.MergedFileName), records);
                 if (merge.Path is null)
                 {
                     ErrorConsole.Error(Markup.Escape(merge.Error!), Markup.Escape(merge.Guidance!));
@@ -516,6 +521,12 @@ public static partial class TrainCommand
             return PreparedData.Exit(1);
         }
 
+        if (TrainingInput.SplitTimeRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } splitTimeRefusal)
+        {
+            ShowRefusal(splitTimeRefusal);
+            return PreparedData.Exit(1);
+        }
+
         if (TrainingInput.DuplicateColumnRefusal(resolvedDataFile, effectiveDefinition.Task, reportedAs: namedDataFile) is { } duplicateRefusal)
         {
             ErrorConsole.Error(Markup.Escape(duplicateRefusal), TrainingInput.DuplicateColumnGuidance);
@@ -696,7 +707,7 @@ public static partial class TrainCommand
         if (!string.IsNullOrEmpty(balance) && isClassificationTask && !string.IsNullOrEmpty(effectiveDefinition.Label))
         {
             var balanced = TrainingInput.Balance(resolvedDataFile, effectiveDefinition.Label, balance,
-                effectiveDefinition.Training?.TestSplit ?? ConfigDefaults.DefaultTestSplit, effectiveDefinition.SplitGroup);
+                effectiveDefinition.Training?.TestSplit ?? ConfigDefaults.DefaultTestSplit, effectiveDefinition.SplitGroup, effectiveDefinition.SplitTime);
             var balanceResult = balanced.Result;
 
             if (balanced.Split is { } splitResult)
@@ -704,7 +715,7 @@ public static partial class TrainCommand
                 AnsiConsole.WriteLine();
                 AnsiConsole.Write(new Rule("[blue]Pre-Balance Split[/]").LeftJustified());
                 AnsiConsole.WriteLine();
-                AnsiConsole.MarkupLine($"[green]✓[/] Stratified split: train={splitResult.TrainRows}, test={splitResult.TestRows}");
+                AnsiConsole.MarkupLine($"[green]✓[/] {(string.IsNullOrEmpty(effectiveDefinition.SplitTime) ? "Stratified split" : "Split by time")}: train={splitResult.TrainRows}, test={splitResult.TestRows}");
                 AnsiConsole.MarkupLine("[grey]  Test set is isolated from balancing to prevent data leakage.[/]");
                 AnsiConsole.WriteLine();
 

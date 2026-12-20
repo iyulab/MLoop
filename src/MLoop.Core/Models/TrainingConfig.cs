@@ -90,7 +90,7 @@ public record TrainingConfig
     /// Key: column name, Value: type string (text, categorical, numeric, ignore)
     /// </summary>
     /// <remarks>
-    /// Includes <see cref="WeightColumn"/> and <see cref="SplitGroup"/> as <c>ignore</c>: a weight is not a feature, and every path
+    /// Includes <see cref="WeightColumn"/>, <see cref="SplitGroup"/> and <see cref="SplitTime"/> as <c>ignore</c>: a weight is not a feature, and every path
     /// that keeps a column out of the features (the saved schema, AutoML's column information) reads
     /// this one map. It is also in <see cref="ClaimedColumns"/>, so no exclusion heuristic removes it from the data. A weight that leaked into the features would let the model
     /// learn the sampling — a 1/π weight correlates with the label wherever the sampling did. Which group a row belongs to is as
@@ -100,7 +100,7 @@ public record TrainingConfig
     {
         get
         {
-            string[] roles = [.. new[] { WeightColumn, SplitGroup }.OfType<string>().Where(c => c.Length > 0)];
+            string[] roles = [.. new[] { WeightColumn, SplitGroup, SplitTime }.OfType<string>().Where(c => c.Length > 0)];
             if (roles.Length == 0)
                 return _columnOverrides;
             var merged = _columnOverrides is null
@@ -141,6 +141,13 @@ public record TrainingConfig
     /// seen. Null splits by row. Never a feature. Not <see cref="GroupColumn"/>, a ranking's query, which the model reads when it answers.
     /// </summary>
     public string? SplitGroup { get; init; }
+
+    /// <summary>
+    /// The column that says when a row is from. The latest times are tested on, and the search validates its trials on the latest of the rest
+    /// (<see cref="MLoop.Search.Validation.TimedParts"/>), so the reported score is for a later period than the one trained on. Null does not look at
+    /// time. Never a feature: every time the model will be asked about is past the ones it has seen. Not together with <see cref="SplitGroup"/>.
+    /// </summary>
+    public string? SplitTime { get; init; }
 
     /// <summary>
     /// prep 통계 변환을 ML.NET AutoML에 fold-내 fit으로 위임하기 위한 pre-featurizer.
@@ -314,6 +321,7 @@ public record TrainingConfig
             if (!string.IsNullOrEmpty(ItemColumn)) claimed.Add(ItemColumn);
             if (!string.IsNullOrEmpty(WeightColumn)) claimed.Add(WeightColumn);
             if (!string.IsNullOrEmpty(SplitGroup)) claimed.Add(SplitGroup);
+            if (!string.IsNullOrEmpty(SplitTime)) claimed.Add(SplitTime);
             if (PreFeaturizerColumns is { Count: > 0 }) claimed.AddRange(PreFeaturizerColumns);
             if (TextEncoders is { Count: > 0 }) claimed.AddRange(TextEncoders.Keys);
             if (ColumnOverrides is not null)

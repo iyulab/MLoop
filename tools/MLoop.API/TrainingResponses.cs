@@ -42,6 +42,7 @@ public sealed record JobDetailResponse(
     int? MaxRows,
     string? Weight,
     string? SplitGroup,
+    string? SplitTime,
     string? Balance,
     bool Promote,
     string Status,

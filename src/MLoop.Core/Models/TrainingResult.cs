@@ -32,6 +32,9 @@ public class TrainingResult
     /// <summary>The rows of the held-out partition <see cref="Metrics"/> were measured on; null where the task path keeps none.</summary>
     public long? TestRows { get; init; }
 
+    /// <summary>The periods trained and tested on, when the rows were split by time; null otherwise.</summary>
+    public TestPeriod? TestPeriod { get; init; }
+
     /// <summary>
     /// What the search validated the model's score at on the training rows, with its standard error — the spread the held-out
     /// score (<see cref="Metrics"/>) alone does not show. Null where the path scores one split or ranked nothing.

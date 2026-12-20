@@ -167,6 +167,7 @@ public sealed class TrainJsonEmitter(TextWriter output)
         trainer = result.Trainer,
         metrics = result.Metrics,
         validated = result.Validated,
+        testPeriod = result.TestPeriod,
         trainingTimeSec = result.TrainingTimeSeconds,
         modelPath = result.ModelPath,
         reportPath = result.ReportPath,

@@ -113,6 +113,13 @@ public class ModelDefinition
     public string? SplitGroup { get; set; }
 
     /// <summary>
+    /// Column that says when a row is from — dates, or numbers that grow with time. The latest rows are held out, from the test split and
+    /// from the search's validation alike, so the scores are for a period after the one trained on. Never used as a feature. Not together with
+    /// <see cref="SplitGroup"/>. Supported for binary-classification, multiclass-classification and regression.
+    /// </summary>
+    public string? SplitTime { get; set; }
+
+    /// <summary>
     /// The image encoder a model reads its pictures through (an installed encoder's id): an <c>image-anomaly</c> model embeds its
     /// images with it (unset: the only image encoder installed), and an <c>image-classification</c> model given one is a linear
     /// head on its vectors instead of a TensorFlow transfer-learning model (unset: TensorFlow).

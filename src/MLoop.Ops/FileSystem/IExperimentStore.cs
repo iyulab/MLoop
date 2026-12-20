@@ -185,6 +185,9 @@ public class ExperimentConfig
     /// <summary>The column whose values were held out whole (<c>--split-group</c>); null when the rows were split one by one.</summary>
     public string? SplitGroup { get; init; }
 
+    /// <summary>The column by whose time the latest rows were held out (<c>--split-time</c>); null when the split did not look at time.</summary>
+    public string? SplitTime { get; init; }
+
     /// <summary>
     /// The group (ranking) and user and item (recommendation) columns: the model turns each into a key by its own name, so
     /// none of them is a slot of the merged feature vector - a numeric group id read as a feature widens the vector and the
@@ -234,6 +237,10 @@ public class ExperimentResult
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? TestRows { get; init; }
+
+    /// <summary>The periods trained and tested on, when the rows were split by time. Absent otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MLoop.Core.Models.TestPeriod? TestPeriod { get; init; }
 
     /// <summary>
     /// What the search validated the kept model's score at on the training rows, with its standard error — recorded so a reader
@@ -322,6 +329,9 @@ public class ExperimentSummary
     /// model has not seen and one on more rows of the groups it has are not one scale either.
     /// </summary>
     public string? SplitGroup { get; set; }
+
+    /// <summary>The column by whose time the latest rows were held out (<see cref="ExperimentConfig.SplitTime"/>), null when the split did not look at time.</summary>
+    public string? SplitTime { get; set; }
 }
 
 /// <summary>
@@ -331,9 +341,9 @@ public class ExperimentIndex
 {
     /// <summary>
     /// The index format this build writes. 2: every entry records <see cref="ExperimentSummary.WeightColumn"/>.
-    /// 3: and <see cref="ExperimentSummary.SplitGroup"/>.
+    /// 3: and <see cref="ExperimentSummary.SplitGroup"/>. 4: and <see cref="ExperimentSummary.SplitTime"/>.
     /// </summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>
     /// Format of this index; 0 when the file predates the field.

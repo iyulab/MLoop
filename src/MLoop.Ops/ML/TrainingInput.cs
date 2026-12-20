@@ -160,6 +160,41 @@ public static class TrainingInput
         return GroupedSplit.Refusal(group, groups, classes) is { } refusal ? new Refusal(refusal) : null;
     }
 
+    /// <summary>
+    /// Why the rows of <paramref name="dataFile"/> cannot be split by the time column the definition names, or <c>null</c>: the file has no such column,
+    /// a cell is no time, or a period would hold one class (<see cref="TimedSplit.Refusal"/>). Said before the run, where it would be a failed experiment.
+    /// </summary>
+    public static Refusal? SplitTimeRefusal(string dataFile, ModelDefinition definition, string? reportedAs = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (definition.SplitTime?.Trim() is not { Length: > 0 } time || HeaderColumns(dataFile) is not { } columns)
+            return null;
+        var names = columns.ToList();
+        var at = names.IndexOf(time);
+        if (at < 0)
+        {
+            // The rows are split after prep has run.
+            if (definition.Prep?.Any(s => string.Equals(s.Column, time, StringComparison.Ordinal) && s.RemoveOriginal
+                                          || MLoop.Core.Preprocessing.PrepStepRules.Canonical(s.Type) == "remove-columns" && s.Columns?.Contains(time) == true) == true)
+                return new Refusal($"The split time column '{time}' is removed by a prep step before the rows are split.",
+                    "Keep it (remove_original: false, or take it out of remove-columns): the time itself is never a feature.");
+            return new Refusal($"The split time column '{time}' is not in {Path.GetFileName(reportedAs ?? dataFile)}. Available columns: {string.Join(", ", columns)}.",
+                "Name the column that says when a row is from: --split-time <column> (or set split_time in mloop.yaml).");
+        }
+        var label = names.IndexOf(definition.Label);
+        var classes = TrainingRunner.IsClassification(definition.Task) && label >= 0 ? new List<string>() : null;
+        var times = new List<string>();
+        foreach (var record in TableRows.ReadRecords(dataFile))
+        {
+            var value = label >= 0 && label < record.Length ? record[label].Trim() : "";
+            if (label >= 0 && value.Length == 0)
+                continue;   // left out of the run, or refused for its label
+            times.Add(at < record.Length ? record[at].Trim() : "");
+            classes?.Add(value);
+        }
+        return TimedSplit.Refusal(time, times, classes, definition.Training?.TestSplit ?? ConfigDefaults.DefaultTestSplit) is { } refusal ? new Refusal(refusal) : null;
+    }
+
     /// <summary>The different values of the label column of <paramref name="dataFile"/>, as they are written; an empty cell is one of them, as it is for the search (a run leaves such rows out first, unless it is told not to).</summary>
     public static IReadOnlyCollection<string> LabelValues(string dataFile, string label)
     {
@@ -670,6 +705,8 @@ public static class TrainingInput
             throw new InvalidOperationException(weightRefusal.Message);
         if (SplitGroupRefusal(file, definition, reportedAs: dataFile) is { } groupRefusal)
             throw new InvalidOperationException(groupRefusal.Hint is null ? groupRefusal.Message : $"{groupRefusal.Message} {groupRefusal.Hint}");
+        if (SplitTimeRefusal(file, definition, reportedAs: dataFile) is { } timeRefusal)
+            throw new InvalidOperationException(timeRefusal.Hint is null ? timeRefusal.Message : $"{timeRefusal.Message} {timeRefusal.Hint}");
 
         if (maxRows is > 0)
             file = await TrainingSample.ApplySamplingIfNeededAsync(
@@ -783,9 +820,9 @@ public static class TrainingInput
     /// Balances <paramref name="dataFile"/> by <paramref name="balance"/> for <c>mloop train</c> and <c>POST /train</c>
     /// alike. With a test split the rows are split (stratified) <b>before</b> balancing and only the train part is
     /// balanced — replicated minority rows in the test part would score the model on copies of what it trained on.
-    /// With <paramref name="splitGroup"/> no value of that column is on both sides.
+    /// With <paramref name="splitGroup"/> no value of that column is on both sides; with <paramref name="splitTime"/> the test part is the latest rows.
     /// </summary>
-    public static Balanced Balance(string dataFile, string label, string balance, double testSplit, string? splitGroup = null)
+    public static Balanced Balance(string dataFile, string label, string balance, double testSplit, string? splitGroup = null, string? splitTime = null)
     {
         var balancer = new DataBalancer();
         if (testSplit <= 0)
@@ -794,7 +831,7 @@ public static class TrainingInput
             return new Balanced(whole is { Applied: true, BalancedFilePath: { } path } ? path : dataFile, null, null, whole);
         }
 
-        var split = new CsvSplitter().StratifiedSplit(dataFile, label, testSplit, groupColumn: splitGroup);
+        var split = new CsvSplitter().StratifiedSplit(dataFile, label, testSplit, groupColumn: splitGroup, timeColumn: splitTime);
         var result = balancer.Balance(split.TrainFile, label, balance);
         return new Balanced(result is { Applied: true, BalancedFilePath: { } balanced } ? balanced : split.TrainFile,
             split.TestFile, split, result);

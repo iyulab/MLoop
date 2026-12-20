@@ -94,6 +94,30 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task ASplitTime_IsRefusedBesideASplitGroup_AndTheExperimentSaysThePeriods()
+    {
+        var rng = new Random(5);
+        var days = Path.Combine(_factory.TestProjectRoot, "datasets", "days.csv");
+        File.WriteAllText(days, "day,shift,x,y\n" + string.Concat(Enumerable.Range(0, 200).Select(i => (Day: new DateTime(2024, 1, 1).AddDays(i / 2), X: rng.NextDouble()))
+            .Select(r => string.Create(CultureInfo.InvariantCulture, $"{r.Day:yyyy-MM-dd},S{rng.Next(5)},{r.X:F4},{2 * r.X + .1 * rng.NextDouble():F4}\n"))));
+        var refused = await _client.PostAsJsonAsync("/train", new { dataFile = days, labelColumn = "y", task = "regression", name = "gdays", splitGroup = "shift", splitTime = "day" });
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("are both set");
+
+        var response = await _client.PostAsJsonAsync("/train", new { dataFile = days, labelColumn = "y", task = "regression", name = "gdays", splitTime = "day", timeLimitSeconds = 60, maxTrials = 2 });
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString()!;
+        var job = await JobWait.UntilDoneAsync(_client, jobId);
+        job.GetProperty("splitTime").GetString().Should().Be("day");
+        var experiment = await _client.GetFromJsonAsync<JsonElement>($"/experiments/{job.GetProperty("experimentId").GetString()}?name=gdays");
+        experiment.GetProperty("config").GetProperty("splitTime").GetString().Should().Be("day");
+        var period = experiment.GetProperty("testPeriod");
+        period.GetProperty("trainTo").GetString().Should().Be("2024-03-20");
+        period.GetProperty("testFrom").GetString().Should().Be("2024-03-21");
+        period.GetProperty("testTimes").GetInt32().Should().Be(20);
+    }
+
+    [Fact]
     public async Task ANewModelWithNoTask_IsRefusedInTheWordsOfTheRequest_NotOfTheCommandLine()
     {
         var data = WriteData();

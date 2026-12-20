@@ -651,6 +651,7 @@ $.experiments[].metrics.precision: number
 $.experiments[].metrics.recall: number
 $.experiments[].model: string
 $.experiments[].splitGroup: null
+$.experiments[].splitTime: null
 $.experiments[].status: string
 $.experiments[].task: string
 $.experiments[].timeLimitSeconds: number

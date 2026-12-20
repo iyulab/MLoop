@@ -58,6 +58,7 @@ public static class ModelTrainingConfig
             AppliedPrepSteps = appliedPrepSteps,
             WeightColumn = string.IsNullOrWhiteSpace(definition.Weight) ? null : definition.Weight.Trim(),
             SplitGroup = string.IsNullOrWhiteSpace(definition.SplitGroup) ? null : definition.SplitGroup.Trim(),
+            SplitTime = string.IsNullOrWhiteSpace(definition.SplitTime) ? null : definition.SplitTime.Trim(),
             Portable = definition.Portable == true,
             Ensemble = definition.Ensemble == true,
         };
@@ -234,5 +235,45 @@ public static class ModelTrainingConfig
             && !string.Equals(declared.Value.Type, "ignore", StringComparison.OrdinalIgnoreCase))
             return $"split group '{group}' is also declared as a {declared.Value.Type} column in mloop.yaml; the group is never a feature — the model is scored on groups it has not seen.";
         return null;
+    }
+
+    /// <summary>
+    /// Why the rows cannot be split by the time column in <paramref name="definition"/>, or <c>null</c>. A declaration that silently did nothing
+    /// would report the score of a split by row as that of a later period.
+    /// </summary>
+    public static string? SplitTimeConflict(ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var time = definition.SplitTime?.Trim();
+        if (string.IsNullOrEmpty(time))
+            return null;
+        if (MLoop.Core.Training.TrainingRunner.IsTimeSeriesTask(definition.Task))
+            return $"split time '{time}': {definition.Task} already holds out the end of the series; leave split_time unset.";
+        if (!RowWeights.Supports(definition.Task))
+            return $"split time '{time}': splitting by time applies to binary-classification, multiclass-classification and regression, not '{definition.Task}'.";
+        if (definition.SplitGroup?.Trim() is { Length: > 0 } group)
+            return $"split time '{time}' and split group '{group}' are both set: the rows are held out by one of them. Keep the one that says what the model will be asked about — a later time, or a new {group}.";
+        if (string.Equals(time, definition.Label, StringComparison.OrdinalIgnoreCase))
+            return $"split time '{time}' is the label column; the time must be a column of its own.";
+        if (string.Equals(time, definition.Weight?.Trim(), StringComparison.OrdinalIgnoreCase))
+            return $"split time '{time}' is also the weight column; a column has one of the two roles.";
+        if (definition.Columns?.FirstOrDefault(c => string.Equals(c.Key.Trim(), time, StringComparison.OrdinalIgnoreCase)) is { Key: not null } declared
+            && !string.Equals(declared.Value.Type, "ignore", StringComparison.OrdinalIgnoreCase))
+            return $"split time '{time}' is also declared as a {declared.Value.Type} column in mloop.yaml; the time itself is never a feature — the model is asked about times past the ones it has seen. Make a feature of its parts with the prep step extract-date.";
+        return null;
+    }
+
+    /// <summary>
+    /// What to say of a model whose prep makes features of a date while its rows are split without looking at time, or <c>null</c>. Not a
+    /// refusal: such a model may be meant for filling in the period it was trained on.
+    /// </summary>
+    public static string? TimeNotice(ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (!RowWeights.Supports(definition.Task) || !string.IsNullOrWhiteSpace(definition.SplitTime) || !string.IsNullOrWhiteSpace(definition.SplitGroup)
+            || definition.Prep?.FirstOrDefault(s => MLoop.Core.Preprocessing.PrepStepRules.Canonical(s.Type) == "extract-date" && !string.IsNullOrWhiteSpace(s.Column)) is not { } step)
+            return null;
+        return $"The model reads parts of the date '{step.Column}', and is tested on rows drawn from the same period it is trained on. If it will be asked about later dates, "
+            + $"that score is too good: hold out the latest rows instead, with --split-time {step.Column} (split_time in mloop.yaml).";
     }
 }
