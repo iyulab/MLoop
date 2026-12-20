@@ -37,7 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - **`train --ensemble` uses the time it was given.** The search stopped at 70 % of the time limit whatever the blend needed, and where models fit in a fraction of a second the
-  run ended with up to 30 % of its time unused. The search now leaves the time its five slowest kept trials take to fit, and no more than before.
+  run ended with up to 30 % of its time unused. The search now leaves the time its five slowest kept trials take to fit, at least 5 % of the limit for choosing and weighing them, and no more than before.
 - Requires DataLens 0.28 and FilePrepper 0.18.
 - **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
   table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in

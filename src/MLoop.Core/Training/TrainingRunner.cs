@@ -836,7 +836,7 @@ public partial class TrainingRunner
             AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
             Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup,
             // A blend is fitted after the search, so the search leaves the time its members need.
-            Follow: UsesEnsemble(config) ? new FitsToFollow(EnsembleSelection.DefaultMaxMembers, EnsembleBudget.MostShare) : null);
+            Follow: UsesEnsemble(config) ? new FitsToFollow(EnsembleSelection.DefaultMaxMembers, EnsembleBudget.MostShare, EnsembleBudget.LeastShare) : null);
 
         SearchResult search;
         try

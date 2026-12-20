@@ -299,7 +299,7 @@ best trial alone. When one does, the model is that blend — several models in o
 blend's own out-of-fold answers. A multiclass blend averages the logarithms of the class probabilities, has to
 beat the best trial with both calibrated, and is made for at most 30 classes. When none does, or the members do not fit in the time left, the single
 best model stands and `metadata.json` says why (`result.ensemble.skippedBecause`). A blend costs: the
-search leaves the time that fitting the members takes by its own measurements (at most 30 % of the time limit), the model file is several times
+search leaves the time that fitting the members takes by its own measurements (at least 5 % and at most 30 % of the time limit), the model file is several times
 larger and a single-row request to `serve` takes several times as long (measured once: a blend of five
 members answered in about 11 ms against 2.3 ms for the single model; scoring a 200,000-row file with
 `predict` took 1.08 times as long), and `mloop export onnx` refuses it (it names the ensemble; train without

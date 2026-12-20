@@ -134,7 +134,7 @@ public class ModelDefinition
     /// <summary>
     /// Answer with a weighted blend of the trainer search's best few trials when the blend scores better out of fold
     /// (<c>mloop train --ensemble</c>). The model is several models in one file: it takes longer to fit and to score, and cannot be exported to ONNX.
-    /// Binary and multiclass classification and regression. The trainer search leaves the time that fitting the members takes, at most 30 % of the time limit.
+    /// Binary and multiclass classification and regression. The trainer search leaves the time that fitting the members takes, 5 % to 30 % of the time limit.
     /// </summary>
     public bool? Ensemble { get; set; }
 

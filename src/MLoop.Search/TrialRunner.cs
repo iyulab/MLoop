@@ -70,14 +70,21 @@ public sealed record SearchRequest(
 /// </summary>
 /// <param name="Count">How many at most.</param>
 /// <param name="MostShare">The largest share of the budget left for them, whatever they need: the search is worth the more of it.</param>
-public sealed record FitsToFollow(int Count, double MostShare)
+/// <param name="LeastShare">
+/// The smallest share left once there is anything to fit: the host also chooses and weighs the models after the search, and checks the
+/// refit of the best on the rows it learned — work the fits do not measure, which on a quick table took longer than the fits themselves.
+/// </param>
+public sealed record FitsToFollow(int Count, double MostShare, double LeastShare)
 {
     /// <summary>The estimates are of one fold's fit on a machine that does other work too.</summary>
     private const double Slack = 1.2;
 
     /// <summary>The seconds to leave: which of the kept trials will be fitted is not known yet, so as many as the slowest of them take.</summary>
-    internal double Seconds(IEnumerable<double> keptFits, double budgetSeconds) =>
-        Math.Min(Slack * keptFits.OrderDescending().Take(Count).Sum(), MostShare * budgetSeconds);
+    internal double Seconds(IEnumerable<double> keptFits, double budgetSeconds)
+    {
+        var fits = keptFits.OrderDescending().Take(Count).ToArray();
+        return fits.Length == 0 ? 0 : Math.Clamp(Slack * fits.Sum(), LeastShare * budgetSeconds, MostShare * budgetSeconds);
+    }
 }
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
