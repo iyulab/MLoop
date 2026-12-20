@@ -134,7 +134,7 @@ public static class PrepPlanCommand
             if (applied is { Action: "set" })
             {
                 AnsiConsole.MarkupLine($"[green]Set prep step:[/] {Markup.Escape(applied.Type!)}{(applied.Method != null ? ":" + Markup.Escape(applied.Method) : "")}");
-                if (appliedStep != null) WarnIfLeaky(appliedStep, model.Task);
+                if (appliedStep != null) WarnIfLeaky(prep, appliedStep, model.Task);
             }
             else if (applied is { Action: "remove" })
             {
@@ -157,17 +157,11 @@ public static class PrepPlanCommand
             ? null
             : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
-    private static void WarnIfLeaky(PrepStep step, string task)
+    private static void WarnIfLeaky(List<PrepStep> prep, PrepStep step, string task)
     {
-        switch (PrepStepClassifier.Classify(step))
-        {
-            case PrepCategory.UnsupportedLeakageWarn:
-                AnsiConsole.MarkupLine($"[yellow]⚠ {Markup.Escape(PrepStepClassifier.LeakageWarning(step))}[/]");
-                break;
-            case PrepCategory.PreFeaturizer when !TrainingRunner.SupportsPreFeaturizer(task):
-                AnsiConsole.MarkupLine($"[yellow]⚠ {Markup.Escape(PrepStepClassifier.UnsupportedTaskLeakageWarning(step))}[/]");
-                break;
-        }
+        if (prep.IndexOf(step) is >= 0 and var index
+            && PrepStepClassifier.LeakageWarning(prep, index, TrainingRunner.SupportsPreFeaturizer(task)) is { } warning)
+            AnsiConsole.MarkupLine($"[yellow]⚠ {Markup.Escape(warning)}[/]");
     }
 
     private static void PrintPlan(List<PrepStep> prep, string task)
@@ -185,16 +179,14 @@ public static class PrepPlanCommand
             // GetStepDetails is markup already (its user data escaped inside) — escaping it again
             // showed `columns: [[x]]`.
             table.AddRow($"{i + 1}", Markup.Escape(s.Type),
-                PrepRunCommand.GetStepDetails(s), CategoryLabel(s, supports));
+                PrepRunCommand.GetStepDetails(s), CategoryLabel(prep, i, supports));
         }
         AnsiConsole.Write(table);
     }
 
-    private static string CategoryLabel(PrepStep step, bool supportsPreFeaturizer) =>
-        PrepStepClassifier.Classify(step) switch
-        {
-            PrepCategory.PreFeaturizer => supportsPreFeaturizer ? "[green]✓ fold-safe[/]" : "[yellow]⚠ leak (task)[/]",
-            PrepCategory.UnsupportedLeakageWarn => "[yellow]⚠ leak[/]",
-            _ => "[grey]ℹ csv-stage[/]"
-        };
+    private static string CategoryLabel(List<PrepStep> prep, int index, bool supportsPreFeaturizer) =>
+        PrepStepClassifier.IsFittedInTraining(prep, index, supportsPreFeaturizer) ? "[green]✓ fold-safe[/]"
+        : PrepStepClassifier.LeakageWarning(prep, index, supportsPreFeaturizer) is null ? "[grey]ℹ csv-stage[/]"
+        : PrepStepClassifier.Classify(prep[index]) != PrepCategory.PreFeaturizer ? "[yellow]⚠ leak[/]"
+        : supportsPreFeaturizer ? "[yellow]⚠ leak (order)[/]" : "[yellow]⚠ leak (task)[/]";
 }

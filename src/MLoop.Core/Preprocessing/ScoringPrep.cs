@@ -14,8 +14,9 @@ namespace MLoop.Core.Preprocessing;
 /// <remarks>
 /// Two differences from training. A step that only chooses rows (<c>filter-rows</c>, <c>sample</c>, <c>drop-duplicates</c>) is not
 /// applied: it decided what to learn from, and every row that is asked about is answered. And a step whose source columns the rows do not
-/// have, or whose new columns they have already, is passed over, so rows that were already prepared are read as they are; a column the model needs and does not find is
-/// reported by the checks that follow.
+/// have, or whose new columns they have already, is passed over, so rows that were already prepared are read as they are - but for a
+/// step that changes a column in place: a prepared value looks like any other, and <c>normalize</c> scales it once more. A column the model needs and
+/// does not find is reported by the checks that follow.
 /// </remarks>
 public static class ScoringPrep
 {
@@ -45,6 +46,9 @@ public static class ScoringPrep
             foreach (var step in steps)
                 if (Fitting(step, pipeline.ColumnNames, keepColumns, label) is { } fitting)
                 {
+                    if (PrepStepRules.Canonical(fitting.Type) == "normalize" && fitting.Scale is null)
+                        throw new InvalidDataException(
+                            $"The rows cannot be prepared as the training rows were: the scale its prep step '{step.Type}' had in training is not recorded with the model. Train it again.");
                     pipeline = Run(pipeline, fitting);
                     applied = true;
                 }
@@ -126,10 +130,55 @@ public static class ScoringPrep
             .SelectMany(Sources).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// <paramref name="trainingRows"/> after <paramref name="step"/>, which <paramref name="learned"/> receives as it is to be applied to rows scored
+    /// later: with the value a fill came to, or the scale a normalization came to.
+    /// </summary>
+    internal static DataPipeline ApplyLearning(DataPipeline trainingRows, PrepStep step, ICollection<PrepStep> learned)
+    {
+        if (PrepStepRules.Canonical(step.Type) != "normalize")
+        {
+            foreach (var asLearned in Learned(trainingRows, step))
+                learned.Add(asLearned);
+            return DataPipelineExecutor.Apply(trainingRows, step);
+        }
+
+        // The rows of each column's smallest and largest number, read before the step and after it: every method is linear between them.
+        var ends = ColumnsOf(step).Distinct(StringComparer.Ordinal).Where(c => trainingRows.ColumnNames.Contains(c, StringComparer.Ordinal))
+            .Select(column => (Column: column, Ends: EndsOf(trainingRows.GetColumn(column)))).ToList();
+        var after = DataPipelineExecutor.Apply(trainingRows, step);
+        foreach (var (column, found) in ends)
+        {
+            // A column without a number was left as it was.
+            if (found is not { } e)
+                continue;
+            var became = after.GetColumn(column).ToList();
+            var scaled = step.For([column]);
+            scaled.Scale = new LearnedScale([e.Low, e.High], [Number(became[e.LowRow]), Number(became[e.HighRow])]);
+            learned.Add(scaled);
+        }
+        return after;
+
+        static double Number(string text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
+
+    private static (int LowRow, double Low, int HighRow, double High)? EndsOf(IEnumerable<string> cells)
+    {
+        (int LowRow, double Low, int HighRow, double High)? ends = null;
+        foreach (var (row, text) in cells.Index())
+        {
+            if (!DataPipelineExecutor.TryReadNumber(text, out var value))
+                continue;
+            var e = ends ?? (row, value, row, value);
+            ends = (value < e.Low ? row : e.LowRow, Math.Min(value, e.Low), value > e.High ? row : e.HighRow, Math.Max(value, e.High));
+        }
+        return ends;
+    }
+
+    /// <summary>
     /// <paramref name="step"/> as it is to be applied to other rows than these: a <c>fill-missing</c> by median, mean or mode becomes a fill with the
     /// value each column had in the training file, one step a column. Any other step is itself.
     /// </summary>
-    internal static IEnumerable<PrepStep> Learned(DataPipeline trainingRows, PrepStep step)
+    private static IEnumerable<PrepStep> Learned(DataPipeline trainingRows, PrepStep step)
     {
         if (PrepStepRules.Canonical(step.Type) != "fill-missing" || !PrepStepRules.TryParseFill(step.Method, out var method)
             || method is not (FillMethod.Mean or FillMethod.Median or FillMethod.Mode))
@@ -166,7 +215,7 @@ public static class ScoringPrep
     private static bool ReadsOtherRows(PrepStep step, DataPipeline rows)
     {
         var type = PrepStepRules.Canonical(step.Type);
-        return type is not null && WholeFile.Contains(type)
+        return type is not null && WholeFile.Contains(type) && step.Scale is null
             || type == "fill-missing" && PrepStepRules.TryParseFill(step.Method, out var method) && method != FillMethod.Constant
                 && ColumnsOf(step).Any(c => rows.GetColumn(c).Any(string.IsNullOrWhiteSpace));
     }
@@ -215,11 +264,11 @@ public static class ScoringPrep
         }
     }
 
-    private static IEnumerable<string> ColumnsOf(PrepStep step)
+    internal static IEnumerable<string> ColumnsOf(PrepStep step)
         => step.Columns is { Count: > 0 } ? step.Columns : string.IsNullOrEmpty(step.Column) ? [] : [step.Column];
 
     /// <summary>The columns <paramref name="step"/> reads.</summary>
-    private static IEnumerable<string> Sources(PrepStep step) => PrepStepRules.Canonical(step.Type) switch
+    internal static IEnumerable<string> Sources(PrepStep step) => PrepStepRules.Canonical(step.Type) switch
     {
         "rename-columns" => step.Mapping?.Keys ?? Enumerable.Empty<string>(),
         "add-column" => DataPipelineExecutor.ColumnsRead(step),

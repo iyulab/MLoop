@@ -21,7 +21,7 @@ public class DataPipelineExecutor
     /// <summary>
     /// Executes preprocessing steps defined in mloop.yaml on the input CSV file.
     /// Returns the path to the preprocessed output file. <paramref name="learned"/>, when given, receives the steps as
-    /// they are to be applied to rows scored later (<see cref="ScoringPrep.Learned"/>).
+    /// they are to be applied to rows scored later (<see cref="ScoringPrep.ApplyLearning"/>).
     /// </summary>
     public async Task<string> ExecuteAsync(
         string inputPath,
@@ -39,10 +39,7 @@ public class DataPipelineExecutor
             var step = steps[i];
             _logger.Info($"  [{i + 1}/{steps.Count}] {step.Type}");
 
-            if (learned is not null)
-                foreach (var asLearned in ScoringPrep.Learned(pipeline, step))
-                    learned.Add(asLearned);
-            pipeline = Apply(pipeline, step);
+            pipeline = learned is null ? Apply(pipeline, step) : ScoringPrep.ApplyLearning(pipeline, step, learned);
         }
 
         await pipeline.ToCsvAsync(outputPath).ConfigureAwait(false);
@@ -89,11 +86,22 @@ public class DataPipelineExecutor
     private static DataPipeline ApplyNormalize(DataPipeline pipeline, PrepStep step)
     {
         var columns = ResolveColumns(step);
-        var method = ParseNormalizationMethod(step.Method ?? "min-max");
+        if (step.Scale is { } scale)
+        {
+            foreach (var column in columns)
+                pipeline.AddColumn(column, row => row.GetValueOrDefault(column, "") is var text && TryReadNumber(text, out var value)
+                    ? scale.Of(value).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : text);
+            return pipeline;
+        }
 
-        pipeline.Normalize(columns, method);
+        pipeline.Normalize(columns, ParseNormalizationMethod(step.Method ?? "min-max"));
         return pipeline;
     }
+
+    /// <summary>Reads a cell as FilePrepper's normalization does: one that is not a finite number is left as it is.</summary>
+    internal static bool TryReadNumber(string? text, out double value) =>
+        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
 
     private static DataPipeline ApplyRemoveColumns(DataPipeline pipeline, PrepStep step)
     {

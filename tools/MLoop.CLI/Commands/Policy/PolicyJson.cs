@@ -74,13 +74,8 @@ public static class PolicyJson
         {
             var step = prep[i];
             var category = PrepStepClassifier.Classify(step);
-            var foldSafe = category == PrepCategory.PreFeaturizer && supports;
-            var warning = category switch
-            {
-                PrepCategory.UnsupportedLeakageWarn => PrepStepClassifier.LeakageWarning(step),
-                PrepCategory.PreFeaturizer when !supports => PrepStepClassifier.UnsupportedTaskLeakageWarning(step),
-                _ => null
-            };
+            var foldSafe = PrepStepClassifier.IsFittedInTraining(prep, i, supports);
+            var warning = PrepStepClassifier.LeakageWarning(prep, i, supports);
             views.Add(new PrepStepView(
                 i + 1, step.Type, step.Method, step.Columns, CategoryName(category), foldSafe, warning));
         }
