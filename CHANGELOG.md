@@ -30,6 +30,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
 
+### Fixed
+
+- **A clustering or anomaly detection model trained on yes/no columns, some complete and one with empty cells, can be used.** Training
+  reads a complete yes/no column as a boolean and one with an empty cell as text, but without a label the saved schema recorded all of
+  them as categories. With two or more complete ones, `mloop predict` then refused every file, the training file included ("Feature vector
+  dimension mismatch"). The schema of a model without a label now records each column as training read it, as it does with a label.
+  **Train such a model again**: the schema saved with it does not say how the columns were read.
+
 ## [0.59.1] - 2026-12-20
 
 ### Changed
