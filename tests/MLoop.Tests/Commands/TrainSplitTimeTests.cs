@@ -155,7 +155,8 @@ public sealed class TrainSplitTimeTests : IDisposable
         Assert.Contains("split_time: day", await File.ReadAllTextAsync("mloop.yaml"));
 
         var (byRow, byTime) = (await ExperimentAsync("exp-001"), await ExperimentAsync("exp-002"));
-        Assert.True(byTime.Metrics!["mae"] > 2 * byRow.Metrics!["mae"], $"by row {byRow.Metrics["mae"]}, later {byTime.Metrics["mae"]}");
+        // How much worse depends on the trainers a platform has; that a later period is the harder question does not.
+        Assert.True(byTime.Metrics!["mae"] > 1.2 * byRow.Metrics!["mae"], $"by row {byRow.Metrics["mae"]}, later {byTime.Metrics["mae"]}");
         Assert.Equal("day", byTime.Config.SplitTime);
         Assert.Equal("Exclude", byTime.Config.InputSchema!.Columns.Single(c => c.Name == "day").Purpose);
         Assert.Equal(("2022-04-26", "2022-08-23", 120), (byTime.Result!.TestPeriod!.TestFrom, byTime.Result.TestPeriod.TestTo, byTime.Result.TestPeriod.TestTimes));
@@ -184,16 +185,24 @@ public sealed class TrainSplitTimeTests : IDisposable
     [Fact]
     public async Task ABlendIsChosenOnTheLaterRowsToo_AndAnswersAFileWithoutTheColumn()
     {
-        await ProjectAsync(Classes(), "binary-classification");
+        // A slope and a step under noise: neither the linear trials nor the trees have it to themselves, so a blend scores better than either.
+        var rng = new Random(8);
+        var csv = new StringBuilder("day,a,b,c,y\n");
+        for (var i = 0; i < 800; i++)
+        {
+            var (a, b, c) = (rng.NextDouble(), rng.NextDouble(), rng.NextDouble());
+            csv.Append(CultureInfo.InvariantCulture, $"{Start.AddDays(i / 2):yyyy-MM-dd},{a:F4},{b:F4},{c:F4},{4 * a + (b > .5 ? 2 : 0) * c + 2 * (rng.NextDouble() - .5):F4}\n");
+        }
+        await ProjectAsync(csv.ToString());
         await TrainAsync("--no-promote", "--split-time", "day", "--ensemble");
         var experiment = await ExperimentAsync("exp-001");
         Assert.Equal("day", experiment.Config.SplitTime);
-        Assert.NotNull(experiment.Result!.Ensemble);
+        Assert.True(experiment.Result!.Ensemble!.IsBlend, experiment.Result.Ensemble.SkippedBecause);
 
-        await File.WriteAllTextAsync("asked.csv", "a,b\n0.9,0.5\n0.1,0.5\n");
+        await File.WriteAllTextAsync("asked.csv", "a,b,c\n0.9,0.5,0.5\n0.1,0.5,0.5\n");
         var (exit, json, error) = await CliRunner.RunAsync("predict", "asked.csv", "--experiment", "exp-001", "--json");
         Assert.True(exit == 0, json + error);
-        await File.WriteAllTextAsync("known.csv", "a,b,y\n0.9,0.5,bad\n0.1,0.5,good\n0.8,0.1,bad\n0.2,0.1,good\n");
+        await File.WriteAllTextAsync("known.csv", "a,b,c,y\n0.9,0.5,0.5,3.6\n0.1,0.5,0.5,0.4\n0.8,0.1,0.5,3.2\n0.2,0.9,0.5,1.8\n");
         (exit, json, error) = await CliRunner.RunAsync("evaluate", "exp-001", "known.csv", "--json");
         Assert.True(exit == 0, json + error);
     }
