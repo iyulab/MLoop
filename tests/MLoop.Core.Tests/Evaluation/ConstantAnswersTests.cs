@@ -79,6 +79,13 @@ public class ConstantAnswersTests
     }
 
     [Fact]
+    public void ClassesBroughtToOneCount_AreScoredByTheOneRightForMostTestRows()
+    {
+        var answers = ConstantAnswers.Of(Words("a", "a", "b", "b"), Words("a", "b", "b", "b"), "multiclass-classification", "Label", null, ["micro_accuracy"])!;
+        Assert.Equal(0.75, Assert.Single(answers).Metrics["micro_accuracy"], 9);
+    }
+
+    [Fact]
     public void ATestClassNoTrainingRowHas_HasNoLogLoss()
     {
         var answers = ConstantAnswers.Of(Words("a", "a", "b"), Words("a", "z"), "multiclass-classification", "Label", null, ["micro_accuracy", "log_loss"])!;
