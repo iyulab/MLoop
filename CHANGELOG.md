@@ -22,6 +22,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one.
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
+- **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has
+  several rows of one lot, patient or machine, splitting row by row tests a model on things it has seen rows of, and the score does not hold
+  on the next one. With the column declared, rows with one value are trained on together or tested on together, and the folds trainers are
+  compared on, the rows probabilities are calibrated on and a regression's interval follow the same rule. The column is never a feature.
+  Binary and multiclass classification and regression; training warns when few values, or few values of a class, are tested on.
+- Scores on unseen groups are not compared with scores on unseen rows: training keeps a production model tested the other way and says so,
+  `promote --best` refuses to choose between the two, `compare` warns. `compare --json` carries `splitsDiffer` and
+  `experiments[].splitGroup`; `GET /experiments/{id}` (`config`) and training jobs carry `splitGroup`.
 
 ### Changed
 
@@ -32,22 +40,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `data.metric`, what a permutation score is a fall of (`r2`).
 - **`mloop features select` writes `features:`** where it wrote `type: ignore` under `columns:`, which is still read. `--keep` no longer needs the training data,
   nor fixes "all others" to the columns it had that day. In `--json`, `features` is the selection in force and `ignored` the columns it comes to.
-
 - **The warning that one column alone predicts the label names `--split-group` when that column names things.** The other reading of such a
   column — a lot or a patient whose rows share their outcome — now comes with what to do about it.
-
-### Added
-
-- **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has
-  several rows of one lot, patient or machine, splitting row by row tests a model on things it has seen rows of, and the score does not hold
-  on the next one. With the column declared, rows with one value are trained on together or tested on together, and the folds trainers are
-  compared on, the rows probabilities are calibrated on and a regression's interval follow the same rule. The column is never a feature.
-  Binary and multiclass classification and regression; training warns when few values, or few values of a class, are tested on.
-- Scores on unseen groups are not compared with scores on unseen rows: training keeps a production model tested the other way and says so,
-  `promote --best` refuses to choose between the two, `compare` warns. `compare --json` carries `splitsDiffer` and
-  `experiments[].splitGroup`; `GET /experiments/{id}` (`config`) and training jobs carry `splitGroup`.
-- `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
-  "unknown" (`99` in a column of 1 to 4).
 
 ### Fixed
 
