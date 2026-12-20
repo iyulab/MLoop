@@ -455,6 +455,27 @@ public class MetricPolicyTests
 
     #endregion
 
+    [Theory]
+    // The class most training rows had is rare, or absent, among the test rows: guessing one class in N is the harder thing to beat.
+    [InlineData("accuracy", 2, 0.10, 0.5)]
+    [InlineData("micro_accuracy", 3, 0.0, 1.0 / 3)]
+    [InlineData("macro_accuracy", 3, 0.0, 1.0 / 3)]
+    // It is common: always answering it is.
+    [InlineData("micro_accuracy", 3, 0.7, 0.7)]
+    public void FloorOf_AnAccuracy_IsNeverBelowAGuess(string metric, int classes, double constant, double floor)
+    {
+        MLoop.Core.Models.ConstantAnswer[] baseline =
+            [new(MLoop.Core.Models.ConstantAnswer.MostCommonClass, null, new Dictionary<string, double> { [metric] = constant })];
+
+        // The whole table's share (0.9) is not asked for: it is not of the rows the model was tested on.
+        var held = MetricPolicy.FloorOf(metric, classes, 0.9, baseline)!;
+
+        Assert.Equal(floor, held.Value, 9);
+        Assert.Equal(constant >= floor, held.SetBy is not null);
+        Assert.True(held.Refuses(floor));
+        Assert.False(held.Refuses(floor + 0.01));
+    }
+
     #region IndistinguishableFromTheFloor
 
     /// <summary>

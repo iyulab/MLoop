@@ -305,9 +305,10 @@ public class PerformanceDiagnosticsTests
     }
 
     [Theory]
-    [InlineData(0.85, "85.0 % of the rows are answered right, against 42.7 %")]
-    [InlineData(0.40, "no better than answering every row with the training rows' most common class")]
-    public void Analyze_MulticlassOfManyRareClasses_IsReadAgainstTheMostCommonClass(double rowsRight, string said)
+    [InlineData(0.85, "85.0 % of the rows are answered right, against 42.7 %", PerformanceLevel.Low)]
+    [InlineData(0.50, "50.0 % of the rows are answered right, against 42.7 %", PerformanceLevel.Poor)]
+    [InlineData(0.40, "no better than answering every row with the training rows' most common class", PerformanceLevel.Poor)]
+    public void Analyze_MulticlassOfManyRareClasses_IsReadAgainstTheMostCommonClass(double rowsRight, string said, PerformanceLevel level)
     {
         var metrics = new Dictionary<string, double> { ["macro_accuracy"] = 0.23, ["micro_accuracy"] = rowsRight };
         ConstantAnswer[] baseline = [new(ConstantAnswer.MostCommonClass, null, new Dictionary<string, double> { ["micro_accuracy"] = 0.427 })];
@@ -316,6 +317,7 @@ public class PerformanceDiagnosticsTests
 
         Assert.Contains(result.Warnings, w => w.Contains(said));
         Assert.DoesNotContain(result.Warnings, w => w.Contains("near random"));
+        Assert.Equal(level, result.OverallAssessment);
     }
 
     [Theory]

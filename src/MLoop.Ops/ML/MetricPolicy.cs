@@ -148,7 +148,14 @@ public static class MetricPolicy
         string metricKey, int? classCount, double? majorityClassRatio, IReadOnlyList<MLoop.Core.Models.ConstantAnswer>? baseline)
     {
         if (ConstantAnswers.Best(baseline, metricKey) is { } best)
-            return new MetricFloor(best.Score, IsErrorMetric(metricKey), best.Answer);
+        {
+            // Guessing is right for 1 in N whatever the rows are. Where few test rows, or none, have the class most training rows had, always
+            // answering it scores below that, and the guess is what a model has to beat.
+            var guess = metricKey is "accuracy" or "micro_accuracy" or "macro_accuracy" ? GetMinimumMetricThreshold(metricKey, classCount) : null;
+            return guess > best.Score
+                ? new MetricFloor(guess.Value, LowerIsBetter: false, SetBy: null)
+                : new MetricFloor(best.Score, IsErrorMetric(metricKey), best.Answer);
+        }
         return !IsErrorMetric(metricKey) && GetMinimumMetricThreshold(metricKey, classCount, majorityClassRatio) is { } floor
             ? new MetricFloor(floor, LowerIsBetter: false, SetBy: null) : null;
     }
