@@ -94,8 +94,10 @@ public static class ConstantAnswers
         if (known.Count == 0 || asked.Count == 0)
             return [];
 
-        // Of two classes as common, the first by name: the same table gives the same answer.
-        var common = known.OrderByDescending(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal).First().Key;
+        // Classes brought to the same count (--balance) are all the most common: the one right for most test rows is what a model has to beat.
+        var most = known.Values.Max();
+        var common = known.Where(c => c.Value >= most - 1e-9).Select(c => c.Key)
+            .OrderByDescending(c => asked.GetValueOrDefault(c)).ThenBy(c => c, StringComparer.Ordinal).First();
         var answers = new List<ConstantAnswer>
         {
             new(ConstantAnswer.MostCommonClass, null, new Dictionary<string, double>
