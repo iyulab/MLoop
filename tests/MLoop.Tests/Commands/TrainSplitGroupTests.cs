@@ -164,7 +164,7 @@ public sealed class TrainSplitGroupTests : IDisposable
         await ProjectAsync(Lots(numbers: false, carries: true));
         await TrainAsync();
         // As mloop.yaml declares it, without the option.
-        var yaml = await File.ReadAllTextAsync("mloop.yaml");
+        var yaml = (await File.ReadAllTextAsync("mloop.yaml")).ReplaceLineEndings("\n");
         await File.WriteAllTextAsync("mloop.yaml", yaml.Replace("    label: y\n", "    label: y\n    split_group: lot\n"));
         await TrainAsync("--no-promote");
         var second = await ExperimentAsync("exp-002");
