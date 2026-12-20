@@ -1260,7 +1260,7 @@ When an analysis cannot run - too few rows or numeric columns, or every value un
 `profile` flags, besides constant and mostly-empty columns and likely indexes, a column that holds numbers but that the profile does not read as numbers (so it has no mean or range): `numbers-read-as-text: <column> (…)` when a few cells are not numbers (`N/A`, `--`), with their count and the first one's line, and `formatted-numbers: <column> (…)` when the numbers carry a thousands separator, a percent sign or a currency sign — the same two causes `train` and `info` warn of.
 
 `unknown-code-candidate: <column> (…)` is a number that may stand for "unknown" or "not applicable" - `99` on a scale of 1 to 4, one far-off value that many rows share. It is read as a
-number by every statistic and model until it is made missing, which the prep step `replace-values` does; the flag gives the cells as they are written. It is a candidate: a true
+number by every statistic and model until it is made missing, which the prep step `replace-values` does; the flag gives the cells as they are written. In the label it stands for rows without an answer, which `filter-rows` leaves out. It is a candidate: a true
 value can be as far off, and nothing is changed for you.
 
 Every subcommand takes the same arguments, except that `series` has no label and no model: it takes `--column` / `-c` (the series; optional when the CSV has one column), `--max-lag` and `--around-trend` (test around a linear trend instead of a constant level) in their place.

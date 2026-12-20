@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
-  makes them missing.
+  makes them missing - for the label, the `filter-rows` step that leaves those rows out.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the
   model leans on the others. Columns are given by name, pattern or `@file`, as for `features select`; `--json` has the groups under `groups`, each with the `columns` shuffled and those
   the model does not read (`notRead`), which the table names too.
