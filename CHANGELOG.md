@@ -50,6 +50,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.
 - **`predict` says when it reads an empty yes/no cell as a "no".** A yes/no column that was full in training has no missing value, so a later file's empty cell is
   answered as a "no". `predict` on a file was silent about it, and `predict --json` and `serve` called it a missing value.
+- **A `POST /predict` answer names the experiment whose model gave it also when promotions follow one another closely.** Two reads still
+  passed as made of one promotion when they were not: one that began and ended in the moment a promotion has no slot in place, and one made
+  after waiting a few seconds in vain for a promotion to finish. Both are checked now; when production is replaced under every read for
+  several seconds, the request is refused instead of answered. `mloop predict` gives nothing in the first case, as when production changed.
+  `MLoop.Core`: `ProductionSlot.State` and `ProductionSlot.Unchanged` in place of `ProductionSlot.Pointer`.
 
 ### Fixed
 
