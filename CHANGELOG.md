@@ -16,7 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Features can be selected by pattern and by a list file, for one model or all.** `mloop features select --drop "visits_*,@notes.txt"` (and `--keep`)
   writes the entries as given under a new key `features: {drop, keep}`, of a model or - with `--all-models` - of the project, whose selection holds
   for every model without its own. Training reads them against the columns of its file, says which entry matches none, and records the result
-  with the experiment, which is what scoring reads. A table of hundreds of like-named columns needed each name, in each model.
+  with the experiment, which is what scoring reads. A list file is read in the encoding it is written in, the settings `train` shows name the
+  selection, and one that would leave no feature is refused. A table of hundreds of like-named columns needed each name, in each model.
 - **The prep step `replace-values`** replaces whole cells of its `columns`: `values` lists what they hold, a number standing for every spelling of it
   (`99` is also `99.0`), and `to` is what they become - without it the cell is missing. Surveys and registers often write "unknown" as a number (`99` in a column of grades 1 to 4),
   which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label

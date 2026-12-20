@@ -2675,14 +2675,14 @@ excluded as well.
 mloop features select --drop customerID,notes   # these are not features
 mloop features select --keep age,income,region  # only these (and the label) are
 mloop features select --drop "visits_*,@notes.txt"   # by pattern, and by a file of names
-mloop features select --drop "visits_*" --all-models # for every model of the project
+mloop features select --drop "visits_*" --all-models # for every model of the project, whatever they are called
 mloop features select --reset                   # remove the selection, and every 'ignore' override
 mloop features select --drop notes --name churn --json
 ```
 
 An entry is a column's name; a pattern, where `*` is any run of characters and `?` is one (`\*` and `\?` are the characters
 themselves, and upper and lower case differ — the reading FilePrepper gives a list of columns); or `@file`, a text file of names and
-patterns, one a line, `#` starting a comment, found from the project's folder. A column whose own name starts with `@` is
+patterns, one a line, `#` starting a comment, found from the project's folder (or by a full path) and read in its own encoding, as a table is. A column whose own name starts with `@` is
 written `\@name`. Quote a pattern, or the shell may expand it into file names.
 
 The selection is kept as it was written:
@@ -2709,7 +2709,8 @@ record, and a later change of the policy does not change how an earlier model re
 and item columns are never features and no entry needs to spare them. `features: {}` on a model is no selection, whatever the project's is.
 
 `--drop` adds to what is dropped already (for a model without a selection, to the project's) and `--keep` replaces what was kept. With
-training data at hand, a name or pattern that matches none of its columns is skipped, saying so; without it the entry is recorded as given.
+training data at hand, a name or pattern that matches none of its columns is skipped, saying so; without it the entry is recorded as given. A list
+file is recorded whole, naming what it lists in vain, and a `--keep` that would leave no feature is refused.
 Use one of the three at a time.
 
 ### Quick Examples

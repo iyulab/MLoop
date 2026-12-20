@@ -440,10 +440,8 @@ public class TrainingEngine : ITrainingEngine
             .Where(kv => string.Equals(kv.Value?.Trim(), "ignore", StringComparison.OrdinalIgnoreCase))
             .Select(kv => kv.Key)
             .ToList();
-        var otherRoles = new[] { config.WeightColumn, config.SplitGroup, config.GroupColumn, config.UserColumn, config.ItemColumn }
-            .Where(c => !string.IsNullOrEmpty(c)).Select(c => c!);
         var left = CsvDataLoader.FeatureColumnsLeft(dataFilePath, config.LabelColumn,
-            exclusions.Select(c => c.Name), ignored.Concat(otherRoles));
+            exclusions.Select(c => c.Name), ignored.Concat(config.RoleColumns));
         if (left.Count > 0) return null;
         // a table of the label alone has no feature to lose — the loader says what is wrong with it
         return CsvDataLoader.FeatureColumnsLeft(dataFilePath, config.LabelColumn, [], []).Count == 0
