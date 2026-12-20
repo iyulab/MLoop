@@ -139,6 +139,21 @@ public static class MetricPolicy
     }
 
     /// <summary>
+    /// What a model must score better than on <paramref name="metricKey"/> to have learned something, or <c>null</c> when nothing says. An
+    /// experiment that recorded what answers that read no feature score on its test rows (<paramref name="baseline"/>) is held to the best of
+    /// them: it was measured on the same rows, so it holds for rows of other groups or of a later period, and for an error metric. The floors of
+    /// <see cref="GetMinimumMetricThreshold"/> stand for one that did not, and for a metric no such answer is scored by.
+    /// </summary>
+    public static MetricFloor? FloorOf(
+        string metricKey, int? classCount, double? majorityClassRatio, IReadOnlyList<MLoop.Core.Models.ConstantAnswer>? baseline)
+    {
+        if (ConstantAnswers.Best(baseline, metricKey) is { } best)
+            return new MetricFloor(best.Score, IsErrorMetric(metricKey), best.Answer);
+        return !IsErrorMetric(metricKey) && GetMinimumMetricThreshold(metricKey, classCount, majorityClassRatio) is { } floor
+            ? new MetricFloor(floor, LowerIsBetter: false, SetBy: null) : null;
+    }
+
+    /// <summary>
     /// The share of the held-out rows a table anomaly model calls anomalous, when that is more than half — otherwise <c>null</c>.
     /// The model's threshold is placed on its <i>training</i> rows (the point a chosen share of them score above), so on the
     /// rows it was fitted on the share flagged is that choice and says nothing; on rows it has not seen it is the check: a model
@@ -257,4 +272,14 @@ public static class MetricPolicy
         return string.Create(CultureInfo.InvariantCulture,
             $"it ranks the classes (auc {metrics["auc"]:F4}) but answers {answers} for every row at its default decision threshold, so its predicted labels carry no information while its scores do — decide by its probability with a threshold chosen for the class you need");
     }
+}
+
+/// <summary>The score a model must be better than, and what set it.</summary>
+/// <param name="Value">The score.</param>
+/// <param name="LowerIsBetter">Whether a smaller value of the metric is the better one.</param>
+/// <param name="SetBy">The answer that reads no feature and scores it on the test rows, or <c>null</c> for a floor fixed for the metric.</param>
+public sealed record MetricFloor(double Value, bool LowerIsBetter, MLoop.Core.Models.ConstantAnswer? SetBy)
+{
+    /// <summary>True when <paramref name="score"/> is no better than the floor; sitting exactly on it is no better.</summary>
+    public bool Refuses(double score) => LowerIsBetter ? !(score < Value) : !(score > Value);
 }

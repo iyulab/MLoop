@@ -1,4 +1,5 @@
 using MLoop.Core.Diagnostics;
+using MLoop.Core.Models;
 
 namespace MLoop.Core.Tests.Diagnostics;
 
@@ -301,6 +302,33 @@ public class PerformanceDiagnosticsTests
 
         Assert.Equal(PerformanceLevel.Poor, result.OverallAssessment);
         Assert.Contains(result.Warnings, w => w.Contains("majority class"));
+    }
+
+    [Theory]
+    [InlineData(0.85, "85.0 % of the rows are answered right, against 42.7 %")]
+    [InlineData(0.40, "no better than answering every row with the training rows' most common class")]
+    public void Analyze_MulticlassOfManyRareClasses_IsReadAgainstTheMostCommonClass(double rowsRight, string said)
+    {
+        var metrics = new Dictionary<string, double> { ["macro_accuracy"] = 0.23, ["micro_accuracy"] = rowsRight };
+        ConstantAnswer[] baseline = [new(ConstantAnswer.MostCommonClass, null, new Dictionary<string, double> { ["micro_accuracy"] = 0.427 })];
+
+        var result = _diagnostics.Analyze("multiclass-classification", metrics, baseline: baseline);
+
+        Assert.Contains(result.Warnings, w => w.Contains(said));
+        Assert.DoesNotContain(result.Warnings, w => w.Contains("near random"));
+    }
+
+    [Theory]
+    [InlineData(-3.0, "explain little")]
+    [InlineData(-9.0, "no better than answering every row with the training rows' mean")]
+    public void Analyze_RegressionBelowZero_IsReadAgainstTheMean(double rSquared, string said)
+    {
+        ConstantAnswer[] baseline = [new(ConstantAnswer.Mean, 4, new Dictionary<string, double> { ["r_squared"] = -8.0 })];
+
+        var result = _diagnostics.Analyze("regression", new Dictionary<string, double> { ["r_squared"] = rSquared }, baseline: baseline);
+
+        Assert.Contains(result.Warnings, w => w.Contains(said));
+        Assert.DoesNotContain(result.Warnings, w => w.Contains("near random"));
     }
 
     [Fact]

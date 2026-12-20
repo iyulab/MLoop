@@ -333,7 +333,7 @@ public class TrainingEngine : ITrainingEngine
                 // train` prints after it, recorded here so the experiment holds both.
                 TextEncodings = trained.TextEncodings,
                 Warnings = [.. warnings.Warnings.Concat(new MLoop.Core.Diagnostics.PerformanceDiagnostics()
-                    .Analyze(config.Task, trained.Metrics, rowCount: (int)Math.Min(trained.RowCount, int.MaxValue)).Warnings)
+                    .Analyze(config.Task, trained.Metrics, rowCount: (int)Math.Min(trained.RowCount, int.MaxValue), baseline: trained.Baseline).Warnings)
                     .Distinct(StringComparer.Ordinal)]
             };
 

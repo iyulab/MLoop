@@ -788,8 +788,9 @@ mloop promote --best --decide-only --json   # Report which experiment would be p
 ```
 
 `promote` applies the quality gate training applies before it promotes. A model no better than a
-trivial baseline — at or below the floor for its metric (AUC 0.5, the accuracy of always answering
-the most common class, R² 0), or a binary model that answers one class for every row and ranks no
+trivial baseline — no better by its metric than the best answer that reads no feature scored on the same test rows
+(`baseline`, see "What a score is read against"), or, where none was recorded or scored by that metric, at or below its
+fixed floor (AUC 0.5, the accuracy of always answering the most common class, R² 0) — or a binary model that answers one class for every row and ranks no
 better than chance (AUC 0.5 or below, or no AUC) — is refused with the reason, and the command exits
 1. `--force` promotes it anyway and prints the reason as a warning. `--best` picks the best
 experiment the gate accepts (with `--force`, the best of all of them), and `mloop train` says why it
@@ -807,7 +808,7 @@ This applies when the project's metric is a ranking one (`auc`, `auprc` — and 
 class sits on the floor of `accuracy` (the share of the most common class) and of `f1_score` (0), and
 is refused on that metric as before.
 
-The gate's floor for `accuracy` is a point estimate (the share of the most common class), so a model a few points above it on a few hundred held-out rows passes the gate yet cannot be told from chance. `train` warns and `qualityWarning` carries the same sentence when the margin is under two standard errors of a proportion measured on the experiment's held-out rows (recorded as `result.testRows` in `metadata.json`); the model is still promoted — the warning is information, not a refusal.
+The gate's floor for `accuracy` is a point estimate (what always answering the most common class scores), so a model a few points above it on a few hundred held-out rows passes the gate yet cannot be told from chance. `train` warns and `qualityWarning` carries the same sentence when the margin is under two standard errors of a proportion measured on the experiment's held-out rows (recorded as `result.testRows` in `metadata.json`); the model is still promoted — the warning is information, not a refusal.
 
 `mloop list --json` carries each experiment's `metrics`, the gate's verdict as `qualityGate` (`null`
 when it passes) and `qualityWarning` (`null` unless the gate passed it with the warning above).

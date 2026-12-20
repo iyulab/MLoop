@@ -528,7 +528,8 @@ public static partial class TrainCommand
             var diagnosticResult = performanceDiagnostics.Analyze(
                 trainingConfig.Task,
                 result.Metrics,
-                rowCount: (int)Math.Min(result.RowCount, int.MaxValue));
+                rowCount: (int)Math.Min(result.RowCount, int.MaxValue),
+                baseline: result.Baseline);
 
             TrainPresenter.DisplayDiagnostics(diagnosticResult);
 
