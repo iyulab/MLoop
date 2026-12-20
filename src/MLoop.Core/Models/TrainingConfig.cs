@@ -116,6 +116,12 @@ public record TrainingConfig
     private readonly Dictionary<string, string>? _columnOverrides;
 
     /// <summary>
+    /// The selection of features as it was declared. Training reads it against the columns of its file, into
+    /// <see cref="ColumnOverrides"/> (<see cref="FeatureSelection.Applied"/>), before anything asks which columns are features.
+    /// </summary>
+    public FeatureSelection? Features { get; init; }
+
+    /// <summary>
     /// <c>--balance</c> for a trainer that holds its own examples — image classification, whose examples are image
     /// paths read from a directory, not rows of a file balanced before training. The trainer oversamples its
     /// training partition by <see cref="Training.ClassBalance"/> after the split, so the held-out images stay

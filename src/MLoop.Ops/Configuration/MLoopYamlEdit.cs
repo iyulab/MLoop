@@ -103,6 +103,30 @@ public static partial class MLoopYamlEdit
         return string.Join(newline, lines);
     }
 
+    /// <summary>
+    /// <paramref name="yaml"/> with its top-level <paramref name="key"/> replaced by <paramref name="block"/> (as <see cref="SetModelBlock"/>
+    /// takes it), added at the end when the file has none, or removed when <paramref name="block"/> is <see langword="null"/>.
+    /// </summary>
+    public static string SetTopLevelBlock(string yaml, string key, string? block)
+    {
+        var (lines, newline) = Split(yaml);
+        var at = lines.FindIndex(line => Indent(line) == 0 && KeyOf(line) == key);
+        if (at >= 0)
+            lines.RemoveRange(at, ValueEnd(lines, at, 0) - at);
+        else if (block is not null)
+        {
+            at = lines.FindLastIndex(line => line.Trim().Length > 0) + 1;
+            if (at == lines.Count)
+                lines.Add("");
+            if (at > 0)
+                lines.Insert(at++, "");
+        }
+
+        if (block is not null)
+            lines.InsertRange(at, Split(block.TrimEnd()).Lines);
+        return string.Join(newline, lines);
+    }
+
     // The line after the value of the key on `lines[at]`: lines indented deeper, and the `- ` items of a
     // sequence at the key's own indentation (the form YamlDotNet writes); comment lines after it are not its.
     private static int ValueEnd(List<string> lines, int at, int indent)

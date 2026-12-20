@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Features can be selected by pattern and by a list file, for one model or all.** `mloop features select --drop "visits_*,@notes.txt"` (and `--keep`)
+  writes the entries as given under a new key `features: {drop, keep}`, of a model or - with `--all-models` - of the project, whose selection holds
+  for every model without its own. Training reads them against the columns of its file, says which entry matches none, and records the result
+  with the experiment, which is what scoring reads. A table of hundreds of like-named columns needed each name, in each model.
 - **The prep step `replace-values`** replaces whole cells of its `columns`: `values` lists what they hold, a number standing for every spelling of it
   (`99` is also `99.0`), and `to` is what they become - without it the cell is missing. Surveys and registers often write "unknown" as a number (`99` in a column of grades 1 to 4),
   which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
@@ -22,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
   the hundreds. Such a table is now ranked by `spearman`, and the flag `permutation-importance-withheld` says why. `--json` carries
   `data.metric`, what a permutation score is a fall of (`r2`).
+- **`mloop features select` writes `features:`** where it wrote `type: ignore` under `columns:`, which is still read. `--keep` no longer needs the training data,
+  nor fixes "all others" to the columns it had that day. In `--json`, `features` is the selection in force and `ignored` the columns it comes to.
 
 - **The warning that one column alone predicts the label names `--split-group` when that column names things.** The other reading of such a
   column — a lot or a patient whose rows share their outcome — now comes with what to do about it.

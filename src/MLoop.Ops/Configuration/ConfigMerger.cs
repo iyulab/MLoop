@@ -85,6 +85,7 @@ public class ConfigMerger
             Description = baseDefinition?.Description,
             Prep = baseDefinition?.Prep,
             Columns = baseDefinition?.Columns,
+            Features = baseDefinition?.Features ?? config.Features,
             NumClusters = baseDefinition?.NumClusters,
             GroupColumn = baseDefinition?.GroupColumn,
             Weight = baseDefinition?.Weight,

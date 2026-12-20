@@ -282,7 +282,7 @@ mloop analyze series <data> [-c <col>] # ACF/PACF with bands, ADF + KPSS station
 mloop validate                         # Validate mloop.yaml configuration
 mloop prep plan --set <type[:method]> [--columns ...] [--json]  # Declare prep step (policy only, no data change)
 mloop prep run [options]               # Run preprocessing pipeline
-mloop features select --drop/--keep <cols> [--reset] [--json]   # Declare feature include/exclude (policy only)
+mloop features select --drop/--keep <cols|patterns|@file> [--all-models] [--reset] [--json]   # Declare feature include/exclude (policy only)
 mloop compare <exp1> <exp2>            # Compare experiment metrics
 mloop compare --metrics-file <path> --json  # Provided-state: rank/select best from supplied metrics (no local .mloop/; distributed consumers)
 mloop serve                            # Start REST API server

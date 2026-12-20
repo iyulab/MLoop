@@ -746,6 +746,10 @@ $.applied.columns: array
 $.applied.columns[]: string
 $.applied.resetCount: null
 $.command: string
+$.features: object
+$.features.drop: array
+$.features.drop[]: string
+$.features.keep: null
 $.ignored: array
 $.ignored[]: string
 $.model: string

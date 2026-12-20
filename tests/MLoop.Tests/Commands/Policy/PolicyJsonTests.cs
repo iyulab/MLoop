@@ -77,6 +77,7 @@ public class PolicyJsonTests
             Command: "features select",
             Model: "default",
             Applied: new FeaturesApplied("drop", ["id", "ts"], ResetCount: null),
+            Features: new() { Drop = ["id", "ts"] },
             Ignored: ["id", "ts"],
             Warnings: []);
 
