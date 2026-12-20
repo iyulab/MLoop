@@ -66,6 +66,8 @@ mloop train datasets/train.csv --label price --time 60
 # validated the kept model at, with how far that could move on other rows. The table is one split: on a
 # few hundred rows it can sit well away from the validated score, and the standard error says by how much to trust either.
 # (`--json`: `validated` on the result event; the experiment's report.md: "Validated on the training rows")
+# "Answering every row with the training rows' mean: R SQUARED -0.0021" — what an answer that reads no feature scores on
+# the same held-out rows, which the table is read against (`--json`: `baseline`; see "What a score is read against")
 
 # 3. Make predictions
 mloop predict
@@ -858,6 +860,19 @@ Rows the new model was trained on are left out, recognised by their input values
 holds this very feedback, so it is the answers labeled since that judge. When the new model's training file can no longer be
 read, or neither source has enough rows, the recorded scores decide. They also decide for forecasting and for tasks `mloop evaluate --against`
 cannot pair. Rows that exist but cannot be scored keep production in place.
+
+#### What a score is read against
+
+A regression or a classification of a table also records what answers that read no feature score on the rows the model was tested on, as
+`baseline`: each has the `answer`, the `value` for a regression, and its `metrics` under the names the model's have. The answers are taken
+from the training rows — `mean` and `median` of the label, or `most_common_class` and, for a multiclass `log_loss`, `class_shares` — and count
+rows by the weight column when there is one. `mloop train` prints the better one by the run's metric under its table (an answer that does not
+rank has no `auc`, so its accuracy is said), and the result event of `train --json`, `compare --json`, `GET /train/{id}`,
+`GET /experiments/{id}` and the experiment's `report.md` carry them all. A metric that is undefined for an answer is left out: a class no
+training row has gives the class shares no `log_loss`.
+
+The answers know no more of the test rows than the model does, so their R² is usually below 0, the score of the test rows' own mean. How far
+below says how much the label moved between the rows trained on and the rows tested on.
 
 #### A project's own gate policy
 

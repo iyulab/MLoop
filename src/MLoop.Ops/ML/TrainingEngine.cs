@@ -325,6 +325,7 @@ public class TrainingEngine : ITrainingEngine
                     Ensemble = trained.Ensemble,
                     TestRows = trained.TestRows,
                     TestPeriod = trained.TestPeriod,
+                    Baseline = trained.Baseline,
                     Validated = validated
                 },
                 Metrics = trained.Metrics,
@@ -358,6 +359,7 @@ public class TrainingEngine : ITrainingEngine
                 RowCount = trained.RowCount,
                 TestRows = trained.TestRows,
                 TestPeriod = trained.TestPeriod,
+                Baseline = trained.Baseline,
                 Validated = validated,
                 HookRefusal = hookRefusal
             };

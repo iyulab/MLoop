@@ -116,7 +116,8 @@ public static class ExperimentEndpoints
                         : null,
                     experiment.Metrics,
                     experiment.Result?.Validated,
-                    experiment.Result?.TestPeriod));
+                    experiment.Result?.TestPeriod,
+                    experiment.Result?.Baseline));
             }
             catch (Exception ex)
             {

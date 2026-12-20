@@ -411,6 +411,9 @@ public class ExperimentStore : IExperimentStore
             TestPeriod = resultElement.TryGetProperty("testPeriod", out var tp) && tp.ValueKind == JsonValueKind.Object
                 ? tp.Deserialize<TestPeriod>(TrialJsonOptions)
                 : null,
+            Baseline = resultElement.TryGetProperty("baseline", out var bl) && bl.ValueKind == JsonValueKind.Array
+                ? bl.Deserialize<List<ConstantAnswer>>(TrialJsonOptions)
+                : null,
             TestRows = resultElement.TryGetProperty("testRows", out var tr) && tr.ValueKind == JsonValueKind.Number && tr.TryGetInt64(out var rows) ? rows : null
         };
     }

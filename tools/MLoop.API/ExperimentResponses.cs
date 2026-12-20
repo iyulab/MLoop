@@ -39,7 +39,8 @@ public sealed record ExperimentDetailResponse(
     ExperimentResultView? Result,
     Dictionary<string, double>? Metrics,
     MLoop.Core.Models.ValidatedScore? Validated = null,
-    MLoop.Core.Models.TestPeriod? TestPeriod = null);
+    MLoop.Core.Models.TestPeriod? TestPeriod = null,
+    IReadOnlyList<MLoop.Core.Models.ConstantAnswer>? Baseline = null);
 
 /// <summary>What an experiment was trained with.</summary>
 public sealed record ExperimentConfigView(
