@@ -115,7 +115,7 @@ public static class PrepRunCommand
             }
 
             // Validate prep steps
-            var validationErrors = ConfigValidator.ValidatePrepSteps(modelDef.Prep);
+            var validationErrors = ConfigValidator.ValidatePrepSteps(modelDef.Prep, modelDef.Label);
             if (validationErrors.Count > 0)
             {
                 // Same display-boundary rule as the validate report: a validation message carries
@@ -290,6 +290,8 @@ public static class PrepRunCommand
             parts.Add($"method: {step.Method}");
         if (!string.IsNullOrEmpty(step.Format))
             parts.Add($"format: {step.Format}");
+        if (step.Values is { Count: > 0 })
+            parts.Add($"values: [{string.Join(", ", step.Values)}] → {(string.IsNullOrEmpty(step.To) ? "missing" : step.To)}");
         if (step.Mapping is { Count: > 0 })
             parts.Add($"mapping: {step.Mapping.Count} entries");
         if (!string.IsNullOrEmpty(step.Operator))

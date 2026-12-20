@@ -20,6 +20,8 @@ public static class PrepPlanCommand
         var setOption = new Option<string?>("--set") { Description = "Add/replace a prep step: type[:method] (e.g. normalize:z-score)" };
         var removeOption = new Option<string?>("--remove") { Description = "Remove prep step(s) of this type" };
         var columnsOption = new Option<string?>("--columns") { Description = "Comma-separated target columns" };
+        var valuesOption = new Option<string?>("--values") { Description = "replace-values: comma-separated cells to replace (a number in any spelling: 99 is also 99.0)" };
+        var toOption = new Option<string?>("--to") { Description = "replace-values: what they become (default: an empty cell, a missing value)" };
         var listOption = new Option<bool>("--list") { Description = "List current prep steps" };
         var nameOption = new Option<string>("--name", "-n") { Description = "Model name", DefaultValueFactory = _ => ConfigDefaults.DefaultModelName };
         var jsonOption = new Option<bool>("--json") { Description = "Output the resulting plan as structured JSON instead of a console table" };
@@ -28,6 +30,8 @@ public static class PrepPlanCommand
         cmd.Options.Add(setOption);
         cmd.Options.Add(removeOption);
         cmd.Options.Add(columnsOption);
+        cmd.Options.Add(valuesOption);
+        cmd.Options.Add(toOption);
         cmd.Options.Add(listOption);
         cmd.Options.Add(nameOption);
         cmd.Options.Add(jsonOption);
@@ -36,6 +40,8 @@ public static class PrepPlanCommand
             parseResult.GetValue(setOption),
             parseResult.GetValue(removeOption),
             parseResult.GetValue(columnsOption),
+            parseResult.GetValue(valuesOption),
+            parseResult.GetValue(toOption),
             parseResult.GetValue(listOption),
             parseResult.GetValue(nameOption)!,
             parseResult.GetValue(jsonOption)));
@@ -49,7 +55,7 @@ public static class PrepPlanCommand
             WarningConsole.Warn(ConfigLoader.RewrittenWarning);
     }
 
-    private static async Task<int> ExecuteAsync(string? set, string? remove, string? columnsCsv, bool list, string modelName, bool json)
+    private static async Task<int> ExecuteAsync(string? set, string? remove, string? columnsCsv, string? valuesCsv, string? to, bool list, string modelName, bool json)
     {
         // In --json mode stdout must be pure JSON, so narration routes to stderr for the
         // duration — and the scope guarantees stdout still carries a document on an exit
@@ -83,7 +89,20 @@ public static class PrepPlanCommand
                     ErrorConsole.Error(Markup.Escape(PrepStepRules.UnknownType(type)));
                     return 1;
                 }
-                var step = new PrepStep { Type = type, Method = method, Columns = columns };
+                var step = new PrepStep { Type = type, Method = method, Columns = columns, Values = ParseColumns(valuesCsv), To = to };
+                if (PrepStepRules.Canonical(type) == "replace-values")
+                {
+                    if (PrepStepRules.Problems(step).Concat([PrepStepRules.LabelProblem(step, model.Label)]).OfType<string>().FirstOrDefault() is { } problem)
+                    {
+                        ErrorConsole.Error(Markup.Escape(problem), "mloop prep plan --set replace-values --columns <column> --values 98,99");
+                        return 1;
+                    }
+                }
+                else if (valuesCsv is not null || to is not null)
+                {
+                    ErrorConsole.Error("--values and --to belong to --set replace-values.");
+                    return 1;
+                }
                 PrepPlanEditor.SetStep(model.Prep, step);
                 if (model.Prep.Count == 0) model.Prep = null;
                 await SavePrepAsync(ctx, config, modelName);

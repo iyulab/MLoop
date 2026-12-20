@@ -16,7 +16,7 @@ public class PrepStep
 {
     /// <summary>
     /// Step type: fill-missing, normalize, remove-columns, rename-columns,
-    /// drop-duplicates, extract-date, parse-datetime, filter-rows, scale
+    /// replace-values, drop-duplicates, extract-date, parse-datetime, filter-rows, scale
     /// </summary>
     public required string Type { get; set; }
 
@@ -74,6 +74,16 @@ public class PrepStep
     /// Constant value for fill-missing with method: constant
     /// </summary>
     public string? Value { get; set; }
+
+    /// <summary>
+    /// The cells replace-values looks for: a number in any spelling (<c>99</c> is also <c>99.0</c>), any other text as it is written.
+    /// </summary>
+    public List<string>? Values { get; set; }
+
+    /// <summary>
+    /// What replace-values writes in their place; without it the cell becomes empty, a missing value.
+    /// </summary>
+    public string? To { get; set; }
 
     /// <summary>
     /// Column mapping for rename-columns (old_name: new_name)

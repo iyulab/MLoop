@@ -469,7 +469,7 @@ public static partial class TrainCommand
                 var mlCtxForPrep = new MLContext(seed: 42);
                 List<string> prepWarnings;
                 (resolvedDataFile, preFeaturizer, prepWarnings, preFeaturizerColumns, appliedPrepSteps) =
-                    await ApplyPrepAsync(resolvedDataFile, effectiveDefinition.Prep, mlCtxForPrep, effectiveDefinition.Task);
+                    await ApplyPrepAsync(resolvedDataFile, effectiveDefinition.Prep, mlCtxForPrep, effectiveDefinition.Task, effectiveDefinition.Label);
 
                 allDataFilesUsed.Add(resolvedDataFile);
                 if (TrainingInput.PrepColumnsRefusal(resolvedDataFile, preFeaturizerColumns, reportedAs: namedDataFile) is { } prepColumnsRefusal)

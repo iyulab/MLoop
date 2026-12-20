@@ -60,6 +60,7 @@ public class DataPipelineExecutor
             "normalize" => ApplyNormalize(pipeline, step),
             "remove-columns" => ApplyRemoveColumns(pipeline, step),
             "rename-columns" => ApplyRenameColumns(pipeline, step),
+            "replace-values" => ApplyReplaceValues(pipeline, step),
             "drop-duplicates" => ApplyDropDuplicates(pipeline, step),
             "extract-date" => ApplyExtractDate(pipeline, step),
             "parse-datetime" => ApplyParseDatetime(pipeline, step),
@@ -113,6 +114,14 @@ public class DataPipelineExecutor
             pipeline.RenameColumn(oldName, newName);
         }
         return pipeline;
+    }
+
+    private static DataPipeline ApplyReplaceValues(DataPipeline pipeline, PrepStep step)
+    {
+        if (step.Values is not { Count: > 0 } values)
+            throw new InvalidOperationException("replace-values step requires 'values' parameter");
+
+        return pipeline.ReplaceValues(ResolveColumns(step), values.Distinct(StringComparer.Ordinal).ToDictionary(v => v, _ => step.To ?? "", StringComparer.Ordinal));
     }
 
     private static DataPipeline ApplyDropDuplicates(DataPipeline pipeline, PrepStep step)
