@@ -92,6 +92,8 @@ public static class TrainingDefinition
             return (null, splitGroupError);
         if (ModelTrainingConfig.SplitTimeConflict(definition) is { } splitTimeError)
             return (null, splitTimeError);
+        if (ModelTrainingConfig.PanelConflict(definition) is { } panelError)
+            return (null, panelError);
         if (ModelTrainingConfig.PortableConflict(definition) is { } portableError)
             return (null, portableError);
         if (ModelTrainingConfig.EnsembleConflict(definition) is { } ensembleError)

@@ -121,4 +121,41 @@ public sealed class PanelRowsTests : IDisposable
         var refused = Assert.Throws<InvalidOperationException>(() => PanelRows.Read(path, Recipe));
         Assert.Contains("twice", refused.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void AForecastIsMadeAtTheLastDateWithAValue_AndItsAnswersAreReadBackAsTheSeriesValues()
+    {
+        // The last three days have no sales yet: the origin is the day before them, and the promotion of those days is read.
+        var path = Table(days: 40, value: (shop, d) => d >= 37 ? "" : ((shop == "a" ? 0 : 100) + d).ToString(CultureInfo.InvariantCulture));
+        var rows = Path.Combine(_dir, "rows.csv");
+
+        var (origin, made) = PanelRows.WriteForecastRows(path, Recipe, rows);
+
+        Assert.Equal(("2024-02-06", 2 * 3), (origin, made));
+        var written = File.ReadAllLines(rows);
+        // The same columns as the training rows, the label left empty.
+        Assert.Equal(PanelRows.Columns(Recipe), written[0].Split(','));
+        Assert.All(written.Skip(1), l => Assert.EndsWith(",", l, StringComparison.Ordinal));
+
+        // A regression's answers, in the rows' order: each 1 above the level it was written against.
+        var answers = Path.Combine(_dir, "answers.csv");
+        File.WriteAllLines(answers, ["Score,ScoreLowerBound,ScoreUpperBound", .. Enumerable.Repeat("1,0,2", made)]);
+        PanelRows.ReadBackForecasts(answers, rows, Recipe);
+
+        var read = File.ReadAllLines(answers);
+        Assert.Equal("series,date,forecast,lower,upper", read[0]);
+        var levels = written.Skip(1).Select(l => D(l.Split(',')[3])).ToArray();
+        Assert.All(read.Skip(1).Select((l, i) => (Cells: l.Split(','), Level: levels[i])), r =>
+        {
+            Assert.Equal((r.Level + 1, r.Level, r.Level + 2), (D(r.Cells[2]), D(r.Cells[3]), D(r.Cells[4])));
+        });
+        Assert.Equal(["2024-02-07", "2024-02-08", "2024-02-09"], read.Skip(1).Where(l => l.StartsWith("a,", StringComparison.Ordinal)).Select(l => l.Split(',')[1]));
+    }
+
+    [Fact]
+    public void AHistoryWithNoValueAtAll_IsRefused()
+    {
+        var path = Table(days: 10, value: (_, _) => "");
+        Assert.Throws<InvalidOperationException>(() => PanelRows.WriteForecastRows(path, Recipe, Path.Combine(_dir, "rows.csv")));
+    }
 }

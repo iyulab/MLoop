@@ -246,6 +246,9 @@ public static partial class PredictCommand
             var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval, _) = model;
             // Every answer below is given only if production did not move while this run read it (ProductionMoved).
             bool productionMoved() => ProductionMoved(model);
+            // A model of many series answers the rows made from a history as the regression it was trained by.
+            if (model.Panel is not null)
+                taskType = "regression";
 
             if (saveImages is not null && TaskTypes.Canonical(taskType) is not ("object-detection" or "image-anomaly"))
             {
@@ -318,6 +321,21 @@ public static partial class PredictCommand
 
             // Resolve output path (Convention: predictions/<model>-predictions-<timestamp>.csv)
             var resolvedOutputPath = await ResolveOutputPathAsync(output, projectRoot, resolvedModelName, fileSystem);
+
+            // Many series: the file is their history, and the model answers rows made from it at its last date, one a series and a step.
+            string? panelRows = null;
+            if (model.Panel is { } panel)
+            {
+                if (json)
+                {
+                    ErrorConsole.Error("A forecast of many series is written as a table, not yet as --json.", "Run it again without --json.");
+                    return 1;
+                }
+                panelRows = Path.Combine(Path.GetTempPath(), "mloop-panel-" + Guid.NewGuid().ToString("N") + ".csv");
+                var (origin, made) = MLoop.Core.Forecasting.PanelRows.WriteForecastRows(resolvedDataFile, panel, panelRows);
+                AnsiConsole.MarkupLine($"[green]>[/] Forecasting {panel.Horizon} steps after {origin}: {made:N0} rows of series and steps");
+                resolvedDataFile = panelRows;
+            }
 
             // Any format as a table, UTF-8, flattened, validated against the training schema, preprocessed.
             var preparedRows = await PrepareRowsAsync(
@@ -415,8 +433,15 @@ public static partial class PredictCommand
                     $"[yellow]![/] The first {notJudged} of {predictedCount} rows were not judged: the detector needs a window of earlier points before it can say whether a point belongs to the series, so their verdict is empty. Send the series with at least {notJudged} earlier rows in front of the ones you ask about.");
             }
 
+            // The regression's answers are written against each series' level: read back as the series' values, by series and date.
+            if (model.Panel is { } readBack && panelRows is not null)
+            {
+                MLoop.Core.Forecasting.PanelRows.ReadBackForecasts(resolvedOutputPath, panelRows, readBack);
+                File.Delete(panelRows);
+            }
+
             // Merge original features with predictions if requested
-            if (includeFeatures)
+            if (includeFeatures && model.Panel is null)
             {
                 MergeInputWithPredictions(resolvedDataFile, resolvedOutputPath, trainedSchema, taskType);
                 AnsiConsole.MarkupLine("[green]>[/] Original features included in output");

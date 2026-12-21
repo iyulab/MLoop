@@ -42,6 +42,8 @@ public class PerformanceDiagnostics
         switch (normalizedTask)
         {
             case "regression":
+            // Many series are forecast by a regression of rows of one series, origin and step: its metrics are that regression's.
+            case "panel-forecasting":
                 AnalyzeRegression(result, baseline);
                 break;
             case "binary-classification":

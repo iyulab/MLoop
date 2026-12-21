@@ -1398,6 +1398,36 @@ request are not read, and `warnings` says so (only `horizon` can be set) — and
 file whose last `horizon` rows are the values that followed: they are scored against the forecast made before them, and
 two forecasters are compared (`evaluate --against`, a project `gate:`) on the squared error of those same steps.
 
+**Many series (`panel-forecasting`).** A table of many series — a shop's sales a day, for every shop — is one model, not one forecaster a
+series. `panel:` names the columns that name a series (`series`), the dates (`time`), the steps of one season (`season`, 7 unset) and the columns
+whose values are known for the dates forecast (`known_ahead`, such as a planned promotion); every other column is not read. Training reads the table
+into one row a series, a forecast origin and a step ahead (origins a season apart, back from the end): what is known at the origin — the value a
+season before the target, the last value, means over the last 4 and 13 seasons, their spread — the calendar of the target date, and the known-ahead
+cells of the target date. The label is learned against the series' level, the mean of its last season at the origin: `label_form: difference`
+(unset) learns the value less the level, `ratio` the value over it (refused for a series whose level is 0 or less), `raw` the value itself. One
+regression learns from every series at once, so a series learns from the others' seasons. The latest origins are held out, by their date, from the
+test split and the search alike, and a row whose target date falls in the period held out is trained on in neither part.
+
+`mloop predict history.csv` takes the series' values up to the day the forecast starts from — the last date any series has a value at — and the
+rows of the dates after it with their known-ahead cells and no value. It answers `series, date, forecast, lower, upper`, `horizon` steps for each series.
+`--json`, `POST /predict` and `mloop evaluate` do not take such a model yet and say so; the model's metrics are those of its held-out origins.
+
+```yaml
+models:
+  default:
+    task: panel-forecasting
+    label: sales
+    horizon: 14
+    panel:
+      series: [shop]
+      time: date
+      known_ahead: [promo]
+```
+
+On generated tables of 30 series over two years (one seed), forecast 14 days ahead: on series whose level drifts, the absolute error summed over the
+14 days and the series was 2.1 % of the values (a forecaster a series, `forecasting`: 3.7 %; each series' mean of its last 7 days: 3.3 %); on small
+counts with promotions, 37.6 % (a forecaster a series: 42.7 %).
+
 **Table anomaly (`anomaly-detection`).** The model learns what the rows of a table look like (their columns standardized, then the few
 directions that carry 90 % of the variance) and scores a row by how far it lies from what those directions rebuild: `anomalyScore` is that squared
 distance, larger for a stranger row, with no upper end. A row is anomalous (`isAnomaly: true`) when its score is above the point that `contamination`

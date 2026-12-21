@@ -208,6 +208,10 @@ public class ExperimentConfig
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Ensemble { get; init; }
 
+    // How a table of many series was turned into the rows the model forecasts from (TrainingConfig.Panel). Absent for every other model.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MLoop.Core.Forecasting.PanelRecipe? Panel { get; init; }
+
     // The seed and threads MLoop's own trainer search ran with — enough to repeat it. Absent when
     // AutoML searched, or the task runs no search.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

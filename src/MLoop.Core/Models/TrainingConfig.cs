@@ -157,6 +157,12 @@ public record TrainingConfig
     public string? LabelTime { get; init; }
 
     /// <summary>
+    /// How a table of many series is turned into the rows a regression forecasts from (<c>panel-forecasting</c>). Training reads
+    /// <see cref="DataFile"/> by it into those rows before anything else, and the experiment records it, so a forecast builds its rows alike.
+    /// </summary>
+    public Forecasting.PanelRecipe? Panel { get; init; }
+
+    /// <summary>
     /// prep 통계 변환을 ML.NET AutoML에 fold-내 fit으로 위임하기 위한 pre-featurizer.
     /// null이면 미적용. PrepFeaturizerBuilder가 생성한다.
     /// </summary>

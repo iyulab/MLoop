@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The task `panel-forecasting` forecasts many series with one model.** `panel: {series, time, season, known_ahead, label_form}` and `horizon` say how a
+  table of many series is read into rows of one series, one forecast origin and one step ahead, built from nothing after the origin, whose label is
+  learned against the series' level; one regression is trained on those rows, split by origin. The experiment records the recipe (`config.panel`),
+  and `mloop predict <history.csv>` builds the rows of the last date with a value and answers `series, date, forecast, lower, upper`. `--json`,
+  `POST /predict` and `mloop evaluate` refuse such a model with the reason. Before, `forecasting` read one series a model, which learned from that
+  series' history only.
 - **`TrainingConfig.LabelTime`: rows whose label is known later than their own time.** With `SplitTime`, a row before the tested (or validated) period whose label
   is known inside it is trained on in neither part — a row that forecasts from one day what happens a week later would otherwise have learned the answer.
   `SearchRequest.LabelTime` does the same for the search's folds (`FoldPlan.Unused`).

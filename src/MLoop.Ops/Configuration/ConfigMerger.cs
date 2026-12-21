@@ -97,6 +97,7 @@ public class ConfigMerger
             Ensemble = baseDefinition?.Ensemble,
             Gate = baseDefinition?.Gate,
             Horizon = baseDefinition?.Horizon,
+            Panel = baseDefinition?.Panel,
             WindowSize = baseDefinition?.WindowSize,
             SeriesLength = baseDefinition?.SeriesLength,
             AnomalyThreshold = baseDefinition?.AnomalyThreshold,

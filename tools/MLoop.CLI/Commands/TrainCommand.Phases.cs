@@ -130,7 +130,8 @@ public static partial class TrainCommand
              ?? TrainingInput.BalanceConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.WeightConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.SplitGroupConflict(effectiveDefinition)
-             ?? ModelTrainingConfig.SplitTimeConflict(effectiveDefinition)) is { } weightError)
+             ?? ModelTrainingConfig.SplitTimeConflict(effectiveDefinition)
+             ?? ModelTrainingConfig.PanelConflict(effectiveDefinition)) is { } weightError)
         {
             ErrorConsole.Error(Markup.Escape(weightError));
             return null;

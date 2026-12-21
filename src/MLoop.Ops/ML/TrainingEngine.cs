@@ -294,7 +294,8 @@ public class TrainingEngine : ITrainingEngine
                 ExperimentId = experimentId,
                 Timestamp = DateTime.UtcNow,
                 Status = "completed",
-                Task = config.Task,
+                // A model of many series is recorded as the task it was declared as; its rows are a regression's (Config.Panel).
+                Task = config.Panel is null ? config.Task : MLoop.Core.Forecasting.PanelRows.Task,
                 Config = new ExperimentConfig
                 {
                     DataFile = originalDataFile, // Store original path, not converted temp file
@@ -314,6 +315,7 @@ public class TrainingEngine : ITrainingEngine
                     SplitTime = config.SplitTime,
                     Portable = config.Portable,
                     InputContract = config.InputContract,
+                    Panel = config.Panel,
                     Ensemble = config.Ensemble,
                     Search = trained.Search
                 },
@@ -375,7 +377,8 @@ public class TrainingEngine : ITrainingEngine
                 ExperimentId = experimentId,
                 Timestamp = DateTime.UtcNow,
                 Status = "failed",
-                Task = config.Task,
+                // A model of many series is recorded as the task it was declared as; its rows are a regression's (Config.Panel).
+                Task = config.Panel is null ? config.Task : MLoop.Core.Forecasting.PanelRows.Task,
                 Config = new ExperimentConfig
                 {
                     DataFile = originalDataFile, // Store original path, not converted temp file
@@ -394,6 +397,7 @@ public class TrainingEngine : ITrainingEngine
                     SplitTime = config.SplitTime,
                     Portable = config.Portable,
                     InputContract = config.InputContract,
+                    Panel = config.Panel,
                     Ensemble = config.Ensemble
                 },
                 Result = new ExperimentResult
@@ -646,6 +650,31 @@ public class TrainingEngine : ITrainingEngine
         var originalDataFile = config.DataFile;
         string dataFilePath = config.DataFile;
         InputSchemaInfo? inputSchema;
+
+        if (config.Panel is { } panel)
+        {
+            // Many series: the table is read into one row a series, an origin and a step, and trained on as a regression of those rows.
+            // The rows are split by their origin, and a row whose target date falls in the period tested or validated on is in neither part.
+            input.StratifiedSplitDirectory = Path.Combine(Path.GetTempPath(), "mloop-panel-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(input.StratifiedSplitDirectory);
+            var table = MLoop.Core.Forecasting.PanelRows.Read(dataFilePath, panel);
+            var origins = MLoop.Core.Forecasting.PanelRows.TrainingOrigins(table, panel);
+            var rowsPath = Path.Combine(input.StratifiedSplitDirectory, "rows.csv");
+            var rows = MLoop.Core.Forecasting.PanelRows.Write(rowsPath, panel,
+                MLoop.Core.Forecasting.PanelRows.Build(table, panel, origins, withLabel: true));
+            if (rows == 0)
+                throw new InvalidOperationException($"No series of '{Path.GetFileName(originalDataFile)}' is long enough for a forecast {panel.Horizon} steps ahead with a season of {panel.Season}.");
+            Notices.Narrate($"[Info] {table.Names.Count} series, {origins.Count} forecast origins a season apart, {rows:N0} rows of one origin and one step ahead (horizon {panel.Horizon}, labels as {panel.Form.ToString().ToLowerInvariant()}).");
+            config = config with
+            {
+                Task = "regression",
+                DataFile = rowsPath,
+                LabelColumn = MLoop.Core.Forecasting.PanelRows.LabelColumn,
+                SplitTime = MLoop.Core.Forecasting.PanelRows.OriginColumn,
+                LabelTime = MLoop.Core.Forecasting.PanelRows.TargetColumn,
+            };
+            dataFilePath = rowsPath;
+        }
 
         if (DataLoaderFactory.IsDirectoryBased(config.Task))
         {

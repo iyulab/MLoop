@@ -158,6 +158,11 @@ public class ModelDefinition
     public int? Horizon { get; set; }
 
     /// <summary>
+    /// How a <c>panel-forecasting</c> model reads its table of many series (<see cref="PanelDefinition"/>); <see cref="Horizon"/> says how far ahead.
+    /// </summary>
+    public PanelDefinition? Panel { get; set; }
+
+    /// <summary>
     /// SSA window size (0 or null = auto: a quarter of series_length, at most <c>ForecastingWindow.MaximumDefault</c>).
     /// </summary>
     public int? WindowSize { get; set; }
@@ -196,6 +201,27 @@ public class ModelDefinition
     /// promotion — on top of the fixed quality gate. <c>null</c> applies the fixed gate alone.
     /// </summary>
     public GatePolicy? Gate { get; set; }
+}
+
+/// <summary>
+/// The <c>panel:</c> of a <c>panel-forecasting</c> model: which columns name a series, which holds the dates, which values are known ahead.
+/// </summary>
+public class PanelDefinition
+{
+    /// <summary>The columns that name a series together (a shop, or a shop and an item).</summary>
+    public List<string>? Series { get; set; }
+
+    /// <summary>The column of the dates.</summary>
+    public string? Time { get; set; }
+
+    /// <summary>The steps of one season (7 for days of a week). Unset: 7.</summary>
+    public int? Season { get; set; }
+
+    /// <summary>Columns whose values are known for the dates forecast — a planned promotion, a price. Every other column is not read.</summary>
+    public List<string>? KnownAhead { get; set; }
+
+    /// <summary>How the label is learned: <c>difference</c> from the series' level (unset), <c>ratio</c> to it, or <c>raw</c>.</summary>
+    public string? LabelForm { get; set; }
 }
 
 /// <summary>

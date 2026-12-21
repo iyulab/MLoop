@@ -38,6 +38,9 @@ public static partial class PredictCommand
         RegressionInterval? Interval,
         string? InputContract = null)
     {
+        /// <summary>How the model's rows are made from a table of many series (<c>panel-forecasting</c>); null for every other model.</summary>
+        public MLoop.Core.Forecasting.PanelRecipe? Panel { get; init; }
+
         /// <summary>The production slot the model was resolved from; null for a model named by experiment or file.</summary>
         public string? ProductionSlot { get; init; }
 
@@ -72,6 +75,7 @@ public static partial class PredictCommand
         string? productionSlot = null;
         string? slotPointer = null;
         string? inputContract = null;
+        MLoop.Core.Forecasting.PanelRecipe? panel = null;
 
         // What the model was trained on (schema · label · task · band) comes from its experiment
         // record, whichever way the model was named. A record that does not load leaves these
@@ -85,8 +89,10 @@ public static partial class PredictCommand
                 configLabelColumn = string.IsNullOrEmpty(experimentData?.Config?.LabelColumn) ? null : experimentData.Config.LabelColumn;
                 taskType = experimentData?.Task;
                 preserveColumns = BuildPreserveColumns(experimentData?.Config);
-                interval = RegressionInterval.FromMetrics(experimentData?.Task, experimentData?.Metrics);
+                // A model of many series answers its rows as the regression they were trained by (Config.Panel).
+                interval = RegressionInterval.FromMetrics(experimentData?.Config?.Panel is null ? experimentData?.Task : "regression", experimentData?.Metrics);
                 inputContract = experimentData?.Config?.InputContract;
+                panel = experimentData?.Config?.Panel;
                 return true;
             }
             // A damaged record is said: without the training columns the rows would be scored as they read, and may score wrongly.
@@ -207,6 +213,7 @@ public static partial class PredictCommand
         {
             ProductionSlot = productionSlot,
             SlotPointer = slotPointer,
+            Panel = panel,
         };
     }
 

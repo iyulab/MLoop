@@ -49,6 +49,9 @@ public sealed record PanelRecipe(
 /// <summary>The rows <see cref="PanelRows"/> builds, and the names of their columns that are not features.</summary>
 public static class PanelRows
 {
+    /// <summary>The task (<see cref="Models.TaskTypes"/>) that forecasts many series with these rows.</summary>
+    public const string Task = "panel-forecasting";
+
     /// <summary>The series a row is of (the series columns joined).</summary>
     public const string SeriesColumn = "series";
     /// <summary>The date the forecast is made on: the rows are split by it.</summary>
@@ -250,6 +253,71 @@ public static class PanelRows
             count++;
         }
         return count;
+    }
+
+    /// <summary>
+    /// The rows to forecast from <paramref name="historyPath"/>: one origin, the last date any series has a value at, and its horizon.
+    /// The known-ahead cells of the dates ahead are read from the rows that have no value yet. Written to <paramref name="rowsPath"/>.
+    /// </summary>
+    /// <returns>The origin's date, as the rows write dates, and the number of rows.</returns>
+    public static (string Origin, int Rows) WriteForecastRows(string historyPath, PanelRecipe recipe, string rowsPath)
+    {
+        var panel = Read(historyPath, recipe);
+        var origin = panel.LastStep;
+        if (origin < 0)
+            throw new InvalidOperationException($"'{historyPath}' has no value of '{recipe.Label}': a forecast starts from the series' history.");
+        return (Format(panel.DateOf(origin)), Write(rowsPath, recipe, Build(panel, recipe, [origin], withLabel: false)));
+    }
+
+    /// <summary>
+    /// Rewrites <paramref name="predictionsPath"/> — a regression's answers to the rows of <paramref name="rowsPath"/>, in their order — as the
+    /// forecasts of the series: series, date, forecast, and the band read back alike when there is one.
+    /// </summary>
+    public static int ReadBackForecasts(string predictionsPath, string rowsPath, PanelRecipe recipe)
+    {
+        static List<string[]> All(string path, out string[] header)
+        {
+            using var reader = new StreamReader(path);
+            using var csv = CsvReader.Create(reader, CsvDialect.Reader());
+            csv.ReadHeader();
+            header = [.. csv.Headers];
+            var rows = new List<string[]>();
+            while (csv.Read())
+            {
+                var row = new string[header.Length];
+                for (var i = 0; i < row.Length; i++)
+                    row[i] = csv.GetString(i);
+                rows.Add(row);
+            }
+            return rows;
+        }
+        var made = All(rowsPath, out var madeHeader);
+        var answered = All(predictionsPath, out var answeredHeader);
+        if (made.Count != answered.Count)
+            throw new InvalidOperationException($"{answered.Count} answers to {made.Count} forecast rows.");
+        int At(string[] header, string name) => Array.FindIndex(header, h => string.Equals(h, name, StringComparison.OrdinalIgnoreCase));
+        var (series, target, level) = (At(madeHeader, SeriesColumn), At(madeHeader, TargetColumn), At(madeHeader, LevelColumn));
+        string[] bands = ["Score", "ScoreLowerBound", "ScoreUpperBound"];
+        var read = bands.Select(b => At(answeredHeader, b)).ToArray();
+        if (read[0] < 0)
+            throw new InvalidOperationException($"The answers have no Score column ({string.Join(", ", answeredHeader)}).");
+
+        using var writer = new StreamWriter(predictionsPath);
+        using var output = CsvWriter.Create(writer, CsvDialect.Writer());
+        foreach (var column in new[] { SeriesColumn, "date", "forecast", "lower", "upper" }.Take(3 + read.Skip(1).Count(i => i >= 0)))
+            output.WriteField(column);
+        output.EndRecord();
+        for (var r = 0; r < made.Count; r++)
+        {
+            var lv = double.Parse(made[r][level], CultureInfo.InvariantCulture);
+            output.WriteField(made[r][series]);
+            output.WriteField(made[r][target]);
+            foreach (var at in read.Where(i => i >= 0))
+                output.WriteField(double.TryParse(answered[r][at], NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
+                    ? Number(ReadBack(recipe.Form, v, lv)) : "");
+            output.EndRecord();
+        }
+        return made.Count;
     }
 
     private static int ShortSeasonsSteps(this PanelRecipe recipe) => PanelRecipe.ShortSeasons * recipe.Season;

@@ -61,7 +61,42 @@ public static class ModelTrainingConfig
             SplitTime = string.IsNullOrWhiteSpace(definition.SplitTime) ? null : definition.SplitTime.Trim(),
             Portable = definition.Portable == true,
             Ensemble = definition.Ensemble == true,
+            Panel = PanelOf(definition),
         };
+
+    /// <summary>
+    /// The recipe of a <c>panel-forecasting</c> model's rows, or null for another task.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A panel model without series, dates or horizon, or with a label form that is none of the three.</exception>
+    public static MLoop.Core.Forecasting.PanelRecipe? PanelOf(ModelDefinition definition)
+    {
+        if (!string.Equals(MLoop.Core.Models.TaskTypes.Canonical(definition.Task), MLoop.Core.Forecasting.PanelRows.Task, StringComparison.Ordinal))
+            return null;
+        return PanelConflict(definition) is { } conflict
+            ? throw new InvalidOperationException(conflict)
+            : new MLoop.Core.Forecasting.PanelRecipe(
+                [.. definition.Panel!.Series!.Select(s => s.Trim())], definition.Panel.Time!.Trim(), definition.Label, definition.Horizon!.Value,
+                definition.Panel.Season ?? 7, [.. (definition.Panel.KnownAhead ?? []).Select(k => k.Trim())],
+                Enum.Parse<MLoop.Core.Forecasting.PanelLabelForm>(definition.Panel.LabelForm?.Trim() ?? "difference", ignoreCase: true));
+    }
+
+    /// <summary>What a <c>panel-forecasting</c> model's definition lacks, or null.</summary>
+    public static string? PanelConflict(ModelDefinition definition)
+    {
+        if (!string.Equals(MLoop.Core.Models.TaskTypes.Canonical(definition.Task), MLoop.Core.Forecasting.PanelRows.Task, StringComparison.Ordinal))
+            return definition.Panel is null ? null : $"panel: applies to {MLoop.Core.Forecasting.PanelRows.Task}, not {definition.Task}.";
+        if (definition.Panel?.Series is not { Count: > 0 } || definition.Panel.Series.Any(string.IsNullOrWhiteSpace))
+            return "A panel-forecasting model names the columns of its series: panel: { series: [shop] }.";
+        if (string.IsNullOrWhiteSpace(definition.Panel.Time))
+            return "A panel-forecasting model names the column of its dates: panel: { time: date }.";
+        if (definition.Horizon is not > 0)
+            return "A panel-forecasting model says how many steps ahead it forecasts: horizon: 14.";
+        if (definition.Panel.Season is <= 0)
+            return "panel.season is the steps of one season and is above 0.";
+        if (definition.Panel.LabelForm is { } form && !Enum.TryParse<MLoop.Core.Forecasting.PanelLabelForm>(form.Trim(), ignoreCase: true, out _))
+            return $"panel.label_form '{form}' is none of difference, ratio, raw.";
+        return null;
+    }
 
     /// <summary>
     /// Why <paramref name="definition"/> cannot be trained as a blend, or <c>null</c>. A setting that silently did nothing would leave

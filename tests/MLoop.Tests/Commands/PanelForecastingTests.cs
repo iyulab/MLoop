@@ -1,0 +1,127 @@
+using System.Globalization;
+using System.Text;
+using MLoop.Core.Forecasting;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+
+namespace MLoop.Tests.Commands;
+
+/// <summary>
+/// <c>task: panel-forecasting</c> — a table of many series is trained on as rows of one series, origin and step, the experiment records
+/// how the rows were made, and <c>predict</c> answers a history file with each series' values for the dates after it.
+/// </summary>
+[Collection("FileSystem")]
+public sealed class PanelForecastingTests : IDisposable
+{
+    private static readonly DateTime Start = new(2023, 1, 2);
+    private readonly string _originalDirectory = Directory.GetCurrentDirectory();
+    private readonly string _workspace = Path.Combine(Path.GetTempPath(), "mloop-panel-" + Guid.NewGuid().ToString("N"));
+
+    public PanelForecastingTests()
+    {
+        Directory.CreateDirectory(_workspace);
+        Directory.SetCurrentDirectory(_workspace);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.SetCurrentDirectory(_originalDirectory); } catch { Directory.SetCurrentDirectory(Path.GetTempPath()); }
+        try { Directory.Delete(_workspace, recursive: true); } catch { /* a locked temp dir is not a test failure */ }
+    }
+
+    private static ModelDefinition Definition(string task = "panel-forecasting", int? horizon = 7, PanelDefinition? panel = null)
+        => new() { Task = task, Label = "sales", Horizon = horizon, Panel = panel ?? new PanelDefinition { Series = ["shop"], Time = "date" } };
+
+    // Four shops a day, each at its own level, with a weekly pattern: the last `blank` days have no sales yet.
+    private static string Shops(int days, int blank = 0)
+    {
+        var rng = new Random(3);
+        var csv = new StringBuilder("date,shop,sales\n");
+        for (var d = 0; d < days; d++)
+            for (var shop = 0; shop < 4; shop++)
+            {
+                var sales = 20 * (shop + 1) + 5 * ((d % 7) is 5 or 6 ? 1 : 0) + rng.NextDouble();
+                csv.Append(CultureInfo.InvariantCulture, $"{Start.AddDays(d):yyyy-MM-dd},s{shop},{(d >= days - blank ? "" : sales.ToString("F3", CultureInfo.InvariantCulture))}\n");
+            }
+        return csv.ToString();
+    }
+
+    private const string Yaml = """
+        project: p
+        models:
+          default:
+            task: panel-forecasting
+            label: sales
+            horizon: 7
+            panel:
+              series: [shop]
+              time: date
+            training:
+              metric: mae
+              max_trials: 3
+              time_limit_seconds: 60
+        """;
+
+    [Fact]
+    public void ADefinitionTheRunCanHonour_HasNoConflict_AndItsRecipeIsTheDeclaredOne()
+    {
+        Assert.Null(ModelTrainingConfig.PanelConflict(Definition()));
+        Assert.Null(ModelTrainingConfig.PanelConflict(new ModelDefinition { Task = "regression", Label = "y" }));
+        var recipe = ModelTrainingConfig.PanelOf(Definition(panel: new PanelDefinition { Series = ["shop"], Time = "date", Season = 12, LabelForm = "Ratio" }));
+        Assert.Equal((7, 12, PanelLabelForm.Ratio), (recipe!.Horizon, recipe.Season, recipe.Form));
+        Assert.Null(ModelTrainingConfig.PanelOf(new ModelDefinition { Task = "regression", Label = "y" }));
+    }
+
+    [Theory]
+    [InlineData("regression", 7, "shop", "date", null, "applies to panel-forecasting")]
+    [InlineData("panel-forecasting", 7, null, "date", null, "names the columns of its series")]
+    [InlineData("panel-forecasting", 7, "shop", null, null, "names the column of its dates")]
+    [InlineData("panel-forecasting", null, "shop", "date", null, "how many steps ahead")]
+    [InlineData("panel-forecasting", 7, "shop", "date", "log", "none of difference, ratio, raw")]
+    public void ADefinitionTheRunCouldNotHonour_IsRefusedWithTheReason(string task, int? horizon, string? series, string? time, string? form, string expected)
+        => Assert.Contains(expected, ModelTrainingConfig.PanelConflict(
+            Definition(task, horizon, new PanelDefinition { Series = series is null ? null : [series], Time = time, LabelForm = form })));
+
+    [Fact]
+    public async Task ATableOfManySeries_IsTrainedOnItsRows_AndAHistoryIsAnsweredWithEachSeriesNextDates_AsATable()
+    {
+        var (exit, output, _) = await CliRunner.RunAsync("init", "p", "--task", "regression");
+        Assert.True(exit == 0, output);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        await File.WriteAllTextAsync("mloop.yaml", Yaml);
+        await File.WriteAllTextAsync("datasets/train.csv", Shops(140));
+
+        (exit, output, var error) = await CliRunner.RunAsync("train", "datasets/train.csv");
+        Assert.True(exit == 0, error + "\n---\n" + output);
+
+        var fileSystem = new FileSystemManager();
+        var experiment = await new ExperimentStore(fileSystem, new ProjectDiscovery(fileSystem)).LoadAsync("default", "exp-001", CancellationToken.None);
+        Assert.Equal("panel-forecasting", experiment.Task);
+        Assert.Equal(["shop"], experiment.Config!.Panel!.Series);
+        Assert.Equal(7, experiment.Config.Panel.Horizon);
+
+        // The history runs 7 days past the training table, and the last 7 of them have no sales yet: those are the dates forecast.
+        await File.WriteAllTextAsync("history.csv", Shops(154, blank: 7));
+        (exit, output, error) = await CliRunner.RunAsync("predict", "history.csv", "--output", "forecast.csv");
+        Assert.True(exit == 0, error + "\n---\n" + output);
+
+        var lines = await File.ReadAllLinesAsync("forecast.csv");
+        Assert.Equal("series,date,forecast,lower,upper", lines[0]);
+        var rows = lines.Skip(1).Select(l => l.Split(',')).ToArray();
+        Assert.Equal(4 * 7, rows.Length);
+        Assert.Equal(
+            Enumerable.Range(147, 7).Select(d => Start.AddDays(d).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            rows.Where(r => r[0] == "s0").Select(r => r[1]));
+        // Each shop is answered at its own level, not at the level of the shops together.
+        foreach (var shop in Enumerable.Range(0, 4))
+        {
+            var mean = rows.Where(r => r[0] == $"s{shop}").Average(r => double.Parse(r[2], CultureInfo.InvariantCulture));
+            Assert.InRange(mean, 20 * (shop + 1) - 3, 20 * (shop + 1) + 6);
+        }
+
+        // Not yet answered as --json: said, and nothing else is written in its place.
+        (exit, output, error) = await CliRunner.RunAsync("predict", "history.csv", "--json");
+        Assert.Equal(1, exit);
+        Assert.Contains("not yet as --json", output + error);
+    }
+}

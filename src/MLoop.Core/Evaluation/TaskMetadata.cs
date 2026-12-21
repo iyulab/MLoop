@@ -49,6 +49,7 @@ public static class TaskMetadata
             ["clustering"] = "average_distance",
             ["ranking"] = "ndcg",
             ["forecasting"] = "mae",
+            ["panel-forecasting"] = "mae",
             ["time-series-anomaly"] = "detection_rate",
             ["recommendation"] = "rmse",
             // COCO's primary score: mAP averaged over IoU 0.5–0.95, so a box must be placed well, not
@@ -107,7 +108,7 @@ public static class TaskMetadata
     /// </summary>
     private static readonly HashSet<string> ValueTasks = new(StringComparer.OrdinalIgnoreCase)
     {
-        "regression", "sentence-similarity", "forecasting", "recommendation", "ranking", "image-anomaly",
+        "regression", "sentence-similarity", "forecasting", "panel-forecasting", "recommendation", "ranking", "image-anomaly",
     };
 
     /// <summary>
