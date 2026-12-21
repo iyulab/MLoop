@@ -33,7 +33,7 @@ public static class RetrainCommand
         };
 
         var command = new Command("retrain",
-            "Run one turn of the retraining loop and exit: read the labeled answers since the last turn, go back to the previous model or train and promote a clearly better one when they say so, and record the turn");
+            "One turn of the retraining loop, then exit (the line a scheduler runs)");
         command.Options.Add(nameOption);
         command.Options.Add(historyOption);
         command.Options.Add(jsonOption);
