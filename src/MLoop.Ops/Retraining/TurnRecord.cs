@@ -42,6 +42,10 @@ public static class TurnOutcomes
 /// <param name="EffectiveRows">What the reading is worth as evidence: the rows, or Kish's size when weighted.</param>
 /// <param name="Worse">Production is established worse than it was (the rule of <c>RetrainingDefaults</c>).</param>
 /// <param name="InputsMoved">With no labels to read, whether the inputs production answered in the window moved from its training data.</param>
+/// <param name="WeightedRows">Of <see cref="LabeledRows"/>, the labels recorded with a weight — those count by their weight in
+/// <see cref="Value"/> and decide between models; a label without one is learned from but does not decide.</param>
+/// <param name="TooFewToJudge"><c>true</c> when the labels were too few to tell whether production got worse: the window stays open, and
+/// the next turn reads these labels with its own.</param>
 public sealed record TurnEvidence(
     DateTimeOffset? Since,
     DateTimeOffset Until,
@@ -54,7 +58,9 @@ public sealed record TurnEvidence(
     double? HeldOut,
     double? EffectiveRows,
     bool Worse,
-    bool? InputsMoved = null);
+    bool? InputsMoved = null,
+    int? WeightedRows = null,
+    bool? TooFewToJudge = null);
 
 /// <summary>One model a turn trained, or tried to.</summary>
 /// <param name="Recipe"><c>recent</c> (the labeled rows since the change alone) or <c>original-and-recent</c> (the project's training file and those rows).</param>
@@ -62,8 +68,9 @@ public sealed record TurnEvidence(
 /// <param name="Rows">The rows it was given: the training file's and the labeled rows'.</param>
 /// <param name="LabeledRows">Of those, the labeled answers.</param>
 /// <param name="Files">The files it was trained on, relative to the project.</param>
-/// <param name="Error">Why it failed; <c>null</c> when it trained.</param>
-public sealed record TurnTraining(string Recipe, string? ExperimentId, int Rows, int LabeledRows, IReadOnlyList<string> Files, string? Error = null);
+/// <param name="Error">Why it failed, or why it was not trained; <c>null</c> when it trained.</param>
+/// <param name="Weight">The column each row's weight was read from (the labels' recorded weights); <c>null</c> when every row counted once.</param>
+public sealed record TurnTraining(string Recipe, string? ExperimentId, int Rows, int LabeledRows, IReadOnlyList<string> Files, string? Error = null, string? Weight = null);
 
 /// <summary>Two models set against each other on the same labeled rows.</summary>
 /// <param name="Purpose"><c>promotion</c> (a trained candidate against production) or <c>rollback</c> (the model production replaced against it).</param>
@@ -79,6 +86,8 @@ public sealed record TurnTraining(string Recipe, string? ExperimentId, int Rows,
 /// <param name="High">Its upper end.</param>
 /// <param name="Verdict"><c>CandidateBetter</c>, <c>BaselineBetter</c> or <c>Indistinguishable</c>; <c>null</c> when no comparison was made.</param>
 /// <param name="NotCompared">Why no comparison was made.</param>
+/// <param name="Weight">The column each row's weight was read from; <c>null</c> when every row counted once.</param>
+/// <param name="EffectiveRows">What the rows are worth as evidence: Kish's size of their weights (the rows themselves when unweighted).</param>
 public sealed record TurnComparison(
     string Purpose,
     string Candidate,
@@ -92,7 +101,9 @@ public sealed record TurnComparison(
     double? Low,
     double? High,
     string? Verdict,
-    string? NotCompared = null);
+    string? NotCompared = null,
+    string? Weight = null,
+    double? EffectiveRows = null);
 
 /// <summary>Why a turn failed, and what to do about it.</summary>
 public sealed record TurnError(string Message, string Hint);

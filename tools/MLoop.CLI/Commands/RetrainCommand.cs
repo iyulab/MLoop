@@ -92,14 +92,8 @@ public static class RetrainCommand
 
     private static void Show(TurnRecord record)
     {
-        if (record.Evidence is { } e)
-            Line("Evidence", Evidence(e));
-        foreach (var t in record.Trained ?? [])
-            Line("Trained", t.ExperimentId is null
-                ? $"failed ({Recipe(t)}): {t.Error}"
-                : $"{t.ExperimentId} on {t.Rows} rows ({Recipe(t)})");
-        foreach (var c in record.Compared ?? [])
-            Line("Compared", Comparison(c));
+        foreach (var (label, text) in Account(record))
+            Line(label, text);
 
         var reason = record.Reason ?? "";
         switch (record.Outcome)
@@ -123,28 +117,59 @@ public static class RetrainCommand
         AnsiConsole.MarkupLine($"[grey]{Markup.Escape(record.Turn)} · mloop retrain --history lists every turn[/]");
     }
 
-    private static void Line(string label, string text) => AnsiConsole.MarkupLine($"[bold]{label,-9}[/] {Markup.Escape(text)}");
+    /// <summary>What a turn read, trained and compared, one labeled line each — the same lines for the turn just run and for the history.</summary>
+    private static IEnumerable<(string Label, string Text)> Account(TurnRecord record)
+    {
+        if (record.Evidence is { } e)
+            yield return ("Evidence", Evidence(e));
+        foreach (var t in record.Trained ?? [])
+            yield return ("Trained", Training(t));
+        foreach (var c in record.Compared ?? [])
+            yield return ("Compared", Comparison(c));
+    }
 
-    private static string Recipe(TurnTraining t) => t.Recipe == "recent"
-        ? $"{t.LabeledRows} labeled answers since the change"
-        : $"the training file and {t.LabeledRows} labeled answers since the change";
+    private static void Line(string label, string text) => AnsiConsole.MarkupLine($"[bold]{label,-11}[/] {Markup.Escape(text)}");
+
+    private static string Training(TurnTraining t)
+    {
+        var from = t.Recipe == "recent"
+            ? $"the {t.LabeledRows} labeled answers since the change alone"
+            : $"the training file and the {t.LabeledRows} labeled answers since the change";
+        var files = t.Files.Count > 0 ? $" ({string.Join(" + ", t.Files)})" : "";
+        var weight = t.Weight is { } w ? $", each row counted by its '{w}'" : "";
+        return t.ExperimentId is null
+            ? $"{t.Recipe}: {t.Error}"
+            : $"{t.ExperimentId} on {t.Rows} rows — {from}{files}{weight}";
+    }
 
     private static string Evidence(TurnEvidence e)
     {
         if (e.LabeledRows == 0)
             return "no labeled answer since the last turn" + (e.InputsMoved == true ? " · the inputs moved" : "");
+        var weighted = e.WeightedRows is { } wr
+            ? string.Create(CultureInfo.InvariantCulture, $" · {wr} of {e.LabeledRows} labels carry a recorded weight") +
+              (e.EffectiveRows is { } n ? string.Create(CultureInfo.InvariantCulture, $", worth {n:0.#} rows") : "")
+            : "";
         if (e.Value is not { } v)
-            return $"{e.LabeledRows} labeled answers since the last turn";
+            return $"{e.LabeledRows} labeled answers since the last turn{weighted}";
         return string.Create(CultureInfo.InvariantCulture,
             $"{e.ProductionRows} labeled answers of production since the last turn · {e.Measure} {v:0.###} (95% interval {e.Low:0.###} to {e.High:0.###})")
             + (e.HeldOut is { } h ? string.Create(CultureInfo.InvariantCulture, $" · {h:0.###} on its held-out rows") : "")
-            + (e.Worse ? " · worse than it was" : "");
+            + weighted
+            + (e.Worse ? " · worse than it was" : "")
+            + (e.TooFewToJudge == true ? " · too few to judge, read again with the next turn's" : "");
     }
 
-    private static string Comparison(TurnComparison c) => c.Verdict is null
-        ? $"{c.Candidate} with {c.Baseline}: not compared — {c.NotCompared}"
-        : string.Create(CultureInfo.InvariantCulture,
-            $"{c.Candidate} with {c.Baseline} on {c.Rows} rows ({c.RowsFrom}): {c.Measure} {c.CandidateLoss:0.0000} vs {c.BaselineLoss:0.0000}, difference {c.Difference:+0.0000;-0.0000} (95% interval {c.Low:+0.0000;-0.0000} to {c.High:+0.0000;-0.0000}) — {c.Verdict}");
+    private static string Comparison(TurnComparison c)
+    {
+        var weight = c.Weight is { } w
+            ? string.Create(CultureInfo.InvariantCulture, $", each row counted by its '{w}' (worth {c.EffectiveRows:0.#} rows)")
+            : "";
+        return c.Verdict is null
+            ? $"{c.Candidate} with {c.Baseline}: not compared — {c.NotCompared}"
+            : string.Create(CultureInfo.InvariantCulture,
+                $"{c.Candidate} with {c.Baseline} on {c.Rows} rows ({c.RowsFrom}{weight}): {c.Measure} {c.CandidateLoss:0.0000} vs {c.BaselineLoss:0.0000}, difference {c.Difference:+0.0000;-0.0000} (95% interval {c.Low:+0.0000;-0.0000} to {c.High:+0.0000;-0.0000}) — {c.Verdict}");
+    }
 
     private static async Task<int> ShowHistoryAsync(string projectRoot, string model, bool json, CancellationToken cancellationToken)
     {
@@ -159,42 +184,30 @@ public static class RetrainCommand
             AnsiConsole.MarkupLine($"No turn of '{Markup.Escape(model)}' has run yet. [blue]mloop retrain --name {Markup.Escape(model)}[/] runs one; a scheduler runs it on a timetable.");
             return 0;
         }
-        var table = new Table().Border(TableBorder.Simple);
-        table.AddColumn("Turn");
-        table.AddColumn(TimestampDisplay.ZoneHeading("Started"));
-        table.AddColumn("Evidence");
-        table.AddColumn("Trained");
-        table.AddColumn("Compared");
-        table.AddColumn("Decision");
+        // A block of lines per turn rather than a table: what a turn read and why it decided are sentences, and table cells broke them
+        // mid-word at 80 columns.
         foreach (var t in turns)
         {
-            var trained = t.Trained is { Count: > 0 } ts
-                ? string.Join("\n", ts.Select(x => x.ExperimentId is null ? $"failed: {x.Recipe}" : $"{x.ExperimentId} · {x.Rows} rows"))
-                : "-";
-            var compared = t.Compared is { Count: > 0 } cs
-                ? string.Join("\n", cs.Select(c => c.Verdict is null ? $"{c.Candidate}: not compared"
-                    : string.Create(CultureInfo.InvariantCulture, $"{c.Candidate} vs {c.Baseline} · {c.Rows} rows · {c.Verdict}")))
-                : "-";
             var decision = t.Event != "finished"
                 ? $"did not finish — production unchanged ({t.ProductionBefore ?? "as it was"})"
                 : t.Outcome switch
                 {
                     TurnOutcomes.Promoted => $"promoted {t.ProductionBefore} → {t.ProductionAfter}",
                     TurnOutcomes.RolledBack => $"rolled back {t.ProductionBefore} → {t.ProductionAfter}",
-                    TurnOutcomes.Failed => $"failed: {t.Error?.Message}",
-                    TurnOutcomes.Skipped => "skipped: another turn was running",
+                    TurnOutcomes.Failed => "failed",
+                    TurnOutcomes.Skipped => "skipped",
                     TurnOutcomes.NothingNew => $"nothing new · kept {t.ProductionAfter}",
                     _ => $"kept {t.ProductionAfter}",
                 };
-            table.AddRow(
-                Markup.Escape(t.Turn),
-                Markup.Escape(TimestampDisplay.LocalWithoutZone(t.StartedAt)),
-                Markup.Escape(t.Evidence is { } e ? Evidence(e) : "-"),
-                Markup.Escape(trained),
-                Markup.Escape(compared),
-                Markup.Escape(decision));
+            AnsiConsole.MarkupLine($"[bold]{Markup.Escape(t.Turn)}[/] · {Markup.Escape(TimestampDisplay.Local(t.StartedAt))} · {Markup.Escape(decision)}");
+            foreach (var (label, text) in Account(t))
+                Line("  " + label, text);
+            if (t.Error is { } error)
+                Line("  Failed", $"{error.Message} — {error.Hint}");
+            else if (t.Reason is { } reason)
+                Line("  Why", reason);
+            AnsiConsole.WriteLine();
         }
-        AnsiConsole.Write(table);
         return 0;
     }
 

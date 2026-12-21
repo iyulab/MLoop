@@ -141,8 +141,7 @@ public static class RetrainingTurn
         {
             record = turn.Finish(TurnOutcomes.Failed, "the disk is full") with
             {
-                Error = new TurnError($"The disk is full ({io.Message.TrimEnd('.')}).",
-                    $"Free space where the project is; production still answers with {turn.ProductionBefore ?? "the model it had"}, and the next turn starts over."),
+                Error = new TurnError($"The disk is full ({io.Message.TrimEnd('.')}).", DiskFullHint),
             };
         }
 
@@ -159,7 +158,14 @@ public static class RetrainingTurn
 
     private static bool DiskFull(IOException io)
         // ENOSPC (28) on Linux and macOS, ERROR_DISK_FULL (112) and ERROR_HANDLE_DISK_FULL (39) on Windows.
-        => (io.HResult & 0xFFFF) is 28 or 112 or 39 || io.Message.Contains("No space left", StringComparison.OrdinalIgnoreCase);
+        => (io.HResult & 0xFFFF) is 28 or 112 or 39 || DiskFullText(io.Message);
+
+    /// <summary>Whether a message — the runtime's for ENOSPC, or a training's that carried it — says the disk is full.</summary>
+    private static bool DiskFullText(string message)
+        => message.Contains("No space left", StringComparison.OrdinalIgnoreCase) || message.Contains("disk was full", StringComparison.OrdinalIgnoreCase)
+           || message.Contains("disk is full", StringComparison.OrdinalIgnoreCase) || message.Contains("not enough space on the disk", StringComparison.OrdinalIgnoreCase);
+
+    private const string DiskFullHint = "Free space where the project is; production still answers as before, and the next turn starts over.";
 
     /// <summary>A failure the turn names, with what to do next; production is untouched.</summary>
     public sealed class TurnFailure(string message, string hint) : Exception(message)
@@ -210,6 +216,11 @@ public static class RetrainingTurn
 
         private TurnRecord? LastCompleted => previous.LastOrDefault(t => t.Event == "finished" && t.Outcome is { } o && TurnOutcomes.Consumes(o));
 
+        /// <summary>Where this turn's window starts: the end of the last completed turn that judged its labels. A turn whose labels were
+        /// too few to tell anything leaves them to the next one, so a model that gets a few labels a day is still judged.</summary>
+        private DateTimeOffset? WindowStart => previous
+            .LastOrDefault(t => t.Event == "finished" && t.Outcome is { } o && TurnOutcomes.Consumes(o) && t.Evidence?.TooFewToJudge != true)?.Evidence?.Until;
+
         private MLoopConfig _config = null!;
 
         public async Task<TurnRecord> RunAsync(CancellationToken cancellationToken)
@@ -235,7 +246,7 @@ public static class RetrainingTurn
                 throw new TurnFailure($"'{model}' is a {task} model; mloop retrain keeps table models that answer a class or a number learning.",
                     "Retrain it by hand: mloop sample create, mloop train, mloop evaluate --against production, mloop promote.");
 
-            var since = LastCompleted?.Evidence?.Until;
+            var since = WindowStart;
             _changeSince = LastCompleted?.ChangeSince;
             var feedback = new FileFeedbackCollector(Root);
             var all = FeedbackEntry.LatestPerPrediction(await feedback.GetFeedbackAsync(model, limit: int.MaxValue, cancellationToken: cancellationToken));
@@ -243,10 +254,12 @@ public static class RetrainingTurn
             var window = all.Where(InWindow).ToList();
             var valueAnswers = TaskMetadata.AnswersAreValues(task);
 
-            if (window.Count == 0)
+            // New is since the last completed turn, even when an earlier window was left open for having too few labels to judge.
+            var lastTurn = LastCompleted?.Evidence?.Until;
+            if (!window.Any(f => lastTurn is null || f.Timestamp > lastTurn))
             {
-                var moved = await InputsMovedAsync(since, cancellationToken);
-                _evidence = new TurnEvidence(since, started, 0, 0, null, null, null, null, null, null, false, moved?.Moved);
+                var moved = await InputsMovedAsync(lastTurn, cancellationToken);
+                _evidence = new TurnEvidence(lastTurn, started, 0, 0, null, null, null, null, null, null, false, moved?.Moved);
                 return Finish(TurnOutcomes.NothingNew, moved is { Moved: true }
                     ? $"no labeled answer arrived since the last turn, so there is nothing to learn from — and the inputs moved ({moved.Value.Where}). " +
                       $"Record the actual values of production's answers (mloop feedback add --prediction-id <id> --actual-value <value> --weight 1, or --from-file) and the next turn learns from them"
@@ -260,11 +273,17 @@ public static class RetrainingTurn
             // ② Worse: production on its own answers in the window, against its held-out rows.
             var metrics = await feedback.CalculateMetricsAsync(model, from: since?.AddTicks(1), to: started, cancellationToken: cancellationToken,
                 experimentId: production.ExperimentId, valueAnswers: valueAnswers);
-            _evidence = Evidence(since, window.Count, metrics, production.Metrics, valueAnswers);
+            _evidence = Evidence(since, window.Count, metrics, production.Metrics, valueAnswers) with { WeightedRows = window.Count(f => f.Weight is > 0) };
             if (_evidence.Worse && _changeSince is null)
                 _changeSince = since ?? window.Min(f => f.Timestamp);
             if (_changeSince is null)
-                return Finish(TurnOutcomes.Kept, $"{Describe(_evidence)}; nothing says it got worse, so nothing was trained");
+            {
+                var tooFew = _evidence.EffectiveRows is not { } n || n < RetrainingDefaults.MinimumAccuracyFeedback;
+                _evidence = _evidence with { TooFewToJudge = tooFew ? true : null };
+                return Finish(TurnOutcomes.Kept, tooFew
+                    ? $"{Describe(_evidence)}; that is too few to tell whether it got worse (at least {RetrainingDefaults.MinimumAccuracyFeedback} rows' worth of labels with a recorded weight), so nothing was trained — the labels of the next turns are read with these"
+                    : $"{Describe(_evidence)}; nothing says it got worse, so nothing was trained");
+            }
 
             // ③ Train on the labeled answers since the change, the decision rows kept out first.
             var since0 = _changeSince.Value;
@@ -296,27 +315,39 @@ public static class RetrainingTurn
                     $"Production still answers with {ProductionBefore}. Put the training file back (or set data.train in mloop.yaml), or wait for more labeled answers.");
 
             var weight = recentWeight ?? productionData.Config.WeightColumn;
+            // A recipe that cannot run is in the record with the reason, so that a turn that trained one model says why not two.
             if (recentRows >= PromotionComparison.MinimumRows)
                 await TrainAsync("recent", [recentFile], weight, recentRows, recentRows, cancellationToken);
+            else
+                _trained.Add(new TurnTraining("recent", null, recentRows, recentRows, [],
+                    $"not trained: {recentRows} labeled answers since the change to learn from, fewer than the {PromotionComparison.MinimumRows} a model of them alone needs"));
             if (originalPath is not null)
             {
                 var files = recentRows > 0 ? new[] { originalPath, recentFile } : [originalPath];
                 await TrainAsync("original-and-recent", files, weight, TrainingRows(originalPath) + recentRows, recentRows, cancellationToken);
             }
+            else
+                _trained.Add(new TurnTraining("original-and-recent", null, recentRows, recentRows, [],
+                    $"not trained: {original.NotFoundMessage(DatasetRole.Train, "training file").TrimEnd('.')}"));
             if (_trained.All(t => t.ExperimentId is null))
             {
-                var first = _trained.First(t => t.Error is not null);
-                throw new TurnFailure($"No model could be trained: {first.Error!.TrimEnd('.')}.",
-                    $"Production still answers with {ProductionBefore}. Fix what the message names (a training budget too small to finish one model is raised with training.time_limit_seconds in mloop.yaml); the next turn tries again.");
+                var errors = _trained.Where(t => t.Error is not null && !t.Error.StartsWith("not trained:", StringComparison.Ordinal)).Select(t => t.Error!).ToList();
+                if (errors.Any(DiskFullText))
+                    throw new TurnFailure("The disk is full: the training could not write its files.", DiskFullHint);
+                throw new TurnFailure($"No model could be trained: {(errors.FirstOrDefault() ?? _trained[0].Error!).TrimEnd('.')}.",
+                    $"Production still answers with {ProductionBefore}. Fix what the message names; the next turn tries again.");
             }
 
             // ④ Decide on the kept-out rows.
             var best = default(TurnComparison);
             foreach (var candidate in _trained.Where(t => t.ExperimentId is not null))
             {
+                // The kept-out answers were set apart by their id before anything was trained, so none of them is a row a candidate learned
+                // from; leaving out rows whose inputs merely equal a training row's would drop different answers and decide on fewer rows
+                // than kept-out.csv holds.
                 var comparison = await PromotionComparison.CompareOnRowsAsync(Root, model, candidate.ExperimentId!, ProductionBefore, decisionFile, decisionWeight,
-                    leaveOutTrained: true, context.Store, context.Registry, cancellationToken);
-                var entry = Entry("promotion", comparison, $"the {decisionRows} labeled answers since the change kept out of training");
+                    leaveOutTrained: false, context.Store, context.Registry, cancellationToken);
+                var entry = Entry("promotion", comparison, $"the {decisionRows} labeled answers since the change kept out of training", decisionWeight, decisionN);
                 _compared.Add(entry);
                 if (comparison.CandidateBetter && (best is null || entry.Difference < best.Difference))
                     best = entry;
@@ -391,7 +422,7 @@ public static class RetrainingTurn
                 // Both models were trained before any of these answers was given: nothing to leave out.
                 var comparison = await PromotionComparison.CompareOnRowsAsync(Root, model, target, productionId, file, weight, leaveOutTrained: false,
                     context.Store, context.Registry, cancellationToken);
-                var entry = Entry("rollback", comparison, $"the {rows} labeled answers since the last turn");
+                var entry = Entry("rollback", comparison, $"the {rows} labeled answers since the last turn", weight, EffectiveRows(window.Where(f => ids.Contains(f.PredictionId))));
                 _compared.Add(entry);
                 if (comparison.CandidateBetter && (best is null || entry.Difference < best.Difference))
                     best = entry;
@@ -399,7 +430,7 @@ public static class RetrainingTurn
             if (best is null)
                 return null;
 
-            _evidence = new TurnEvidence(LastCompleted?.Evidence?.Until, started, window.Count, 0, null, null, null, null, null, null, false);
+            _evidence = new TurnEvidence(WindowStart, started, window.Count, 0, null, null, null, null, null, null, false, WeightedRows: window.Count(f => f.Weight is > 0));
             await new FilePromotionManager(Root).BackupProductionAsync(model, cancellationToken);
             await context.Registry.PromoteAsync(model, best.Candidate, PromotionActions.Rollback, null, new PromotionOrigin(PromotionVia.Retrain, turnId), CancellationToken.None);
             _productionAfter = best.Candidate;
@@ -422,7 +453,7 @@ public static class RetrainingTurn
             {
                 result = new TurnTrainResult(null, ex.Message);
             }
-            _trained.Add(new TurnTraining(recipe, result.ExperimentId, rows, labeledRows, relative, result.ExperimentId is null ? result.Error ?? "the training made no experiment" : null));
+            _trained.Add(new TurnTraining(recipe, result.ExperimentId, rows, labeledRows, relative, result.ExperimentId is null ? result.Error ?? "the training made no experiment" : null, weight));
         }
 
         private async Task<(bool Moved, string Where)?> InputsMovedAsync(DateTimeOffset? since, CancellationToken cancellationToken)
@@ -470,10 +501,13 @@ public static class RetrainingTurn
               (e.HeldOut is { } h ? string.Create(CultureInfo.InvariantCulture, $", {h:0.###} on its held-out rows") : "") +
               (e.Worse ? " — worse than it was" : "");
 
-        private static TurnComparison Entry(string purpose, RowsComparison comparison, string rowsFrom) => comparison.Paired is { } p && comparison.NotCompared is null
-            ? new TurnComparison(purpose, comparison.CandidateId, comparison.BaselineId, p.Rows, rowsFrom, p.Measure, p.Candidate, p.Baseline, p.Difference, p.Low, p.High, p.Verdict.ToString())
-            : new TurnComparison(purpose, comparison.CandidateId, comparison.BaselineId, comparison.Paired?.Rows ?? 0, rowsFrom, comparison.Paired?.Measure,
-                null, null, null, null, null, null, comparison.NotCompared);
+        private static TurnComparison Entry(string purpose, RowsComparison comparison, string rowsFrom, string? weight, double effectiveRows) =>
+            (comparison.Paired is { } p && comparison.NotCompared is null
+                ? new TurnComparison(purpose, comparison.CandidateId, comparison.BaselineId, p.Rows, rowsFrom, p.Measure, p.Candidate, p.Baseline, p.Difference, p.Low, p.High, p.Verdict.ToString())
+                : new TurnComparison(purpose, comparison.CandidateId, comparison.BaselineId, comparison.Paired?.Rows ?? 0, rowsFrom, comparison.Paired?.Measure,
+                    null, null, null, null, null, null, comparison.NotCompared))
+            with
+            { Weight = weight, EffectiveRows = Math.Round(effectiveRows, 1) };
 
         private static double EffectiveRows(IEnumerable<FeedbackEntry> entries)
         {

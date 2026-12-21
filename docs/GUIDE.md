@@ -2261,21 +2261,24 @@ answer reviewed with probability p. A label without a recorded weight is still l
 A turn, in order — each step only when the one before leaves something to do:
 
 1. **One at a time.** A second turn of the same model while one runs says so, changes nothing and exits 0.
-2. **New labels.** The window is the labeled answers since the last completed turn. None → nothing is trained (`nothing-new`); when at
+2. **New labels.** The window is the labeled answers since the last completed turn (and those of earlier turns that were too few to
+   judge, below). None new → nothing is trained (`nothing-new`); when at
    least 300 answers were logged in the window, the turn also says whether their inputs moved from the training data (`input_drift`'s rule), so
    that a scheduler's log tells you labels are what is missing.
-3. **Back.** When production replaced another model, that model is set against production on the window's labeled answers — rows newer
-   than either model's training — and comes back if it is **clearly better** (`rolled-back`): the paired comparison of
+3. **Back.** The models production held before (up to five, newest first) are set against production on the window's labeled answers —
+   rows newer than either model's training — and the best of those **clearly better** comes back (`rolled-back`): the paired comparison of
    `mloop evaluate --against`, the 95% interval of the difference entirely on its side. Nothing is trained in that turn.
 4. **Worse?** Production's accuracy on its own answers in the window against the accuracy it made on its held-out rows: worse when the upper
    end of its 95% interval is more than 2 points below (at least 30 effective rows). A model that answers a number: `error_rise`'s rule, its
-   feedback RMSE established at 1.25 times its held-out RMSE. Not worse → production stays and nothing is trained (`kept`). The first window
-   that finds it worse marks where the change began.
+   feedback RMSE established at 1.25 times its held-out RMSE. Not worse → production stays and nothing is trained (`kept`). Fewer than 30
+   rows' worth of weighted labels cannot tell either way: the turn says so, and the next turn reads them again with its own, so a model that
+   gets a few labels a day is still judged. The first window that finds it worse marks where the change began.
 5. **Train.** The labeled answers since the change are split by their prediction id: a fixed 30% is kept out of every training, to decide
    on, before anything is trained. Two models are trained on the rest, each as `mloop train --no-promote` would (the `prep:` steps, hooks
    and checks of `mloop.yaml` included): on those rows alone, and on the project's training file (`data.train`, or `datasets/train.csv`)
    with those rows added. The training file is the world before the change, which the change can have made wrong — the first recipe is the
-   one that can follow a change, the second the one that keeps what still holds.
+   one that can follow a change, the second the one that keeps what still holds. A recipe that cannot run (the training file is gone; fewer
+   than 30 rows to learn from alone) is in the record with the reason, and the turn goes on with the other.
 6. **Decide.** Each model against production on the rows kept out. The clearly better one, past the quality gate and the project's own
    `gate:` rules, replaces production (`promoted`, recorded in `mloop promote --history` as an automatic promotion with `via: retrain`
    and the turn's name). A running `mloop serve` answers with it from the next request. Neither clearly better → production stays.
@@ -2290,17 +2293,20 @@ every case, and the next turn starts over (no file to delete):
 |---|---|
 | no model in production | train and promote the first one |
 | `mloop.yaml` cannot be read | the line it names; `mloop validate` checks the file |
-| the training file is gone and fewer than 30 labeled answers are left to learn from | put the file back or set `data.train` |
-| no model could be trained (a budget too small to finish one, a file training refuses) | the training's own message |
-| the disk is full | free space where the project is |
+| neither model could be trained (the training file is gone and too few labeled answers to learn from alone; a file training refuses) | why, for each; put the file back or set `data.train` |
+| the disk is full (also when it fills during training) | free space where the project is |
 
 **The record** is `models/<name>/retrain-turns.jsonl` in the project folder, one JSON line when a turn starts and one when it ends; a turn
 that was stopped (killed, or the machine went down) has a start and no end, and `--history` shows it as one that did not finish. A turn's
 record holds: when it ran; what it read (`evidence`: the window, the labeled answers, production's accuracy or RMSE with its interval and the
-held-out score it was set against, whether that says worse); where the change began (`changeSince`); what it trained (`trained`: each
-model's experiment, its rows and files); every comparison it made (`compared`: the two models, the rows and where they came from, each
-model's mean loss, the difference and its interval, the verdict); and the outcome and why (`reason`). The files a turn trained and decided
-on are kept under `.mloop/retrain/<name>/<turn>/`.
+held-out score it was set against, whether that says worse, how many labels carry a recorded weight and what they are worth as rows);
+where the change began (`changeSince`); what it trained (`trained`: each recipe, its experiment, its rows and files, the weight column it
+counted rows by — or why it was not trained); every comparison it made (`compared`: the two models, the rows and where they came from, the
+weight column and what the rows are worth, each model's mean loss, the difference and its interval, the verdict); and the outcome and why
+(`reason`). The files a turn trained and decided on are kept under `.mloop/retrain/<name>/<turn>/` — `kept-out.csv` is exactly the rows a
+promotion was decided on, so `mloop evaluate <candidate> .mloop/retrain/<name>/<turn>/kept-out.csv --against <production>` repeats it
+(with `--weight <column>` when its labels carry weights).
+`mloop retrain --history` prints the same account, a few lines per turn; `--json` gives the record itself.
 
 What it does not do: schedule itself, send messages, or collect labels. It keeps **table models that answer a class or a number** learning
 (binary and multiclass classification, regression); for other tasks it says so and exits 1. A world that changes faster than labels

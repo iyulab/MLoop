@@ -181,8 +181,10 @@ $.evidence.low: number
 $.evidence.measure: string
 $.evidence.productionRows: number
 $.evidence.since: null
+$.evidence.tooFewToJudge: boolean
 $.evidence.until: string
 $.evidence.value: number
+$.evidence.weightedRows: number
 $.evidence.worse: boolean
 $.finishedAt: string
 $.model: string
@@ -213,8 +215,10 @@ $.turns[].evidence.low: number
 $.turns[].evidence.measure: string
 $.turns[].evidence.productionRows: number
 $.turns[].evidence.since: null
+$.turns[].evidence.tooFewToJudge: boolean
 $.turns[].evidence.until: string
 $.turns[].evidence.value: number
+$.turns[].evidence.weightedRows: number
 $.turns[].evidence.worse: boolean
 $.turns[].finishedAt: string
 $.turns[].model: string
