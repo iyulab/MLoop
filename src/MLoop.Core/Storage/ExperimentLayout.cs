@@ -51,6 +51,13 @@ public static class ExperimentLayout
     public const string ModelFileName = "model.zip";
 
     /// <summary>
+    /// The record of <c>mloop retrain</c>'s turns, one JSON line when a turn starts and one when it ends, beside the model's
+    /// <c>staging</c> and <c>production</c> folders (<c>models/&lt;name&gt;/retrain-turns.jsonl</c>). A turn with a start and no end did not
+    /// finish.
+    /// </summary>
+    public const string RetrainTurnsFileName = "retrain-turns.jsonl";
+
+    /// <summary>
     /// The training inputs' distribution, column by column (<c>MLoop.Core.Monitoring.DriftProfile</c>) —
     /// the reference drift is measured against. Written at training beside <see cref="ModelFileName"/>
     /// and copied on promote when present; absent for directory-based tasks and models trained

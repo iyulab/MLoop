@@ -1,0 +1,124 @@
+using MLoop.Core.Storage;
+using MLoop.Ops.Configuration;
+using MLoop.Ops.FileSystem;
+using MLoop.Ops.Retraining;
+using MLoop.Ops.Services;
+
+namespace MLoop.Ops.Tests;
+
+/// <summary>
+/// The parts of <c>mloop retrain</c>'s turn that need no trained model: which rows are kept out, when production counts as worse, how the
+/// record reads back, and the turns that end before training (no production, another turn running). The turns that train are walked
+/// end to end by the stage's evaluation, on generated worlds.
+/// </summary>
+public sealed class RetrainingTurnTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "mloop-turn-" + Guid.NewGuid().ToString("N"));
+
+    public RetrainingTurnTests()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, ".mloop"));
+        File.WriteAllText(Path.Combine(_root, "mloop.yaml"), "project: t\nmodels:\n  default:\n    task: binary-classification\n    label: y\n");
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { /* a temp folder */ }
+    }
+
+    [Fact]
+    public void A_fixed_share_of_the_answers_is_kept_out_and_the_same_answer_always_is()
+    {
+        var ids = Enumerable.Range(0, 20_000).Select(i => $"{1_000_000_000_000_000L + i * 7919L}").ToList();
+        var share = ids.Count(RetrainingTurn.IsKeptOut) / (double)ids.Count;
+        Assert.InRange(share, 0.28, 0.32);
+        // fixed by the id alone: a later turn keeps out the same rows
+        Assert.Equal(ids.Select(RetrainingTurn.IsKeptOut), ids.Select(RetrainingTurn.IsKeptOut));
+        // and pinned, so a change of the rule is a deliberate one (it changes which rows decided past turns)
+        Assert.Equal([true, true, false, false, false],
+            new[] { "1000000000000000", "1000000000007919", "1000000000015838", "1000000000023757", "1000000000031676" }.Select(RetrainingTurn.IsKeptOut));
+    }
+
+    [Theory]
+    // as good as it was: not worse
+    [InlineData(0.95, 200, 0.96, false)]
+    // a third of what it knew is gone, though still over the fixed 0.70 of accuracy_threshold
+    [InlineData(0.66, 200, 0.96, true)]
+    [InlineData(0.15, 200, 0.96, true)]
+    // too few rows to say anything
+    [InlineData(0.10, 20, 0.96, false)]
+    // within the margin the held-out score's own noise needs
+    [InlineData(0.93, 200, 0.96, false)]
+    public void Production_is_worse_when_its_accuracy_is_established_below_its_held_out_accuracy(double accuracy, double rows, double heldOut, bool worse)
+        => Assert.Equal(worse, RetrainingDefaults.AccuracyFellBelowHeldOut(accuracy, rows, heldOut));
+
+    [Fact]
+    public void A_turn_with_a_start_and_no_end_did_not_finish()
+    {
+        var t0 = DateTimeOffset.UnixEpoch;
+        var lines = new[]
+        {
+            new TurnRecord { Turn = "turn-0001", Event = "started", Model = "default", StartedAt = t0 },
+            new TurnRecord { Turn = "turn-0001", Event = "finished", Model = "default", StartedAt = t0, Outcome = TurnOutcomes.Kept },
+            new TurnRecord { Turn = "turn-0002", Event = "started", Model = "default", StartedAt = t0.AddDays(1) },
+        };
+        var turns = TurnLog.Turns(lines);
+        Assert.Equal(["turn-0001", "turn-0002"], turns.Select(t => t.Turn));
+        Assert.Equal(TurnOutcomes.Kept, turns[0].Outcome);
+        Assert.Equal("started", turns[1].Event);
+        Assert.Null(turns[1].Outcome);
+    }
+
+    [Fact]
+    public async Task A_line_cut_short_is_left_out_and_the_rest_reads()
+    {
+        var path = TurnLog.PathFor(_root, "default");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await TurnLog.AppendAsync(_root, new TurnRecord { Turn = "turn-0001", Event = "started", Model = "default", StartedAt = DateTimeOffset.UnixEpoch });
+        await File.AppendAllTextAsync(path, "{\"turn\":\"turn-0001\",\"event\":\"fini");
+        var read = await TurnLog.ReadAsync(_root, "default");
+        Assert.Single(read);
+        Assert.Equal(Path.Combine(_root, "models", "default", ExperimentLayout.RetrainTurnsFileName), path);
+    }
+
+    [Fact]
+    public async Task With_no_model_in_production_the_turn_fails_and_says_what_to_run()
+    {
+        var record = await RetrainingTurn.RunAsync(Context());
+        Assert.Equal(TurnOutcomes.Failed, record.Outcome);
+        Assert.Contains("mloop train", record.Error!.Hint, StringComparison.Ordinal);
+        var turns = TurnLog.Turns(await TurnLog.ReadAsync(_root, "default"));
+        Assert.Equal(TurnOutcomes.Failed, Assert.Single(turns).Outcome);
+    }
+
+    [Fact]
+    public async Task A_second_turn_while_one_runs_changes_nothing_and_says_so()
+    {
+        using (ExclusiveFileLock.TryAcquire(ExclusiveFileLock.PathFor(_root, "default-retrain")))
+        {
+            var record = await RetrainingTurn.RunAsync(Context());
+            Assert.Equal(TurnOutcomes.Skipped, record.Outcome);
+            Assert.Contains("another turn", record.Reason, StringComparison.Ordinal);
+        }
+        // the lock goes with its holder: the next turn runs (and, with nothing in production, fails for that reason)
+        Assert.Equal(TurnOutcomes.Failed, (await RetrainingTurn.RunAsync(Context())).Outcome);
+    }
+
+    private TurnContext Context()
+    {
+        var fileSystem = new FileSystemManager();
+        var discovery = new FixedRoot(_root);
+        var store = new ExperimentStore(fileSystem, discovery);
+        return new TurnContext(_root, "default", new MLoopConfig(), store, new ModelRegistry(fileSystem, discovery, store), new DatasetDiscovery(fileSystem),
+            (_, _) => throw new InvalidOperationException("no training in these turns"));
+    }
+
+    private sealed class FixedRoot(string root) : IProjectDiscovery
+    {
+        public string FindRoot() => root;
+        public string FindRoot(string startingDirectory) => root;
+        public bool IsProjectRoot(string path) => string.Equals(Path.GetFullPath(path), root, StringComparison.Ordinal);
+        public void EnsureProjectRoot() { }
+        public string GetMLoopDirectory(string projectRoot) => Path.Combine(projectRoot, ".mloop");
+    }
+}

@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
+  labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
+  them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
+  with the training file) and promotes the model that is clearly better on a fixed 30% of those answers kept out of every training. Then it
+  exits: 0 for every outcome but a failure, which names its cause. Every turn is recorded in `models/<name>/retrain-turns.jsonl`
+  (`mloop retrain --history [--json]`); a promotion or rollback it makes is in `mloop promote --history` with `via: retrain` and the
+  turn's name. Table models that answer a class or a number. The loop the guide described before — `trigger check`, `sample create`,
+  `train` on the training file and the sample — did not recover from a change in how the answers depend on the inputs: the original
+  file outweighed the new rows, and every labeled row went into training, leaving none to compare the models on.
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
   makes them missing.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the

@@ -315,7 +315,7 @@ public sealed class FeedbackBasedTrigger : IRetrainingTrigger
         }
 
         var lower = RetrainingDefaults.ErrorLowerBound(error) / baseline;
-        var isMet = lower >= condition.Threshold;
+        var isMet = RetrainingDefaults.ErrorRoseAboveHeldOut(error, baseline, condition.Threshold);
         string details;
         if (isMet)
             details = $"Error {ratio:0.00}× the held-out error (95% interval from {lower:0.00}×, {Formatted(error.Rmse)} against {Formatted(baseline)}, {evidence}) is at least {condition.Threshold:0.##}×";

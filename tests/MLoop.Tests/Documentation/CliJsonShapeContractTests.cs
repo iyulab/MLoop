@@ -62,6 +62,8 @@ public sealed class CliJsonShapeContractTests : IClassFixture<EveryCommandRunsCo
         new("feedback-list-after", "feedback list", "feedback", "list", "--json"),
         new("feedback-metrics-after", "feedback metrics", "feedback", "metrics", "--json"),
         new("trigger-check", "trigger check", "trigger", "check", "--json"),
+        new("retrain", "retrain", "retrain", "--json"),
+        new("retrain-history", "retrain", "retrain", "--history", "--json"),
         new("drift", "drift", "drift", "--json"),
         new("sample-stats", "sample stats", "sample", "stats", "--json"),
         new("sample-create", "sample create", "sample", "create", "--from", "datasets/train.csv", "--rows", "20", "-o", "datasets/s.csv", "--json"),
