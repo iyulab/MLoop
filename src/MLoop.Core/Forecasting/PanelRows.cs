@@ -52,6 +52,11 @@ public static class PanelRows
     /// <summary>The task (<see cref="Models.TaskTypes"/>) that forecasts many series with these rows.</summary>
     public const string Task = "panel-forecasting";
 
+    /// <summary>Why a model of many series is not evaluated on a table, said by every surface that would.</summary>
+    public const string EvaluateRefusal =
+        "A model of many series is scored by its training run, on the forecasts it would have made from the latest origins it held out; " +
+        "scoring it on another table is not built yet.";
+
     /// <summary>The series a row is of (the series columns joined).</summary>
     public const string SeriesColumn = "series";
     /// <summary>The date the forecast is made on: the rows are split by it.</summary>
@@ -266,6 +271,19 @@ public static class PanelRows
         var origin = panel.LastStep;
         if (origin < 0)
             throw new InvalidOperationException($"'{historyPath}' has no value of '{recipe.Label}': a forecast starts from the series' history.");
+        foreach (var (name, series) in panel.BySeries.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            // Every series starts from the same day: one that stopped earlier would be forecast from an older day than its rows say.
+            if (!series.TryGetValue(origin, out var atOrigin) || atOrigin.Value is null)
+                throw new InvalidOperationException($"Series '{name}' has no value of '{recipe.Label}' on {Format(panel.DateOf(origin))}, the last date of '{historyPath}' with a value, " +
+                    "which every series' forecast starts from. Give its value on that day, or leave the series out of the file.");
+            // What the model reads of the dates forecast has to be there: a forecast that read nothing for them would answer as if nothing were planned.
+            for (var target = origin + 1; target <= origin + recipe.Horizon && recipe.KnownAhead is { Count: > 0 }; target++)
+                if (!series.TryGetValue(target, out var ahead) || ahead.Known.Any(string.IsNullOrWhiteSpace))
+                    throw new InvalidOperationException($"Series '{name}' has no {string.Join(", ", recipe.KnownAhead)} on {Format(panel.DateOf(target))}: the model reads " +
+                        $"{(recipe.KnownAhead.Count == 1 ? "it" : "them")} for each date forecast. Add the rows of the {recipe.Horizon} dates after {Format(panel.DateOf(origin))}, " +
+                        $"with {string.Join(", ", recipe.KnownAhead)} and no '{recipe.Label}'.");
+        }
         return (Format(panel.DateOf(origin)), Write(rowsPath, recipe, Build(panel, recipe, [origin], withLabel: false)));
     }
 

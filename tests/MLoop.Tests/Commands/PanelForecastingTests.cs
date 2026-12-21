@@ -123,5 +123,10 @@ public sealed class PanelForecastingTests : IDisposable
         (exit, output, error) = await CliRunner.RunAsync("predict", "history.csv", "--json");
         Assert.Equal(1, exit);
         Assert.Contains("not yet as --json", output + error);
+
+        // Nor evaluated on a table: said before any column of the table is read.
+        (exit, output, error) = await CliRunner.RunAsync("evaluate", "datasets/train.csv");
+        Assert.Equal(1, exit);
+        Assert.Contains("scoring it on another table is not built yet", string.Join(' ', $"{output} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }
 }

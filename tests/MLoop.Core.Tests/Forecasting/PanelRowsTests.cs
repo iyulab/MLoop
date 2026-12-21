@@ -158,4 +158,31 @@ public sealed class PanelRowsTests : IDisposable
         var path = Table(days: 10, value: (_, _) => "");
         Assert.Throws<InvalidOperationException>(() => PanelRows.WriteForecastRows(path, Recipe, Path.Combine(_dir, "rows.csv")));
     }
+
+    [Fact]
+    public void AForecastWithoutTheKnownAheadCellsOfItsDates_IsRefused_NamingTheSeriesTheDateAndTheColumn()
+    {
+        // The history ends with the last value: no rows of the dates forecast, so their promotion is not known.
+        var refused = Assert.Throws<InvalidOperationException>(() => PanelRows.WriteForecastRows(Table(days: 40), Recipe, Path.Combine(_dir, "rows.csv")));
+
+        Assert.Contains("'a'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("2024-02-10", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("promo", refused.Message, StringComparison.Ordinal);
+
+        // Without columns known ahead, the dates forecast need no rows.
+        var (_, made) = PanelRows.WriteForecastRows(Table(days: 40), Recipe with { KnownAhead = [] }, Path.Combine(_dir, "rows.csv"));
+        Assert.Equal(2 * 3, made);
+    }
+
+    [Fact]
+    public void ASeriesWithNoValueOnTheDayTheForecastStartsFrom_IsRefused_NamingIt()
+    {
+        // b's last three values are missing: its forecast would start from an older day than a's.
+        var path = Table(days: 40, value: (shop, d) => shop == "b" && d >= 34 && d < 37 || d >= 37 ? "" : d.ToString(CultureInfo.InvariantCulture));
+
+        var refused = Assert.Throws<InvalidOperationException>(() => PanelRows.WriteForecastRows(path, Recipe, Path.Combine(_dir, "rows.csv")));
+
+        Assert.Contains("'b'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("2024-02-06", refused.Message, StringComparison.Ordinal);
+    }
 }

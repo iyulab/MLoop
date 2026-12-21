@@ -378,6 +378,8 @@ public static class ExperimentEndpoints
                 // A picture model is evaluated on a folder (an uploaded folder dataset), as `mloop evaluate <exp-id> <folder>`:
                 // class subfolders for image classification and image anomaly, a COCO folder for object detection.
                 var canonicalTask = MLoop.Core.Models.TaskTypes.Canonical(experiment.Task);
+                if (canonicalTask == MLoop.Core.Forecasting.PanelRows.Task)
+                    return TypedResults.BadRequest(new ErrorResponse(MLoop.Core.Forecasting.PanelRows.EvaluateRefusal));
                 var anomaly = canonicalTask == "image-anomaly";
                 var pictures = anomaly || MLoop.Core.Data.DataLoaderFactory.IsDirectoryBased(experiment.Task);
                 if (!pictures && !string.IsNullOrWhiteSpace(request.NormalClass))

@@ -197,6 +197,11 @@ public static partial class EvaluateCommand
             if (model.ExitCode is { } exitCode)
                 return exitCode;
             var (resolvedModelPath, resolvedExperimentId, experimentData, _) = model;
+            if (MLoop.Core.Models.TaskTypes.Canonical(experimentData?.Task) == MLoop.Core.Forecasting.PanelRows.Task)
+            {
+                ErrorConsole.Error(MLoop.Core.Forecasting.PanelRows.EvaluateRefusal, "Read its scores with mloop list, or forecast a history with mloop predict.");
+                return 1;
+            }
 
             // A folder of pictures has no columns to weight or slice by, and an image-anomaly model is scored on the folder
             // as a whole, so there is no row-by-row comparison either — refused, never silently ignored.
