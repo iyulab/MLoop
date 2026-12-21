@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`TrainingConfig.LabelTime`: rows whose label is known later than their own time.** With `SplitTime`, a row before the tested (or validated) period whose label
+  is known inside it is trained on in neither part — a row that forecasts from one day what happens a week later would otherwise have learned the answer.
+  `SearchRequest.LabelTime` does the same for the search's folds (`FoldPlan.Unused`).
 - **A run records what an answer that reads no feature scores on its test rows** (`baseline`): the training rows' mean and median for a regression,
   their most common class (and their class shares, for `log_loss`) for a classification, weighted as the model's metrics are. `mloop train` prints the
   better one under its table; `train --json`, `compare --json`, `GET /jobs/{id}`, `GET /experiments/{id}` and `report.md` carry them. An error such

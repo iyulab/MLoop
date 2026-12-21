@@ -90,7 +90,7 @@ public record TrainingConfig
     /// Key: column name, Value: type string (text, categorical, numeric, ignore)
     /// </summary>
     /// <remarks>
-    /// Includes <see cref="WeightColumn"/>, <see cref="SplitGroup"/> and <see cref="SplitTime"/> as <c>ignore</c>: a weight is not a feature, and every path
+    /// Includes <see cref="WeightColumn"/>, <see cref="SplitGroup"/>, <see cref="SplitTime"/> and <see cref="LabelTime"/> as <c>ignore</c>: a weight is not a feature, and every path
     /// that keeps a column out of the features (the saved schema, AutoML's column information) reads
     /// this one map. It is also in <see cref="ClaimedColumns"/>, so no exclusion heuristic removes it from the data. A weight that leaked into the features would let the model
     /// learn the sampling — a 1/π weight correlates with the label wherever the sampling did. Which group a row belongs to is as
@@ -100,7 +100,7 @@ public record TrainingConfig
     {
         get
         {
-            string[] roles = [.. new[] { WeightColumn, SplitGroup, SplitTime }.OfType<string>().Where(c => c.Length > 0)];
+            string[] roles = [.. new[] { WeightColumn, SplitGroup, SplitTime, LabelTime }.OfType<string>().Where(c => c.Length > 0)];
             if (roles.Length == 0)
                 return _columnOverrides;
             var merged = _columnOverrides is null
@@ -148,6 +148,13 @@ public record TrainingConfig
     /// time. Never a feature: every time the model will be asked about is past the ones it has seen. Not together with <see cref="SplitGroup"/>.
     /// </summary>
     public string? SplitTime { get; init; }
+
+    /// <summary>
+    /// With <see cref="SplitTime"/>: the column that says when a row's label is known, when that is later than the row's time — a row that
+    /// forecasts from one day what happens on a later one. A row whose label is known in the period tested on, or in the one a trial is
+    /// validated on, is not trained on there: it would have learned the answer. Null: a label is known at its row's time. Never a feature.
+    /// </summary>
+    public string? LabelTime { get; init; }
 
     /// <summary>
     /// prep 통계 변환을 ML.NET AutoML에 fold-내 fit으로 위임하기 위한 pre-featurizer.
@@ -322,6 +329,7 @@ public record TrainingConfig
             if (!string.IsNullOrEmpty(WeightColumn)) claimed.Add(WeightColumn);
             if (!string.IsNullOrEmpty(SplitGroup)) claimed.Add(SplitGroup);
             if (!string.IsNullOrEmpty(SplitTime)) claimed.Add(SplitTime);
+            if (!string.IsNullOrEmpty(LabelTime)) claimed.Add(LabelTime);
             if (PreFeaturizerColumns is { Count: > 0 }) claimed.AddRange(PreFeaturizerColumns);
             if (TextEncoders is { Count: > 0 }) claimed.AddRange(TextEncoders.Keys);
             if (ColumnOverrides is not null)

@@ -23,6 +23,35 @@ public static class TimedParts
     /// Reads a column as times: as numbers when every cell is a number (a year, a step, a Unix time), as dates when every one is a date.
     /// Text of any other kind has an order too, the alphabet's, which puts "10/2024" before "9/2024" — so it is a problem, not an order.
     /// </summary>
+    /// <summary>
+    /// The places of the rows' times and of the times their labels are known (<see cref="SearchRequest.LabelTime"/>) in one order, or why a cell
+    /// has none: a row's label time is compared with other rows' times, so the two columns are read as one.
+    /// </summary>
+    public static (int[]? Times, int[]? LabelTimes, (int Row, string Cell)? Problem) Read(IReadOnlyList<string> times, IReadOnlyList<string> labelTimes)
+    {
+        ArgumentNullException.ThrowIfNull(times);
+        ArgumentNullException.ThrowIfNull(labelTimes);
+        if (labelTimes.Count != times.Count)
+            throw new ArgumentException("A label time for every row.", nameof(labelTimes));
+        var read = Read([.. times, .. labelTimes]);
+        if (read.Problem is { } problem)
+            return (null, null, problem.Row > times.Count ? (problem.Row - times.Count, problem.Cell) : problem);
+        return (read.Order![..times.Count], read.Order![times.Count..], null);
+    }
+
+    /// <summary>
+    /// The rows before the cut whose label is only known at or after it — the first time of the <paramref name="held"/> rows. Fitted on, they
+    /// would learn what happens in the held-out period: a row that forecasts fourteen days ahead from a day before the cut answers with a day after it.
+    /// </summary>
+    public static bool[] Overlapping(IReadOnlyList<int> times, IReadOnlyList<int> labelTimes, IReadOnlyList<bool> held)
+    {
+        ArgumentNullException.ThrowIfNull(times);
+        ArgumentNullException.ThrowIfNull(labelTimes);
+        ArgumentNullException.ThrowIfNull(held);
+        var cut = Enumerable.Range(0, times.Count).Where(i => held[i]).Select(i => times[i]).DefaultIfEmpty(int.MaxValue).Min();
+        return [.. Enumerable.Range(0, times.Count).Select(i => !held[i] && labelTimes[i] >= cut)];
+    }
+
     public static Times Read(IReadOnlyList<string> cells)
     {
         ArgumentNullException.ThrowIfNull(cells);
@@ -79,15 +108,16 @@ public static class TimedParts
 /// What keeps rows of one training partition together or apart when they are split: their groups, their times, or neither. Carried with the
 /// rows when a search runs on a sample of them, so that the folds follow one rule wherever they are made.
 /// </summary>
-internal sealed record RowTies(IReadOnlyList<string>? Groups, IReadOnlyList<int>? Times)
+internal sealed record RowTies(IReadOnlyList<string>? Groups, IReadOnlyList<int>? Times, IReadOnlyList<int>? LabelTimes = null)
 {
     /// <summary>Only these rows' ties.</summary>
     public RowTies Kept(IReadOnlyList<bool> keep) => new(
         Groups is null ? null : [.. Groups.Where((_, i) => keep[i])],
-        Times is null ? null : [.. Times.Where((_, i) => keep[i])]);
+        Times is null ? null : [.. Times.Where((_, i) => keep[i])],
+        LabelTimes is null ? null : [.. LabelTimes.Where((_, i) => keep[i])]);
 
     /// <summary>The folds of the rows whose label keys are <paramref name="keys"/>.</summary>
-    public FoldPlan Plan(IReadOnlyList<string> keys, bool stratify, int seed) => FoldPlan.ForKeys(keys, stratify, seed, groups: Groups, times: Times);
+    public FoldPlan Plan(IReadOnlyList<string> keys, bool stratify, int seed) => FoldPlan.ForKeys(keys, stratify, seed, groups: Groups, times: Times, labelTimes: LabelTimes);
 
     /// <summary>
     /// Whether a trial fits the same share of the rows however many there are — averaged folds of few groups, or the one cut in time —

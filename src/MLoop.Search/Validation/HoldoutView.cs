@@ -5,7 +5,7 @@ namespace MLoop.Search.Validation;
 
 /// <summary>
 /// The source data with one more column, <see cref="ColumnName"/>: 1 for the rows of the validated
-/// part, 0 for the rest — what <c>FilterRowsByColumn</c> splits a fold on. The value comes from the
+/// part, 2 for those of no part (<see cref="FoldPlan.Unused"/>), 0 for the rest — what <c>FilterRowsByColumn</c> splits a fold on. The value comes from the
 /// row's position, which is why the view never shuffles and gives one cursor.
 /// </summary>
 internal sealed class HoldoutView : IDataView
@@ -56,7 +56,7 @@ internal sealed class HoldoutView : IDataView
         {
             if (column.Index != view._source.Schema.Count)
                 return source.GetGetter<TValue>(view._source.Schema[column.Index]);
-            ValueGetter<float> getter = (ref float value) => value = view._foldOf[checked((int)source.Position)] == view._part ? 1f : 0f;
+            ValueGetter<float> getter = (ref float value) => value = view._foldOf[checked((int)source.Position)] is var fold && fold == view._part ? 1f : fold == FoldPlan.Unused ? 2f : 0f;
             return (ValueGetter<TValue>)(Delegate)getter;
         }
 

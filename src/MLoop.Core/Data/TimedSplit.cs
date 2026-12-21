@@ -16,21 +16,35 @@ public static class TimedSplit
     public const int FewTestTimes = 3;
 
     /// <summary>Splits <paramref name="data"/> at a time. A fraction of 0 gives the whole data to both sides, as <c>IDataProvider.SplitData</c> does.</summary>
-    public static (IDataView Train, IDataView Test) Of(MLContext ml, IDataView data, string timeColumn, double testFraction)
+    /// <param name="ml">The context the parts are filtered in.</param>
+    /// <param name="data">The rows.</param>
+    /// <param name="timeColumn">When each row is from.</param>
+    /// <param name="testFraction">The share of the rows, the latest, tested on.</param>
+    /// <param name="labelTimeColumn">When each row's label is known (<see cref="Models.TrainingConfig.LabelTime"/>): a row before the cut whose label is known after it is in neither part.</param>
+    public static (IDataView Train, IDataView Test) Of(MLContext ml, IDataView data, string timeColumn, double testFraction, string? labelTimeColumn = null)
     {
         ArgumentNullException.ThrowIfNull(ml);
         if (testFraction <= 0)
             return (data, data);
-        var parts = Parts(GroupedParts.Keys(data, timeColumn), testFraction);
+        var parts = Parts(GroupedParts.Keys(data, timeColumn), testFraction, labelTimeColumn is null ? null : GroupedParts.Keys(data, labelTimeColumn));
         return (GroupedParts.Rows(ml, data, parts, 0), GroupedParts.Rows(ml, data, parts, 1));
     }
 
-    /// <summary>The side of each row: 0 trained on, 1 tested on.</summary>
+    /// <summary>The side of each row: 0 trained on, 1 tested on, -1 neither — before the cut, with its label known after it (<paramref name="labelTimes"/>).</summary>
     /// <exception cref="InvalidOperationException">A cell is no time (<see cref="Refusal"/> says it before a run).</exception>
-    public static int[] Parts(IReadOnlyList<string> times, double testFraction)
+    public static int[] Parts(IReadOnlyList<string> times, double testFraction, IReadOnlyList<string>? labelTimes = null)
     {
-        var order = TimedParts.Read(times).Order ?? throw new InvalidOperationException("The split time column holds a cell that is no time.");
-        return [.. TimedParts.Latest(order, testFraction, earlier: FewestTimes - 1).Select(test => test ? 1 : 0)];
+        if (labelTimes is null)
+        {
+            var order = TimedParts.Read(times).Order ?? throw new InvalidOperationException("The split time column holds a cell that is no time.");
+            return [.. TimedParts.Latest(order, testFraction, earlier: FewestTimes - 1).Select(test => test ? 1 : 0)];
+        }
+        var (rowTimes, known, problem) = TimedParts.Read(times, labelTimes);
+        if (problem is not null)
+            throw new InvalidOperationException($"Row {problem.Value.Row} holds '{problem.Value.Cell}' as a time or a label time, which is no time like the others.");
+        var tested = TimedParts.Latest(rowTimes!, testFraction, earlier: FewestTimes - 1);
+        var overlapping = TimedParts.Overlapping(rowTimes!, known!, tested);
+        return [.. tested.Select((test, i) => test ? 1 : overlapping[i] ? -1 : 0)];
     }
 
     /// <summary>

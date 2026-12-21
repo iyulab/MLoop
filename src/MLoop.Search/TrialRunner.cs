@@ -50,6 +50,11 @@ namespace MLoop.Search;
 /// The column that says when a row is from: trials are validated on the latest rows and fitted on those before (<see cref="TimedParts"/>). Never a
 /// feature, as <paramref name="Group"/>, and not together with it.
 /// </param>
+/// <param name="LabelTime">
+/// With <paramref name="Time"/>: the column that says when a row's label is known, when that is later than the row's own time — a row that
+/// forecasts from one day what happens a week later. A row whose label is known in the validated period is not fitted on (<see cref="TimedParts.Overlapping"/>).
+/// Never a feature. Null: a row's label is known at its time.
+/// </param>
 public sealed record SearchRequest(
     IReadOnlyList<TrainerCandidate> Candidates,
     IMetricPolicy Metric,
@@ -65,7 +70,8 @@ public sealed record SearchRequest(
     bool SampleLargeTables = true,
     Func<IDataView, IDataView>? AsServed = null,
     string? Group = null,
-    string? Time = null);
+    string? Time = null,
+    string? LabelTime = null);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -235,6 +241,8 @@ public sealed class TrialRunner
             throw new ArgumentException("Keeping the best trials' answers needs the answers kept (KeepOutOfFold).", nameof(request));
         if (request.Group is not null && request.Time is not null)
             throw new ArgumentException("The folds follow the groups or the time, not both.", nameof(request));
+        if (request.LabelTime is not null && request.Time is null)
+            throw new ArgumentException("A label time is read against the rows' time: it needs Time.", nameof(request));
         _sink = sink;
     }
 
@@ -246,11 +254,7 @@ public sealed class TrialRunner
         var clock = new SearchClock(_time);
         var settings = _request.Settings;
         var keys = FoldPlan.LabelKeys(train, roles.Label);
-        var ties = new RowTies(
-            _request.Group is { } group ? GroupedParts.Keys(train, group) : null,
-            _request.Time is { } time
-                ? TimedParts.Read(GroupedParts.Keys(train, time)).Order ?? throw new ArgumentException($"Column '{time}' holds a cell that is no time.", nameof(train))
-                : null);
+        var ties = TiesOf(train);
         // Every fold of every trial reads the training rows several times, and from a file each read parses them again — measured, a
         // linear or SDCA trial of a few seconds took a fifth of that once the rows were in memory, and sixteen public tables made 28 %
         // more trials in the same minute. Kept in memory when they fit (about four bytes a numeric cell, a kilobyte a text one); a table past the limit is
@@ -535,6 +539,19 @@ public sealed class TrialRunner
             : null;
         return new SearchResult(trials, used.Trial, used.Score, model, fallback, plan, top.Trial, used.OutOfFold, retained,
             sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced);
+    }
+
+    // The groups or the times of the rows, and the times their labels are known.
+    private RowTies TiesOf(IDataView train)
+    {
+        if (_request.Time is not { } time)
+            return new RowTies(_request.Group is { } group ? GroupedParts.Keys(train, group) : null, null);
+        if (_request.LabelTime is not { } labelTime)
+            return new RowTies(null, TimedParts.Read(GroupedParts.Keys(train, time)).Order ?? throw new ArgumentException($"Column '{time}' holds a cell that is no time.", nameof(train)));
+        var (times, labelTimes, problem) = TimedParts.Read(GroupedParts.Keys(train, time), GroupedParts.Keys(train, labelTime));
+        return problem is { } p
+            ? throw new ArgumentException($"Row {p.Row} of '{time}' or '{labelTime}' holds '{p.Cell}', which is no time like the others.", nameof(train))
+            : new RowTies(null, times, labelTimes);
     }
 
     // How many trials beyond the chosen one may be refit when a refit does not reproduce its validated score, and how far past the

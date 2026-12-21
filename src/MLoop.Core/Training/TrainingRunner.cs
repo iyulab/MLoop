@@ -478,7 +478,7 @@ public partial class TrainingRunner
         if (TimedSplit.Refusal(config.SplitTime!, GroupedParts.Keys(data, config.SplitTime!),
                 IsClassification(config.Task) ? FoldPlan.LabelKeys(data, config.LabelColumn) : null, config.TestSplit) is { } refusal)
             throw new InvalidOperationException(refusal);
-        return TimedSplit.Of(_mlContext, data, config.SplitTime!, config.TestSplit);
+        return TimedSplit.Of(_mlContext, data, config.SplitTime!, config.TestSplit, config.LabelTime);
     }
 
     private TestPeriod SayPeriods(IDataView trainSet, IDataView testSet, TrainingConfig config)
@@ -843,7 +843,8 @@ public partial class TrainingRunner
             // A multiclass part is measured as the run will serve it - tempered, by a temperature fitted once to the whole part.
             AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
             Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup,
-            Time: string.IsNullOrEmpty(config.SplitTime) ? null : config.SplitTime);
+            Time: string.IsNullOrEmpty(config.SplitTime) ? null : config.SplitTime,
+            LabelTime: string.IsNullOrEmpty(config.SplitTime) || string.IsNullOrEmpty(config.LabelTime) ? null : config.LabelTime);
 
         SearchResult search;
         try

@@ -67,4 +67,70 @@ public sealed class TimedPartsTests
         // Every slice its standard error is measured over holds the rare class.
         Assert.Equal(Validator.HoldoutSlices, validated.Select((row, at) => (keys[row], plan.HoldoutSliceOf[at])).Where(x => x.Item1 == "1").Select(x => x.Item2).Distinct().Count());
     }
+    [Fact]
+    public void Label_times_are_read_in_one_order_with_the_rows_times()
+    {
+        var (times, labelTimes, problem) = TimedParts.Read(["2024-01-01", "2024-01-02"], ["2024-01-03", "2024-01-02"]);
+
+        Assert.Null(problem);
+        Assert.Equal([0, 1], times!);
+        Assert.Equal([2, 1], labelTimes!);
+    }
+
+    [Fact]
+    public void A_label_time_that_is_no_time_is_reported_at_its_own_row()
+    {
+        var (times, _, problem) = TimedParts.Read(["1", "2", "3"], ["4", "x", "6"]);
+
+        Assert.Null(times);
+        Assert.Equal((2, "x"), problem);
+    }
+
+    [Fact]
+    public void Rows_whose_label_is_known_in_the_validated_period_are_fitted_on_in_no_part()
+    {
+        // A row at day t answers for day t + 7: the latest fifth (days 80 to 99) is validated, and days 73 to 79 answer inside it.
+        int[] times = [.. Enumerable.Range(0, 100)];
+        int[] labelTimes = [.. times.Select(t => t + 7)];
+        var plan = FoldPlan.ForKeys([.. times.Select(_ => "0")], stratify: false, seed: 42, times: times, labelTimes: labelTimes);
+
+        Assert.Equal(Enumerable.Range(80, 20), times.Where(t => plan.FoldOf[t] == 0));
+        Assert.Equal(Enumerable.Range(73, 7), times.Where(t => plan.FoldOf[t] == FoldPlan.Unused));
+        Assert.Equal(Enumerable.Range(0, 73), times.Where(t => plan.FoldOf[t] == 1));
+    }
+
+    [Fact]
+    public void Label_times_no_later_than_the_rows_leave_the_folds_as_they_were()
+    {
+        int[] times = [.. Enumerable.Range(0, 100)];
+        string[] keys = [.. times.Select(_ => "0")];
+
+        Assert.Equal(FoldPlan.ForKeys(keys, false, 42, times: times).FoldOf, FoldPlan.ForKeys(keys, false, 42, times: times, labelTimes: times).FoldOf);
+    }
+
+    [Fact]
+    public void Nothing_left_to_fit_on_is_refused()
+    {
+        int[] times = [.. Enumerable.Range(0, 10)];
+        Assert.Throws<ArgumentException>(() => FoldPlan.ForKeys([.. times.Select(_ => "0")], false, 42, times: times, labelTimes: [.. times.Select(_ => 100)]));
+    }
+
+    [Fact]
+    public void A_row_of_no_part_is_in_neither_the_fitted_nor_the_validated_rows()
+    {
+        var ml = new Microsoft.ML.MLContext(seed: 1);
+        var data = ml.Data.LoadFromEnumerable(new[] { new Row { X = 1 }, new Row { X = 2 }, new Row { X = 3 } });
+        var view = new HoldoutView(data, [0, 1, FoldPlan.Unused], 1);
+
+        float[] fitted = [.. ml.Data.CreateEnumerable<Row>(ml.Data.FilterRowsByColumn(view, HoldoutView.ColumnName, 0, 0.5), reuseRowObject: false).Select(r => r.X)];
+        float[] validated = [.. ml.Data.CreateEnumerable<Row>(ml.Data.FilterRowsByColumn(view, HoldoutView.ColumnName, 0.5, 1.5), reuseRowObject: false).Select(r => r.X)];
+
+        Assert.Equal([1f], fitted);
+        Assert.Equal([2f], validated);
+    }
+
+    private sealed class Row
+    {
+        public float X { get; set; }
+    }
 }
