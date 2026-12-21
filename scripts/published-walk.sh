@@ -24,6 +24,8 @@
 #
 # Pictures are generated too (/data/pictures — walk-pictures.py says what is in it; what it knows is in "$WORK/truth/pictures.json"),
 # and text (/data/texts — walk-texts.py; "$WORK/truth/texts.json").
+# Worlds whose label changes how it depends on the inputs (/data/worlds — walk-worlds.py; MLOOP_WALK_SEED picks the seed, default 1): a
+# training file, the batches that arrive turn by turn with their labels, and fresh rows to measure a model on.
 # Series, ranking and recommendation tables are generated too. What the generator knows (the noise-free series, the spike rows,
 # each ranking query's best row, the ratings behind the recommendation pairs) is written to "$WORK/truth/" on the host and is NOT
 # mounted into the container: the reader sees tables, whoever checks the answers compares them with the truth.
@@ -68,7 +70,8 @@ remote() { python3 -I "$HERE/published-walk-remote.py" "$@" --machine "$MACHINE"
 
 down() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 
-generate_tables() { python3 -I "$HERE/walk-tables.py" "$1" "$2"; python3 -I "$HERE/walk-pictures.py" "$1/pictures" "$2"; python3 -I "$HERE/walk-texts.py" "$1/texts" "$2"; }
+generate_tables() { python3 -I "$HERE/walk-tables.py" "$1" "$2"; python3 -I "$HERE/walk-pictures.py" "$1/pictures" "$2"; python3 -I "$HERE/walk-texts.py" "$1/texts" "$2"
+  python3 -I "$HERE/walk-worlds.py" "$1/worlds"; }
 
 case "$cmd" in
   down)
