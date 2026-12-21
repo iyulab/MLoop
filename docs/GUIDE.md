@@ -922,9 +922,9 @@ message above and exits non-zero, and `POST /predict` answers `409` with it. The
 model, so this catches damage and a model swapped without its pointer, not someone who rewrites both files — it is an integrity
 check, not a signature.
 
-A complete pipeline that retrains, compares with production on the same rows, promotes through the gate and watches the served model
-with `mloop trigger check` is in [`docs/examples/pipeline`](examples/pipeline/README.md): a GitHub Actions workflow, a cron script and
-the page that explains the stages.
+To run the retraining loop from CI rather than from cron on the serving machine, [`docs/examples/pipeline`](examples/pipeline/README.md)
+has a GitHub Actions workflow that runs one `mloop retrain` turn and keeps its result in the repository, and the script that
+syncs the serving machine with it.
 
 ### `mloop threshold`
 
