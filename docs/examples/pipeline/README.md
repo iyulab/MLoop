@@ -85,8 +85,8 @@ mloop promote --history           # every change of production, each naming the 
 A bare repository on disk stands in for the hosted one, and the job's steps run as written:
 
 ```bash
-git init --bare /tmp/churn.git
-cd my-project && git init && git remote add origin /tmp/churn.git   # the project, with model files tracked (step 1)
+git init --bare --initial-branch=main /tmp/churn.git                 # git's default branch may be another; the workflow runs on main
+cd my-project && git init --initial-branch=main && git remote add origin /tmp/churn.git   # the project, model files tracked (step 1)
 git add -A && git commit -m "Project" && git push origin HEAD:main
 
 git clone /tmp/churn.git /tmp/ci && cd /tmp/ci                      # what the workflow's checkout does

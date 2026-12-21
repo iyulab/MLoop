@@ -332,7 +332,7 @@ public static class RetrainingTurn
             if (_trained.All(t => t.ExperimentId is null))
             {
                 var errors = _trained.Where(t => t.Error is not null && !t.Error.StartsWith("not trained:", StringComparison.Ordinal)).Select(t => t.Error!).ToList();
-                if (errors.Any(DiskFullText))
+                if (errors.Count > 0 && errors.All(DiskFullText))
                     throw new TurnFailure("The disk is full: the training could not write its files.", DiskFullHint);
                 throw new TurnFailure($"No model could be trained: {(errors.FirstOrDefault() ?? _trained[0].Error!).TrimEnd('.')}.",
                     $"Production still answers with {ProductionBefore}. Fix what the message names; the next turn tries again.");
@@ -453,7 +453,11 @@ public static class RetrainingTurn
             {
                 result = new TurnTrainResult(null, ex.Message);
             }
-            _trained.Add(new TurnTraining(recipe, result.ExperimentId, rows, labeledRows, relative, result.ExperimentId is null ? result.Error ?? "the training made no experiment" : null, weight));
+            var error = result.ExperimentId is null ? result.Error ?? "the training made no experiment" : null;
+            // A full disk is said as such: the training's own words for it name a temporary file and advise on the data.
+            if (error is not null && DiskFullText(error))
+                error = "the disk is full: the training could not write its files";
+            _trained.Add(new TurnTraining(recipe, result.ExperimentId, rows, labeledRows, relative, error, weight));
         }
 
         private async Task<(bool Moved, string Where)?> InputsMovedAsync(DateTimeOffset? since, CancellationToken cancellationToken)
