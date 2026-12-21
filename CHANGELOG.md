@@ -50,6 +50,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.
 - **`predict` says when it reads an empty yes/no cell as a "no".** A yes/no column that was full in training has no missing value, so a later file's empty cell is
   answered as a "no". `predict` on a file was silent about it, and `predict --json` and `serve` called it a missing value.
+- **An exported ONNX manifest says how a text cell is read** (`textReading`). Training and `predict` read a text cell with each line break as one space
+  and without the white space at its ends; the graph counts the characters it is given. A host that fed a value with a line break or a padded value got
+  another probability than `predict`, and nothing said so. A host applies the rule to every `string` input before the graph, as
+  [`examples/onnx-consumer`](examples/onnx-consumer/) now does.
 
 ### Fixed
 
