@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A regression judged by `mae` whose labels are mostly 0 is told so before training.** Half or more of the labels at 0 make 0 their median, the
+  answer absolute error is least for: answering 0 to every row is then what a model has to beat, and a model of amounts scores worse than it - the
+  promotion gate refused such models with no word on why. Training warns, on every surface, and names `metric: rmse` for amounts
+  (`ZeroHeavyLabel`).
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
   makes them missing.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the

@@ -850,6 +850,10 @@ public class TrainingEngine : ITrainingEngine
                 config = config with { LabelKind = LabelKinds.For(config.Task, labelSchema.DataType) };
             }
 
+            // Labels mostly 0 judged by absolute error: 0 to every row is the answer to beat, which a model of amounts does not.
+            if (MLoop.Core.Evaluation.ZeroHeavyLabel.Notice(TrainingInput.LabelCells(dataFilePath, config.LabelColumn), config.Task, config.Metric) is { } zeroHeavy)
+                Notices.Warn(zeroHeavy);
+
             // Stratify the train/test split for classification. The unstratified alternative is
             // ML.NET's TrainTestSplit (DataProviderBase.SplitData), which draws rows uniformly and
             // therefore leaves a rare class out of the test partition entirely with high probability
