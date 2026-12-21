@@ -398,7 +398,10 @@ public class EvaluationEngine
                 + TrainingInput.DuplicateColumnGuidance);
 
         // The steps training applied to its file, on this one: without them the model is measured on columns and values it never saw.
-        var prepared = ScoringPrep.Apply(testDataPath, trainedSchema, taskType, keepColumns);
+        var notes = new List<string>();
+        var prepared = ScoringPrep.Apply(testDataPath, trainedSchema, taskType, keepColumns, notes);
+        foreach (var note in notes)
+            Notices.Warn(note);
         string loadPath = InferenceDataPreprocessor.Prepare(prepared, labelColumn, trainedSchema, out tempFiles, keepColumns: keepColumns);
         if (prepared != testDataPath)
             tempFiles.Add(prepared);

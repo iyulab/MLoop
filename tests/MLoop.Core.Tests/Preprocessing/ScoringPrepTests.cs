@@ -99,6 +99,32 @@ public class ScoringPrepTests
     }
 
     [Fact]
+    public void A_window_that_reaches_back_past_the_first_row_of_the_file_is_said_once_and_the_rows_are_still_answered()
+    {
+        var schema = Schema(new PrepStep { Type = "rolling", Columns = ["x"], WindowSize = 3, Method = "mean" });
+        var path = ScratchFiles.New("mloop_test_", ".csv");
+        File.WriteAllText(path, "x,c,y\n1,5,1\n2,5,1\n3,5,1\n4,5,1\n");
+        var notes = new List<string>();
+
+        var prepared = ScoringPrep.Apply(path, schema, "regression", notes: notes);
+
+        Assert.Equal(5, File.ReadAllLines(prepared).Length);
+        var note = Assert.Single(notes);
+        Assert.Contains("first 2 rows", note, StringComparison.Ordinal);
+        Assert.Contains("x_rolling", note, StringComparison.Ordinal);
+        Assert.Contains("fewer than 3", note, StringComparison.Ordinal);
+        ScratchFiles.Release(prepared);
+
+        // A window of one row reads nothing before it, and rows already prepared are read as they are: nothing to say.
+        notes.Clear();
+        ScratchFiles.Release(ScoringPrep.Apply(path, Schema(new PrepStep { Type = "rolling", Columns = ["x"], WindowSize = 1 }), "regression", notes: notes));
+        File.WriteAllText(path, "x,c,y,x_rolling\n1,5,1,1\n");
+        ScratchFiles.Release(ScoringPrep.Apply(path, schema, "regression", notes: notes));
+        Assert.Empty(notes);
+        ScratchFiles.Release(path);
+    }
+
+    [Fact]
     public void A_part_of_a_date_that_was_made_and_removed_again_does_not_make_the_others_anew()
     {
         var schema = Schema(
