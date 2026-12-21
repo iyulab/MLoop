@@ -1,0 +1,124 @@
+using System.Globalization;
+using MLoop.Core.Forecasting;
+
+namespace MLoop.Core.Tests.Forecasting;
+
+/// <summary>
+/// <see cref="PanelRows"/> — a table of many series becomes one row a series, an origin and a step ahead, built from nothing after the origin.
+/// </summary>
+public sealed class PanelRowsTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "panel-rows-" + Guid.NewGuid().ToString("N"));
+
+    public PanelRowsTests() => Directory.CreateDirectory(_dir);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
+    }
+
+    private static readonly PanelRecipe Recipe = new(["shop"], "date", "sales", Horizon: 3, Season: 7, KnownAhead: ["promo"]);
+
+    // Two series of 60 days: a's value is its day, b's is 100 plus its day; a promotion on every tenth day.
+    private string Table(int days = 60, Func<string, int, string>? value = null)
+    {
+        var path = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".csv");
+        var lines = new List<string> { "date,shop,sales,promo,note" };
+        for (var d = 0; d < days; d++)
+            foreach (var shop in new[] { "a", "b" })
+                lines.Add($"{new DateTime(2024, 1, 1).AddDays(d):yyyy-MM-dd},{shop},{value?.Invoke(shop, d) ?? ((shop == "a" ? 0 : 100) + d).ToString(CultureInfo.InvariantCulture)},{(d % 10 == 0 ? 1 : 0)},x");
+        File.WriteAllLines(path, lines);
+        return path;
+    }
+
+    private static Dictionary<string, string> Named(PanelRecipe recipe, string[] row) =>
+        PanelRows.Columns(recipe).Zip(row).ToDictionary(p => p.First, p => p.Second);
+
+    private static double D(string cell) => double.Parse(cell, CultureInfo.InvariantCulture);
+
+    [Fact]
+    public void EveryRowIsASeriesAnOriginAndAStep_AndItsLabelIsTheValueAtTheTargetLessTheLevel()
+    {
+        var panel = PanelRows.Read(Table(), Recipe);
+        var rows = PanelRows.Build(panel, Recipe, [20], withLabel: true).Select(r => Named(Recipe, r)).ToList();
+
+        Assert.Equal(2 * 3, rows.Count);
+        var a2 = rows.Single(r => r["series"] == "a" && r["step"] == "2");
+        Assert.Equal("2024-01-21", a2["origin"]);
+        Assert.Equal("2024-01-23", a2["target"]);
+        Assert.Equal(17, D(a2["level"]), 9);                 // days 14 to 20
+        Assert.Equal(22 - 17, D(a2["label"]), 9);
+        Assert.Equal(15 - 17, D(a2["same"]), 9);              // a week before the target
+        Assert.Equal(20 - 17, D(a2["last"]), 9);
+        Assert.Equal("0", a2["promo"]);                       // known ahead: read at the target (day 22)
+        Assert.DoesNotContain("note", PanelRows.Columns(Recipe));
+    }
+
+    [Fact]
+    public void NoFeatureReadsAValueAfterTheOrigin()
+    {
+        // Values after the origin are made huge: a feature that read one would show it.
+        var panel = PanelRows.Read(Table(value: (_, d) => (d > 30 ? 1e9 : d).ToString(CultureInfo.InvariantCulture)), Recipe);
+        foreach (var row in PanelRows.Build(panel, Recipe, [30], withLabel: false).Select(r => Named(Recipe, r)))
+            foreach (var feature in new[] { "same", "same_1", "same_2", "last", "mean_short", "mean_long", "spread", "level" })
+                Assert.True(row[feature] == "" || Math.Abs(D(row[feature])) < 1000, $"{feature} = {row[feature]}");
+    }
+
+    [Fact]
+    public void AForecastRowHasTheSameFeaturesAsTheTrainingRowOfThatOrigin()
+    {
+        var path = Table();
+        var panel = PanelRows.Read(path, Recipe);
+        var trained = PanelRows.Build(panel, Recipe, [40], withLabel: true).ToList();
+
+        // The history a forecast is made from ends at the origin, with the known-ahead cells of the days ahead.
+        var history = File.ReadAllLines(path).Where((line, i) => i == 0 || DateTime.Parse(line[..10], CultureInfo.InvariantCulture) <= new DateTime(2024, 1, 1).AddDays(40)).ToList();
+        for (var d = 41; d <= 43; d++)
+            foreach (var shop in new[] { "a", "b" })
+                history.Add($"{new DateTime(2024, 1, 1).AddDays(d):yyyy-MM-dd},{shop},,{(d % 10 == 0 ? 1 : 0)},x");
+        var historyPath = Path.Combine(_dir, "history.csv");
+        File.WriteAllLines(historyPath, history);
+        var forecast = PanelRows.Build(PanelRows.Read(historyPath, Recipe), Recipe, [40], withLabel: false).ToList();
+
+        Assert.Equal(trained.Select(r => r[..^1]), forecast.Select(r => r[..^1]));
+        Assert.All(forecast, r => Assert.Equal("", r[^1]));
+    }
+
+    [Theory]
+    [InlineData(PanelLabelForm.Raw)]
+    [InlineData(PanelLabelForm.Difference)]
+    [InlineData(PanelLabelForm.Ratio)]
+    public void ALabelReadsBackAsTheValue(PanelLabelForm form) =>
+        Assert.Equal(42.5, PanelRows.ReadBack(form, PanelRows.Written(form, 42.5, 40), 40), 9);
+
+    [Fact]
+    public void ARatioToALevelOfZeroIsRefused_NamingTheSeriesAndTheOtherForm()
+    {
+        var panel = PanelRows.Read(Table(value: (shop, d) => shop == "a" ? "0" : "5"), Recipe with { Form = PanelLabelForm.Ratio });
+
+        var refused = Assert.Throws<InvalidOperationException>(() => PanelRows.Build(panel, Recipe with { Form = PanelLabelForm.Ratio }, [20], true).ToList());
+        Assert.Contains("'a'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("difference", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TrainingOriginsLeaveTheWholeHorizonWithValues_ASeasonApart()
+    {
+        var panel = PanelRows.Read(Table(), Recipe);
+        var origins = PanelRows.TrainingOrigins(panel, Recipe);
+
+        Assert.Equal(59 - 3, origins[^1]);
+        Assert.All(origins.Zip(origins.Skip(1)), p => Assert.Equal(7, p.Second - p.First));
+        Assert.True(origins[0] >= 6);
+    }
+
+    [Fact]
+    public void ADateTwiceInOneSeries_IsRefused()
+    {
+        var path = Table(days: 10);
+        File.AppendAllLines(path, ["2024-01-03,a,5,0,x"]);
+
+        var refused = Assert.Throws<InvalidOperationException>(() => PanelRows.Read(path, Recipe));
+        Assert.Contains("twice", refused.Message, StringComparison.Ordinal);
+    }
+}
