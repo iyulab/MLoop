@@ -64,20 +64,9 @@ public static class RetrainCommand
         if (history)
             return await ShowHistoryAsync(projectRoot, model, json, cancellationToken);
 
-        MLoopConfig config;
-        try
-        {
-            config = await new ConfigLoader(fileSystem, discovery).LoadUserConfigAsync(cancellationToken);
-        }
-        catch (UnreadableConfigException ex)
-        {
-            return Fail(json, $"mloop.yaml cannot be read: {ex.Message.TrimEnd('.')}.",
-                "Fix the line it names (mloop validate checks the file); production still answers as before, and the next turn runs once the file reads.");
-        }
-
         var store = new ExperimentStore(fileSystem, discovery);
         var registry = new ModelRegistry(fileSystem, discovery, store);
-        var context = new TurnContext(projectRoot, model, config, store, registry, new DatasetDiscovery(fileSystem), TrainInProcessAsync)
+        var context = new TurnContext(projectRoot, model, ct => new ConfigLoader(fileSystem, discovery).LoadUserConfigAsync(ct), store, registry, new DatasetDiscovery(fileSystem), TrainInProcessAsync)
         {
             Progress = json ? null : line => AnsiConsole.MarkupLine($"[grey]{Markup.Escape(line)}…[/]"),
         };

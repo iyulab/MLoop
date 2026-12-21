@@ -104,12 +104,26 @@ public sealed class RetrainingTurnTests : IDisposable
         Assert.Equal(TurnOutcomes.Failed, (await RetrainingTurn.RunAsync(Context())).Outcome);
     }
 
+    [Fact]
+    public async Task A_config_that_cannot_be_read_is_a_failed_turn_in_the_record()
+    {
+        var context = Context() with { LoadConfig = _ => throw new UnreadableConfigException(new YamlDotNet.Core.YamlException("bad indentation")) };
+        var record = await RetrainingTurn.RunAsync(context);
+
+        Assert.Equal(TurnOutcomes.Failed, record.Outcome);
+        Assert.StartsWith("mloop.yaml cannot be read", record.Error!.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("cannot be read: mloop.yaml cannot be read", record.Error.Message, StringComparison.Ordinal);
+        Assert.Contains("mloop validate", record.Error.Hint, StringComparison.Ordinal);
+        var turns = TurnLog.Turns(await TurnLog.ReadAsync(_root, "default"));
+        Assert.Equal([("turn-0001", "finished", TurnOutcomes.Failed)], turns.Select(t => (t.Turn, t.Event, t.Outcome)));
+    }
+
     private TurnContext Context()
     {
         var fileSystem = new FileSystemManager();
         var discovery = new FixedRoot(_root);
         var store = new ExperimentStore(fileSystem, discovery);
-        return new TurnContext(_root, "default", new MLoopConfig(), store, new ModelRegistry(fileSystem, discovery, store), new DatasetDiscovery(fileSystem),
+        return new TurnContext(_root, "default", _ => Task.FromResult(new MLoopConfig()), store, new ModelRegistry(fileSystem, discovery, store), new DatasetDiscovery(fileSystem),
             (_, _) => throw new InvalidOperationException("no training in these turns"));
     }
 

@@ -25,7 +25,7 @@ public delegate Task<TurnTrainResult> TurnTrainer(TurnTrainRequest request, Canc
 public sealed record TurnContext(
     string ProjectRoot,
     string ModelName,
-    MLoopConfig Config,
+    Func<CancellationToken, Task<MLoopConfig>> LoadConfig,
     IExperimentStore Store,
     IModelRegistry Registry,
     IDatasetDiscovery Discovery,
@@ -64,6 +64,13 @@ public sealed record TurnContext(
 public static class RetrainingTurn
 {
     /// <summary>The share of the labeled answers since a change kept out of every training, to decide between models on.</summary>
+    /// <summary>Where a turn keeps the rows it trained and decided on, relative to the project root: <c>.mloop/retrain/&lt;model&gt;/&lt;turn&gt;</c>.
+    /// The experiments a turn trains name these files, so they stay with the project (a CI run commits them).</summary>
+    public static readonly string FilesRoot = Path.Combine(".mloop", "retrain");
+
+    /// <summary>The folder of one turn's files.</summary>
+    public static string FilesDirectory(string projectRoot, string model, string turn) => Path.Combine(projectRoot, FilesRoot, model, turn);
+
     public const int KeptOutPercent = 30;
 
     /// <summary>A change is learned once this many turns in a row trained during it and found no model clearly better than production.</summary>
@@ -185,8 +192,20 @@ public static class RetrainingTurn
 
         private TurnRecord? LastCompleted => previous.LastOrDefault(t => t.Event == "finished" && t.Outcome is { } o && TurnOutcomes.Consumes(o));
 
+        private MLoopConfig _config = null!;
+
         public async Task<TurnRecord> RunAsync(CancellationToken cancellationToken)
         {
+            // Read inside the turn, so that a file that cannot be read is a failed turn in the record like any other.
+            try
+            {
+                _config = await context.LoadConfig(cancellationToken);
+            }
+            catch (UnreadableConfigException ex)
+            {
+                throw new TurnFailure($"{ex.Message.TrimEnd('.')}.",
+                    "Fix the line it names (mloop validate checks the file); production still answers as before, and the next turn runs once the file reads.");
+            }
             var production = await context.Registry.GetProductionOrNoneAsync(model, cancellationToken);
             if (production is null)
                 throw new TurnFailure($"No model of '{model}' is in production, so there is nothing to keep learning.",
@@ -234,7 +253,7 @@ public static class RetrainingTurn
             var recent = all.Where(f => f.Timestamp >= since0 && f.Timestamp <= started).ToList();
             var decisionIds = recent.Where(f => IsKeptOut(f.PredictionId) && f.Weight is > 0).Select(f => f.PredictionId).ToHashSet(StringComparer.Ordinal);
             var trainIds = recent.Where(f => !IsKeptOut(f.PredictionId)).Select(f => f.PredictionId).ToHashSet(StringComparer.Ordinal);
-            var directory = Path.Combine(Root, ".mloop", "retrain", model, turnId);
+            var directory = FilesDirectory(Root, model, turnId);
             Directory.CreateDirectory(directory);
             var columns = new RetrainingColumns(productionData.Config.LabelColumn, productionData.Config.WeightColumn)
             {
@@ -251,7 +270,7 @@ public static class RetrainingTurn
             var recentFile = Path.Combine(directory, "recent.csv");
             var (recentWeight, recentRows) = trainIds.Count == 0 ? (null, 0)
                 : await sampler.WriteLabeledAnswersAsync(model, f => trainIds.Contains(f.PredictionId), recentFile, columns, cancellationToken);
-            var original = ProjectDataFiles.Resolve(DatasetRole.Train, context.Config, Root, context.Discovery);
+            var original = ProjectDataFiles.Resolve(DatasetRole.Train, _config, Root, context.Discovery);
             var originalPath = original.Path is { } o && File.Exists(o) ? o : null;
             if (recentRows < PromotionComparison.MinimumRows && originalPath is null)
                 throw new TurnFailure(
@@ -297,7 +316,7 @@ public static class RetrainingTurn
             }
 
             var chosen = await context.Store.LoadAsync(model, best.Candidate, cancellationToken);
-            var metric = MetricNames.Canonical(context.Config.Models.TryGetValue(model, out var definition) ? definition.Training?.Metric : null) ?? productionData.Config.Metric;
+            var metric = MetricNames.Canonical(_config.Models.TryGetValue(model, out var definition) ? definition.Training?.Metric : null) ?? productionData.Config.Metric;
             if (ModelRegistry.QualityGateRefusal(chosen, metric) is { } gate)
                 return Finish(TurnOutcomes.Kept, $"{best.Candidate} was clearly better on the rows kept out, but the quality gate refuses it: {gate}");
             if (await context.Registry.GatePolicyRefusalAsync(model, best.Candidate, cancellationToken) is { } policy)
@@ -330,7 +349,7 @@ public static class RetrainingTurn
             var ids = window.Where(f => f.Weight is > 0).Select(f => f.PredictionId).ToHashSet(StringComparer.Ordinal);
             if (EffectiveRows(window.Where(f => ids.Contains(f.PredictionId))) < PromotionComparison.MinimumRows)
                 return null;
-            var directory = Path.Combine(Root, ".mloop", "retrain", model, turnId);
+            var directory = FilesDirectory(Root, model, turnId);
             Directory.CreateDirectory(directory);
             var file = Path.Combine(directory, "window.csv");
             var inputs = new List<string>();
