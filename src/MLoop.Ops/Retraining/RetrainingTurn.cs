@@ -105,7 +105,12 @@ public static class RetrainingTurn
             var running = TurnLog.Turns(lines).LastOrDefault(t => t.Event == "started");
             var skipped = new TurnRecord
             {
-                Turn = turnId, Event = "finished", Model = model, StartedAt = started, FinishedAt = context.Now(), Outcome = TurnOutcomes.Skipped,
+                Turn = turnId,
+                Event = "finished",
+                Model = model,
+                StartedAt = started,
+                FinishedAt = context.Now(),
+                Outcome = TurnOutcomes.Skipped,
                 Reason = $"another turn of '{model}' is running{(running is null ? "" : $" ({running.Turn}, started {running.StartedAt:u})")}; this one changed nothing",
                 ProcessId = Environment.ProcessId,
             };
@@ -115,7 +120,11 @@ public static class RetrainingTurn
 
         await TurnLog.AppendAsync(context.ProjectRoot, new TurnRecord
         {
-            Turn = turnId, Event = "started", Model = model, StartedAt = started, ProcessId = Environment.ProcessId,
+            Turn = turnId,
+            Event = "started",
+            Model = model,
+            StartedAt = started,
+            ProcessId = Environment.ProcessId,
         }, cancellationToken);
 
         var turn = new Turn(context, model, turnId, started, TurnLog.Turns(lines));
@@ -170,11 +179,20 @@ public static class RetrainingTurn
 
         public TurnRecord Finish(string outcome, string reason) => new()
         {
-            Turn = turnId, Event = "finished", Model = model, StartedAt = started, FinishedAt = context.Now(), Outcome = outcome,
-            ProductionBefore = ProductionBefore, ProductionAfter = _productionAfter ?? ProductionBefore, Evidence = _evidence,
+            Turn = turnId,
+            Event = "finished",
+            Model = model,
+            StartedAt = started,
+            FinishedAt = context.Now(),
+            Outcome = outcome,
+            ProductionBefore = ProductionBefore,
+            ProductionAfter = _productionAfter ?? ProductionBefore,
+            Evidence = _evidence,
             ChangeSince = outcome == TurnOutcomes.Failed ? LastCompleted?.ChangeSince : _changeSince,
-            Trained = _trained.Count > 0 ? [.. _trained] : null, Compared = _compared.Count > 0 ? [.. _compared] : null,
-            Reason = reason, ProcessId = Environment.ProcessId,
+            Trained = _trained.Count > 0 ? [.. _trained] : null,
+            Compared = _compared.Count > 0 ? [.. _compared] : null,
+            Reason = reason,
+            ProcessId = Environment.ProcessId,
         };
 
         /// <summary>How many turns just before this one trained during the change and kept production.</summary>
