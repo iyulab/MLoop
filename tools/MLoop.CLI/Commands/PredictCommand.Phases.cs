@@ -420,7 +420,7 @@ public static partial class PredictCommand
     /// </summary>
     private static async Task<int> PredictAsJsonAsync(
         string resolvedDataFile, PredictModel model, bool logPredictions, string projectRoot, string resolvedModelName,
-        UnknownValueStrategy unknownStrategy)
+        UnknownValueStrategy unknownStrategy, int? topClasses = null)
     {
         var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, _, interval, _) = model;
 
@@ -462,6 +462,9 @@ public static partial class PredictCommand
         {
             WarningConsole.Warn($"These predictions were not logged: {jsonPredictions.Count} answers for {jsonRows.Length} rows.");
         }
+        // Trimmed after logging: the log keeps the answer as it was given.
+        if (topClasses is { } count)
+            jsonPredictions = TopClasses.Keep(jsonPredictions, count);
 
         var payload = new
         {

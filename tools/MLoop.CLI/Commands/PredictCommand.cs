@@ -92,6 +92,12 @@ public static partial class PredictCommand
                           "answered with a warning when only one of the two names a contract"
         };
 
+        var topClassesOption = new Option<int?>("--top-classes")
+        {
+            Description = "With --json, a classifier answers each row with only its this many most probable classes (the predicted label always " +
+                          "among them); 0 leaves the class probabilities out. A label of hundreds of classes otherwise lists them all on every row"
+        };
+
         var jsonOption = new Option<bool>("--json")
         {
             Description = "Emit structured predictions as JSON to stdout (same schema as the /predict API, incl. normalized confidence) instead of writing a CSV. Progress goes to stderr."
@@ -113,6 +119,7 @@ public static partial class PredictCommand
         command.Options.Add(scoreThresholdOption);
         command.Options.Add(saveImagesOption);
         command.Options.Add(inputContractOption);
+        command.Options.Add(topClassesOption);
         var recordsOption = DataFileOptions.Records();
         command.Options.Add(recordsOption);
 
@@ -126,7 +133,7 @@ public static partial class PredictCommand
             var logPredictions = parseResult.GetValue(logOption);
             var includeFeatures = parseResult.GetValue(includeFeaturesOption);
             var json = parseResult.GetValue(jsonOption);
-            return ExecuteAsync(dataFile, name, modelPath, output, unknownStrategy, logPredictions, includeFeatures, json, parseResult.GetValue(recordsOption), parseResult.GetValue(experimentOption), parseResult.GetValue(scoreThresholdOption), parseResult.GetValue(saveImagesOption), parseResult.GetValue(inputContractOption));
+            return ExecuteAsync(dataFile, name, modelPath, output, unknownStrategy, logPredictions, includeFeatures, json, parseResult.GetValue(recordsOption), parseResult.GetValue(experimentOption), parseResult.GetValue(scoreThresholdOption), parseResult.GetValue(saveImagesOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(topClassesOption));
         });
 
         return command;
@@ -181,7 +188,8 @@ public static partial class PredictCommand
         string? experiment = null,
         double? scoreThreshold = null,
         string? saveImages = null,
-        string? inputContract = null)
+        string? inputContract = null,
+        int? topClasses = null)
     {
         // In --json mode stdout must be pure JSON, so narration routes to stderr for the
         // duration — and the scope guarantees stdout still carries a document on an exit
@@ -194,6 +202,13 @@ public static partial class PredictCommand
             if (UnknownValueStrategies.Refusal(unknownStrategy) is { } unknownStrategyRefusal)
             {
                 ErrorConsole.Error(Markup.Escape(unknownStrategyRefusal));
+                return 1;
+            }
+            if (topClasses is not null && (!json || topClasses < 0))
+            {
+                ErrorConsole.Error(topClasses < 0
+                    ? $"--top-classes must be a whole number from 0 (0 leaves the class probabilities out), got {topClasses}."
+                    : "--top-classes shapes the rows of --json; the CSV file has a column per class. Add --json, or leave --top-classes out.");
                 return 1;
             }
             if (InputContract.Refusal(inputContract, "--input-contract") is { } contractError)
@@ -246,6 +261,12 @@ public static partial class PredictCommand
             var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval, _) = model;
             // Every answer below is given only if production did not move while this run read it (ProductionMoved).
             bool productionMoved() => ProductionMoved(model);
+
+            if (topClasses is not null && !TopClasses.Applies(taskType))
+            {
+                ErrorConsole.Error($"--top-classes applies to a classifier's class probabilities; this model's task is {taskType}.");
+                return 1;
+            }
 
             if (saveImages is not null && TaskTypes.Canonical(taskType) is not ("object-detection" or "image-anomaly"))
             {
@@ -362,7 +383,7 @@ public static partial class PredictCommand
             if (json)
                 return OutputBesideJsonRefused(output)
                     ? 1
-                    : await PredictAsJsonAsync(resolvedDataFile, model, logPredictions, projectRoot, resolvedModelName, strategy);
+                    : await PredictAsJsonAsync(resolvedDataFile, model, logPredictions, projectRoot, resolvedModelName, strategy, topClasses);
 
             // A row with nothing to answer from is refused here as it is for --json and the server, before anything is written.
             if (trainedSchema != null && taskType != null

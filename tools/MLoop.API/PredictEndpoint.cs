@@ -35,6 +35,7 @@ public static class PredictEndpoint
             [FromQuery] string? name,
             [FromQuery] string? experiment,
             [FromQuery] string? inputContract,
+            [FromQuery] string? topClasses,
             IModelRegistry registry,
             IExperimentStore experimentStore,
             MLContext mlContext,
@@ -49,6 +50,9 @@ public static class PredictEndpoint
             var modelName = MLoop.Core.Storage.ModelName.Resolve(name);
             if (MLoop.Core.Models.InputContract.Refusal(inputContract, "inputContract") is { } contractError)
                 return Results.BadRequest(new ErrorResponse(contractError));
+            var (keepClasses, topClassesError) = TopClasses.Parse(topClasses, "topClasses");
+            if (topClassesError is not null)
+                return Results.BadRequest(new ErrorResponse(topClassesError));
 
             // The body: rows as JSON, or — for an image model — images by their contents, as POST /embed takes them
             // (base64 under "images", or files in a multipart form). An empty body is no rows: forecasting needs none.
@@ -142,6 +146,8 @@ public static class PredictEndpoint
                 }
 
                 var taskType = taskOfModel ?? "regression";
+                if (keepClasses is not null && !TopClasses.Applies(taskType))
+                    return Results.BadRequest(new ErrorResponse($"topClasses applies to a classifier's class probabilities; '{modelName}' answers {taskType}."));
 
                 // Rows prepared under another input contract than the answering experiment's would be answered wrongly
                 // without an error: refused. When only one side names a contract, answered, and the answer says so.
@@ -350,6 +356,9 @@ public static class PredictEndpoint
                         warnings = [.. warnings ?? [], "These predictions were not logged, so they carry no predictionId: " + ex.Message];
                     }
                 }
+                // Trimmed after logging: the log keeps the answer as it was given.
+                if (keepClasses is { } count)
+                    predictions = TopClasses.Keep(predictions, count);
 
                 return Results.Ok(PredictResponse.Create(
                     modelName,

@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A classifier's answer can list fewer classes**: `POST /predict?topClasses=<n>` and `mloop predict --json --top-classes <n>` keep each row's
+  `n` most probable classes, the predicted label always among them; `0` leaves `probabilities` out. A label of a few hundred classes
+  answered every row with all of them, about 10 KB a row.
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
   makes them missing.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the

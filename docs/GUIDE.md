@@ -692,6 +692,11 @@ mloop predict [data-file] [options]
 #   --json                       Emit pure JSON to stdout (progress on stderr) — use this for
 #                                machine/automation consumption. The default output mixes a
 #                                human-readable summary into stdout.
+#   --top-classes <n>            With --json, a classifier lists only its n most probable classes in each
+#                                row's `probabilities` (the predicted label always among them); 0 leaves
+#                                `probabilities` out. A label of hundreds of classes otherwise lists them all
+#                                on every row. The log keeps the full answer. `POST /predict?topClasses=<n>`
+#                                takes the same. Any other task, and a run without --json, refuses it.
 #   --output <path>              Output file path
 #   --include-features <bool>    Write the input columns beside the answers (default: true);
 #                                `--include-features false` writes only the answer columns
@@ -1698,6 +1703,8 @@ mloop serve --detach
 #                              of production — a shadow prediction; production does not move;
 #                              ?inputContract=<name>: refused with 409 when the answering experiment
 #                              was trained under another one — see "Input contract").
+#                              ?topClasses=<n>: a classifier's rows list only their n most probable
+#                              classes, 0 none — see `mloop predict --top-classes`.
 #                              An image-classification model takes the images themselves, as /embed does:
 #                              {"images": ["<base64>", …]} or files as multipart form data (at most 64)
 # POST /embed               - Images to vectors with a pretrained encoder (see `mloop embed`)
