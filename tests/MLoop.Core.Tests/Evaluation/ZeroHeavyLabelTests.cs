@@ -29,6 +29,29 @@ public class ZeroHeavyLabelTests
     public void AnythingElse_IsNotSaid(int zeros, int others, string task, string metric)
         => Assert.Null(ZeroHeavyLabel.Notice(Labels(zeros, others), task, metric));
 
+    [Theory]
+    [InlineData(null, null)]              // a label given alone: amounts, for more than two different numbers
+    [InlineData("regression", "mae")]
+    public void TheProfile_FlagsAMostlyZeroLabel_WithTheShareAndTheOtherMetric(string? task, string? metric)
+    {
+        var flag = ZeroHeavyLabel.ProfileFlag("sales", Labels(70, 30), task, metric);
+
+        Assert.NotNull(flag);
+        Assert.StartsWith("zero-heavy-label: sales (70 %", flag, StringComparison.Ordinal);
+        Assert.Contains("metric: rmse", flag, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("regression", "rmse")]
+    [InlineData("regression", "auto")]          // r_squared, a squared error
+    [InlineData("binary-classification", "auto")]
+    public void TheProfile_DoesNotFlagALabelAModelJudgesOtherwise(string task, string metric)
+        => Assert.Null(ZeroHeavyLabel.ProfileFlag("sales", Labels(70, 30), task, metric));
+
+    [Fact]
+    public void TheProfile_DoesNotFlagALabelOfTwoValues_GivenAlone()
+        => Assert.Null(ZeroHeavyLabel.ProfileFlag("churned", Enumerable.Repeat("0", 70).Concat(Enumerable.Repeat("1", 30)), null, null));
+
     [Fact]
     public void EmptyAndUnreadableCells_AreNotCounted_AndZeroIsReadInAnySpelling()
     {

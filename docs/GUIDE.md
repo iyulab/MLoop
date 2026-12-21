@@ -1263,6 +1263,11 @@ When an analysis cannot run - too few rows or numeric columns, or every value un
 number by every statistic and model until it is made missing, which the prep step `replace-values` does; the flag gives the cells as they are written. It is a candidate: a true
 value can be as far off, and nothing is changed for you.
 
+`zero-heavy-label: <column> (…)` is a label of which half or more of the values are 0. Their median is 0, so a regression judged by `mae`
+has answering 0 to every row as the answer to beat, and a model of amounts scores worse than it; `metric: rmse` judges amounts. It is raised
+for the label of a model in `mloop.yaml` that is a regression judged by `mae`, and for a label given with `--label` alone when it holds more
+than two different numbers (a label of two values is a class). `train` warns of it too.
+
 Every subcommand takes the same arguments, except that `series` has no label and no model: it takes `--column` / `-c` (the series; optional when the CSV has one column), `--max-lag` and `--around-trend` (test around a linear trend instead of a constant level) in their place.
 
 | Argument / Option | Short | Description |

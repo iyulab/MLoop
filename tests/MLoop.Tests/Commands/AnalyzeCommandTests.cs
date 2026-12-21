@@ -96,6 +96,33 @@ public class AnalyzeCommandTests
     }
 
     [Fact]
+    public async Task Profile_FlagsALabelThatIsMostlyZero_OnlyWhenItIsTheLabel()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"mloop-zero-label-{Guid.NewGuid():N}.csv");
+        // A sale on one row in four, of 1 to 6 items.
+        await File.WriteAllLinesAsync(path, Enumerable.Range(0, 200).Select(i => $"{i % 9}.5,{(i % 4 == 0 ? i % 6 + 1 : 0)}").Prepend("price,sales"));
+        try
+        {
+            static async Task<string[]> Flags(params string[] args)
+            {
+                var (exit, output, error) = await CliRunner.RunAsync(["analyze", "profile", .. args, "--json"]);
+                Assert.True(exit == 0, output + error);
+                using var json = System.Text.Json.JsonDocument.Parse(output);
+                return [.. json.RootElement.GetProperty("flags").EnumerateArray().Select(f => f.GetString()!)];
+            }
+
+            var flag = Assert.Single(await Flags(path, "--label", "sales"), f => f.StartsWith("zero-heavy-label", StringComparison.Ordinal));
+            Assert.StartsWith("zero-heavy-label: sales (75 %", flag);
+            Assert.Contains("metric: rmse", flag);
+            Assert.DoesNotContain(await Flags(path), f => f.StartsWith("zero-heavy-label", StringComparison.Ordinal));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Profile_NamesACodeThatMayStandForUnknown_AndTheStepThatMakesItMissing()
     {
         var path = Path.Combine(Path.GetTempPath(), $"mloop-codes-{Guid.NewGuid():N}.csv");

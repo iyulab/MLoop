@@ -32,7 +32,8 @@ public static class AnalyzeCommand
         return command;
     }
 
-    internal readonly record struct AnalyzeContext(string DataFile, string? Label);
+    /// <param name="Task">The task of the model the label was read from, when it was; with <c>--label</c> alone, none.</param>
+    internal readonly record struct AnalyzeContext(string DataFile, string? Label, string? Task = null, string? Metric = null);
 
     // Shared option/argument factories (one instance per subcommand call).
     internal static Argument<string?> DataFileArg() =>
@@ -115,15 +116,16 @@ public static class AnalyzeCommand
         }
 
         string? label = labelOption;
-        if (label == null && config?.Models != null
-            && config.Models.TryGetValue(modelName, out var def)
-            && !string.IsNullOrEmpty(def.Label))
+        string? task = null, metric = null;
+        if (config?.Models != null && config.Models.TryGetValue(modelName, out var def)
+            && (label == null ? !string.IsNullOrEmpty(def.Label) : string.Equals(label, def.Label, StringComparison.Ordinal)))
         {
             label = def.Label;
+            (task, metric) = (def.Task, def.Training?.Metric ?? ConfigDefaults.DefaultMetric);
         }
 
         // A data file in another format (Parquet, Excel, JSON, TSV) is read as a table from here on.
-        return new AnalyzeContext(await ScoringTable.OpenAsync(resolved, task: null, WarningConsole.WarnText, records), label);
+        return new AnalyzeContext(await ScoringTable.OpenAsync(resolved, task: null, WarningConsole.WarnText, records), label, task, metric);
     }
 
     /// <summary>
@@ -209,7 +211,13 @@ public static class AnalyzeCommand
             var (convertedForScan, _) = EncodingDetector.ConvertToUtf8WithBom(ctx.Value.DataFile);
             var monotonic = CsvDataLoader.DetectMonotonicColumns(convertedForScan, ctx.Value.Label);
 
-            var env = AnalyzeJson.MapProfile(profile, stats, rowCount, monotonic, numberLikeText);
+            // A label that is mostly 0 is said here too, before a model is trained on it (as training says it).
+            var flags = numberLikeText.ToList();
+            if (ctx.Value.Label is { Length: > 0 } label
+                && MLoop.Core.Evaluation.ZeroHeavyLabel.ProfileFlag(label, TrainingInput.LabelCells(ctx.Value.DataFile, label), ctx.Value.Task, ctx.Value.Metric) is { } zeroHeavy)
+                flags.Add(zeroHeavy);
+
+            var env = AnalyzeJson.MapProfile(profile, stats, rowCount, monotonic, flags);
             Emit(env, json, e => RenderProfileConsole(e, profile, stats, rowCount));
             return 0;
         }
