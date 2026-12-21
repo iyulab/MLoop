@@ -18,6 +18,15 @@ public sealed class SearchSampleTests
         => Assert.Equal(SearchSample.ProbeRows - 1, SearchSample.RowsToSearch(SearchSample.ProbeRows - 1, 60, probeSeconds: 1_000, SearchSample.ProbeSample));
 
     [Fact]
+    public void TheFirstTrial_IsForecastFromTheProbeByTheRowsItFits()
+    {
+        // 10,000 rows fitted twice (three folds of two thirds) in 30 s: 1.5 ms a fitted row. A trial on 100,000 rows is a holdout that
+        // fits 90,000 of them, 135 s; on the probe's own 10,000 it is the probe again.
+        Assert.Equal(135, SearchSample.FirstTrialSeconds(100_000, probeSeconds: 30, SearchSample.ProbeSample), 9);
+        Assert.Equal(30, SearchSample.FirstTrialSeconds(SearchSample.ProbeSample, probeSeconds: 30, SearchSample.ProbeSample), 9);
+    }
+
+    [Fact]
     public void AFirstTrialWithinATenthOfTheBudget_IsRunOnAllTheRows()
     {
         // 10,000 rows fitted twice in 0.2 s → 1e-5 s a fitted row; a first trial on 200,000 rows fits 180,000 of them → 1.8 s, inside 6 s.
@@ -212,8 +221,70 @@ public sealed class SearchSampleTests
         Assert.Equal(sampling.SearchRows, result.Folds.FoldOf.Count);   // the folds are the sample's
         Assert.True(sampling.RefitRows == sampling.Rows || sampling.RefitRows == sampling.SearchRows);
         Assert.True(sampling.ProbeSeconds > 0);
+        Assert.NotNull(sampling.FirstTrialSeconds);
         Assert.NotEmpty(result.Trials);
         Assert.Equal(sampling.Rows, result.Model.Transform(data).GetColumn<bool>("PredictedLabel").Count());
+    }
+
+    [Fact]
+    public void WhatProbingDecided_IsToldBeforeTheFirstTrial_AndNotForATableThatIsNotProbed()
+    {
+        var ml = new MLContext(seed: 1);
+        var (large, roles) = Table(ml, SearchSample.ProbeRows + 5_000);
+        var told = new List<(SamplingOutcome Sampling, int TrialsDone)>();
+        var trials = 0;
+        var sink = new CountingSink(() => trials++);
+        var request = Request(ml, TimeSpan.FromSeconds(1), sample: true) with { Probed = s => told.Add((s, trials)) };
+
+        var result = new TrialRunner(request, sink).Run(large, roles);
+
+        var (sampling, trialsDone) = Assert.Single(told);
+        Assert.Equal(0, trialsDone);
+        Assert.Equal(result.Sampling!.SearchRows, sampling.SearchRows);
+
+        told.Clear();
+        var (small, smallRoles) = Table(ml, 3_000);
+        new TrialRunner(Request(ml, TimeSpan.FromSeconds(60), sample: true, maxTrials: 1) with { Probed = s => told.Add((s, 0)) }).Run(small, smallRoles);
+        Assert.Empty(told);
+    }
+
+    private sealed class CountingSink(Action completed) : ITrialSink
+    {
+        public void Completed(TrialResult trial, string rankingMetric) => completed();
+    }
+
+    [Fact]
+    public void AFirstTrialPastTheBudget_IsToldOnce_WhileItRuns()
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, roles) = Table(ml, 3_000);
+        // Every fit takes 400 ms: the first trial's three folds (1.2 s) pass a 0.5 s budget, and the search still finishes it.
+        var logistic = CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").Single();
+        var slow = logistic with { Build = (context, point, columns, settings) => new SlowFit(logistic.Build(context, point, columns, settings), TimeSpan.FromMilliseconds(400)) };
+        var told = new List<(string Trainer, int TrialsDone)>();
+        var trials = 0;
+        var request = Request(ml, TimeSpan.FromSeconds(0.5), sample: true, maxTrials: 3) with
+        {
+            Candidates = [slow],
+            FirstTrialPastBudget = trainer => told.Add((trainer, Volatile.Read(ref trials))),
+        };
+
+        var result = new TrialRunner(request, new CountingSink(() => Interlocked.Increment(ref trials))).Run(data, roles);
+
+        var (trainer, trialsDone) = Assert.Single(told);
+        Assert.Equal(slow.Name, trainer);
+        Assert.Equal(0, trialsDone);   // said while the first trial was running
+        Assert.NotEmpty(result.Trials);
+    }
+
+    [Fact]
+    public void AFirstTrialWithinTheBudget_TellsNothing()
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, roles) = Table(ml, 3_000);
+        var told = 0;
+        new TrialRunner(Request(ml, TimeSpan.FromSeconds(60), sample: true, maxTrials: 2) with { FirstTrialPastBudget = _ => told++ }).Run(data, roles);
+        Assert.Equal(0, told);
     }
 
     [Fact]

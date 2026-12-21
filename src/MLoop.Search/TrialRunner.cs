@@ -41,6 +41,14 @@ namespace MLoop.Search;
 /// measured: the holdout and each of its slices are measured on the one rewrite, so a calibration is fitted once per part, not once per
 /// slice. The answers kept for a calibration of the refit model (<see cref="KeepOutOfFold"/>) stay the model's own. Null: measured as scored.
 /// </param>
+/// <param name="Probed">
+/// Told what probing decided as soon as it has, before the search's first trial (<see cref="SamplingOutcome.FirstTrialSeconds"/>): a first trial
+/// that will take longer than the whole budget can be said at the start rather than after it. Not called for a table that is not probed.
+/// </param>
+/// <param name="FirstTrialPastBudget">
+/// Told the trainer's name the moment a trial passes the whole budget before any trial has scored — a search always finishes until one
+/// has, so the run goes on, and this is when the person can still choose to stop it. Called once at most.
+/// </param>
 /// <param name="Group">
 /// The column that says which group a row belongs to — its lot, machine or person: no group is on both sides of a fold
 /// (<see cref="GroupedParts"/>), so a trial is scored, and a calibration fitted, on groups its model has not seen. Never a feature: its role is
@@ -60,7 +68,9 @@ public sealed record SearchRequest(
     int KeepTopOutOfFold = 0,
     bool SampleLargeTables = true,
     Func<IDataView, IDataView>? AsServed = null,
-    string? Group = null);
+    string? Group = null,
+    Action<SamplingOutcome>? Probed = null,
+    Action<string>? FirstTrialPastBudget = null);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -94,6 +104,8 @@ public sealed record RetainedTrial(
 /// The best <see cref="SearchRequest.KeepTopOutOfFold"/> trials with their answers, best first; <see langword="null"/> when none were asked for.
 /// </param>
 /// <param name="Sampling">How many rows the search ran on and the model was fitted on, when the table was probed (<see cref="SearchSample"/>); null below it.</param>
+/// <param name="RefitSeconds">How long fitting the model took once the trials were done: the refit of the chosen trial, scoring it on the rows it learned, and any refit that stood in.</param>
+/// <param name="RefitRows">How many rows the model was fitted on.</param>
 /// <param name="RefitNotReproduced">
 /// True when the refit of the trial the search chose scored far below its validated score on the rows it learned, so
 /// <paramref name="Best"/> is the trial whose refit stands in (<see cref="FallbackReason"/> says which and why).
@@ -109,14 +121,21 @@ public sealed record SearchResult(
     OutOfFoldScores? OutOfFold = null,
     IReadOnlyList<RetainedTrial>? Retained = null,
     SamplingOutcome? Sampling = null,
-    bool RefitNotReproduced = false);
+    bool RefitNotReproduced = false,
+    double RefitSeconds = 0,
+    int RefitRows = 0);
 
 /// <summary>What probing a large table decided (<see cref="SearchSample"/>).</summary>
 /// <param name="Rows">Rows of the training partition.</param>
 /// <param name="SearchRows">Rows the trials ran on — <paramref name="Rows"/> unless the table was sampled.</param>
 /// <param name="RefitRows">Rows the model was fitted on: <paramref name="Rows"/>, or the sample when a refit on all of them would not fit the time budget.</param>
 /// <param name="ProbeSeconds">How long the probe took, the search's clock included.</param>
-public sealed record SamplingOutcome(int Rows, int SearchRows, int RefitRows, double ProbeSeconds)
+/// <param name="FirstTrialSeconds">
+/// How long the first trial on <paramref name="SearchRows"/> rows is predicted to take (<see cref="SearchSample.FirstTrialSeconds"/>); a floor
+/// when <paramref name="ProbeCut"/>. Null when the probe failed.
+/// </param>
+/// <param name="ProbeCut">Whether the probe was stopped before it finished — even the smallest sample is over the allowance for a first trial.</param>
+public sealed record SamplingOutcome(int Rows, int SearchRows, int RefitRows, double ProbeSeconds, double? FirstTrialSeconds = null, bool ProbeCut = false)
 {
     /// <summary>Whether the trials ran on fewer rows than the table has.</summary>
     public bool Sampled => SearchRows < Rows;
@@ -268,11 +287,11 @@ public sealed class TrialRunner
         {
             var probe = ProbeSeconds(train, roles, keys, groups, schemas, classes, withMissingValues, columns, trainInMemory, clock, cancellationToken);
             var probeSeconds = probe?.Seconds;
+            var folds = groups is not null && !FoldPlan.ForKeys(keys, _request.Stratify, settings.Seed, groups: groups).IsHoldout;
             // A probe cut short says even the smallest sample's first trial is over the allowance: the search runs on that sample.
             var searchRows = probe is not { } timed ? keys.Length
                 : timed.Cut ? Math.Min(SearchSample.ProbeSample, keys.Length)
-                : SearchSample.RowsToSearch(keys.Length, _request.Budget.TotalSeconds, timed.Seconds, SearchSample.ProbeSample,
-                    folds: groups is not null && !FoldPlan.ForKeys(keys, _request.Stratify, settings.Seed, groups: groups).IsHoldout);
+                : SearchSample.RowsToSearch(keys.Length, _request.Budget.TotalSeconds, timed.Seconds, SearchSample.ProbeSample, folds);
             if (searchRows < keys.Length)
             {
                 var keep = SearchSample.Stratified(keys, _request.Stratify, searchRows, settings.Seed);
@@ -281,7 +300,10 @@ public sealed class TrialRunner
                 searchKeys = [.. keys.Where((_, i) => keep[i])];
                 searchGroups = searchGroups?.Where((_, i) => keep[i]).ToArray();
             }
-            sampling = new SamplingOutcome(keys.Length, searchRows, keys.Length, probeSeconds ?? 0);
+            sampling = new SamplingOutcome(keys.Length, searchRows, keys.Length, probeSeconds ?? 0,
+                probe is { } measured ? SearchSample.FirstTrialSeconds(searchRows, measured.Seconds, SearchSample.ProbeSample, folds) : null,
+                probe?.Cut ?? false);
+            _request.Probed?.Invoke(sampling);
         }
         var plan = FoldPlan.ForKeys(searchKeys, _request.Stratify, settings.Seed, groups: searchGroups);
         // What a refit of the winner costs against the fit the trial measured: on all the rows, the sample's fit scaled by the rows.
@@ -293,6 +315,7 @@ public sealed class TrialRunner
         var retired = new HashSet<string>(StringComparer.Ordinal);
         var scored = new List<Scored>();
         Scored? best = null;     // the highest score so far
+        var toldPastBudget = false;   // FirstTrialPastBudget was called
 
         // A trainer that has not scored once and keeps failing - or finishing with a metric its rows leave undefined - is retired; one that
         // has scored is not (see FailuresToRetire).
@@ -330,6 +353,14 @@ public sealed class TrialRunner
             using var budgetCut = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             if (best is not null)
                 budgetCut.CancelAfter(TimeSpan.FromSeconds(Math.Max(deadline - clock.Elapsed.TotalSeconds, 0)));
+            // Until a trial has scored, a trial is not cut by the budget; the moment one passes the budget is said then, not when it ends.
+            using var pastBudget = best is null && !toldPastBudget && _request.FirstTrialPastBudget is { } tell
+                ? new Timer(_ =>
+                {
+                    if (!Interlocked.Exchange(ref toldPastBudget, true))
+                        tell(schema.Candidate.Name);
+                }, null, TimeSpan.FromSeconds(Math.Max(_request.Budget.TotalSeconds - clock.Elapsed.TotalSeconds, 0)), Timeout.InfiniteTimeSpan)
+                : null;
 
             var started = clock.Elapsed;
             var parameters = Parameters(point);
@@ -460,6 +491,7 @@ public sealed class TrialRunner
         var bestEffortScore = double.NaN;
         var doubts = new List<string>();
         var lastRefitSeconds = 0.0;
+        var refitStarted = clock.Elapsed;
         var winnerLearned = double.NaN;
         var attempts = new List<Scored> { winner };
         // The alternatives are the best trial of each other trainer: another setting of the trainer whose refit fell short is
@@ -523,7 +555,8 @@ public sealed class TrialRunner
                 .Select(e => new RetainedTrial(e.Trial, e.OutOfFold!, e.Pipeline, e.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1) * scale))]
             : null;
         return new SearchResult(trials, used.Trial, used.Score, model, fallback, plan, top.Trial, used.OutOfFold, retained,
-            sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced);
+            sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced,
+            RefitSeconds: (clock.Elapsed - refitStarted).TotalSeconds, RefitRows: refitRows);
     }
 
     // How many trials beyond the chosen one may be refit when a refit does not reproduce its validated score, and how far past the

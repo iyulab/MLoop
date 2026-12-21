@@ -804,7 +804,13 @@ public partial class TrainingRunner
             KeepTopOutOfFold: UsesEnsemble(config) ? 2 * EnsembleSelection.DefaultMaxMembers : 0,
             // A multiclass part is measured as the run will serve it - tempered, by a temperature fitted once to the whole part.
             AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
-            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup);
+            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup,
+            Probed: probed =>
+            {
+                if (FirstTrialForecast(probed, config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1)) is { } forecast)
+                    _logger.Warning(forecast);
+            },
+            FirstTrialPastBudget: trainer => _logger.Warning(FirstTrialPastBudgetNotice(trainer, config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1))));
 
         SearchResult search;
         try
@@ -817,7 +823,7 @@ public partial class TrainingRunner
             throw new NoSuccessfulTrialException(config.TimeLimitSeconds, ex);
         }
 
-        if (FirstTrialOverrun(search.Trials, config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1)) is { } overrun)
+        if (FirstTrialOverrun(search.Trials, config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1), search.RefitSeconds, search.RefitRows) is { } overrun)
             _logger.Warning(overrun);
         if (SampledSearchNotice(search.Sampling, config.TimeLimitSeconds) is { } sampled)
             _logger.Warning(sampled);
@@ -898,18 +904,48 @@ public partial class TrainingRunner
     }
 
     /// <summary>
+    /// The sentence to warn with, before the search starts, when the probe of a large table (<see cref="SearchSample"/>) says the first trial
+    /// will take longer than the search's whole time budget, or null. A search always finishes its first trial, so such a run lasts as long as
+    /// that trial at least; said at the start, the person can stop it and change what costs, rather than learn it when it ends.
+    /// </summary>
+    internal static string? FirstTrialForecast(SamplingOutcome sampling, double budgetSeconds)
+    {
+        if (sampling.FirstTrialSeconds is not { } expected || expected <= budgetSeconds)
+            return null;
+        var rows = sampling.Sampled ? $"a sample of {sampling.SearchRows:N0} of the {sampling.Rows:N0} rows" : $"the {sampling.Rows:N0} rows";
+        var took = sampling.ProbeCut
+            ? $"the first trial on {SearchSample.ProbeSample:N0} rows was stopped after {sampling.ProbeSeconds:0} s without finishing"
+            : $"the first trial on {SearchSample.ProbeSample:N0} rows took {sampling.ProbeSeconds:0} s";
+        return $"The first trial will take {(sampling.ProbeCut ? "more than " : "about ")}{expected:0} s on {rows}, longer than the {budgetSeconds:0} s time budget: " +
+            $"{took}. A search always finishes its first trial, so this run will last at least that long. The cost of a trial grows with the rows and with " +
+            "the number of classes: stop it and train on fewer rows (`mloop sample create`) or with fewer classes, or give --time room for more than one trial.";
+    }
+
+    /// <summary>The sentence to warn with the moment the first trial passes the search's whole time budget without finishing.</summary>
+    internal static string FirstTrialPastBudgetNotice(string trainer, double budgetSeconds)
+        => $"The first trial ({trainer}) is still running at the {budgetSeconds:0} s time budget. A search always finishes its first trial so that it returns " +
+           "a model, so this run will go on until it does, and then fit the model it chose. The cost of a trial grows with the rows and with the number of " +
+           "classes: stop it and train on fewer rows (`mloop sample create`) or with fewer classes, or give --time room for more than one trial.";
+
+    /// <summary>
     /// The sentence to warn with when the first trial alone took longer than the search's whole time budget, or null. A search
     /// always finishes its first trial — it returns a model — so on a table where one trial costs more than the budget the run takes
-    /// as long as that trial, and without this the only sign is a clock that ran past <c>--time</c>.
+    /// as long as that trial, and without this the only sign is a clock that ran past <c>--time</c>. The model is then fitted on all the rows,
+    /// which on such a table costs about as much again (<paramref name="refitSeconds"/>, on <paramref name="refitRows"/> rows): said too, as it is
+    /// the rest of the run's time.
     /// </summary>
-    internal static string? FirstTrialOverrun(IReadOnlyList<TrialResult> trials, double budgetSeconds)
+    internal static string? FirstTrialOverrun(IReadOnlyList<TrialResult> trials, double budgetSeconds, double refitSeconds = 0, int refitRows = 0)
     {
         var first = trials.FirstOrDefault(t => t.RuntimeSeconds is not null);
         if (first?.RuntimeSeconds is not { } took || took <= budgetSeconds)
             return null;
+        var refit = refitSeconds >= 1 && refitRows > 0
+            ? $"; fitting the chosen model on {refitRows:N0} rows then took {refitSeconds:0} s more"
+            : "";
         return $"The first trial ({first.Trainer}) took {took:0} s, longer than the {budgetSeconds:0} s time budget. A search always finishes its first trial so that it " +
-            "returns a model, so the run lasted as long as that trial and stopped there. The cost of a trial grows with the rows and, for a one-versus-all " +
-            "trainer, with the number of classes: train on a sample of the rows (`mloop sample create`), with fewer classes, or give --time room for more than one trial.";
+            $"returns a model, so the search lasted as long as that trial and stopped there{refit}. The cost of a trial grows with the rows and with the number of " +
+            "classes (a model per class, or weights and trees for each): train on a sample of the rows (`mloop sample create`), with fewer classes, or give --time " +
+            "room for more than one trial.";
     }
 
     private static bool UsesEnsemble(TrainingConfig config) => config.Ensemble && SupportsEnsemble(config.Task);

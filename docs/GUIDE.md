@@ -238,6 +238,13 @@ would take more than half of `--time`, on the sample (a warning says which; a lo
 84–131 s at 1,000,000 (the longest where the search found a forest of thousands of trees). The worst case, 1,000,000 rows and 100 classes, took 884 s and 8 GB before the search
 learned to size itself, and takes 108 s and 0.9 GB now.
 
+A label of hundreds of classes makes a trial costly well below 50,000 rows — a softmax's weights and a boosted model's trees
+are per class too — and a sample would not help there: under 15,000 rows a trial is three folds, so it fits about as many
+rows as a holdout on twice the table. Training says so as it happens: when the probe of a large table forecasts a first
+trial longer than `--time`, before the search starts; on any table, the moment the first trial passes `--time` without
+finishing; and at the end, how long the first trial took and how long fitting the chosen model on all the rows took after
+it, which on such a table is about as long again.
+
 **Weighted training** (`--weight <column>`, or `weight: <column>` under the model in `mloop.yaml`):
 each row counts by its weight — the relative frequency it should have, such as 1/π for a row drawn
 with probability π, or a lower weight for a less reliable label source. AutoML takes a weight

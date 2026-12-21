@@ -34,6 +34,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - Requires DataLens 0.28 and FilePrepper 0.18.
+- **A first trial longer than `--time` is said while the run can still be stopped.** The probe of a large table that forecasts it says so before the
+  search starts, and on any table a warning comes the moment the first trial passes `--time` without finishing. On 32,000 rows of 303 classes and
+  `--time 600` that trial took 2,300 s, and the only sign was a warning at the end. The warning at the end now also says how long the fit of the
+  chosen model on all the rows took after the trial — about as long again, the rest of the run's time — and no longer says the class count matters
+  only for one-versus-all trainers.
 - **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
   table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
   the hundreds. Such a table is now ranked by `spearman`, and the flag `permutation-importance-withheld` says why. `--json` carries
