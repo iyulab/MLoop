@@ -137,9 +137,36 @@ public sealed class PanelForecastingTests : IDisposable
         Assert.Contains("--log does not apply", output + error);
         Assert.False(File.Exists("logged.csv"));
 
-        // Not evaluated on a table yet: said before any column of the table is read.
-        (exit, output, error) = await CliRunner.RunAsync("evaluate", "datasets/train.csv");
+        // Evaluated on a history: its last 7 dates are forecast from the day before them and scored as sales.
+        await File.WriteAllTextAsync("later.csv", Shops(161));
+        (exit, output, error) = await CliRunner.RunAsync("evaluate", "later.csv", "--json");
+        Assert.True(exit == 0, error + "\n---\n" + output);
+        using var scored = System.Text.Json.JsonDocument.Parse(output);
+        var metrics = scored.RootElement.GetProperty("testMetrics");
+        Assert.InRange(metrics.GetProperty("mae").GetDouble(), 0, 2);       // sales are 20 to 85, their noise 0 to 1
+        Assert.InRange(metrics.GetProperty("wape").GetDouble(), 0, 0.04);
+        Assert.InRange(metrics.GetProperty("interval_coverage").GetDouble(), 0, 1);
+        Assert.True(metrics.TryGetProperty("mase", out _) && metrics.TryGetProperty("rmse", out _));
+        // The training run's metrics are in the unit of the label it learned: not set beside these.
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, scored.RootElement.GetProperty("trainingMetrics").ValueKind);
+
+        // Against another experiment, paired by series; a weight or a slice has nothing to count.
+        (exit, output, error) = await CliRunner.RunAsync("train", "datasets/train.csv", "--no-promote");
+        Assert.True(exit == 0, error + "\n---\n" + output);
+        (exit, output, error) = await CliRunner.RunAsync("evaluate", "exp-002", "later.csv", "--against", "production", "--json");
+        Assert.True(exit == 0, error + "\n---\n" + output);
+        using var compared = System.Text.Json.JsonDocument.Parse(output);
+        var paired = compared.RootElement.GetProperty("comparison").GetProperty("paired");
+        Assert.Equal(("scaled_error", 4), (paired.GetProperty("measure").GetString(), paired.GetProperty("rows").GetInt32()));
+        (exit, output, error) = await CliRunner.RunAsync("evaluate", "later.csv", "--slice-by", "shop");
         Assert.Equal(1, exit);
-        Assert.Contains("scoring it on another table is not built yet", string.Join(' ', $"{output} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+        Assert.Contains("Slices (shop) are not made", output + error);
+
+        // Errors as shares of the level are not in the unit production recorded: another label form does not take its place by the smaller number.
+        await File.WriteAllTextAsync("mloop.yaml", Yaml.Replace("time: date", "time: date\n              label_form: ratio".Replace("              ", "      "), StringComparison.Ordinal));
+        (exit, output, error) = await CliRunner.RunAsync("train", "datasets/train.csv");
+        Assert.True(exit == 0, error + "\n---\n" + output);
+        Assert.Contains("not in one unit", string.Join(' ', $"{output} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+        Assert.Equal("exp-001", (await new ModelRegistry(fileSystem, new ProjectDiscovery(fileSystem), new ExperimentStore(fileSystem, new ProjectDiscovery(fileSystem))).GetProductionAsync("default"))!.ExperimentId);
     }
 }

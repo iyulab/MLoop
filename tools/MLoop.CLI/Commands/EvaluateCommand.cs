@@ -198,10 +198,8 @@ public static partial class EvaluateCommand
                 return exitCode;
             var (resolvedModelPath, resolvedExperimentId, experimentData, _) = model;
             if (MLoop.Core.Models.TaskTypes.Canonical(experimentData?.Task) == MLoop.Core.Forecasting.PanelRows.Task)
-            {
-                ErrorConsole.Error(MLoop.Core.Forecasting.PanelRows.EvaluateRefusal, "Read its scores with mloop list, or forecast a history with mloop predict.");
-                return 1;
-            }
+                return await EvaluatePanelAsync(projectRoot, resolvedModelPath, resolvedModelName, resolvedExperimentId, experimentData!, testDataFile,
+                    records, weight, sliceBy, against, jsonOutput, fileSystem, projectDiscovery, experimentStore, modelRegistry);
 
             // A folder of pictures has no columns to weight or slice by, and an image-anomaly model is scored on the folder
             // as a whole, so there is no row-by-row comparison either — refused, never silently ignored.
@@ -406,15 +404,20 @@ public static partial class EvaluateCommand
         AnsiConsole.Write(table);
         if (comparison.Paired is { Rows: > 0 } p)
         {
-            var measure = p.Measure == PairedComparison.ErrorRate ? "error rate" : "squared error";
+            var (over, measure) = p.Measure switch
+            {
+                PairedComparison.ErrorRate => ("rows", "error rate"),
+                MLoop.Core.Forecasting.PanelScores.ScaledError => ("series", "scaled error"),
+                _ => ("rows", "squared error"),
+            };
             var verdict = p.Verdict switch
             {
-                PairedVerdict.CandidateBetter => "[green]this experiment is better on these rows[/]",
-                PairedVerdict.BaselineBetter => $"[red]{Markup.Escape(comparison.Against)} is better on these rows[/]",
-                _ => "[yellow]the two cannot be told apart on these rows[/]",
+                PairedVerdict.CandidateBetter => $"[green]this experiment is better on these {over}[/]",
+                PairedVerdict.BaselineBetter => $"[red]{Markup.Escape(comparison.Against)} is better on these {over}[/]",
+                _ => $"[yellow]the two cannot be told apart on these {over}[/]",
             };
             AnsiConsole.MarkupLine(
-                $"Paired over {p.Rows:N0} rows, by {measure}: {p.Candidate:F4} vs {p.Baseline:F4} — difference {p.Difference:+0.0000;-0.0000;0.0000} " +
+                $"Paired over {p.Rows:N0} {over}, by {measure}: {p.Candidate:F4} vs {p.Baseline:F4} — difference {p.Difference:+0.0000;-0.0000;0.0000} " +
                 $"(95% interval {p.Low:+0.0000;-0.0000;0.0000} to {p.High:+0.0000;-0.0000;0.0000}) — {verdict}.");
             if (NextAfterComparison(p.Verdict, experimentId, comparison.Against, modelName, isProduction) is { } next)
                 AnsiConsole.MarkupLine($"[grey]{next}[/]");

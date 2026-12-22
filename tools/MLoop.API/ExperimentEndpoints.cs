@@ -378,8 +378,9 @@ public static class ExperimentEndpoints
                 // A picture model is evaluated on a folder (an uploaded folder dataset), as `mloop evaluate <exp-id> <folder>`:
                 // class subfolders for image classification and image anomaly, a COCO folder for object detection.
                 var canonicalTask = MLoop.Core.Models.TaskTypes.Canonical(experiment.Task);
-                if (canonicalTask == MLoop.Core.Forecasting.PanelRows.Task)
-                    return TypedResults.BadRequest(new ErrorResponse(MLoop.Core.Forecasting.PanelRows.EvaluateRefusal));
+                var manySeries = canonicalTask == MLoop.Core.Forecasting.PanelRows.Task;
+                if (manySeries && PanelEvaluation.Refusal(request.Weight, request.SliceBy) is { } panelRefusal)
+                    return TypedResults.BadRequest(new ErrorResponse(panelRefusal));
                 var anomaly = canonicalTask == "image-anomaly";
                 var pictures = anomaly || MLoop.Core.Data.DataLoaderFactory.IsDirectoryBased(experiment.Task);
                 if (!pictures && !string.IsNullOrWhiteSpace(request.NormalClass))
@@ -424,6 +425,13 @@ public static class ExperimentEndpoints
                         // No table can be read from what the request named (a folder of unlike files, a damaged workbook): the caller's to change.
                         logger.LogInformation("Evaluation refused the test data: {Reason}", ex.Message);
                         return TypedResults.BadRequest(new ErrorResponse($"{testDataPath} cannot be read as a table: {ex.Message}"));
+                    }
+                    // A history of many series has none of the columns its model's rows are made of: it is read by its own reader.
+                    if (manySeries)
+                    {
+                        if (trainingDataWarning is not null)
+                            warnings.Insert(0, trainingDataWarning);
+                        return await EvaluatePanelAsync(request, modelName, experimentId, modelPath, experiment, resolvedTestPath, warnings, experimentStore, registry, ct);
                     }
                     var validation = await new SchemaValidator(fileSystem, projectDiscovery).ValidateAsync(resolvedTestPath, modelName, experimentId, shownAs: testDataPath);
                     if (!validation.IsValid)
@@ -514,6 +522,34 @@ public static class ExperimentEndpoints
         .WithName("EvaluateModel")
         .WithTags("Experiments")
         .RequireAuthorization("Admin");
+    }
+
+    /// <summary>A model of many series, scored on the last horizon dates of a history as <c>mloop evaluate</c> scores it (<see cref="PanelEvaluation"/>).</summary>
+    private static async Task<Results<Ok<EvaluateResponse>, Ok<EvaluateSkippedResponse>, NotFound<ErrorResponse>, BadRequest<ErrorResponse>, BadRequest<SchemaRefusalResponse>, ProblemHttpResult>> EvaluatePanelAsync(
+        EvaluateRequest request, string modelName, string experimentId, string modelPath, ExperimentData experiment, string history,
+        List<string> warnings, IExperimentStore experimentStore, IModelRegistry registry, CancellationToken ct)
+    {
+        ComparisonBaseline? baseline = null;
+        if (!string.IsNullOrWhiteSpace(request.Against))
+        {
+            baseline = await ModelComparison.ResolveBaselineAsync(request.Against.Trim(), modelName, experimentId, experiment, experimentStore, registry, ct);
+            if (baseline.Error is { } error)
+                return baseline.NotFound
+                    ? TypedResults.NotFound(new ErrorResponse($"{error} GET /experiments?name={modelName} lists its experiments."))
+                    : TypedResults.BadRequest(new ErrorResponse(error));
+        }
+        try
+        {
+            var score = await Task.Run(() => PanelEvaluation.Evaluate(modelPath, experiment, history), ct);
+            var comparison = baseline is null ? null : await Task.Run(() => PanelEvaluation.Compare(score, experiment, baseline, history), ct);
+            return TypedResults.Ok(new EvaluateResponse(modelName, experimentId, experiment.Task, request.TestDataPath, null, score.Metrics, null,
+                comparison, null, null, warnings.Count == 0 ? null : warnings));
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The history's own fault: a date twice, a series that stops early, a known-ahead cell missing. `mloop evaluate` says the same.
+            return TypedResults.BadRequest(new ErrorResponse(ex.Message));
+        }
     }
 
     /// <summary>

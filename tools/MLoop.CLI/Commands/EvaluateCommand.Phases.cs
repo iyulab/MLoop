@@ -1,4 +1,5 @@
 using System.CommandLine;
+using MLoop.CLI.Infrastructure.ML;
 using System.Globalization;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Data;
@@ -216,6 +217,66 @@ public static partial class EvaluateCommand
         AnsiConsole.WriteLine();
 
         return resolvedTestDataFile;
+    }
+
+    /// <summary>
+    /// A model of many series on a history: its last horizon dates are held out and scored (<see cref="PanelEvaluation"/>). The training run's
+    /// metrics are in the unit of the label it learned (<c>label_form</c>) and not in the series', so they are not set beside these.
+    /// </summary>
+    private static async Task<int> EvaluatePanelAsync(
+        string projectRoot, string modelPath, string modelName, string experimentId, ExperimentData experiment, string? testDataFile, string? records,
+        string? weight, string? sliceBy, string? against, bool json,
+        FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, ExperimentStore experimentStore, ModelRegistry modelRegistry)
+    {
+        if (PanelEvaluation.Refusal(weight, sliceBy) is { } refusal)
+        {
+            ErrorConsole.Error(Markup.Escape(refusal));
+            return 1;
+        }
+        var userConfig = string.IsNullOrEmpty(testDataFile) ? await new ConfigLoader(fileSystem, projectDiscovery).LoadUserConfigAsync() : null;
+        if (ResolveTestData(testDataFile, experiment, projectRoot, fileSystem, userConfig) is not { } named)
+            return 1;
+        if (await ModelComparison.TrainingDataWarningAsync(experiment, named) is { } leak)
+            WarningConsole.Warn(Markup.Escape(leak));
+        var history = await ScoringTable.OpenAsync(named, experiment.Task, WarningConsole.WarnText, records);
+
+        ComparisonBaseline? baseline = null;
+        if (!string.IsNullOrWhiteSpace(against))
+        {
+            baseline = await ModelComparison.ResolveBaselineAsync(against.Trim(), modelName, experimentId, experiment, experimentStore, modelRegistry);
+            if (baseline.Error is { } error)
+            {
+                ErrorConsole.Error(Markup.Escape(error));
+                return 1;
+            }
+        }
+        var score = await Task.Run(() => PanelEvaluation.Evaluate(modelPath, experiment, history));
+        var comparison = baseline is null ? null : await Task.Run(() => PanelEvaluation.Compare(score, experiment, baseline, history));
+
+        AnsiConsole.WriteLine();
+        AnsiConsole.Write(new Rule("[green]Evaluation Results[/]").LeftJustified());
+        var table = new Table().Border(TableBorder.Rounded).AddColumn("Metric").AddColumn(new TableColumn("Test").RightAligned());
+        foreach (var (name, value) in score.Metrics)
+            table.AddRow(name, MetricSanitizer.Display(name, value));
+        AnsiConsole.Write(table);
+        AnsiConsole.MarkupLineInterpolated(
+            $"[grey]{score.BySeries.Count} series, the {experiment.Config.Panel!.Horizon} dates after {score.Origin} ({score.Rows:N0} values), in the series' own unit. wape: error over values; mase: against repeating the last season, 1 is as good.[/]");
+        AnsiConsole.WriteLine();
+        if (comparison is not null)
+        {
+            var production = await modelRegistry.GetProductionAsync(modelName);
+            ShowComparison(comparison, score.Metrics, experimentId, modelName, string.Equals(production?.ExperimentId, experimentId, StringComparison.Ordinal));
+        }
+
+        if (await BatchCommandHooks.RefusalAsync(MLoop.Extensibility.Hooks.HookType.PostEvaluate, projectRoot, modelName, experimentId, experiment.Task,
+                experiment.Config.LabelColumn, history, modelPath, score.Metrics) is { } hookRefusal)
+        {
+            ErrorConsole.Error(Markup.Escape($"A post-evaluate hook refused this evaluation — {hookRefusal}"));
+            return 1;
+        }
+        if (json)
+            EmitJson(modelName, experimentId, named, trainingMetrics: null, testMetrics: score.Metrics, possibleOverfitting: null, comparison: comparison);
+        return 0;
     }
 
     /// <summary>

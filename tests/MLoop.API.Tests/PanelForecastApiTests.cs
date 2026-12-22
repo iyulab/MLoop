@@ -122,4 +122,26 @@ public class PanelForecastApiTests : IClassFixture<TestWebApplicationFactory>
         (await RefusedAsync(History(147, ahead: 7).Where(r => !((string)r["shop"] == "s1" && (string)r["date"] == "2023-05-28")).ToArray()))
             .Should().Contain("'s1'").And.Contain("2023-05-28");
     }
+
+    [Fact]
+    public async Task AHistoryOfTheProject_IsEvaluatedOnItsLastDates_AndOneThatCannotBeIs400()
+    {
+        await TrainedAsync();
+        async Task<HttpResponseMessage> EvaluateAsync(string file, IEnumerable<(string Date, string Shop, double Sales, int Promo)> days)
+        {
+            await File.WriteAllTextAsync(Path.Combine(_factory.TestProjectRoot, "datasets", file), "date,shop,sales,promo\n" + string.Concat(days.Select(r =>
+                string.Create(CultureInfo.InvariantCulture, $"{r.Date},{r.Shop},{r.Sales:F4},{r.Promo}\n"))));
+            return await _client.PostAsJsonAsync("/evaluate", new { testDataPath = "datasets/" + file, name = Model });
+        }
+
+        var response = await EvaluateAsync("later.csv", Days(0, 161));
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var metrics = (await JsonOf(response)).GetProperty("metrics");
+        metrics.GetProperty("wape").GetDouble().Should().BeInRange(0, 0.5);
+        metrics.TryGetProperty("mase", out _).Should().BeTrue();
+
+        var refused = await EvaluateAsync("stops.csv", Days(0, 161).Where(r => !(r.Shop == "s1" && r.Date == "2023-06-04")));
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("s1").And.Contain("2023-06-04");
+    }
 }

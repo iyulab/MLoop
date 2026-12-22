@@ -1415,7 +1415,13 @@ rows of the dates after it with their known-ahead cells and no value. It answers
 With `--json` it answers the same as `predictions` of `series`, `date`, `score`, `scoreLowerBound` and `scoreUpperBound`. `POST /predict` takes the history as
 its rows — `[{"date": "2024-05-01", "shop": "a", "sales": 12, "promo": 0}, …]`, the dates to forecast without `sales` — and answers alike; a history the
 forecast cannot start from is a `400` that names the series and the date. Such forecasts are not logged (`--log` is refused): no row sent has an answer of its own.
-`mloop evaluate` does not take such a model yet and says so; the model's metrics are those of its held-out origins.
+`mloop evaluate <history.csv>` (and `POST /evaluate`) holds out the last `horizon` dates of a history, forecasts them from the date before, and scores them in the
+series' own unit: `mae`, `rmse`, `wape` (the summed error over the summed values), `mase` (each series' error over that of repeating its last season, averaged
+over the series; 1 is as good as repeating) and `interval_coverage` (the share of values inside the band, which aims at 0.9). Give it dates the model was not trained on. The
+training run's own metrics are in the unit of the label it learned, so they are not shown beside these. `--against` pairs the two models by series, one scaled
+error each, since the dates of one series miss together; they may differ in `label_form` and in the columns known ahead, not in series, dates, horizon or season.
+`--weight` and `--slice-by` are refused. After a change of `label_form` or `horizon` the recorded scores of the new model and production are in different units:
+such a model stays in staging until it is promoted explicitly.
 
 ```yaml
 models:

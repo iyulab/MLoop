@@ -56,11 +56,6 @@ public static class PanelRows
     /// <summary>The task (<see cref="Models.TaskTypes"/>) that forecasts many series with these rows.</summary>
     public const string Task = "panel-forecasting";
 
-    /// <summary>Why a model of many series is not evaluated on a table, said by every surface that would.</summary>
-    public const string EvaluateRefusal =
-        "A model of many series is scored by its training run, on the forecasts it would have made from the latest origins it held out; " +
-        "scoring it on another table is not built yet.";
-
     /// <summary>The series a row is of (the series columns joined).</summary>
     public const string SeriesColumn = "series";
     /// <summary>The date the forecast is made on: the rows are split by it.</summary>
@@ -324,20 +319,27 @@ public static class PanelRows
         var origin = history.LastStep;
         if (origin < 0)
             throw new InvalidOperationException($"No value of '{recipe.Label}' in {history.Source}: a forecast starts from the series' history.");
+        return RowsAt(history, recipe, origin, withLabel: false);
+    }
+
+    /// <summary>The rows of the forecast made at <paramref name="origin"/>, once every series can be forecast from it (<see cref="ForecastRows"/>).</summary>
+    internal static (string Origin, IReadOnlyList<string[]> Rows) RowsAt(Panel history, PanelRecipe recipe, int origin, bool withLabel)
+    {
+        var which = withLabel ? $"the date {recipe.Horizon} before the last of {history.Source}" : $"the last date of {history.Source} with a value";
         foreach (var (name, series) in history.BySeries.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             // Every series starts from the same day: one that stopped earlier would be forecast from an older day than its rows say.
             if (!series.TryGetValue(origin, out var atOrigin) || atOrigin.Value is null)
-                throw new InvalidOperationException($"Series '{name}' has no value of '{recipe.Label}' on {Format(history.DateOf(origin))}, the last date of {history.Source} with a value, " +
+                throw new InvalidOperationException($"Series '{name}' has no value of '{recipe.Label}' on {Format(history.DateOf(origin))}, {which}, " +
                     "which every series' forecast starts from. Give its value on that day, or leave the series out.");
             // What the model reads of the dates forecast has to be there: a forecast that read nothing for them would answer as if nothing were planned.
             for (var target = origin + 1; target <= origin + recipe.Horizon && recipe.KnownAhead is { Count: > 0 }; target++)
                 if (!series.TryGetValue(target, out var ahead) || ahead.Known.Any(string.IsNullOrWhiteSpace))
                     throw new InvalidOperationException($"Series '{name}' has no {string.Join(", ", recipe.KnownAhead)} on {Format(history.DateOf(target))}: the model reads " +
                         $"{(recipe.KnownAhead.Count == 1 ? "it" : "them")} for each date forecast. Add the rows of the {recipe.Horizon} dates after {Format(history.DateOf(origin))}, " +
-                        $"with {string.Join(", ", recipe.KnownAhead)} and no '{recipe.Label}'.");
+                        $"with {string.Join(", ", recipe.KnownAhead)}{(withLabel ? "" : $" and no '{recipe.Label}'")}.");
         }
-        return (Format(history.DateOf(origin)), [.. Build(history, recipe, [origin], withLabel: false)]);
+        return (Format(history.DateOf(origin)), [.. Build(history, recipe, [origin], withLabel)]);
     }
 
     /// <summary>The rows by column name, for a model asked row by row: a cell with nothing in it is left out.</summary>

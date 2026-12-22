@@ -47,6 +47,16 @@ public static class PromotionComparison
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(config);
+        // Two models of many series that write their label differently, or look another number of steps ahead, recorded errors in different
+        // units: the smaller number is not the better model, so the recorded scores do not decide either.
+        if (candidate.Config?.Panel is { } panel && !string.Equals(candidateId, productionId, StringComparison.OrdinalIgnoreCase)
+            && store.ExperimentExists(modelName, productionId)
+            && (await store.LoadAsync(modelName, productionId, cancellationToken)).Config?.Panel is { } inProduction
+            && (panel.Form != inProduction.Form || panel.Horizon != inProduction.Horizon))
+            return new(false, $"its scores and those of production ({productionId}) are not in one unit (labels as {panel.Form.ToString().ToLowerInvariant()}, {panel.Horizon} steps ahead; " +
+                $"production: {inProduction.Form.ToString().ToLowerInvariant()}, {inProduction.Horizon}) — " + (panel.Horizon == inProduction.Horizon
+                    ? $"compare them on a history (mloop evaluate {candidateId} <history.csv> --against {productionId}) and promote it explicitly if it is the one you want"
+                    : "promote it explicitly if it is the one you want"));
         // A forecast is of the points after its own model's series: two models trained to different ends do not answer the same rows.
         if (PairedComparison.MeasureOf(candidate.Task) is null || TrainingRunner.IsTimeSeriesTask(candidate.Task)
             || string.IsNullOrEmpty(candidate.Config?.LabelColumn)

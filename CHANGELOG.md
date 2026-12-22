@@ -12,8 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   table of many series is read into rows of one series, one forecast origin and one step ahead, built from nothing after the origin, whose label is
   learned against the series' level and size (`label_form: scaled`; `difference` and `ratio` are the others); one regression is trained on those rows, split by origin. The experiment records the recipe (`config.panel`),
   and `mloop predict <history.csv>` builds the rows of the last date with a value and answers `series, date, forecast, lower, upper`; `--json` and
-  `POST /predict`, whose rows are then the history, answer the same as `series`, `date`, `score` and its band. `mloop evaluate` (and
-  `POST /experiments/{id}/evaluate`) refuse such a model with the reason, and `predict` refuses a history
+  `POST /predict`, whose rows are then the history, answer the same as `series`, `date`, `score` and its band. `mloop evaluate` and
+  `POST /evaluate` score the last `horizon` dates of a history in the series' own unit (`mae`, `rmse`, `wape`, `mase`, `interval_coverage`), and `--against`
+  pairs two such models by series. A model whose `label_form` or `horizon` differs from production's is not promoted on recorded scores, which are then in
+  different units. `predict` refuses a history
   in which a series has no value on the day the forecast starts from, or no known-ahead cell on a date forecast. Before, `forecasting` read one series a model, which learned from that
   series' history only.
 - **`TrainingConfig.LabelTime`: rows whose label is known later than their own time.** With `SplitTime`, a row before the tested (or validated) period whose label
