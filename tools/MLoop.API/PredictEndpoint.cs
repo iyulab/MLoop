@@ -381,6 +381,11 @@ public static class PredictEndpoint
                     statusCode: StatusCodes.Status409Conflict
                 );
             }
+            catch (MLoop.Core.Storage.ProductionKeepsBeingReplacedException ex)
+            {
+                logger.LogWarning(ex, "Prediction refused for '{ModelName}': production is being replaced", modelName);
+                return ProductionBeingReplaced.Answer(request.HttpContext.Response, ex);
+            }
             catch (ArgumentException ex)
             {
                 // Caller error (e.g. rows share no column with the trained schema — the silent-GIGO guard):
@@ -417,6 +422,7 @@ public static class PredictEndpoint
         .Produces<ErrorResponse>(StatusCodes.Status413PayloadTooLarge)
         .Produces<ProblemDetails>(StatusCodes.Status409Conflict)
         .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError)
+        .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)
         .RequireAuthorization();
 
         app.MapEmbed();

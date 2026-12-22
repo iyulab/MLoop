@@ -200,7 +200,7 @@ public sealed class ProductionSlotTests : IDisposable
         using var held = ExclusiveFileLock.TryAcquire(ProductionSlotLock.PathFor(_root, "default"));
         var reads = 0;
 
-        var refused = await Assert.ThrowsAsync<IOException>(() => ReadAsync(awaited, () =>
+        var refused = await Assert.ThrowsAsync<ProductionKeepsBeingReplacedException>(() => ReadAsync(awaited, () =>
         {
             var pointer = PointerNow();
             Replace($"exp-{++reads:000}");
