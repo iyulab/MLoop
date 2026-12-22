@@ -70,6 +70,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   after waiting a few seconds in vain for a promotion to finish. Both are checked now; when production is replaced under every read for
   several seconds, the request is refused with `503` and `Retry-After` instead of answered. `mloop predict` gives nothing in the first case, as when production changed.
   `MLoop.Core`: `ProductionSlot.State` and `ProductionSlot.Unchanged` in place of `ProductionSlot.Pointer`.
+- **`mloop train` keeps to its time on rows that leave the metric undefined.** With a handful of rows no trial may be scorable (R² of one row has
+  no value), and until one was, no trial was stopped at the time limit: on three rows lying on a line `--time 5` ran for over ten minutes.
+  Once a trial has finished without a score, later ones stop at the limit. The refusal says that the metric has no value on these rows, and no
+  longer advises more time.
 - **An exported ONNX manifest says how a text cell is read** (`textReading`). Training and `predict` read a text cell with each line break as one space
   and without the white space at its ends; the graph counts the characters it is given. A host that fed a value with a line break or a padded value got
   another probability than `predict`, and nothing said so. A host applies the rule to every `string` input before the graph, as
