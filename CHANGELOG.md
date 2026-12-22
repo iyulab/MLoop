@@ -6,12 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Security
-
-- **A `mloop.yaml` could end the process** (YamlDotNet's GHSA-r5w3-c3gf-w53h, fixed in the 18.1.2 now required). A list that holds itself, used as
-  a key under a key MLoop does not know, overflowed the stack of whatever read the file: a command, or `mloop serve`. It takes someone who can
-  write the project's `mloop.yaml`; no request to the server reaches it.
-
 ### Added
 
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
@@ -67,6 +61,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   answered as a "no". `predict` on a file was silent about it, and `predict --json` and `serve` called it a missing value.
 - Rows that were already prepared keep the columns `extract-date`, `rolling` and `rename-columns` made in them when they are scored. The steps were applied again, so a window
   was worked out anew over the rows of that file.
+
+## [0.59.2] - 2026-12-22
+
+### Security
+
+- **A `mloop.yaml` could end the process** (YamlDotNet's GHSA-r5w3-c3gf-w53h, fixed in the 18.1.2 now required). A list that holds itself, used as
+  a key under a key MLoop does not know, overflowed the stack of whatever read the file: a command, or `mloop serve`. It takes someone who can
+  write the project's `mloop.yaml`; no request to the server reaches it.
 
 ## [0.59.1] - 2026-12-20
 
