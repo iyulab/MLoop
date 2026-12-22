@@ -61,7 +61,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reads a complete yes/no column as a boolean and one with an empty cell as text, but without a label the saved schema recorded all of
   them as categories. With two or more complete ones, `mloop predict` then refused every file, the training file included ("Feature vector
   dimension mismatch"). The schema of a model without a label now records each column as training read it, as it does with a label.
-  **Train such a model again**: the schema saved with it does not say how the columns were read.
+  **Train such a model again**: the schema saved with it does not say how the columns were read. Training now warns, with the cause, when it
+  has to record the columns from their values alone; that was silent.
 - **Training clustering or anomaly detection warns of number columns with cells that are not numbers, and of numbers written for people**
   (`1,234`, `12%`), as training with a label does. Such cells load as missing values, and such a column is not in the model; nothing said so.
 - **A `POST /predict` answer names the experiment whose model gave it also when promotions follow one another closely.** Two reads still

@@ -1183,6 +1183,26 @@ public class TrainingEngine : ITrainingEngine
         }
     }
 
+    /// <summary>
+    /// The layout training reads <paramref name="dataFile"/> by, or null when it cannot be inferred. The schema is then typed from the
+    /// values alone, which can differ from what the model was trained on, so it is said: a prediction made from such a schema can be refused.
+    /// </summary>
+    internal static ColumnLayout? InferredLayout(MLContext mlContext, string dataFile, string? labelColumn)
+    {
+        try
+        {
+            // Without a label, as the training loader infers it: an empty name is no column, the inference refused it, and the
+            // schema of every label-less model was typed from the values alone.
+            return ColumnLayoutInference.Infer(mlContext, dataFile, string.IsNullOrEmpty(labelColumn) ? null : labelColumn);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Notices.Warn("The kinds of the columns were recorded from their values alone, because the layout training reads the file by could not be inferred: "
+                + $"{ex.Message.TrimEnd('.')}. If training read a column as another kind, predictions of this model can be refused; check one before using it.");
+            return null;
+        }
+    }
+
     private InputSchemaInfo? CaptureInputSchemaEnhanced(string dataFile, string labelColumn, string? taskType = null, Dictionary<string, string>? columnOverrides = null,
         IReadOnlyList<ExcludedColumn>? featureExclusions = null, IReadOnlyCollection<string>? categoryColumns = null,
         string? weightColumn = null, string? splitGroup = null)
@@ -1218,25 +1238,14 @@ public class TrainingEngine : ITrainingEngine
             var dataLines = sampleLines.ToArray();
 
             // The inferred layout first; the values decide where it says nothing
-            ColumnLayout? layout = null;
-            DataKind? labelInferredKind = null;
-            try
-            {
-                // Without a label, as the training loader infers it: an empty name is no column, the inference refused it, and the
-                // schema of every label-less model was typed from the values alone.
-                layout = ColumnLayoutInference.Infer(_mlContext, dataFile, string.IsNullOrEmpty(labelColumn) ? null : labelColumn);
+            var layout = InferredLayout(_mlContext, dataFile, labelColumn);
 
-                // Track label column's inferred DataKind.
-                // CsvDataLoader converts Boolean labels -> String for MapValueToKey compatibility.
-                // Schema must reflect this so PredictionEngine uses the correct type.
-                labelInferredKind = layout.Options.Columns
-                    .FirstOrDefault(c => c.Name != null && c.Name.Equals(labelColumn, StringComparison.OrdinalIgnoreCase))
-                    ?.DataKind;
-            }
-            catch
-            {
-                // A file whose layout cannot be inferred is typed from its values alone
-            }
+            // Track label column's inferred DataKind.
+            // CsvDataLoader converts Boolean labels -> String for MapValueToKey compatibility.
+            // Schema must reflect this so PredictionEngine uses the correct type.
+            var labelInferredKind = layout?.Options.Columns
+                .FirstOrDefault(c => c.Name != null && c.Name.Equals(labelColumn, StringComparison.OrdinalIgnoreCase))
+                ?.DataKind;
 
             var columns = new List<ColumnSchema>();
 
