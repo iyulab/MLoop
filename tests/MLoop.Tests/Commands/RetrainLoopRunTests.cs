@@ -56,6 +56,12 @@ public sealed class RetrainLoopRunTests : IClassFixture<EveryCommandRunsContract
         var decidedOn = File.ReadLines(Path.Combine(files, "kept-out.csv")).Skip(1).ToList();
         Assert.Equal(400, trainedOn.Count + decidedOn.Count);
         Assert.DoesNotContain(decidedOn, trainedOn.Contains);
+        // They are the rows the models were tested on too: nothing was set apart from the training rows a second time.
+        foreach (var trained in learned.GetProperty("trained").EnumerateArray().Select(t => t.GetProperty("experimentId").GetString()!))
+        {
+            using var experiment = JsonDocument.Parse(await File.ReadAllTextAsync(InProject("models", "default", "staging", trained, "metadata.json")));
+            Assert.Equal(decidedOn.Count, experiment.RootElement.GetProperty("result").GetProperty("testRows").GetInt32());
+        }
 
         // They turned back: the first model returns, with nothing trained.
         await Run("predict", "datasets/predict.csv", "--log");

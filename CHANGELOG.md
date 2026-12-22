@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
-  with the training file) and promotes the model that is clearly better on a fixed 30% of those answers kept out of every training. Then it
+  with the training file) and promotes the model that is clearly better on a fixed 40% of those answers kept out of every training. Then it
   exits: 0 for every outcome but a failure, which names its cause. Every turn is recorded in `models/<name>/retrain-turns.jsonl`
   (`mloop retrain --history [--json]`); a promotion or rollback it makes is in `mloop promote --history` with `via: retrain` and the
   turn's name. Table models that answer a class or a number. The loop the guide described before — `trigger check`, `sample create`,

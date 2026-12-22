@@ -2273,9 +2273,10 @@ A turn, in order — each step only when the one before leaves something to do:
    feedback RMSE established at 1.25 times its held-out RMSE. Not worse → production stays and nothing is trained (`kept`). Fewer than 30
    rows' worth of weighted labels cannot tell either way: the turn says so, and the next turn reads them again with its own, so a model that
    gets a few labels a day is still judged. The first window that finds it worse marks where the change began.
-5. **Train.** The labeled answers since the change are split by their prediction id: a fixed 30% is kept out of every training, to decide
-   on, before anything is trained. Two models are trained on the rest, each as `mloop train --no-promote` would (the `prep:` steps, hooks
-   and checks of `mloop.yaml` included): on those rows alone, and on the project's training file (`data.train`, or `datasets/train.csv`)
+5. **Train.** The labeled answers since the change are split by their prediction id: a fixed 40% is kept out of every training, to decide
+   on, before anything is trained; they are also the test rows each model is measured on, so every other labeled answer is learned from
+   (a project with `split_group:` or preprocessing scripts of its own splits off a test part of the rest as `mloop train` does). Two
+   models are trained on the rest, each as `mloop train --no-promote` would (the `prep:` steps, hooks and checks of `mloop.yaml` included): on those rows alone, and on the project's training file (`data.train`, or `datasets/train.csv`)
    with those rows added. The training file is the world before the change, which the change can have made wrong — the first recipe is the
    one that can follow a change, the second the one that keeps what still holds. A recipe that cannot run (the training file is gone; fewer
    than 30 rows to learn from alone) is in the record with the reason, and the turn goes on with the other. While the answers kept out
@@ -2283,8 +2284,8 @@ A turn, in order — each step only when the one before leaves something to do:
 6. **Decide.** Each model against production on the rows kept out. The clearly better one, past the quality gate and the project's own
    `gate:` rules, replaces production (`promoted`, recorded in `mloop promote --history` as an automatic promotion with `via: retrain`
    and the turn's name). A running `mloop serve` answers with it from the next request. Neither clearly better → production stays.
-   The change stays open while turns keep finding better models: the next turn trains again on more rows; two turns in a row that train
-   and keep production, with production no longer worse, close it.
+   The change stays open while a turn finds a model ahead of production, clearly or not: the next turn trains again on more rows. Two
+   turns in a row that train and find none ahead, with production no longer worse, close it.
 
 **Exit codes.** `nothing-new`, `kept`, `promoted`, `rolled-back` and `skipped` exit 0; only a turn that could not do its work exits 1
 (`failed`) — so a scheduler that mails on failure mails only then. A failure names its cause and what to do; production answers as before in

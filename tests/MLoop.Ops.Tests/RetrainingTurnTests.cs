@@ -32,7 +32,7 @@ public sealed class RetrainingTurnTests : IDisposable
     {
         var ids = Enumerable.Range(0, 20_000).Select(i => $"{1_000_000_000_000_000L + i * 7919L}").ToList();
         var share = ids.Count(RetrainingTurn.IsKeptOut) / (double)ids.Count;
-        Assert.InRange(share, 0.28, 0.32);
+        Assert.InRange(share, 0.38, 0.42);
         // fixed by the id alone: a later turn keeps out the same rows
         Assert.Equal(ids.Select(RetrainingTurn.IsKeptOut), ids.Select(RetrainingTurn.IsKeptOut));
         // and pinned, so a change of the rule is a deliberate one (it changes which rows decided past turns)

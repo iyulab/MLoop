@@ -12,8 +12,9 @@ using MLoop.Ops.Services;
 
 namespace MLoop.Ops.Retraining;
 
-/// <summary>What a turn asks of training: the files to train on, read as <c>mloop train</c> reads them, without promoting.</summary>
-public sealed record TurnTrainRequest(string ModelName, IReadOnlyList<string> DataFiles, string? WeightColumn);
+/// <summary>What a turn asks of training: the files to train on, read as <c>mloop train</c> reads them, without promoting — and the rows the
+/// turn keeps out, which are the training's test rows: none of the files' rows are set apart again.</summary>
+public sealed record TurnTrainRequest(string ModelName, IReadOnlyList<string> DataFiles, string? WeightColumn, string HeldOutFile);
 
 /// <summary>The experiment a training made, or why it made none.</summary>
 public sealed record TurnTrainResult(string? ExperimentId, string? Error);
@@ -54,16 +55,15 @@ public sealed record TurnContext(
 /// <item>Worse: production's accuracy (or error) on its answers in the window against what it made on its held-out rows
 /// (<see cref="RetrainingDefaults.AccuracyFellBelowHeldOut"/>, <see cref="RetrainingDefaults.ErrorRoseAboveHeldOut"/>). Not worse, and no
 /// change being learned → production stays, nothing trained. The first window that finds it worse marks where the change began.</item>
-/// <item>Train: the labeled answers since the change are split by their prediction id — a fixed 30 % kept out to decide on, before any
+/// <item>Train: the labeled answers since the change are split by their prediction id — a fixed 40 % kept out to decide on, before any
 /// training — and two models are trained on the rest, alone and with the project's training file (which the change can make wrong).</item>
 /// <item>Decide: each against production on the kept-out rows; the clearly better one, past the quality gate and the project's gate policy
-/// (<see cref="ModelRegistry"/>), replaces production. A learned change stays open while each turn still finds a better model; a turn that
-/// finds none and no longer finds production worse closes it.</item>
+/// (<see cref="ModelRegistry"/>), replaces production. A change stays open while a turn finds a model ahead of
+/// production, clearly or not; two turns in a row that find none, with production no longer worse, close it.</item>
 /// </list>
 /// </remarks>
 public static class RetrainingTurn
 {
-    /// <summary>The share of the labeled answers since a change kept out of every training, to decide between models on.</summary>
     /// <summary>Where a turn keeps the rows it trained and decided on, relative to the project root: <c>.mloop/retrain/&lt;model&gt;/&lt;turn&gt;</c>.
     /// The experiments a turn trains name these files, so they stay with the project (a CI run commits them).</summary>
     public static readonly string FilesRoot = Path.Combine(".mloop", "retrain");
@@ -71,9 +71,11 @@ public static class RetrainingTurn
     /// <summary>The folder of one turn's files.</summary>
     public static string FilesDirectory(string projectRoot, string model, string turn) => Path.Combine(projectRoot, FilesRoot, model, turn);
 
-    public const int KeptOutPercent = 30;
+    /// <summary>The share of the labeled answers since a change kept out of every training, to decide between models on. They are also what the
+    /// models are measured on when trained, so no further rows are lost to a test split.</summary>
+    public const int KeptOutPercent = 40;
 
-    /// <summary>A change is learned once this many turns in a row trained during it and found no model clearly better than production.</summary>
+    /// <summary>A change is learned once this many turns in a row trained during it and found no model ahead of production.</summary>
     public const int ChangeClosesAfter = 2;
 
     /// <summary>How many of the models production held before a turn sets against it, newest first.</summary>
@@ -249,18 +251,21 @@ public static class RetrainingTurn
             ProcessId = Environment.ProcessId,
         };
 
-        /// <summary>How many turns just before this one trained during the change and kept production.</summary>
+        /// <summary>How many turns just before this one trained during the change and found no model even ahead of production.</summary>
         private int KeptAfterTrainingInARow()
         {
             var n = 0;
             foreach (var t in previous.Where(t => t.Event == "finished" && t.Outcome is { } o && TurnOutcomes.Consumes(o)).Reverse())
             {
-                if (t.Outcome != TurnOutcomes.Kept || t.Trained is not { Count: > 0 })
+                if (t.Outcome != TurnOutcomes.Kept || t.Trained is not { Count: > 0 } || Ahead(t.Compared ?? []))
                     break;
                 n++;
             }
             return n;
         }
+
+        /// <summary>Whether a model trained in the turn did better than production on the kept-out rows, clearly or not.</summary>
+        private static bool Ahead(IEnumerable<TurnComparison> compared) => compared.Any(c => c.Purpose == "promotion" && c.Difference < 0);
 
         private TurnRecord? LastCompleted => previous.LastOrDefault(t => t.Event == "finished" && t.Outcome is { } o && TurnOutcomes.Consumes(o));
 
@@ -365,14 +370,14 @@ public static class RetrainingTurn
             var weight = recentWeight ?? productionData.Config.WeightColumn;
             // A recipe that cannot run is in the record with the reason, so that a turn that trained one model says why not two.
             if (recentRows >= PromotionComparison.MinimumRows)
-                await TrainAsync("recent", [recentFile], weight, recentRows, recentRows, cancellationToken);
+                await TrainAsync("recent", [recentFile], weight, recentRows, recentRows, decisionFile, cancellationToken);
             else
                 _trained.Add(new TurnTraining("recent", null, 0, 0, [],
                     $"not trained: {recentRows} labeled answers since the change to learn from, fewer than the {PromotionComparison.MinimumRows} a model of them alone needs"));
             if (originalPath is not null)
             {
                 var files = recentRows > 0 ? new[] { originalPath, recentFile } : [originalPath];
-                await TrainAsync("original-and-recent", files, weight, TrainingRows(originalPath) + recentRows, recentRows, cancellationToken);
+                await TrainAsync("original-and-recent", files, weight, TrainingRows(originalPath) + recentRows, recentRows, decisionFile, cancellationToken);
             }
             else
                 _trained.Add(new TurnTraining("original-and-recent", null, 0, 0, [],
@@ -402,13 +407,14 @@ public static class RetrainingTurn
             }
             if (best is null)
             {
-                // A model trained on more of the change can still be better without being shown so on a few dozen rows: the change stays open
-                // for one more turn of rows. Two such turns in a row, with production no longer worse, close it.
-                var closes = !_evidence.Worse && KeptAfterTrainingInARow() >= ChangeClosesAfter - 1;
+                // A model trained on more of the change can be better without being shown so on a few dozen rows. While one is ahead of
+                // production the change stays open: more rows show it, or show it is not. Two turns in a row with none ahead, and
+                // production no longer worse, close it.
+                var closes = !_evidence.Worse && !Ahead(_compared) && KeptAfterTrainingInARow() >= ChangeClosesAfter - 1;
                 if (closes)
                     _changeSince = null;
                 return Finish(TurnOutcomes.Kept, $"{Describe(_evidence)}; no model trained in this turn was clearly better than {ProductionBefore} on the rows kept out" +
-                    (closes ? $" — and none in the turn before: the change is learned, and the next turn trains only if production gets worse again"
+                    (closes ? $" — nor ahead of it at all, in this turn or the one before: the change is learned, and the next turn trains only if production gets worse again"
                         : " — the change stays open, and the next turn learns from more rows"));
             }
 
@@ -488,14 +494,14 @@ public static class RetrainingTurn
                 string.Create(CultureInfo.InvariantCulture, $"({best.Measure} {best.CandidateLoss:0.0000} vs {best.BaselineLoss:0.0000}, difference {best.Difference:+0.0000;-0.0000}, 95% interval {best.Low:+0.0000;-0.0000} to {best.High:+0.0000;-0.0000}); nothing was trained"));
         }
 
-        private async Task TrainAsync(string recipe, IReadOnlyList<string> files, string? weight, int rows, int labeledRows, CancellationToken cancellationToken)
+        private async Task TrainAsync(string recipe, IReadOnlyList<string> files, string? weight, int rows, int labeledRows, string heldOutFile, CancellationToken cancellationToken)
         {
             context.Progress?.Invoke($"Training on {rows} rows ({(recipe == "recent" ? "the labeled answers since the change" : "the training file and the labeled answers since the change")})");
             var relative = files.Select(f => Path.GetRelativePath(Root, f)).ToList();
             TurnTrainResult result;
             try
             {
-                result = await context.Train(new TurnTrainRequest(model, files, weight), cancellationToken);
+                result = await context.Train(new TurnTrainRequest(model, files, weight, heldOutFile), cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not IOException)
             {

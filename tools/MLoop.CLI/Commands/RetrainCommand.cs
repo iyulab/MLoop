@@ -231,7 +231,8 @@ public static class RetrainCommand
     private static async Task<TurnTrainResult> TrainInProcessAsync(TurnTrainRequest request, CancellationToken cancellationToken)
     {
         string[] args = ["train", "--data", .. request.DataFiles, "--name", request.ModelName, "--no-promote", "--json",
-            .. request.WeightColumn is { } w ? new[] { "--weight", w } : []];
+            .. request.WeightColumn is { } w ? new[] { "--weight", w } : [],
+            "--held-out", request.HeldOutFile];
         var previousOut = Console.Out;
         var previousError = Console.Error;
         var previousConsole = AnsiConsole.Console;
