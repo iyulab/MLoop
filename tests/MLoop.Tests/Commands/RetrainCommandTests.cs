@@ -64,5 +64,15 @@ public sealed class RetrainCommandTests : IClassFixture<EveryCommandRunsContract
         var text = System.Text.RegularExpressions.Regex.Replace(history.Out, @"\s+", " "); // lines wrap at the console's width
         Assert.Contains("too few to tell", text, StringComparison.Ordinal);
         Assert.Contains("20 of 20 labels carry a recorded weight", text, StringComparison.Ordinal);
+
+        // The rest of the labels, and the training file gone: the turn learns from the labels alone and says why not from the file too.
+        await Label(40, 360);
+        File.Delete(Path.Combine(_project.Root, "datasets", "train.csv"));
+        var alone = (await _project.RunAsync("retrain", "--json")).Json();
+        Assert.True(alone.GetProperty("outcome").GetString() == "promoted", alone.ToString());
+        var trained = alone.GetProperty("trained").EnumerateArray().ToDictionary(t => t.GetProperty("recipe").GetString()!);
+        Assert.NotEqual(JsonValueKind.Null, trained["recent"].GetProperty("experimentId").ValueKind);
+        Assert.StartsWith("not trained:", trained["original-and-recent"].GetProperty("error").GetString(), StringComparison.Ordinal);
+        Assert.Equal(0, trained["original-and-recent"].GetProperty("rows").GetInt32());
     }
 }
