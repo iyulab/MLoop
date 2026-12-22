@@ -120,12 +120,24 @@ public sealed class PanelForecastingTests : IDisposable
             Assert.InRange(mean, 20 * (shop + 1) - 3, 20 * (shop + 1) + 6);
         }
 
-        // Not yet answered as --json: said, and nothing else is written in its place.
+        // --json is the same forecasts, by the names every --json answer uses.
         (exit, output, error) = await CliRunner.RunAsync("predict", "history.csv", "--json");
-        Assert.Equal(1, exit);
-        Assert.Contains("not yet as --json", output + error);
+        Assert.True(exit == 0, error + "\n---\n" + output);
+        using var json = System.Text.Json.JsonDocument.Parse(output);
+        Assert.Equal("panel-forecasting", json.RootElement.GetProperty("task").GetString());
+        var answers = json.RootElement.GetProperty("predictions").EnumerateArray().ToList();
+        Assert.Equal(rows.Select(r => (r[0], r[1])), answers.Select(a => (a.GetProperty("series").GetString()!, a.GetProperty("date").GetString()!)));
+        foreach (var (row, answer) in rows.Zip(answers))
+            foreach (var (cell, field) in new[] { (2, "score"), (3, "scoreLowerBound"), (4, "scoreUpperBound") })
+                Assert.Equal(double.Parse(row[cell], CultureInfo.InvariantCulture), answer.GetProperty(field).GetDouble(), 3);
 
-        // Nor evaluated on a table: said before any column of the table is read.
+        // A forecast has no input row to log beside its answer: refused before anything is written.
+        (exit, output, error) = await CliRunner.RunAsync("predict", "history.csv", "--output", "logged.csv", "--log");
+        Assert.Equal(1, exit);
+        Assert.Contains("--log does not apply", output + error);
+        Assert.False(File.Exists("logged.csv"));
+
+        // Not evaluated on a table yet: said before any column of the table is read.
         (exit, output, error) = await CliRunner.RunAsync("evaluate", "datasets/train.csv");
         Assert.Equal(1, exit);
         Assert.Contains("scoring it on another table is not built yet", string.Join(' ', $"{output} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));

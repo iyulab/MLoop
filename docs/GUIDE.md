@@ -1403,7 +1403,7 @@ series. `panel:` names the columns that name a series (`series`), the dates (`ti
 whose values are known for the dates forecast (`known_ahead`, such as a planned promotion); every other column is not read. Training reads the table
 into one row a series, a forecast origin and a step ahead (origins a season apart, back from the end): what is known at the origin — the value a
 season before the target, the last value, means over the last 4 and 13 seasons, their spread — the calendar of the target date, and the known-ahead
-cells of the target date. The label is learned against the series' level, the mean of its last season at the origin: `label_form: scaled`
+cells of the target date, with the series' name, level and size. The label is learned against the series' level, the mean of its last season at the origin: `label_form: scaled`
 (unset) learns the value less the level over the series' size (the mean of its absolute values over the last 13 seasons), so a small series counts
 as much as a large one; `difference` learns the value less the level in the series' unit, `ratio` the value over the level (refused for a series whose
 level is 0 or less). The model's metrics are in the label's unit: with `scaled` an `mae` of 0.1 is a tenth of a series' size. One
@@ -1412,7 +1412,10 @@ test split and the search alike, and a row whose target date falls in the period
 
 `mloop predict history.csv` takes the series' values up to the day the forecast starts from — the last date any series has a value at — and the
 rows of the dates after it with their known-ahead cells and no value. It answers `series, date, forecast, lower, upper`, `horizon` steps for each series.
-`--json`, `POST /predict` and `mloop evaluate` do not take such a model yet and say so; the model's metrics are those of its held-out origins.
+With `--json` it answers the same as `predictions` of `series`, `date`, `score`, `scoreLowerBound` and `scoreUpperBound`. `POST /predict` takes the history as
+its rows — `[{"date": "2024-05-01", "shop": "a", "sales": 12, "promo": 0}, …]`, the dates to forecast without `sales` — and answers alike; a history the
+forecast cannot start from is a `400` that names the series and the date. Such forecasts are not logged (`--log` is refused): no row sent has an answer of its own.
+`mloop evaluate` does not take such a model yet and says so; the model's metrics are those of its held-out origins.
 
 ```yaml
 models:

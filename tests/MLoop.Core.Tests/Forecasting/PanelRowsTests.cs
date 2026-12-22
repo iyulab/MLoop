@@ -34,6 +34,9 @@ public sealed class PanelRowsTests : IDisposable
     private static Dictionary<string, string> Named(PanelRecipe recipe, string[] row) =>
         PanelRows.Columns(recipe).Zip(row).ToDictionary(p => p.First, p => p.Second);
 
+    private static (string Origin, IReadOnlyList<string[]> Rows) Forecast(string path, PanelRecipe recipe) =>
+        PanelRows.ForecastRows(PanelRows.Read(path, recipe), recipe);
+
     private static double D(string cell) => double.Parse(cell, CultureInfo.InvariantCulture);
 
     [Fact]
@@ -121,12 +124,11 @@ public sealed class PanelRowsTests : IDisposable
     {
         var recipe = Recipe with { Form = PanelLabelForm.Scaled };
         var history = Table(days: 63, value: (shop, d) => d >= 60 ? "" : shop == "a" ? "4" : "4000");
-        var rows = Path.Combine(_dir, "rows.csv");
         var answers = Path.Combine(_dir, "answers.csv");
-        PanelRows.WriteForecastRows(history, recipe, rows);
+        var (_, made) = Forecast(history, recipe);
         File.WriteAllLines(answers, ["Score,ScoreLowerBound,ScoreUpperBound", .. Enumerable.Repeat("0.5,-0.25,1", 6)]);
 
-        PanelRows.ReadBackForecasts(answers, rows, recipe);
+        PanelRows.ReadBackForecasts(answers, recipe, made);
 
         var read = File.ReadAllLines(answers);
         Assert.Equal("a,2024-03-01,6,3,8", read[1]);
@@ -169,11 +171,12 @@ public sealed class PanelRowsTests : IDisposable
     {
         // The last three days have no sales yet: the origin is the day before them, and the promotion of those days is read.
         var path = Table(days: 40, value: (shop, d) => d >= 37 ? "" : ((shop == "a" ? 0 : 100) + d).ToString(CultureInfo.InvariantCulture));
+
+        var (origin, made) = Forecast(path, Recipe);
+
+        Assert.Equal(("2024-02-06", 2 * 3), (origin, made.Count));
         var rows = Path.Combine(_dir, "rows.csv");
-
-        var (origin, made) = PanelRows.WriteForecastRows(path, Recipe, rows);
-
-        Assert.Equal(("2024-02-06", 2 * 3), (origin, made));
+        PanelRows.Write(rows, Recipe, made);
         var written = File.ReadAllLines(rows);
         // The same columns as the training rows, the label left empty.
         Assert.Equal(PanelRows.Columns(Recipe), written[0].Split(','));
@@ -181,8 +184,8 @@ public sealed class PanelRowsTests : IDisposable
 
         // A regression's answers, in the rows' order: each 1 above the level it was written against.
         var answers = Path.Combine(_dir, "answers.csv");
-        File.WriteAllLines(answers, ["Score,ScoreLowerBound,ScoreUpperBound", .. Enumerable.Repeat("1,0,2", made)]);
-        PanelRows.ReadBackForecasts(answers, rows, Recipe);
+        File.WriteAllLines(answers, ["Score,ScoreLowerBound,ScoreUpperBound", .. Enumerable.Repeat("1,0,2", made.Count)]);
+        PanelRows.ReadBackForecasts(answers, Recipe, made);
 
         var read = File.ReadAllLines(answers);
         Assert.Equal("series,date,forecast,lower,upper", read[0]);
@@ -198,22 +201,22 @@ public sealed class PanelRowsTests : IDisposable
     public void AHistoryWithNoValueAtAll_IsRefused()
     {
         var path = Table(days: 10, value: (_, _) => "");
-        Assert.Throws<InvalidOperationException>(() => PanelRows.WriteForecastRows(path, Recipe, Path.Combine(_dir, "rows.csv")));
+        Assert.Throws<InvalidOperationException>(() => Forecast(path, Recipe));
     }
 
     [Fact]
     public void AForecastWithoutTheKnownAheadCellsOfItsDates_IsRefused_NamingTheSeriesTheDateAndTheColumn()
     {
         // The history ends with the last value: no rows of the dates forecast, so their promotion is not known.
-        var refused = Assert.Throws<InvalidOperationException>(() => PanelRows.WriteForecastRows(Table(days: 40), Recipe, Path.Combine(_dir, "rows.csv")));
+        var refused = Assert.Throws<InvalidOperationException>(() => Forecast(Table(days: 40), Recipe));
 
         Assert.Contains("'a'", refused.Message, StringComparison.Ordinal);
         Assert.Contains("2024-02-10", refused.Message, StringComparison.Ordinal);
         Assert.Contains("promo", refused.Message, StringComparison.Ordinal);
 
         // Without columns known ahead, the dates forecast need no rows.
-        var (_, made) = PanelRows.WriteForecastRows(Table(days: 40), Recipe with { KnownAhead = [] }, Path.Combine(_dir, "rows.csv"));
-        Assert.Equal(2 * 3, made);
+        var (_, made) = Forecast(Table(days: 40), Recipe with { KnownAhead = [] });
+        Assert.Equal(2 * 3, made.Count);
     }
 
     [Fact]
@@ -222,9 +225,52 @@ public sealed class PanelRowsTests : IDisposable
         // b's last three values are missing: its forecast would start from an older day than a's.
         var path = Table(days: 40, value: (shop, d) => shop == "b" && d >= 34 && d < 37 || d >= 37 ? "" : d.ToString(CultureInfo.InvariantCulture));
 
-        var refused = Assert.Throws<InvalidOperationException>(() => PanelRows.WriteForecastRows(path, Recipe, Path.Combine(_dir, "rows.csv")));
+        var refused = Assert.Throws<InvalidOperationException>(() => Forecast(path, Recipe));
 
         Assert.Contains("'b'", refused.Message, StringComparison.Ordinal);
         Assert.Contains("2024-02-06", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RowsByName_AreReadAsTheSameHistoryInAFile()
+    {
+        var path = Table(days: 40, value: (shop, d) => d >= 37 ? "" : ((shop == "a" ? 0 : 100) + d).ToString(CultureInfo.InvariantCulture));
+        var lines = File.ReadAllLines(path).Select(l => l.Split(',')).ToList();
+        // As a request carries them: numbers as numbers, a date to forecast with no value named, columns in any case.
+        var rows = lines.Skip(1).Select(cells =>
+        {
+            var row = new Dictionary<string, object> { ["Date"] = cells[0], ["shop"] = cells[1], ["promo"] = D(cells[3]) };
+            if (cells[2].Length > 0)
+                row["sales"] = D(cells[2]);
+            return row;
+        }).ToList();
+
+        var sent = PanelRows.ForecastRows(PanelRows.FromRows(rows, Recipe), Recipe);
+
+        var read = Forecast(path, Recipe);
+        Assert.Equal(read.Origin, sent.Origin);
+        Assert.Equal(read.Rows, sent.Rows);
+    }
+
+    [Fact]
+    public void ARowThatNamesNoSeriesOrNoDate_IsRefused_NamingTheRowAndTheColumn()
+    {
+        var good = new Dictionary<string, object> { ["date"] = "2024-01-01", ["shop"] = "a", ["sales"] = 1.0 };
+
+        Assert.Equal("Row 2 has no 'shop'.", Assert.Throws<InvalidOperationException>(() =>
+            PanelRows.FromRows([good, new() { ["date"] = "2024-01-02" }], Recipe)).Message);
+        Assert.Equal("Row 1 has no 'date'.", Assert.Throws<InvalidOperationException>(() =>
+            PanelRows.FromRows([new() { ["shop"] = "a" }], Recipe)).Message);
+    }
+
+    [Fact]
+    public void DatesTooManyStepsApart_AreRefused()
+    {
+        // A tick apart, and seven thousand years later: more steps than can be counted.
+        static Dictionary<string, object> Row(string date) => new() { ["date"] = date, ["shop"] = "a", ["sales"] = 1.0 };
+
+        var refused = Assert.Throws<InvalidOperationException>(() =>
+            PanelRows.FromRows([Row("2024-01-01T00:00:00.0000000"), Row("2024-01-01T00:00:00.0000001"), Row("9999-12-31")], Recipe));
+        Assert.Contains("span more than 20,000,000 steps", refused.Message, StringComparison.Ordinal);
     }
 }

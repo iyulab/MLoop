@@ -427,9 +427,12 @@ public static partial class PredictCommand
     /// </summary>
     private static async Task<int> PredictAsJsonAsync(
         string resolvedDataFile, PredictModel model, bool logPredictions, string projectRoot, string resolvedModelName,
-        UnknownValueStrategy unknownStrategy)
+        UnknownValueStrategy unknownStrategy, IReadOnlyList<string[]> forecastRows)
     {
         var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, _, interval, _) = model;
+        // A model of many series answers the rows made from their history as the regression it was trained by; read back below.
+        if (model.Panel is not null)
+            taskType = "regression";
 
         if (trainedSchema is null || string.IsNullOrEmpty(taskType))
         {
@@ -458,7 +461,7 @@ public static partial class PredictCommand
 
         // --log under --json logs as `POST /predict` does, and each row carries the id it was logged
         // under — the id `mloop feedback add` takes. Before, this branch returned before logging.
-        var jsonPredictions = jsonResult.Rows;
+        var jsonPredictions = model.Panel is { } panel ? MLoop.Core.Forecasting.PanelRows.ReadBack(panel, forecastRows, jsonResult.Rows) : jsonResult.Rows;
         if (logPredictions && jsonPredictions.Count == jsonRows.Length)
         {
             jsonPredictions = [.. await ServedPredictionLog.LogAsync(
@@ -478,7 +481,7 @@ public static partial class PredictCommand
             experimentId,
             // The same model beyond this project: an experiment id is unique only inside it.
             modelSha256,
-            task = jsonResult.TaskType,
+            task = model.Panel is null ? jsonResult.TaskType : MLoop.Core.Forecasting.PanelRows.Task,
             count = jsonPredictions.Count,
             predictions = jsonPredictions,
             warnings = JsonOutputScope.Warnings is { } reported ? [.. reported, .. jsonResult.Warnings ?? []] : jsonResult.Warnings,

@@ -70,10 +70,11 @@ information about the task. A field without a value is absent, never zero and ne
 | Field | Type | Carries a value for |
 |---|---|---|
 | `predictionId` | string (16 hex characters) | `POST /predict` rows that were logged — the id `POST /feedback` takes to record the actual value. Absent from `mloop predict --json` (find a CLI prediction's id with `mloop logs`) and from a served row the server could not log, which then carries a warning |
+| `series`, `date` | string | forecasts of many series (`panel-forecasting`) — the series (its naming columns joined by `\|`) and the date the row is for, `yyyy-MM-dd` with the time when the dates carry one. The rows sent are the history; a row is answered for each series and date ahead, never logged |
 | `predictedLabel` | string | classification (binary, multiclass, text, image); NER (one tag per word); question answering (the best answer) |
 | `probabilities` | object: class name → number | classification |
-| `score` | number | binary classification (P of the positive class), regression, forecasting, ranking, recommendation |
-| `scoreLowerBound`, `scoreUpperBound` | number | regression, when the model carries a conformal band |
+| `score` | number | binary classification (P of the positive class), regression, forecasting (one series or many), ranking, recommendation |
+| `scoreLowerBound`, `scoreUpperBound` | number | regression and forecasts of many series, when the model carries a conformal band; forecasting (below) |
 | `intervalConfidence` | number | with the band above |
 | `clusterId` | integer, from 0 | clustering — the index into `distances` of the nearest centroid, as `mloop predict`'s `PredictedLabel` and `Score.<i>` columns number them |
 | `distances` | number[] | clustering — the distance to each centroid, in the order of `clusterId` |

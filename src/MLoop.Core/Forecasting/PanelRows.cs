@@ -1,6 +1,7 @@
 using System.Globalization;
 using CsvHelper;
 using MLoop.Core.Data;
+using MLoop.Core.Prediction;
 
 namespace MLoop.Core.Forecasting;
 
@@ -49,7 +50,7 @@ public sealed record PanelRecipe(
     public int History => LongSeasons * Season;
 }
 
-/// <summary>The rows <see cref="PanelRows"/> builds, and the names of their columns that are not features.</summary>
+/// <summary>The rows a <see cref="PanelRecipe"/> makes: their columns, how they are built, and how the answers to them are read back.</summary>
 public static class PanelRows
 {
     /// <summary>The task (<see cref="Models.TaskTypes"/>) that forecasts many series with these rows.</summary>
@@ -76,13 +77,16 @@ public static class PanelRows
     /// <summary>A table read by series: each series' values and known-ahead cells by step.</summary>
     public sealed class Panel
     {
-        internal Panel(DateTime start, TimeSpan unit, Dictionary<string, Dictionary<int, (double? Value, string[] Known)>> bySeries)
+        internal Panel(string source, DateTime start, TimeSpan unit, Dictionary<string, Dictionary<int, (double? Value, string[] Known)>> bySeries)
         {
+            Source = source;
             Start = start;
             Unit = unit;
             BySeries = bySeries;
         }
 
+        /// <summary>What it was read from, as a message names it.</summary>
+        internal string Source { get; }
         /// <summary>The first date of the table.</summary>
         public DateTime Start { get; }
         /// <summary>One step: the smallest gap between two dates of a series.</summary>
@@ -114,22 +118,58 @@ public static class PanelRows
         var labelAt = Index(recipe.Label);
         var knownAt = (recipe.KnownAhead ?? []).Select(Index).ToArray();
 
-        var rows = new List<(string Series, DateTime Date, double? Value, string[] Known)>();
+        var rows = new List<Observation>();
         var line = 1;
         while (csv.Read())
         {
             line++;
-            var cell = csv.GetString(timeAt);
-            if (!DateTime.TryParse(cell, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date))
-                throw new InvalidOperationException($"Line {line} of '{path}': '{cell}' in '{recipe.Time}' is no date.");
-            var value = csv.GetString(labelAt);
-            double? number = string.IsNullOrWhiteSpace(value) ? null
-                : double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v
-                : throw new InvalidOperationException($"Line {line} of '{path}': '{value}' in '{recipe.Label}' is no number.");
-            rows.Add((string.Join("|", seriesAt.Select(i => csv.GetString(i))), date, number, [.. knownAt.Select(i => csv.GetString(i))]));
+            rows.Add(Observe(recipe, $"Line {line} of '{path}'", [.. seriesAt.Select(i => csv.GetString(i))], csv.GetString(timeAt), csv.GetString(labelAt),
+                [.. knownAt.Select(i => csv.GetString(i))]));
         }
+        return Assemble($"'{path}'", rows);
+    }
+
+    /// <summary>
+    /// <see cref="Read"/> of rows by column name, as a request carries them. A row that names no value of the label is a date to forecast,
+    /// as an empty cell is in a file.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A row names no series or date, a date or a value cannot be read, or a series has one date twice.</exception>
+    public static Panel FromRows(IReadOnlyList<Dictionary<string, object>> rows, PanelRecipe recipe)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(recipe);
+        return Assemble("the rows sent", [.. rows.Select((row, index) =>
+        {
+            var place = $"Row {index + 1}";
+            var cells = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, value) in row)
+                cells[name.Trim()] = (Convert.ToString(value, CultureInfo.InvariantCulture) ?? "").Trim();
+            string Needed(string column) => cells.TryGetValue(column, out var cell) && cell.Length > 0
+                ? cell : throw new InvalidOperationException($"{place} has no '{column}'.");
+            return Observe(recipe, place, [.. recipe.Series.Select(Needed)], Needed(recipe.Time), cells.GetValueOrDefault(recipe.Label, ""),
+                [.. (recipe.KnownAhead ?? []).Select(k => cells.GetValueOrDefault(k, ""))]);
+        })]);
+    }
+
+    // Thirty years of minutes are 16 million steps.
+    private const int MaxSteps = 20_000_000;
+
+    private readonly record struct Observation(string Series, DateTime Date, double? Value, string[] Known);
+
+    private static Observation Observe(PanelRecipe recipe, string place, string[] series, string date, string value, string[] known)
+    {
+        if (!DateTime.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var day))
+            throw new InvalidOperationException($"{place}: '{date}' in '{recipe.Time}' is no date.");
+        double? number = string.IsNullOrWhiteSpace(value) ? null
+            : double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v
+            : throw new InvalidOperationException($"{place}: '{value}' in '{recipe.Label}' is no number.");
+        return new(string.Join("|", series), day, number, known);
+    }
+
+    private static Panel Assemble(string source, List<Observation> rows)
+    {
         if (rows.Count == 0)
-            throw new InvalidOperationException($"'{path}' has no rows.");
+            throw new InvalidOperationException($"No rows in {source}.");
 
         var start = rows.Min(r => r.Date);
         var gaps = rows.GroupBy(r => r.Series)
@@ -140,6 +180,10 @@ public static class PanelRows
         foreach (var r in rows)
         {
             var offset = (r.Date - start) / unit;
+            // Two times a tick apart beside a far date make more steps than an int counts, and the steps after them would never end.
+            if (offset > MaxSteps)
+                throw new InvalidOperationException($"The dates of {source} span more than {MaxSteps.ToString("N0", CultureInfo.InvariantCulture)} steps: the smallest gap between two dates of a series is {unit}, " +
+                    $"and {r.Date:yyyy-MM-dd HH:mm} of series '{r.Series}' lies {(r.Date - start).TotalDays.ToString("N0", CultureInfo.InvariantCulture)} days after the first. Check those dates.");
             var step = (int)Math.Round(offset);
             if (Math.Abs(offset - step) > 1e-6)
                 throw new InvalidOperationException($"Series '{r.Series}': {r.Date:yyyy-MM-dd HH:mm} is not a whole number of steps ({unit}) after {start:yyyy-MM-dd HH:mm}.");
@@ -147,7 +191,7 @@ public static class PanelRows
             if (!series.TryAdd(step, (r.Value, r.Known)))
                 throw new InvalidOperationException($"Series '{r.Series}' has {r.Date:yyyy-MM-dd HH:mm} twice.");
         }
-        return new Panel(start, unit, bySeries);
+        return new Panel(source, start, unit, bySeries);
     }
 
     /// <summary>The names of the feature columns, in the order <see cref="Build"/> writes them.</summary>
@@ -270,82 +314,102 @@ public static class PanelRows
     }
 
     /// <summary>
-    /// The rows to forecast from <paramref name="historyPath"/>: one origin, the last date any series has a value at, and its horizon.
-    /// The known-ahead cells of the dates ahead are read from the rows that have no value yet. Written to <paramref name="rowsPath"/>.
+    /// The rows to forecast from a history: one origin, the last date any series has a value at, and its horizon.
+    /// The known-ahead cells of the dates ahead are read from the rows that have no value yet.
     /// </summary>
-    /// <returns>The origin's date, as the rows write dates, and the number of rows.</returns>
-    public static (string Origin, int Rows) WriteForecastRows(string historyPath, PanelRecipe recipe, string rowsPath)
+    /// <returns>The origin's date, as the rows write dates, and the rows (<see cref="Columns"/>).</returns>
+    /// <exception cref="InvalidOperationException">No series has a value, one has none at the origin, or a known-ahead cell of a date forecast is missing.</exception>
+    public static (string Origin, IReadOnlyList<string[]> Rows) ForecastRows(Panel history, PanelRecipe recipe)
     {
-        var panel = Read(historyPath, recipe);
-        var origin = panel.LastStep;
+        var origin = history.LastStep;
         if (origin < 0)
-            throw new InvalidOperationException($"'{historyPath}' has no value of '{recipe.Label}': a forecast starts from the series' history.");
-        foreach (var (name, series) in panel.BySeries.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            throw new InvalidOperationException($"No value of '{recipe.Label}' in {history.Source}: a forecast starts from the series' history.");
+        foreach (var (name, series) in history.BySeries.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             // Every series starts from the same day: one that stopped earlier would be forecast from an older day than its rows say.
             if (!series.TryGetValue(origin, out var atOrigin) || atOrigin.Value is null)
-                throw new InvalidOperationException($"Series '{name}' has no value of '{recipe.Label}' on {Format(panel.DateOf(origin))}, the last date of '{historyPath}' with a value, " +
-                    "which every series' forecast starts from. Give its value on that day, or leave the series out of the file.");
+                throw new InvalidOperationException($"Series '{name}' has no value of '{recipe.Label}' on {Format(history.DateOf(origin))}, the last date of {history.Source} with a value, " +
+                    "which every series' forecast starts from. Give its value on that day, or leave the series out.");
             // What the model reads of the dates forecast has to be there: a forecast that read nothing for them would answer as if nothing were planned.
             for (var target = origin + 1; target <= origin + recipe.Horizon && recipe.KnownAhead is { Count: > 0 }; target++)
                 if (!series.TryGetValue(target, out var ahead) || ahead.Known.Any(string.IsNullOrWhiteSpace))
-                    throw new InvalidOperationException($"Series '{name}' has no {string.Join(", ", recipe.KnownAhead)} on {Format(panel.DateOf(target))}: the model reads " +
-                        $"{(recipe.KnownAhead.Count == 1 ? "it" : "them")} for each date forecast. Add the rows of the {recipe.Horizon} dates after {Format(panel.DateOf(origin))}, " +
+                    throw new InvalidOperationException($"Series '{name}' has no {string.Join(", ", recipe.KnownAhead)} on {Format(history.DateOf(target))}: the model reads " +
+                        $"{(recipe.KnownAhead.Count == 1 ? "it" : "them")} for each date forecast. Add the rows of the {recipe.Horizon} dates after {Format(history.DateOf(origin))}, " +
                         $"with {string.Join(", ", recipe.KnownAhead)} and no '{recipe.Label}'.");
         }
-        return (Format(panel.DateOf(origin)), Write(rowsPath, recipe, Build(panel, recipe, [origin], withLabel: false)));
+        return (Format(history.DateOf(origin)), [.. Build(history, recipe, [origin], withLabel: false)]);
+    }
+
+    /// <summary>The rows by column name, for a model asked row by row: a cell with nothing in it is left out.</summary>
+    public static Dictionary<string, object>[] ByColumn(PanelRecipe recipe, IReadOnlyList<string[]> rows)
+    {
+        var columns = Columns(recipe);
+        return [.. rows.Select(row => columns.Zip(row).Where(c => c.Second.Length > 0).ToDictionary(c => c.First, c => (object)c.Second))];
     }
 
     /// <summary>
-    /// Rewrites <paramref name="predictionsPath"/> — a regression's answers to the rows of <paramref name="rowsPath"/>, in their order — as the
-    /// forecasts of the series: series, date, forecast, and the band read back alike when there is one.
+    /// The regression's answers to <paramref name="rows"/>, in their order, as the forecasts of the series: each names its series and date, and
+    /// its score and band are in the series' own unit.
     /// </summary>
-    public static int ReadBackForecasts(string predictionsPath, string rowsPath, PanelRecipe recipe)
+    public static List<PredictionRow> ReadBack(PanelRecipe recipe, IReadOnlyList<string[]> rows, IReadOnlyList<PredictionRow> answers)
     {
-        static List<string[]> All(string path, out string[] header)
+        if (rows.Count != answers.Count)
+            throw new InvalidOperationException($"{answers.Count} answers to {rows.Count} forecast rows.");
+        var at = Columns(recipe).Select((name, i) => (name, i)).ToDictionary(c => c.name, c => c.i);
+        return [.. rows.Zip(answers, (row, answer) =>
         {
-            using var reader = new StreamReader(path);
-            using var csv = CsvReader.Create(reader, CsvDialect.Reader());
-            csv.ReadHeader();
-            header = [.. csv.Headers];
-            var rows = new List<string[]>();
-            while (csv.Read())
+            var level = double.Parse(row[at[LevelColumn]], CultureInfo.InvariantCulture);
+            var scale = at.TryGetValue(ScaleColumn, out var s) ? double.Parse(row[s], CultureInfo.InvariantCulture) : 1;
+            double? Back(double? written) => written is { } w ? ReadBack(recipe.Form, w, level, scale) : null;
+            return answer with
             {
-                var row = new string[header.Length];
-                for (var i = 0; i < row.Length; i++)
-                    row[i] = csv.GetString(i);
-                rows.Add(row);
-            }
-            return rows;
+                Series = row[at[SeriesColumn]],
+                Date = row[at[TargetColumn]],
+                Score = Back(answer.Score),
+                ScoreLowerBound = Back(answer.ScoreLowerBound),
+                ScoreUpperBound = Back(answer.ScoreUpperBound),
+            };
+        })];
+    }
+
+    /// <summary>
+    /// Rewrites <paramref name="predictionsPath"/> — a regression's answers to <paramref name="rows"/>, in their order — as the forecasts of the
+    /// series (<see cref="ReadBack(PanelRecipe, IReadOnlyList{string[]}, IReadOnlyList{PredictionRow})"/>): series, date, forecast, and the band when there is one.
+    /// </summary>
+    public static void ReadBackForecasts(string predictionsPath, PanelRecipe recipe, IReadOnlyList<string[]> rows)
+    {
+        var answers = new List<PredictionRow>();
+        bool banded;
+        using (var reader = new StreamReader(predictionsPath))
+        using (var csv = CsvReader.Create(reader, CsvDialect.Reader()))
+        {
+            csv.ReadHeader();
+            var header = csv.Headers.ToArray();
+            int At(string name) => Array.FindIndex(header, h => string.Equals(h, name, StringComparison.OrdinalIgnoreCase));
+            var (score, lower, upper) = (At("Score"), At("ScoreLowerBound"), At("ScoreUpperBound"));
+            if (score < 0)
+                throw new InvalidOperationException($"The answers have no Score column ({string.Join(", ", header)}).");
+            banded = lower >= 0 && upper >= 0;
+            double? Cell(int at) => at >= 0 && double.TryParse(csv.GetString(at), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
+            while (csv.Read())
+                answers.Add(new PredictionRow { Score = Cell(score), ScoreLowerBound = Cell(lower), ScoreUpperBound = Cell(upper) });
         }
-        var made = All(rowsPath, out var madeHeader);
-        var answered = All(predictionsPath, out var answeredHeader);
-        if (made.Count != answered.Count)
-            throw new InvalidOperationException($"{answered.Count} answers to {made.Count} forecast rows.");
-        int At(string[] header, string name) => Array.FindIndex(header, h => string.Equals(h, name, StringComparison.OrdinalIgnoreCase));
-        var (series, target, level, scale) = (At(madeHeader, SeriesColumn), At(madeHeader, TargetColumn), At(madeHeader, LevelColumn), At(madeHeader, ScaleColumn));
-        string[] bands = ["Score", "ScoreLowerBound", "ScoreUpperBound"];
-        var read = bands.Select(b => At(answeredHeader, b)).ToArray();
-        if (read[0] < 0)
-            throw new InvalidOperationException($"The answers have no Score column ({string.Join(", ", answeredHeader)}).");
+        var forecasts = ReadBack(recipe, rows, answers);
 
         using var writer = new StreamWriter(predictionsPath);
         using var output = CsvWriter.Create(writer, CsvDialect.Writer());
-        foreach (var column in new[] { SeriesColumn, "date", "forecast", "lower", "upper" }.Take(3 + read.Skip(1).Count(i => i >= 0)))
+        string[] columns = banded ? [SeriesColumn, "date", "forecast", "lower", "upper"] : [SeriesColumn, "date", "forecast"];
+        foreach (var column in columns)
             output.WriteField(column);
         output.EndRecord();
-        for (var r = 0; r < made.Count; r++)
+        foreach (var forecast in forecasts)
         {
-            var lv = double.Parse(made[r][level], CultureInfo.InvariantCulture);
-            var by = scale < 0 ? 1 : double.Parse(made[r][scale], CultureInfo.InvariantCulture);
-            output.WriteField(made[r][series]);
-            output.WriteField(made[r][target]);
-            foreach (var at in read.Where(i => i >= 0))
-                output.WriteField(double.TryParse(answered[r][at], NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
-                    ? Number(ReadBack(recipe.Form, v, lv, by)) : "");
+            output.WriteField(forecast.Series!);
+            output.WriteField(forecast.Date!);
+            foreach (var value in banded ? new[] { forecast.Score, forecast.ScoreLowerBound, forecast.ScoreUpperBound } : [forecast.Score])
+                output.WriteField(value is { } v ? Number(v) : "");
             output.EndRecord();
         }
-        return made.Count;
     }
 
     private static int ShortSeasonsSteps(this PanelRecipe recipe) => PanelRecipe.ShortSeasons * recipe.Season;

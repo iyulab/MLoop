@@ -324,16 +324,19 @@ public static partial class PredictCommand
 
             // Many series: the file is their history, and the model answers rows made from it at its last date, one a series and a step.
             string? panelRows = null;
+            IReadOnlyList<string[]> forecastRows = [];
             if (model.Panel is { } panel)
             {
-                if (json)
+                // What is logged is a row and its answer, for feedback to name: a forecast's input is its series' whole history.
+                if (logPredictions)
                 {
-                    ErrorConsole.Error("A forecast of many series is written as a table, not yet as --json.", "Run it again without --json.");
+                    ErrorConsole.Error("--log does not apply to a forecast of many series: its input is their history, not a row for each answer.", "Run it again without --log.");
                     return 1;
                 }
                 panelRows = Path.Combine(Path.GetTempPath(), "mloop-panel-" + Guid.NewGuid().ToString("N") + ".csv");
-                var (origin, made) = MLoop.Core.Forecasting.PanelRows.WriteForecastRows(resolvedDataFile, panel, panelRows);
-                AnsiConsole.MarkupLine($"[green]>[/] Forecasting {panel.Horizon} steps after {origin}: {made:N0} rows of series and steps");
+                (var origin, forecastRows) = MLoop.Core.Forecasting.PanelRows.ForecastRows(MLoop.Core.Forecasting.PanelRows.Read(resolvedDataFile, panel), panel);
+                MLoop.Core.Forecasting.PanelRows.Write(panelRows, panel, forecastRows);
+                AnsiConsole.MarkupLine($"[green]>[/] Forecasting {panel.Horizon} steps after {origin}: {forecastRows.Count:N0} rows of series and steps");
                 resolvedDataFile = panelRows;
             }
 
@@ -380,7 +383,7 @@ public static partial class PredictCommand
             if (json)
                 return OutputBesideJsonRefused(output)
                     ? 1
-                    : await PredictAsJsonAsync(resolvedDataFile, model, logPredictions, projectRoot, resolvedModelName, strategy);
+                    : await PredictAsJsonAsync(resolvedDataFile, model, logPredictions, projectRoot, resolvedModelName, strategy, forecastRows);
 
             // A row with nothing to answer from is refused here as it is for --json and the server, before anything is written.
             if (trainedSchema != null && taskType != null
@@ -436,7 +439,7 @@ public static partial class PredictCommand
             // The regression's answers are written against each series' level: read back as the series' values, by series and date.
             if (model.Panel is { } readBack && panelRows is not null)
             {
-                MLoop.Core.Forecasting.PanelRows.ReadBackForecasts(resolvedOutputPath, panelRows, readBack);
+                MLoop.Core.Forecasting.PanelRows.ReadBackForecasts(resolvedOutputPath, readBack, forecastRows);
                 File.Delete(panelRows);
             }
 
