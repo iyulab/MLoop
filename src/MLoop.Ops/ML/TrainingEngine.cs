@@ -1224,7 +1224,9 @@ public class TrainingEngine : ITrainingEngine
             DataKind? labelInferredKind = null;
             try
             {
-                layout = ColumnLayoutInference.Infer(_mlContext, dataFile, labelColumn);
+                // Without a label, as the training loader infers it: an empty name is no column, the inference refused it, and the
+                // schema of every label-less model was typed from the values alone.
+                layout = ColumnLayoutInference.Infer(_mlContext, dataFile, string.IsNullOrEmpty(labelColumn) ? null : labelColumn);
 
                 // Track label column's inferred DataKind.
                 // CsvDataLoader converts Boolean labels -> String for MapValueToKey compatibility.
