@@ -6,7 +6,8 @@
 Reads only the files `mloop export onnx` writes: the graph (`model.onnx`) and its manifest
 (`model.onnx.json`). The manifest says which data columns fill each graph input, in slot order, and
 which layers sit beside the graph — a probability calibration, then a decision threshold — that
-`mloop predict` applies to the graph's outputs. This script applies them in that order.
+`mloop predict` applies to the graph's outputs. This script applies them in that order. A text cell is
+read first as MLoop reads it (`textReading`): the graph counts the characters it is given.
 """
 import csv
 import json
@@ -16,6 +17,20 @@ import sys
 
 import numpy as np
 import onnxruntime as ort
+
+
+# White space as MLoop reads it: U+0009-U+000D, U+0020, U+0085, U+00A0 and the Unicode space, line and paragraph separators.
+# (Python's own str.strip() also removes U+001C-U+001F.)
+WHITE_SPACE = "\t\n\v\f\r \x85\xa0\u1680" + "".join(map(chr, range(0x2000, 0x200B))) + "\u2028\u2029\u202f\u205f\u3000"
+
+
+def as_read(text, reading):
+    """A text cell as the model read it in training (the manifest's `textReading`): each line break
+    (CR LF, LF or CR) as one space, then the white space at both ends removed."""
+    if reading is None:
+        return text
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", reading["lineBreak"])
+    return text.strip(WHITE_SPACE) if reading["trimEnds"] else text
 
 
 def inputs_for(manifest, rows):
@@ -29,7 +44,8 @@ def inputs_for(manifest, rows):
         unused = spec in manifest.get("unusedInputs", [])
         values = [["" if unused else row[c] for c in spec["sourceColumns"]] for row in rows]
         if spec["elementType"] == "string":
-            feeds[spec["name"]] = np.array(values, dtype=object)
+            feeds[spec["name"]] = np.array(
+                [[as_read(v, manifest.get("textReading")) for v in r] for r in values], dtype=object)
         else:
             # An empty cell is a missing number (NaN), as MLoop reads it — never 0.
             feeds[spec["name"]] = np.array(

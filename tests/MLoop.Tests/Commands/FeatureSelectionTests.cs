@@ -59,6 +59,64 @@ public sealed class FeatureSelectionTests : IDisposable
     }
 
     [Fact]
+    public void Names_are_compared_as_text_whatever_the_file_that_lists_them_is_written_in()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        string[] columns = ["무게", "높이".Normalize(NormalizationForm.FormD), "방문_1", "y"];
+        File.WriteAllText("cp949.txt", "무게\n방문_*\n", Encoding.GetEncoding(949));
+        File.WriteAllText("jamo.txt", "무게\n방문_*\n".Normalize(NormalizationForm.FormD));
+
+        foreach (var list in new[] { "@cp949.txt", "@jamo.txt" })
+        {
+            var reading = new FeatureSelection { Drop = [list] }.Read(columns, _workspace, []);
+            Assert.Equal(["무게", "방문_1"], reading.Excluded);
+            Assert.Empty(reading.Unmatched);
+        }
+
+        // The column is named as the file has it.
+        Assert.Equal([columns[1]], new FeatureSelection { Drop = ["높이"] }.Read(columns, _workspace, []).Excluded);
+    }
+
+    [Fact]
+    public async Task The_selection_of_the_project_needs_no_model_of_the_default_name()
+    {
+        await RunAsync("init", "p", "--task", "regression", "--label", "y", "--name", "churn");
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        Assert.DoesNotContain("default:", await File.ReadAllTextAsync("mloop.yaml"));
+        await File.WriteAllTextAsync("datasets/train.csv", Table(1, "visits_a"));
+
+        var run = await CliRunner.RunAsync("features", "select", "--drop", "*_a", "--all-models", "--json");
+
+        Assert.True(run.ExitCode == 0, run.Stdout + run.Stderr);
+        using var answer = JsonDocument.Parse(run.Stdout);
+        Assert.Equal("visits_a", Assert.Single(answer.RootElement.GetProperty("ignored").EnumerateArray()).GetString());
+        Assert.Equal(1, (await CliRunner.RunAsync("features", "select", "--drop", "*_a")).ExitCode);
+    }
+
+    [Theory]
+    [InlineData(",", true, "names no column")]
+    [InlineData(",", false, "names no column")]
+    [InlineData("@none.txt", true, "names no feature")]
+    [InlineData("y", true, "names no feature")]
+    [InlineData("visits_*", true, "also dropped (visits_*)")]
+    public async Task A_selection_that_would_leave_no_feature_is_refused(string keep, bool withData, string why)
+    {
+        await RunAsync("init", "p", "--task", "regression", "--label", "y");
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        foreach (var file in Directory.GetFiles("datasets")) File.Delete(file);
+        if (withData) await File.WriteAllTextAsync("datasets/train.csv", Table(1, "visits_a"));
+        await File.WriteAllTextAsync("none.txt", "gone\n");
+        await RunAsync("features", "select", "--drop", "visits_*");
+        var before = await File.ReadAllTextAsync("mloop.yaml");
+
+        var run = await CliRunner.RunAsync("features", "select", "--keep", keep);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains(why, string.Join(' ', (run.Stdout + run.Stderr).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+        Assert.Equal(before, await File.ReadAllTextAsync("mloop.yaml"));
+    }
+
+    [Fact]
     public void A_models_own_selection_stands_in_place_of_the_projects()
     {
         var config = new MLoopConfig
@@ -124,12 +182,13 @@ public sealed class FeatureSelectionTests : IDisposable
 
     /// <summary><c>info</c> reads the selection as training does: a dropped column is shown as ignored, not judged as a feature.</summary>
     [Fact]
-    public async Task Info_shows_a_column_the_selection_leaves_out_as_ignored()
+    public async Task Info_shows_a_column_the_selection_leaves_out_as_ignored_and_no_column_of_another_role()
     {
         await RunAsync("init", "p", "--task", "regression", "--label", "y");
         Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
         await File.WriteAllTextAsync("t.csv", "visits_2023,visits_2024,size,y\n" + string.Concat(Enumerable.Range(1, 30).Select(i => $"{i},{i * 2},{i % 7},{i * 3}\n")));
-        await RunAsync("features", "select", "--drop", "visits_*");
+        await File.WriteAllTextAsync("mloop.yaml", (await File.ReadAllTextAsync("mloop.yaml")).Replace("label: y", "label: y\n    weight: size", StringComparison.Ordinal));
+        await RunAsync("features", "select", "--drop", "visits_*,size");
 
         var (exit, stdout, _) = await CliRunner.RunAsync("info", "t.csv", "--json");
 

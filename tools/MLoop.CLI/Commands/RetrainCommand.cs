@@ -76,7 +76,7 @@ public static class RetrainCommand
         if (json)
             Console.WriteLine(JsonSerializer.Serialize(record, JsonOptions));
         else
-            Show(record);
+            Show(record, recorded: (await TurnLog.ReadAsync(projectRoot, model, cancellationToken)).Any(l => l.Turn == record.Turn));
         return record.Outcome == TurnOutcomes.Failed ? 1 : 0;
     }
 
@@ -91,7 +91,7 @@ public static class RetrainCommand
         return 1;
     }
 
-    private static void Show(TurnRecord record)
+    private static void Show(TurnRecord record, bool recorded)
     {
         foreach (var (label, text) in Account(record))
             Line(label, text);
@@ -115,7 +115,8 @@ public static class RetrainCommand
                 AnsiConsole.MarkupLine($"Kept {Markup.Escape(record.ProductionAfter ?? "")} — {Markup.Escape(reason)}");
                 break;
         }
-        AnsiConsole.MarkupLine($"[grey]{Markup.Escape(record.Turn)} · mloop retrain --history lists every turn[/]");
+        if (recorded)
+            AnsiConsole.MarkupLine($"[grey]{Markup.Escape(record.Turn)} · mloop retrain --history lists every turn[/]");
     }
 
     /// <summary>What a turn read, trained and compared, one labeled line each — the same lines for the turn just run and for the history.</summary>

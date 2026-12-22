@@ -436,7 +436,7 @@ public class PredictionService
             var trained = schemaNames.TryGetValue(CanonicalText.Nfc(name), out var schemaName)
                 || schemaNames.TryGetValue(CanonicalText.Nfc(name.Trim()), out schemaName) ? schemaName : name;
             if (name == trained || !row.Keys.Contains(trained, StringComparer.Ordinal))
-                byName[trained] = value is string text ? LineBreaks.AsOneLine(text).Trim() : value;
+                byName[trained] = value is string text ? LineBreaks.AsRead(text) : value;
         }
         return byName;
     }

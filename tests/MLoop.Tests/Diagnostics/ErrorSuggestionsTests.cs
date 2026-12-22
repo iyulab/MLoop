@@ -30,6 +30,16 @@ public class ErrorSuggestionsTests
         => Assert.Empty(ErrorSuggestions.GetSuggestions(new InvalidOperationException(fault.Message, fault), "evaluation"));
 
     [Fact]
+    public void GetSuggestions_AFullDisk_IsTheOneThingSaid()
+    {
+        var full = new IOException("No space left on device : '/p/models/default/config.json'");
+        foreach (var ex in new Exception[] { full, new InvalidOperationException("Training failed: " + full.Message, new AggregateException(full)) })
+            Assert.Contains("free space", Assert.Single(ErrorSuggestions.GetSuggestions(ex, "training")), StringComparison.Ordinal);
+
+        Assert.DoesNotContain(ErrorSuggestions.GetSuggestions(new IOException("The file is being used by another process")), s => s.Contains("free space"));
+    }
+
+    [Fact]
     public void GetSuggestions_AFailedDownloadIsNotAMissingModel()
     {
         // "download" contains "load", and a weights URL contains "models/" — together they read as a
