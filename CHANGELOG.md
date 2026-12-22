@@ -54,6 +54,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A `POST /predict` answer names the experiment whose model gave it also when promotions follow one another closely.** Two reads still
+  passed as made of one promotion when they were not: one that began and ended in the moment a promotion has no slot in place, and one made
+  after waiting a few seconds in vain for a promotion to finish. Both are checked now; when production is replaced under every read for
+  several seconds, the request is refused instead of answered. `mloop predict` gives nothing in the first case, as when production changed.
+  `MLoop.Core`: `ProductionSlot.State` and `ProductionSlot.Unchanged` in place of `ProductionSlot.Pointer`.
 - **An exported ONNX manifest says how a text cell is read** (`textReading`). Training and `predict` read a text cell with each line break as one space
   and without the white space at its ends; the graph counts the characters it is given. A host that fed a value with a line break or a padded value got
   another probability than `predict`, and nothing said so. A host applies the rule to every `string` input before the graph, as
