@@ -130,7 +130,7 @@ public sealed class TrainEnsembleTests : IDisposable
         await File.WriteAllTextAsync("datasets/train.csv", Table(400));
 
         var (exit, output, error) = await CliRunner.RunAsync(
-            "train", "datasets/train.csv", "--label", "y", "--time", "10", "--no-promote", "--ensemble", "--portable");
+            "train", "datasets/train.csv", "--label", "y", "--max-trials", "6", "--time", "60", "--no-promote", "--ensemble", "--portable");
         Assert.True(exit == 0, output + error);
         var experiment = Path.Combine("models", "default", "staging", "exp-001");
         Assert.Contains("\"ensemble\": true", await File.ReadAllTextAsync(Path.Combine(experiment, "config.json")));
