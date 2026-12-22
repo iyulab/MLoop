@@ -76,6 +76,34 @@ public static class RetrainingDefaults
         return Math.Min(1, (centre + margin) / (1 + z2 / n));
     }
 
+    /// <summary>
+    /// How far below the accuracy a classifier made on its own held-out rows its accuracy on feedback must be established before
+    /// <c>mloop retrain</c> calls it worse: the held-out score is itself read from a few hundred rows (± 0.01 to 0.02 at 300), so a
+    /// model that is as good as it was must not read as worse for that alone. A default, as <see cref="AccuracyThreshold"/> is.
+    /// </summary>
+    public const double HeldOutAccuracyMargin = 0.02;
+
+    /// <summary>
+    /// Whether a classifier's accuracy on <paramref name="effectiveRows"/> rows of feedback is established below the accuracy it made on
+    /// its held-out rows: the upper end of its 95 % interval (<see cref="AccuracyUpperBound"/>) under
+    /// <paramref name="heldOutAccuracy"/> less <see cref="HeldOutAccuracyMargin"/>. Fewer than <see cref="MinimumAccuracyFeedback"/>
+    /// effective rows say nothing. The fixed <see cref="AccuracyThreshold"/> asks «is it bad»; this asks «is it worse than it was» —
+    /// a model that answered 0.96 and now answers 0.66 is not under 0.70, and has lost a third of what it knew.
+    /// </summary>
+    public static bool AccuracyFellBelowHeldOut(double accuracy, double effectiveRows, double heldOutAccuracy)
+        => effectiveRows >= MinimumAccuracyFeedback
+           && AccuracyUpperBound(accuracy, effectiveRows) < heldOutAccuracy - HeldOutAccuracyMargin;
+
+    /// <summary>
+    /// Whether a value model's error on feedback is established at <see cref="ErrorRiseRatio"/> times the RMSE it made on its held-out
+    /// rows or more — the rule of <c>error_rise</c> (<see cref="ErrorLowerBound"/>), for a caller that holds the error itself.
+    /// </summary>
+    public static bool ErrorRoseAboveHeldOut(MLoop.DataStore.Interfaces.ValueError error, double heldOutRmse, double ratio = ErrorRiseRatio)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.EffectiveN >= MinimumAccuracyFeedback && heldOutRmse > 0 && ErrorLowerBound(error) >= ratio * heldOutRmse;
+    }
+
     public static RetrainingCondition Accuracy(double threshold = AccuracyThreshold) =>
         new(ConditionType.AccuracyDrop, AccuracyName, threshold,
             $"Trigger retraining when accuracy drops below {threshold:P0}");

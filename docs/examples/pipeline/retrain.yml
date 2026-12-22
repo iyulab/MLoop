@@ -1,0 +1,59 @@
+# Keep a served model learning from CI: one turn of `mloop retrain` per run, its result kept in the repository.
+#
+# Copy this file to .github/workflows/ in the repository that holds the MLoop project (mloop.yaml at its root),
+# and sync-serving.sh to the machine that serves the model (see README.md next to this file). The serving machine
+# commits the prediction log and the feedback; this job reads them, runs one turn and commits what the turn changed
+# (models/ and .mloop/retrain/); the serving machine puts a new production model in place when it next syncs.
+#
+# The turn decides by itself: nothing new, kept, rolled back or promoted all succeed; only a failed turn fails the
+# job, and its message says what to fix. What a turn did is in models/<name>/retrain-turns.jsonl
+# (`mloop retrain --history`).
+name: Retrain
+
+on:
+  schedule:
+    - cron: "0 3 * * *"   # every day, 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write          # the job commits the turn's result
+
+concurrency:
+  group: retrain            # one turn at a time; a run that finds another running waits for it
+  cancel-in-progress: false
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODEL: default        # the model name (`--name`)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true         # model files are tracked with Git LFS (README.md)
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install mloop
+        run: |
+          dotnet tool install --global mloop
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: One turn of the retraining loop
+        run: |
+          mloop retrain --name "$MODEL" --json > turn.json || { cat turn.json; exit 1; }
+          jq -r '"\(.outcome): \(.reason)"' turn.json
+
+      # A failed turn is recorded too, so this step runs after a failure as well; the job still fails.
+      - name: Keep the result in the repository
+        if: success() || failure()
+        run: |
+          git config user.name "mloop retrain"
+          git config user.email "mloop-retrain@users.noreply.github.com"
+          git add models .mloop/retrain
+          if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
+          git commit -q -m "retrain $MODEL: $(jq -r '.turn + " " + .outcome' turn.json 2>/dev/null || echo 'turn')"
+          git push

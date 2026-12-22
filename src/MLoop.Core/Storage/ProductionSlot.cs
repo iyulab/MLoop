@@ -107,13 +107,18 @@ public static class ProductionSlot
         var until = DateTime.UtcNow + ReaderWait;
         while (!Directory.Exists(productionDirectory))
         {
-            using (var held = ExclusiveFileLock.TryAcquire(lockPath))
+            try
             {
+                using var held = ExclusiveFileLock.TryAcquire(lockPath);
                 if (held is not null)
                 {
                     Recover(productionDirectory);
                     return;
                 }
+            }
+            catch (IOException ex) when (DiskFull.Is(ex))
+            {
+                return;
             }
             if (DateTime.UtcNow > until)
                 return;
@@ -217,7 +222,7 @@ public static class ProductionSlot
                 if (ExclusiveFileLock.TryAcquire(lockPath) is { } held)
                     return held;
             }
-            catch (UnauthorizedAccessException) { return null; }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return null; }
             await Task.Delay(20, cancellationToken).ConfigureAwait(false);
         }
         return null;
@@ -233,7 +238,7 @@ public static class ProductionSlot
                 if (ExclusiveFileLock.TryAcquire(lockPath) is { } held)
                     return held;
             }
-            catch (UnauthorizedAccessException) { return null; }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return null; }
             Thread.Sleep(20);
         }
         return null;
