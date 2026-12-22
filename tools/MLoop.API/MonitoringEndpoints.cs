@@ -221,6 +221,8 @@ public static class MonitoringEndpoints
             [FromQuery] string? name,
             [FromQuery] int? rows,
             [FromQuery] string? sliceBy,
+            [FromQuery] string? usualFrom,
+            [FromQuery] string? usualTo,
             [FromServices] ProjectRootPath root,
             IPredictionLogger predictionLogs,
             CancellationToken ct) =>
@@ -232,10 +234,13 @@ public static class MonitoringEndpoints
                     title: "Invalid window",
                     detail: $"rows must be at least {MLoop.Ops.Services.DriftEvaluator.MinimumRows}.",
                     statusCode: StatusCodes.Status400BadRequest);
+            if (!TryParseDateRange(usualFrom, usualTo, out var usualFromDate, out var usualToDate, out var dateError))
+                return TypedResults.Problem(title: "Invalid usual period", detail: dateError, statusCode: StatusCodes.Status400BadRequest);
             MLoop.Ops.Services.DriftCheck check;
             try
             {
-                check = await MLoop.Ops.Services.DriftEvaluator.CheckAsync(root.Value, predictionLogs, modelName, window, sliceBy, ct);
+                check = await MLoop.Ops.Services.DriftEvaluator.CheckAsync(root.Value, predictionLogs, modelName, window, sliceBy, ct,
+                    usualFrom is null && usualTo is null ? null : new MLoop.Ops.Services.UsualPeriod(usualFromDate, usualToDate));
             }
             catch (MLoop.Core.Data.UnusableColumnException ex)
             {
@@ -247,6 +252,7 @@ public static class MonitoringEndpoints
                 check.ExperimentId,
                 check.Message,
                 check.Report is { } r ? MLoop.Ops.Services.DriftEvaluator.Signal(r) : null,
+                MLoop.Ops.Services.DriftEvaluator.Signal(check.Usual),
                 sliceBy,
                 check.Slices is null ? null : [.. check.Slices.Select(sl => new SliceDriftView(sl.Value, MLoop.Ops.Services.DriftEvaluator.Signal(sl.Report)))]));
         })

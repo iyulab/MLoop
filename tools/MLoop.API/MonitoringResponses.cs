@@ -58,6 +58,7 @@ public sealed record DriftResponse(
     string? ExperimentId,
     string? Message,
     DriftSignal? Drift,
+    UsualSignal? Usual,
     string? SliceBy,
     IReadOnlyList<SliceDriftView>? Slices);
 

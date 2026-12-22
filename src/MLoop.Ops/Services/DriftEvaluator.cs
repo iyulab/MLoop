@@ -31,7 +31,14 @@ public sealed record DriftCheck(
     int Rows,
     DriftReport? Report,
     IReadOnlyList<SliceDrift>? Slices,
-    string Message);
+    string Message)
+{
+    /// <summary>The window's answers against a period taken as usual; <c>null</c> when none was named or it could not be read (<see cref="Message"/> says why).</summary>
+    public UsualReading? Usual { get; init; }
+}
+
+/// <summary>A period of the log whose answers are taken as usual, either end open; what is in the compared window is never part of it.</summary>
+public sealed record UsualPeriod(DateTimeOffset? From, DateTimeOffset? To);
 
 /// <summary>One slice's drift — the rows whose slice column holds <paramref name="Value"/>.</summary>
 public sealed record SliceDrift(string Value, DriftReport Report);
@@ -76,9 +83,10 @@ public static class DriftEvaluator
     /// <param name="windowRows">How many of the most recent logged predictions to compare.</param>
     /// <param name="cancellationToken">Cancellation.</param>
     /// <param name="sliceColumn">An input column to report drift per value of (values with at least <see cref="MinimumRows"/> rows).</param>
+    /// <param name="usual">A period of the log to read the window's answers against as well (<see cref="UsualSwing"/>).</param>
     public static async Task<DriftCheck> CheckAsync(
         string projectRoot, IPredictionLogger logs, string modelName,
-        int windowRows = DefaultWindowRows, string? sliceColumn = null, CancellationToken cancellationToken = default)
+        int windowRows = DefaultWindowRows, string? sliceColumn = null, CancellationToken cancellationToken = default, UsualPeriod? usual = null)
     {
         ArgumentNullException.ThrowIfNull(logs);
         var production = Path.Combine(projectRoot, ExperimentLayout.ModelsDirectory, modelName, ExperimentLayout.ProductionDirectory);
@@ -142,8 +150,45 @@ public static class DriftEvaluator
             message += " " + range;
         if (DescribeTrend(report) is { } trend)
             message += " " + trend;
-        return new DriftCheck(DriftCheckStatus.Measured, experimentId, entries.Count, report, slices, message);
+        UsualReading? reading = null;
+        if (usual is not null)
+        {
+            (reading, var said) = await ReadUsualAsync(logs, modelName, experimentId, usual, answered, profile.Prediction, cancellationToken).ConfigureAwait(false);
+            message += " " + said;
+        }
+        return new DriftCheck(DriftCheckStatus.Measured, experimentId, entries.Count, report, slices, message) { Usual = reading };
     }
+
+    /// <summary>Logged answers of a usual period read at most: the newest this many.</summary>
+    private const int UsualRows = 1_000_000;
+
+    private static async Task<(UsualReading? Reading, string Said)> ReadUsualAsync(
+        IPredictionLogger logs, string modelName, string experimentId, UsualPeriod period, IReadOnlyList<PredictionLogEntry> window,
+        FeatureProfile? answers, CancellationToken cancellationToken)
+    {
+        if (answers is null)
+            return (null, "Usual period: not read — this model has no answer profile (classification and regression record one).");
+        // Both are the newest first of one log, so what the window and the period share is the period's first entries.
+        var shared = window.Count(e => !(e.Timestamp < period.From) && !(e.Timestamp > period.To));
+        var before = (await logs.GetLogsAsync(modelName, period.From, period.To, UsualRows, cancellationToken).ConfigureAwait(false))
+            .Where(e => string.Equals(e.ExperimentId, experimentId, StringComparison.OrdinalIgnoreCase))
+            .Skip(shared)
+            .Reverse()
+            .Select(e => (object?)e.Output).ToList();
+        if (UsualSwing.Read(before, [.. window.Select(e => (object?)e.Output)], answers.IsNumeric) is not { } reading)
+            return (null, $"Usual period: not read — it holds {before.Count:N0} answers of {experimentId} besides the window, and at least {UsualSwing.MinimumWindows} windows of {window.Count:N0} are needed.");
+        return (reading, DescribeUsual(reading));
+    }
+
+    /// <summary>A sentence saying whether the window's answers are within the usual period's own swing.</summary>
+    public static string DescribeUsual(UsualReading reading)
+        => $"Against the usual period ({reading.Windows} windows), the answers are {(reading.Outside ? "outside" : "within")} its own swing "
+           + $"(PSI {reading.Distance:F3}; its windows reach {reading.UsualLargest:F3}, median {reading.UsualMedian:F3}; most moved {reading.MostChangedBin}: {reading.UsualShare:P1} → {reading.CurrentShare:P1}).";
+
+    /// <summary>The reading for machines, as <c>usual</c> beside the drift signal.</summary>
+    public static UsualSignal? Signal(UsualReading? reading) => reading is null ? null : new(
+        reading.Outside, reading.Distance, reading.UsualLargest, reading.UsualMedian, reading.Windows, reading.Rows,
+        reading.MostChangedBin, reading.UsualShare, reading.CurrentShare);
 
     private sealed record SchemaRecord(InputSchemaInfo? InputSchema);
 
@@ -281,6 +326,18 @@ public sealed record DriftSignal(
     [property: JsonPropertyName("rangeNotable")] IReadOnlyList<string> RangeNotable,
     [property: JsonPropertyName("features")] IReadOnlyList<FeatureDriftSignal> Features,
     [property: JsonPropertyName("prediction")] FeatureDriftSignal? Prediction);
+
+/// <summary>The answers against a period taken as usual: <c>outside</c> when their PSI is over the largest of the period's own windows.</summary>
+public sealed record UsualSignal(
+    [property: JsonPropertyName("outside")] bool Outside,
+    [property: JsonPropertyName("psi")] double Psi,
+    [property: JsonPropertyName("usualLargest")] double UsualLargest,
+    [property: JsonPropertyName("usualMedian")] double UsualMedian,
+    [property: JsonPropertyName("windows")] int Windows,
+    [property: JsonPropertyName("rows")] int Rows,
+    [property: JsonPropertyName("mostChangedBin")] string MostChangedBin,
+    [property: JsonPropertyName("usualShare")] double UsualShare,
+    [property: JsonPropertyName("currentShare")] double CurrentShare);
 
 /// <summary>One column's (or the answers') drift. <c>trend</c> is written only when true: the column rose through the whole training file and is not counted in the level.</summary>
 public sealed record FeatureDriftSignal(

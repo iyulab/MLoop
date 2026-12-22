@@ -73,6 +73,37 @@ public class DriftEvaluatorTests : IDisposable
     }
 
     [Fact]
+    public async Task TheAnswersAreReadAgainstAUsualPeriod_WithoutTheWindowItself()
+    {
+        Promote("exp-001", yesShareAtTraining: 0.1, task: "binary-classification");
+        const int Rows = DriftEvaluator.MinimumRows;
+        var logged = 0;
+        // A window's answers, a second apart from the last one's.
+        Task Answer(int yes) => _logs.LogBatchAsync("m", "exp-001", [.. Enumerable.Range(0, Rows).Select(i => new MLoop.DataStore.Interfaces.PredictionLogEntry(
+            "m", "exp-001", new Dictionary<string, object> { ["x"] = i % 100 }, i % 100 < yes ? "yes" : "no", null,
+            DateTimeOffset.UtcNow.AddHours(-1).AddSeconds(logged++ / Rows)))]);
+        var usual = new UsualPeriod(DateTimeOffset.Now.AddDays(-1), null);
+        // Far from training's one in ten in every window, and no two windows alike.
+        foreach (var share in new[] { 40, 50, 45, 55 })
+            await Answer(share);
+        var few = await DriftEvaluator.CheckAsync(_root, _logs, "m", Rows, usual: usual);
+        few.Usual.Should().BeNull("three windows are left besides the one compared");
+        few.Message.Should().Contain("at least 4 windows of 300 are needed");
+
+        await Answer(48);
+        var ordinary = await DriftEvaluator.CheckAsync(_root, _logs, "m", Rows, usual: usual);
+        ordinary.Report!.Prediction!.Level.Should().Be(DriftLevel.Significant);
+        ordinary.Usual!.Windows.Should().Be(4);
+        ordinary.Usual.Outside.Should().BeFalse();
+        ordinary.Message.Should().Contain("within its own swing");
+
+        await Answer(95);
+        var moved = await DriftEvaluator.CheckAsync(_root, _logs, "m", Rows, usual: usual);
+        moved.Usual!.Outside.Should().BeTrue();
+        (await DriftEvaluator.CheckAsync(_root, _logs, "m", Rows)).Usual.Should().BeNull("no period was named");
+    }
+
+    [Fact]
     public async Task RowsLoggedAsTheyWereSent_AreReadAsTrainingPreparedThem()
     {
         // The model was trained after a step that renames raw to x: the server logs raw.

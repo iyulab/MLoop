@@ -2127,6 +2127,7 @@ of letters and digits; Chinese, Japanese and Thai characters count one by one. A
 mloop drift                         # the most recent 5,000 logged predictions
 mloop drift --rows 1000
 mloop drift --slice-by site         # also per value of an input column
+mloop drift --usual-from 2026-01-01 --usual-to 2026-06-30   # the answers against a period taken as usual
 mloop drift --json
 ```
 
@@ -2135,6 +2136,7 @@ mloop drift --json
 | `--name` | `-n` | Model name |
 | `--rows` | | How many of the most recent logged predictions to compare (at least 300) |
 | `--slice-by` | | Report drift per value of this input column (values with 300+ predictions) |
+| `--usual-from`, `--usual-to` | | Also read the answers against this period of the log, taken as usual (either end may be left open) |
 | `--json` | | Output in JSON format |
 
 ```
@@ -2182,6 +2184,16 @@ were profiled or a task whose answer is not a class or a value. The reference is
 answers on rows it was trained on, so a model that memorized them reads slightly sharper there than
 on new traffic.
 
+**Answers against a usual period.** The levels are a fixed scale from the training rows. Where a common class comes and goes from month to
+month — likely with hundreds of classes — the answers read «significant» in ordinary months too, and the level does not tell this month
+from the others. Name a period you call usual (`--usual-from`, `--usual-to`; the first months after the model went live, say) and `drift`
+reads the window against it: the period is cut in windows of the same size, each is measured against the rest, and the window is **outside**
+when it is farther from the period than any of them (`usual` in `--json`: `outside`, `psi`, `usualLargest`, `usualMedian`, `windows`). With
+nothing changed that happens about once in `windows` + 1, so twelve windows give one false alarm in thirteen; at least four are needed.
+Every class is compared by name, not the training profile's twenty, and those a window would hold fewer than five of are counted together.
+It reads the answers only, and an answer that moved is not yet a wrong one: labels say that. Only the model now in production counts, so a
+newly promoted model has no usual period until it has answered for a while.
+
 **Most moved** is the bin whose share changed most — a decile range, a category, `(other)` for
 values training never saw, `(missing)`, or, for a numeric column, `< min` / `> max` when rows left the
 range the model was trained on (counted apart, against the share an unchanged window gives: a new value lies past the largest of n training values with probability 1 ÷ (n + 1)). Numbers are
@@ -2194,7 +2206,7 @@ that records no profile at all (time series, recommendation, image tasks) is tol
 
 The same measurement is a retraining condition: `mloop trigger check` and `GET /trigger` report
 `input_drift` (met when a column's PSI is at 0.25 or more and over what chance alone gives for that window and training set - the same bound the levels are read against; the details say when it was over the threshold but within the bound) with every column's PSI under `drift` in `--json`.
-`GET /drift?name=&rows=&sliceBy=` returns what `mloop drift --json` does.
+`GET /drift?name=&rows=&sliceBy=&usualFrom=&usualTo=` returns what `mloop drift --json` does.
 
 ---
 

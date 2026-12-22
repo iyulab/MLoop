@@ -1,5 +1,6 @@
 using System.CommandLine;
 using System.Text.Json;
+using MLoop.CLI.Infrastructure;
 using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Core.Monitoring;
 using MLoop.DataStore.Services;
@@ -31,20 +32,31 @@ public static class DriftCommand
         {
             Description = $"Also report drift per value of this input column (values with at least {DriftEvaluator.MinimumRows} rows)"
         };
+        var usualFromOption = new Option<DateTime?>("--usual-from")
+        {
+            Description = "Also read the answers against a period of the log taken as usual, from this day (yyyy-MM-dd): is this window within that period's own swing?"
+        };
+        var usualToOption = new Option<DateTime?>("--usual-to")
+        {
+            Description = "The usual period's last day (yyyy-MM-dd); without it, up to the window"
+        };
         var jsonOption = new Option<bool>("--json") { Description = "Output in JSON format" };
 
         var command = new Command("drift", "Compare recent inputs with the training data (PSI per column)");
         command.Options.Add(nameOption);
         command.Options.Add(rowsOption);
         command.Options.Add(sliceOption);
+        command.Options.Add(usualFromOption);
+        command.Options.Add(usualToOption);
         command.Options.Add(jsonOption);
         command.SetAction(parseResult => ExecuteAsync(
             parseResult.GetValue(nameOption), parseResult.GetValue(rowsOption),
-            parseResult.GetValue(sliceOption), parseResult.GetValue(jsonOption)));
+            parseResult.GetValue(sliceOption), parseResult.GetValue(jsonOption),
+            parseResult.GetValue(usualFromOption), parseResult.GetValue(usualToOption)));
         return command;
     }
 
-    private static async Task<int> ExecuteAsync(string? modelName, int rows, string? sliceBy, bool jsonOutput)
+    private static async Task<int> ExecuteAsync(string? modelName, int rows, string? sliceBy, bool jsonOutput, DateTime? usualFrom, DateTime? usualTo)
     {
         using var machineOutput = jsonOutput ? new JsonOutputScope() : null;
 
@@ -67,10 +79,12 @@ public static class DriftCommand
         }
 
         var name = CommandContext.ResolveModelName(modelName);
+        var (from, to) = DateRangeFilter.ToFilterRange(usualFrom, usualTo);
+        var usual = usualFrom is null && usualTo is null ? null : new UsualPeriod(from, to);
         DriftCheck check;
         try
         {
-            check = await DriftEvaluator.CheckAsync(projectRoot, new FilePredictionLogger(projectRoot), name, rows, sliceBy);
+            check = await DriftEvaluator.CheckAsync(projectRoot, new FilePredictionLogger(projectRoot), name, rows, sliceBy, usual: usual);
         }
         catch (MLoop.Core.Data.UnusableColumnException ex)
         {
@@ -87,6 +101,7 @@ public static class DriftCommand
                 experimentId = check.ExperimentId,
                 message = check.Message,
                 drift = check.Report is { } r ? DriftEvaluator.Signal(r) : null,
+                usual = DriftEvaluator.Signal(check.Usual),
                 sliceBy,
                 slices = check.Slices?.Select(s => new { value = s.Value, drift = DriftEvaluator.Signal(s.Report) }),
             }, new JsonSerializerOptions { WriteIndented = true }));
@@ -120,6 +135,11 @@ public static class DriftCommand
                                    + $"{Markup.Escape(answers.MostChangedBin)}: {answers.ReferenceShare:P0} → {answers.CurrentShare:P0}");
         else
             AnsiConsole.MarkupLine("[grey]Answers: not compared — this model was trained without an answer profile (classification and regression record one).[/]");
+
+        if (check.Usual is { } reading)
+            AnsiConsole.MarkupLine((reading.Outside ? "[yellow]" : "[green]") + Markup.Escape(DriftEvaluator.DescribeUsual(reading)) + "[/]");
+        else if (usual is not null)
+            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(check.Message[check.Message.IndexOf("Usual period:", StringComparison.Ordinal)..])}[/]");
 
         if (check.Slices is { Count: > 0 } slices)
         {

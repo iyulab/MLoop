@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`mloop drift --usual-from <day> --usual-to <day>` reads the answers against a period taken as usual** (`GET /drift?usualFrom=&usualTo=`; `usual` in the
+  output). The fixed levels read «significant» in ordinary months where a common class comes and goes; this says whether the window is outside the period's own
+  swing from window to window. Every class is compared by name, the rare ones together.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
