@@ -9,10 +9,10 @@ namespace MLoop.Search.Tests;
 /// </summary>
 public sealed class ClassAwareCostTests
 {
-    private static string FirstProposed(int classes)
+    private static string FirstProposed(int classes, bool lightGbm = false, bool withText = false)
     {
-        var schemas = CandidateCatalog.Multiclass(name => name != "LightGbm");
-        return new EciSchemaProposer([.. schemas.Select(s => (s.Name, s.CostFor(classes)))], seed: 1).Propose();
+        var schemas = CandidateCatalog.Multiclass(name => lightGbm || name != "LightGbm");
+        return new EciSchemaProposer([.. schemas.Select(s => (s.Name, s.CostFor(classes, withText)))], seed: 1).Propose();
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public sealed class ClassAwareCostTests
         => Assert.All(CandidateCatalog.Multiclass(), c => Assert.Equal(c.InitialCost, c.CostFor(classes)));
 
     [Fact]
-    public void ThePerClassCost_GrowsWithTheClasses_AndTheOthersDoNot()
+    public void ThePerClassCostGrowsWithTheClasses_AndTheOthersDoNot()
     {
         var all = CandidateCatalog.Multiclass().ToDictionary(c => c.Name);
         Assert.Equal(all["FastTreeOva"].InitialCost * 50, all["FastTreeOva"].CostFor(100), 6);
@@ -53,4 +53,26 @@ public sealed class ClassAwareCostTests
     [Fact]
     public void OnFourClasses_TheTreesStillOpen()
         => Assert.Equal("FastTreeOva", FirstProposed(4));
+
+    /// <summary>
+    /// Measured on 260 classes and a text column: one fit of L-BFGS maximum entropy took 119 s where SDCA maximum entropy took 6 s and LightGBM 18 s. The first
+    /// trial runs to its end whatever the budget, so what opens the search decides how far a short budget is passed.
+    /// </summary>
+    [Theory]
+    [InlineData(TrainerCandidate.ManyClasses, true)]
+    [InlineData(TrainerCandidate.ManyClasses, false)]
+    [InlineData(300, true)]
+    [InlineData(300, false)]
+    public void OnManyClassesReadFromText_TheSearchOpensWithTheTrainerMeasuredCheapest(int classes, bool lightGbm)
+        => Assert.Equal("SdcaMaximumEntropy", FirstProposed(classes, lightGbm, withText: true));
+
+    [Theory]
+    [InlineData(300, false)]
+    [InlineData(TrainerCandidate.ManyClasses - 1, true)]
+    public void WithoutTextOrWithFewerClasses_TheBoostedTreesStillOpen(int classes, bool withText)
+        => Assert.Equal("LightGbm", FirstProposed(classes, lightGbm: true, withText));
+
+    [Fact]
+    public void EveryMulticlassTrainer_HasAMeasuredCostOnManyClassesReadFromText()
+        => Assert.All(CandidateCatalog.Multiclass(), c => Assert.True(c.ManyClassTextCost > 0, c.Name));
 }

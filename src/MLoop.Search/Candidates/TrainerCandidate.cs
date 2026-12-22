@@ -42,12 +42,25 @@ public sealed record TrainerCandidate(
     /// </summary>
     public bool FitsPerClass { get; init; }
 
+    /// <summary>The classes from which a table with a text column is searched by <see cref="ManyClassTextCost"/>.</summary>
+    public const int ManyClasses = 50;
+
+    /// <summary>
+    /// The trainer's relative cost on a label of <see cref="ManyClasses"/> classes or more and a text column, or null to go on from
+    /// <see cref="InitialCost"/>. Text makes tens of thousands of features, and a trainer that fits one model has weights, or trees, for each of
+    /// them and each class: how much that slows it differs twentyfold between trainers, so the order measured on two classes does not hold.
+    /// </summary>
+    public double? ManyClassTextCost { get; init; }
+
     /// <summary>
     /// The relative cost the proposer starts from on a label of <paramref name="classes"/> classes: <see cref="InitialCost"/> (AutoML's
-    /// table, measured on two classes) times the classes a per-class trainer fits a model for, in halves of that — a prior known
-    /// before any trial, so the search stays a function of the seed alone.
+    /// table, measured on two classes) times the classes a per-class trainer fits a model for, in halves of that; and
+    /// <see cref="ManyClassTextCost"/> for many classes read from text (<paramref name="withText"/>). Without text the boosted trees that open such a
+    /// search are quick and were the better model, so nothing changes there. A prior known before any trial: the search stays a function of the seed alone.
     /// </summary>
-    public double CostFor(int classes) => FitsPerClass ? InitialCost * Math.Max(1, classes / 2.0) : InitialCost;
+    public double CostFor(int classes, bool withText = false)
+        => withText && classes >= ManyClasses && ManyClassTextCost is { } measured ? measured
+            : FitsPerClass ? InitialCost * Math.Max(1, classes / 2.0) : InitialCost;
 
     /// <summary>
     /// The point a trainer is built from when it will be fitted on <paramref name="rows"/> rows: its leaf count, where it has one,

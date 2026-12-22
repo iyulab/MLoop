@@ -255,7 +255,8 @@ public sealed class TrialRunner
         // A trainer that fits a model per class costs the more the more classes there are (TrainerCandidate.CostFor): the proposer
         // starts from that, so a label of a hundred classes does not open with a trainer that takes seconds a fold on a few thousand rows.
         var classes = _request.Stratify ? keys.Distinct(StringComparer.Ordinal).Count() : 1;
-        var proposer = new EciSchemaProposer([.. schemas.Select(s => (s.Id, s.Candidate.CostFor(classes)))], settings.Seed);
+        var withText = textColumns > 0;
+        var proposer = new EciSchemaProposer([.. schemas.Select(s => (s.Id, s.Candidate.CostFor(classes, withText)))], settings.Seed);
         var tuners = schemas.ToDictionary(s => s.Id, s => new CostFrugalTuner(s.Candidate.Space, settings.Seed, startingPoints: [.. s.Candidate.StartingPoints.Select(s.Candidate.Space.PointOf)]), StringComparer.Ordinal);
 
         // A large table is probed: the first trial on a sample says what one trial on all the rows would cost, and when that is
@@ -369,8 +370,8 @@ public sealed class TrialRunner
                 if (_request.Metric.TryScore(trial, out var value))
                 {
                     var loss = _request.Metric.HigherIsBetter ? -value : value;
-                    tuners[schemaId].Update(trialId, point, loss, schema.Candidate.CostFor(classes));
-                    proposer.Update(schemaId, loss, schema.Candidate.CostFor(classes));
+                    tuners[schemaId].Update(trialId, point, loss, schema.Candidate.CostFor(classes, withText));
+                    proposer.Update(schemaId, loss, schema.Candidate.CostFor(classes, withText));
                     var entry = new Scored(trial, value, score, PipelineIn, seconds / plan.Folds, TrainerCandidate.ModelSize(point))
                     {
                         OutOfFold = outOfFold,
@@ -382,8 +383,8 @@ public sealed class TrialRunner
                 }
                 else
                 {
-                    tuners[schemaId].Update(trialId, point, double.MaxValue, schema.Candidate.CostFor(classes));
-                    proposer.Update(schemaId, double.NaN, schema.Candidate.CostFor(classes));
+                    tuners[schemaId].Update(trialId, point, double.MaxValue, schema.Candidate.CostFor(classes, withText));
+                    proposer.Update(schemaId, double.NaN, schema.Candidate.CostFor(classes, withText));
                     CountWithoutScore(schema.Candidate.Name, schemaId);
                 }
                 _sink?.Completed(trial, _request.Metric.Name);
@@ -409,8 +410,8 @@ public sealed class TrialRunner
                 Took(seconds);
                 var failed = new TrialResult { Trainer = schema.Candidate.Name, Parameters = parameters, RuntimeSeconds = seconds, Error = ex.GetBaseException().Message };
                 trials.Add(failed);
-                tuners[schemaId].Update(trialId, point, double.MaxValue, schema.Candidate.CostFor(classes));
-                proposer.Update(schemaId, double.NaN, schema.Candidate.CostFor(classes));
+                tuners[schemaId].Update(trialId, point, double.MaxValue, schema.Candidate.CostFor(classes, withText));
+                proposer.Update(schemaId, double.NaN, schema.Candidate.CostFor(classes, withText));
                 _sink?.Completed(failed, _request.Metric.Name);
                 CountWithoutScore(schema.Candidate.Name, schemaId);
                 if (best is null && clock.Elapsed >= _request.Budget)
@@ -601,7 +602,8 @@ public sealed class TrialRunner
         {
             var data = SearchSample.Rows(new MLContext(settings.Seed), train, keep, cache: !trainInMemory);
             var probePlan = FoldPlan.ForKeys(probeKeys, _request.Stratify, settings.Seed, groups: groups?.Where((_, i) => keep[i]).ToArray());
-            var first = new EciSchemaProposer([.. schemas.Select(s => (s.Id, s.Candidate.CostFor(classes)))], settings.Seed).Propose();
+            var withText = roles.Of(ColumnRole.Text).Count > 0;
+            var first = new EciSchemaProposer([.. schemas.Select(s => (s.Id, s.Candidate.CostFor(classes, withText)))], settings.Seed).Propose();
             var schema = schemas.First(s => s.Id == first);
             var point = new CostFrugalTuner(schema.Candidate.Space, settings.Seed, startingPoints: [.. schema.Candidate.StartingPoints.Select(schema.Candidate.Space.PointOf)]).Propose(0);
             var context = new MLContext(settings.Seed);

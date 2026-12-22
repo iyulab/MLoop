@@ -196,8 +196,22 @@ public static class CandidateCatalog
                     ExampleWeightColumnName = c.Weight,
                 }), c.Label))),
         ];
-        return [.. all.Where(t => isAvailable?.Invoke(t.Name) ?? true).Select(ScaledIfLinear).Select(WithStartingPoints).Select(c => c.Name.EndsWith("Ova", StringComparison.Ordinal) ? c with { FitsPerClass = true } : c)];
+        return [.. all.Where(t => isAvailable?.Invoke(t.Name) ?? true).Select(ScaledIfLinear).Select(WithStartingPoints)
+            .Select(c => c with { FitsPerClass = c.Name.EndsWith("Ova", StringComparison.Ordinal), ManyClassTextCost = ManyClassTextCosts[c.Name] })];
     }
+
+    // Seconds of one fit at the settings each trainer is tried with first, on 260 classes, 4,000 rows and a text column (38,000 features).
+    // benchmarks/engine-compare/class-cost-probe measures them again; only their ratios matter.
+    private static readonly Dictionary<string, double> ManyClassTextCosts = new(StringComparer.Ordinal)
+    {
+        ["SdcaMaximumEntropy"] = 6.4,
+        ["SdcaLogisticRegressionOva"] = 17.0,
+        ["LightGbm"] = 18.4,
+        ["LbfgsLogisticRegressionOva"] = 32.0,
+        ["LbfgsMaximumEntropy"] = 119.0,
+        ["FastForestOva"] = 119.1,
+        ["FastTreeOva"] = 168.4,
+    };
 
     /// <summary>
     /// The regression trainers: FastTree, FastForest, LightGbm, Sdca and LbfgsPoissonRegression. AutoML's

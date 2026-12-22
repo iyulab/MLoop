@@ -42,6 +42,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A search on a label of fifty classes or more with a text column opens with the trainer measured cheapest there, SDCA maximum entropy.** The
+  proposer went on from costs measured on two classes, and the first trial runs to its end whatever `--time` says. On 260 classes and 4,000 rows one
+  fit took 6 s with it, 18 s with LightGBM, which opened before, and 119 s with L-BFGS maximum entropy, which opened where LightGBM has no build. In a
+  60 s search of four such tables the accuracy on further rows went from 0.66-0.86 to 0.80-0.93. A search with the same seed tries other points than before
+  on such a table; tables without text are searched as they were.
 - Requires DataLens 0.28 and FilePrepper 0.18.
 - **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
   table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
