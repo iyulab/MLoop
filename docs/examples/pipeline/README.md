@@ -75,7 +75,7 @@ repository's at the next sync.
 What each turn read, trained, compared and decided is in `models/<name>/retrain-turns.jsonl`:
 
 ```bash
-mloop retrain --history           # one line per turn
+mloop retrain --history           # each turn in a few lines, with why it decided as it did
 mloop retrain --history --json    # the whole record
 mloop promote --history           # every change of production, each naming the turn that made it
 ```
