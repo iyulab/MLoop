@@ -49,6 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the rows left. The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
   periods, and the `result` event of `train --json` and the experiment's `metadata.json` carry them as `testPeriod`, as does `GET /experiments/{id}`. Binary and multiclass classification and regression; not
   together with `split_group`. A cell that is no time, or a period that holds one class of two, is refused before an experiment is made.
+  A `mloop retrain` turn splits its training by the time too when the answers were logged with the column; when they were not, it tests on the rows it keeps for
+  its decision and says so.
 - Training says so when `extract-date` makes features of a date and the rows are split without looking at time.
 - Scores on later rows are kept apart from scores by row as those on unseen groups are; `compare --json` and the HTTP answers that carry `splitGroup` carry `splitTime`.
 
