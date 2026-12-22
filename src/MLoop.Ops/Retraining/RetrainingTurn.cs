@@ -370,7 +370,10 @@ public static class RetrainingTurn
             Directory.CreateDirectory(directory);
             var columns = new RetrainingColumns(productionData.Config.LabelColumn, productionData.Config.WeightColumn)
             {
-                Inputs = [.. productionData.Config.InputSchema?.Columns.Where(c => c.Purpose == "Feature").Select(c => c.Name) ?? []],
+                // The column the rows are split by is no feature of the model, and the training needs it: it is taken from the answers that carry it.
+                Inputs = [.. (productionData.Config.InputSchema?.Columns.Where(c => c.Purpose == "Feature").Select(c => c.Name) ?? [])
+                    .Concat(new[] { productionData.Config.SplitTime, productionData.Config.SplitGroup }.OfType<string>().Where(c => c.Length > 0))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)],
             };
             var sampler = new FileDataSampler(Root);
             var decisionFile = Path.Combine(directory, "kept-out.csv");

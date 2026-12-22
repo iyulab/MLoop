@@ -522,7 +522,16 @@ public static partial class TrainCommand
             return PreparedData.Exit(1);
         }
 
-        if (TrainingInput.SplitTimeRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } splitTimeRefusal)
+        var splitTimeRefusal = TrainingInput.SplitTimeRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile);
+        if (splitTimeRefusal is not null && heldOut is not null)
+        {
+            // A retraining turn's rows are answers as they were asked for, and a question need not carry the time: the turn's own rows are the test then.
+            Notices.Warn($"Not split by the time in '{effectiveDefinition.SplitTime}': {splitTimeRefusal.Message} The model is tested on the rows set apart for the decision instead.");
+            // Still no feature: the answers do not carry it.
+            effectiveDefinition.Columns = new Dictionary<string, ColumnOverride>(effectiveDefinition.Columns ?? []) { [effectiveDefinition.SplitTime!] = new() { Type = "ignore" } };
+            effectiveDefinition.SplitTime = null;
+        }
+        else if (splitTimeRefusal is not null)
         {
             ShowRefusal(splitTimeRefusal);
             return PreparedData.Exit(1);
