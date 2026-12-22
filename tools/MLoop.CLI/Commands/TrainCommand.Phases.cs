@@ -396,7 +396,7 @@ public static partial class TrainCommand
     private static async Task<PreparedData> PrepareTabularDataAsync(
         string resolvedDataFile, ModelDefinition effectiveDefinition, string projectRoot, string? records,
         int? maxRows, string? samplingStrategy, int? seed, bool? dropMissingLabels, bool analyzeData,
-        string? generateScript, string? balance, TrainJsonEmitter? events = null, bool allowUnreadText = false)
+        string? generateScript, string? balance, TrainJsonEmitter? events = null, bool allowUnreadText = false, string? heldOut = null)
     {
         var allDataFilesUsed = new List<string> { resolvedDataFile };
         string? testDataFile = null;
@@ -748,6 +748,12 @@ public static partial class TrainCommand
             }
             resolvedDataFile = balanced.TrainFile;
         }
+
+        // Rows the caller set apart are the test rows. Not where the data file went through scripts of the project's own, which the held-out
+        // rows did not, nor where the project holds whole groups or the latest rows out: the split is then made here as for any training.
+        if (heldOut is not null && testDataFile is null && string.IsNullOrEmpty(effectiveDefinition.SplitGroup) && string.IsNullOrEmpty(effectiveDefinition.SplitTime)
+            && !preprocessingEngine.HasPreprocessingScripts())
+            testDataFile = await HeldOutRows.ForTrainingAsync(heldOut, resolvedDataFile, appliedPrepSteps, effectiveDefinition.Label, effectiveDefinition.Weight, effectiveDefinition.Task);
 
         return new PreparedData(resolvedDataFile, testDataFile, allDataFilesUsed, preFeaturizer, preFeaturizerColumns, appliedPrepSteps, null);
     }

@@ -259,6 +259,11 @@ To watch a model once it is serving, log what it is asked and what really happen
 (see `mloop logs`), `mloop feedback add --prediction-id <id> --actual-value <value>` records the truth, then `mloop drift` (needs about 300 logged
 predictions) names the input columns that moved and `mloop trigger check` says whether retraining is due.
 
+To keep it learning with nobody at the keyboard, put one line into cron, Task Scheduler or a CI job: `mloop retrain` runs one turn of the
+loop and exits. It reads the labels that arrived since the last turn (record them with `--weight 1`, or 1/p for answers reviewed with
+probability p), goes back to the previous model or trains and promotes one that is clearly better on rows kept out of its training, and
+records every turn (`mloop retrain --history`). See [`mloop retrain`](docs/GUIDE.md#mloop-retrain).
+
 ## Core Commands
 
 ```bash
@@ -293,6 +298,7 @@ mloop threshold [exp-id] --precision <p> --data <file>   # Binary decision thres
 mloop calibrate [exp-id] --data <file> [--method platt|isotonic|temperature]  # Probability calibration on labeled rows, no retraining
 mloop drift [--rows N] [--slice-by <col>] [--json]  # Recent logged inputs vs the training data (PSI per column)
 mloop trigger check                    # Evaluate the retraining triggers
+mloop retrain [--name <model>] [--json] [--history]  # One turn of the retraining loop, then exit — the line a scheduler runs
 mloop logs [--limit N] [--json]        # View prediction logs (`logs prune` drops those past the retention period)
 mloop feedback add --prediction-id <id> --actual-value <value> [--source <source>]  # Record feedback on a prediction (`feedback list` and `feedback metrics` read it back)
 mloop feedback add --from-file <table>                                          # ... or many at once: a table with a prediction id and an actual value per row
@@ -522,6 +528,7 @@ The section above shows the ones a first project uses. This is the whole surface
 | `feedback` | Manage prediction feedback for model monitoring |
 | `sample` | Sample data from CSV files or prediction logs |
 | `trigger` | Evaluate retraining triggers for models |
+| `retrain` | One turn of the retraining loop for a scheduler: learn from new labels, promote a clearly better model or go back to the previous one, record the turn |
 | `drift` | Compare recent inputs and answers with the training data (PSI) |
 | `serve` | Start the REST API server for model serving |
 | `token` | Issue a JWT bearer token for the local serve API |

@@ -253,4 +253,13 @@ public class ConfigKeyAuditTests
         Assert.Empty(ConfigKeyAudit.Find<MLoopConfig>(Fine));
         Assert.Empty(ConfigKeyAudit.Find<MLoopConfig>(Broken));
     }
+
+    [Fact]
+    public void AListThatHoldsItself_AsAKey_IsRead()
+    {
+        // A regression here is no failed assertion: hashing such a key overflowed the stack and ended the process (GHSA-r5w3-c3gf-w53h).
+        const string HoldsItself = "project: demo\nnotes:\n  ? &a [*a]\n  : x\n";
+
+        Assert.Contains(ConfigKeyAudit.Find<MLoopConfig>(HoldsItself), k => k.Path == "notes");
+    }
 }

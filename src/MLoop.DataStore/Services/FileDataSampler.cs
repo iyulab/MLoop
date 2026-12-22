@@ -321,8 +321,25 @@ public sealed class FileDataSampler : IDataSampler
         string modelName, string experimentId, string outputPath, RetrainingColumns columns, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(columns);
+        return await WriteLabeledAnswersAsync(modelName,
+            f => f.Weight is > 0 && string.Equals(f.ExperimentId, experimentId, StringComparison.OrdinalIgnoreCase),
+            outputPath, columns, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Writes the logged answers of <paramref name="modelName"/> whose standing feedback entry (the latest per prediction) passes
+    /// <paramref name="keep"/>, as rows of the model's input columns with the actual value under the label — the same rows
+    /// <see cref="WriteWeightedFeedbackAsync"/> writes, chosen by the caller. A weight column is written when the model declares one or
+    /// any kept entry recorded a weight (an entry without one counts 1). Returns that column and the number of rows written (none: no
+    /// file).
+    /// </summary>
+    public async Task<(string? WeightColumn, int Rows)> WriteLabeledAnswersAsync(
+        string modelName, Func<FeedbackEntry, bool> keep, string outputPath, RetrainingColumns columns, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(keep);
+        ArgumentNullException.ThrowIfNull(columns);
         var feedback = FeedbackEntry.LatestPerPrediction(await LoadFeedbackAsync(modelName, cancellationToken).ConfigureAwait(false))
-            .Where(f => f.Weight is > 0 && string.Equals(f.ExperimentId, experimentId, StringComparison.OrdinalIgnoreCase))
+            .Where(keep)
             .ToDictionary(f => f.PredictionId);
         if (feedback.Count == 0)
             return (null, 0);
@@ -335,7 +352,8 @@ public sealed class FileDataSampler : IDataSampler
         if (rows.Count == 0)
             return (null, 0);
 
-        var weightColumn = columns.Weight ?? DefaultWeightColumn(rows, columns.Label);
+        var weightColumn = columns.Weight
+            ?? (rows.Any(r => r.Feedback?.Weight is not null) ? DefaultWeightColumn(rows, columns.Label) : null);
         await WriteCsvAsync(InTheModelsColumns(rows, columns), outputPath, columns.Label, weightColumn, cancellationToken).ConfigureAwait(false);
         return (weightColumn, rows.Count);
     }

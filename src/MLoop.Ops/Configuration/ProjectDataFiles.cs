@@ -12,9 +12,11 @@ public sealed record DefaultDataFile(string? Path, string? DeclaredMissing)
     public string NotFoundMessage(DatasetRole role, string noun)
     {
         var conventional = $"{ProjectLayout.DatasetsDirectory}/{ProjectDataFiles.ConventionalFileName(role)}";
-        return DeclaredMissing is null
-            ? $"No {noun} specified and {conventional} not found."
-            : $"No {noun} specified: data.{ProjectDataFiles.KeyOf(role)} in mloop.yaml names '{DeclaredMissing}', which does not exist, and {conventional} not found.";
+        if (DeclaredMissing is null)
+            return $"No {noun} specified and {conventional} not found.";
+        // The declared file is often the conventional one: it is missing once, not twice.
+        var orConventional = DeclaredMissing.Replace('\\', '/') == conventional ? "" : $", and {conventional} not found";
+        return $"No {noun} found: data.{ProjectDataFiles.KeyOf(role)} in mloop.yaml names '{DeclaredMissing}', which does not exist{orConventional}.";
     }
 }
 

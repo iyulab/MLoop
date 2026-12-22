@@ -46,6 +46,41 @@ public sealed class FilePromotionManager : IPromotionManager
             cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Writes the entry of the change that makes the slot in <paramref name="slotDirectory"/>, before the slot is put in place.</summary>
+    internal static Task WriteSlotRecordAsync(string slotDirectory, PromotionRecord record, CancellationToken cancellationToken)
+        => File.WriteAllTextAsync(Path.Combine(slotDirectory, ExperimentLayout.ProductionPromotionFileName),
+            JsonSerializer.Serialize(record, JsonOptions), cancellationToken);
+
+    /// <summary>
+    /// Writes the entry of the change that made the slot in place into the history, when it is not there yet. The caller holds the
+    /// production slot lock.
+    /// </summary>
+    internal async Task SettleAsync(string modelName, CancellationToken cancellationToken)
+    {
+        var written = await ReadHistoryFileAsync(modelName, cancellationToken).ConfigureAwait(false);
+        if (await SlotRecordAsync(modelName, cancellationToken).ConfigureAwait(false) is { } made && !Holds(written, made))
+            await RecordAsync(made, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool Holds(IEnumerable<PromotionRecord> history, PromotionRecord made)
+        => history.Any(r => r.Timestamp == made.Timestamp && r.ExperimentId == made.ExperimentId);
+
+    private async Task<PromotionRecord?> SlotRecordAsync(string modelName, CancellationToken cancellationToken)
+    {
+        var slot = Path.Combine(GetModelPath(modelName), ExperimentLayout.ProductionDirectory);
+        await ProductionSlot.RecoverForReaderAsync(slot, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return JsonSerializer.Deserialize<PromotionRecord>(
+                await File.ReadAllTextAsync(Path.Combine(slot, ExperimentLayout.ProductionPromotionFileName), cancellationToken).ConfigureAwait(false), JsonOptions);
+        }
+        // No slot, one promoted before the entry was part of it, or an entry someone damaged: the history file is what there is.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
     public async Task<string?> BackupProductionAsync(
         string modelName,
         CancellationToken cancellationToken = default)
@@ -90,9 +125,22 @@ public sealed class FilePromotionManager : IPromotionManager
         return backupPath;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// A change of production whose process died before it wrote the history file is read from the slot it made
+    /// (<see cref="ExperimentLayout.ProductionPromotionFileName"/>), so what production holds is always accounted for.
+    /// </remarks>
     public async Task<IReadOnlyList<PromotionRecord>> GetHistoryAsync(
         string modelName,
         CancellationToken cancellationToken = default)
+    {
+        // The slot first: a promotion that ends between the two reads is then in the file.
+        var made = await SlotRecordAsync(modelName, cancellationToken).ConfigureAwait(false);
+        var written = await ReadHistoryFileAsync(modelName, cancellationToken).ConfigureAwait(false);
+        return made is null || Holds(written, made) ? written : [.. written, made];
+    }
+
+    private async Task<IReadOnlyList<PromotionRecord>> ReadHistoryFileAsync(string modelName, CancellationToken cancellationToken)
     {
         var historyPath = GetHistoryPath(modelName);
         if (!File.Exists(historyPath))
