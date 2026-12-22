@@ -52,6 +52,11 @@ public class PrepPlanEditorTests
         Assert.Equal("98> | x>other | 99.0>0", Plan(steps));
         PrepPlanEditor.SetStep(steps, Replace(null, "99"));
         Assert.Equal("99> | x>other", Plan(steps));
+
+        // A leading zero makes a code of its own, as the step reads it.
+        PrepPlanEditor.SetStep(steps, Replace("seven", "007"));
+        PrepPlanEditor.SetStep(steps, Replace("few", "7"));
+        Assert.Equal("99> | x>other | 007>seven | 7>few", Plan(steps));
     }
 
     [Fact]

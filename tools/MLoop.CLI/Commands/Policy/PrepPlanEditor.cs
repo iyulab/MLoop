@@ -1,4 +1,4 @@
-using System.Globalization;
+using FilePrepper.Pipeline;
 using MLoop.Core.Data;
 using MLoop.Core.Preprocessing;
 
@@ -63,11 +63,16 @@ public static class PrepPlanEditor
 
     private static bool IsReplacement(PrepStep step) => PrepStepRules.Canonical(step.Type) == "replace-values";
 
-    /// <summary>Whether two entries of <c>values</c> name the same cells, as the step reads them: a number in any spelling, any other text as it is written.</summary>
-    private static bool SameCell(string a, string b) =>
-        CanonicalText.Nfc(a) == CanonicalText.Nfc(b)
-        || (double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
-            && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && x.Equals(y));
+    /// <summary>Whether two entries of <c>values</c> name the same cells — asked of the step itself, which reads <c>99.0</c> as <c>99</c> and <c>007</c> as a code of its own.</summary>
+    private static bool SameCell(string a, string b)
+    {
+        const string cell = "cell", taken = "\u0001";
+        var (written, held) = (CanonicalText.Nfc(a), CanonicalText.Nfc(b));
+        return written == held
+            || DataPipeline.FromData([new Dictionary<string, string> { [cell] = held }])
+                .ReplaceValues([cell], new Dictionary<string, string> { [written] = taken })
+                .GetColumn(cell).Single() == taken;
+    }
 
     private static string Norm(string s) => s.ToLowerInvariant().Replace('_', '-');
 
