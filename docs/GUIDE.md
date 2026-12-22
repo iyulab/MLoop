@@ -1108,7 +1108,7 @@ The table lists the 20 columns the model relies on most and says how many it lef
 | `--repeats` | Shuffles per column; the importance is their mean (default 3) |
 | `--rows` | Most rows scored (default 2,000); a larger file is sampled — every column costs `--repeats` scorings |
 | `--seed` | Seed of the sample and the shuffles; the same seed gives the same numbers (default 1) |
-| `--json` | `features` (`column`, `importance`, `standardDeviation`), or with `--group` `groups` (`group`, `columns`, and the same two), `metric`, `higherIsBetter`, `baseline`, `rows`, `repeats`, `notShuffled` |
+| `--json` | `features` (`column`, `importance`, `standardDeviation`), or with `--group` `groups` (`group`, `columns`, `notRead`: columns of the group the model does not read, which were not shuffled, and the same two), `metric`, `higherIsBetter`, `baseline`, `rows`, `repeats`, `notShuffled` |
 
 **Cost.** One scoring of 2,000 rows takes about a tenth of a second on a laptop, and the whole run is columns × `--repeats` of them: a table of 50 columns takes about 4 seconds with one shuffle each
 (12 seconds at the default of three) and 150 columns about 13 seconds (40 at three). A progress bar shows where it is (with `--json`, a line on stderr at each tenth of a run of 300 scorings or more); lower `--rows` or `--repeats` for a very wide table.
@@ -1286,7 +1286,7 @@ When an analysis cannot run - too few rows or numeric columns, or every value un
 `profile` flags, besides constant and mostly-empty columns and likely indexes, a column that holds numbers but that the profile does not read as numbers (so it has no mean or range): `numbers-read-as-text: <column> (…)` when a few cells are not numbers (`N/A`, `--`), with their count and the first one's line, and `formatted-numbers: <column> (…)` when the numbers carry a thousands separator, a percent sign or a currency sign — the same two causes `train` and `info` warn of.
 
 `unknown-code-candidate: <column> (…)` is a number that may stand for "unknown" or "not applicable" - `99` on a scale of 1 to 4, one far-off value that many rows share. It is read as a
-number by every statistic and model until it is made missing, which the prep step `replace-values` does; the flag gives the cells as they are written. It is a candidate: a true
+number by every statistic and model until it is made missing, which the prep step `replace-values` does; the flag gives the cells as they are written. In the label it stands for rows without an answer, which `filter-rows` leaves out. It is a candidate: a true
 value can be as far off, and nothing is changed for you.
 
 Every subcommand takes the same arguments, except that `series` has no label and no model: it takes `--column` / `-c` (the series; optional when the CSV has one column), `--max-lag` and `--around-trend` (test around a linear trend instead of a constant level) in their place.
@@ -2368,6 +2368,11 @@ Two files land in the experiment's directory (or `--output`):
   instance the version of the preprocessing that feeds the graph), at most 32 pairs, keys to 64 and values to 1,024
   characters, written in key order. They are in the file, so a hash or signature over the manifest covers them.
 
+A text cell is read before the model sees it: each line break (`\r\n`, `\n` or `\r`) is one space, then the white space at both ends
+is removed — in training, in `predict` and in `serve` alike. The graph does not hold that step: it counts the characters it is given.
+When the graph has a `string` input, the manifest states the rule (`textReading`), and a host applies it to every string before it
+feeds the graph; a value with a line break or a padded value gets another answer otherwise.
+
 The graph is the trained model. A calibration (`mloop calibrate`) and a decision threshold
 (`mloop threshold`) beside it are not in the graph: the manifest carries them (`calibration`,
 `decisionThreshold`) and `label.decision` says how to apply them, in the order `mloop predict` does —
@@ -2719,6 +2724,8 @@ column of grades 1 to 4), which a model reads as the largest grade; replaced by 
 spellings. A number in `values` stands for every spelling of it: `99` also finds `99.0`, as a program that keeps whole numbers with gaps as
 decimals writes it. Text is compared as the file writes it, case included, and so is a number with a leading zero (`007` is a code, not 7).
 The label column is refused: leave rows with an unknown answer out with `filter-rows`.
+`prep plan --set` keeps one step of a type for the same columns, and of `replace-values` one for each `--to`: setting `98` to missing and then `x` to `other`
+leaves both. A cell has one replacement, so a value given again with another `--to` leaves the step it was in.
 
 ```yaml
 prep:
@@ -2778,14 +2785,14 @@ excluded as well.
 mloop features select --drop customerID,notes   # these are not features
 mloop features select --keep age,income,region  # only these (and the label) are
 mloop features select --drop "visits_*,@notes.txt"   # by pattern, and by a file of names
-mloop features select --drop "visits_*" --all-models # for every model of the project
+mloop features select --drop "visits_*" --all-models # for every model of the project, whatever they are called
 mloop features select --reset                   # remove the selection, and every 'ignore' override
 mloop features select --drop notes --name churn --json
 ```
 
 An entry is a column's name; a pattern, where `*` is any run of characters and `?` is one (`\*` and `\?` are the characters
 themselves, and upper and lower case differ — the reading FilePrepper gives a list of columns); or `@file`, a text file of names and
-patterns, one a line, `#` starting a comment, found from the project's folder. A column whose own name starts with `@` is
+patterns, one a line, `#` starting a comment, found from the project's folder (or by a full path) and read in its own encoding, as a table is. A column whose own name starts with `@` is
 written `\@name`. Quote a pattern, or the shell may expand it into file names.
 
 The selection is kept as it was written:
@@ -2812,7 +2819,8 @@ record, and a later change of the policy does not change how an earlier model re
 and item columns are never features and no entry needs to spare them. `features: {}` on a model is no selection, whatever the project's is.
 
 `--drop` adds to what is dropped already (for a model without a selection, to the project's) and `--keep` replaces what was kept. With
-training data at hand, a name or pattern that matches none of its columns is skipped, saying so; without it the entry is recorded as given.
+training data at hand, a name or pattern that matches none of its columns is skipped, saying so; without it the entry is recorded as given. A list
+file is recorded whole, naming what it lists in vain, and a `--keep` that would leave no feature is refused.
 Use one of the three at a time.
 
 ### Quick Examples

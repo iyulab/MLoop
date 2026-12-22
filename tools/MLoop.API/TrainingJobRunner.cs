@@ -172,7 +172,7 @@ public class TrainingJobRunner : BackgroundService
                 if (TrainingInput.EncoderColumnsRefusal(definition) is { } encoderMissing)
                     throw new InvalidOperationException($"{encoderMissing.Message} {encoderMissing.Hint}");
                 // A text task that cannot learn from the table fails here, before an experiment is made, as `mloop train` refuses it.
-                if (TrainingInput.TextDataRefusal(dataFile, definition, job.AllowUnreadText) is { } textRefusal)
+                if (TrainingInput.TextDataRefusal(dataFile, definition, job.AllowUnreadText, projectRoot: projectRoot) is { } textRefusal)
                     throw new InvalidOperationException($"{textRefusal.Message} {textRefusal.Hint}");
                 var prepared = await TrainingInput.PrepareAsync(dataFile, definition, job.MaxRows, projectRoot);
                 if (prepared.DroppedMissingLabels > 0)

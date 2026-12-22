@@ -142,6 +142,112 @@ public sealed class ProductionSlotTests : IDisposable
         Assert.Equal([_production], written);
     }
 
+    // The slot is absent for the moment between the two renames of a promotion. A read that met one promotion there and the next one there
+    // again saw "no pointer" before and after, and what it had read in between - of two promotions - passed as read whole.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_read_that_starts_and_ends_between_two_renames_is_read_again(bool awaited)
+    {
+        Slot(ProductionSlot.RetiredPath(_production), "exp-001");
+        var reads = 0;
+
+        var read = await ReadAsync(awaited, () =>
+        {
+            if (++reads > 1)
+                return (PointerNow(), ModelNow());
+            Directory.Move(ProductionSlot.RetiredPath(_production), _production);
+            var pointer = PointerNow();
+            Replace("exp-002");
+            var model = ModelNow();
+            Directory.Move(_production, ProductionSlot.RetiredPath(_production));
+            return (pointer, model);
+        });
+
+        Assert.Equal(("exp-002", "model of exp-002"), read);
+        Assert.Equal(2, reads);
+    }
+
+    // The lock a second read waits for can be held past the wait (a promotion whose renames meet readers): the read without it was not checked.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_read_made_without_the_lock_is_checked_as_the_first_one_is(bool awaited)
+    {
+        Slot(_production, "exp-001");
+        using var held = ExclusiveFileLock.TryAcquire(ProductionSlotLock.PathFor(_root, "default"));
+        Assert.NotNull(held);
+        var reads = 0;
+
+        var read = await ReadAsync(awaited, () =>
+        {
+            var pointer = PointerNow();
+            if (++reads <= 2)
+                Replace(reads == 1 ? "exp-002" : "exp-003");
+            return (pointer, ModelNow());
+        });
+
+        Assert.Equal(("exp-003", "model of exp-003"), read);
+    }
+
+    // No answer is better than one model's under another's name.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_slot_replaced_under_every_read_is_refused(bool awaited)
+    {
+        Slot(_production, "exp-000");
+        using var held = ExclusiveFileLock.TryAcquire(ProductionSlotLock.PathFor(_root, "default"));
+        var reads = 0;
+
+        var refused = await Assert.ThrowsAsync<IOException>(() => ReadAsync(awaited, () =>
+        {
+            var pointer = PointerNow();
+            Replace($"exp-{++reads:000}");
+            return (pointer, ModelNow());
+        }));
+
+        Assert.Contains("is being replaced", refused.Message, StringComparison.Ordinal);
+    }
+
+    // A slot put together by hand has no pointer: it is read once, and needs no lock.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_slot_without_a_pointer_is_read_once(bool awaited)
+    {
+        Directory.CreateDirectory(_production);
+        File.WriteAllText(Path.Combine(_production, ExperimentLayout.ModelFileName), "by hand");
+        using var held = ExclusiveFileLock.TryAcquire(ProductionSlotLock.PathFor(_root, "default"));
+        var reads = 0;
+
+        var read = await ReadAsync(awaited, () => { reads++; return ("", ModelNow()); });
+
+        Assert.Equal("by hand", read.Item2);
+        Assert.Equal(1, reads);
+    }
+
+    private static readonly TimeSpan ShortWait = TimeSpan.FromMilliseconds(200);
+
+    private Task<(string, string)> ReadAsync(bool awaited, Func<(string, string)> read)
+    {
+        var model = Path.Combine(_production, ExperimentLayout.ModelFileName);
+        return awaited
+            ? ProductionSlot.ReadWholeAsync(model, () => Task.FromResult(read()), ShortWait, TestContext.Current.CancellationToken)
+            : Task.Run(() => ProductionSlot.ReadWhole(model, read, ShortWait), TestContext.Current.CancellationToken);
+    }
+
+    private string ModelNow() => File.ReadAllText(Path.Combine(_production, ExperimentLayout.ModelFileName));
+
+    private string PointerNow() => System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(_production, ExperimentLayout.MetadataFileName)))
+        .RootElement.GetProperty("experimentId").GetString()!;
+
+    private void Replace(string experimentId)
+    {
+        Directory.Delete(_production, recursive: true);
+        Slot(_production, experimentId);
+    }
+
     private async Task<string?> PointerAsync() => (await ProductionMetadata.ReadAsync(_production))?.ExperimentId;
 
     // A slot as a promotion leaves it: the model, then the pointer naming its hash.

@@ -232,18 +232,18 @@ public sealed class ExportCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task Export_OfAPortableModelWithAFreeTextColumn_TakesTheRawText()
+    public async Task Export_OfAPortableModelWithAFreeTextColumn_TakesTheText_AndTheManifestSaysHowTheModelReadIt()
     {
         await InitAsync();
         var csv = new StringBuilder("x,note,y\n");
         var rng = new Random(7);
-        string[] good = ["backup finished and every volume checked out", "the user signed in from the usual device"];
-        string[] bad = ["the disk on the second volume failed during the nightly run", "a login was refused from an unknown address"];
-        for (var i = 0; i < 160; i++)
+        // Words drawn at random and a label that is often wrong: the model's answers spread out instead of settling at two values.
+        string[] words = ["disk", "volume", "failed", "backup", "finished", "login", "refused", "user", "device", "nightly", "run", "address"];
+        for (var i = 0; i < 300; i++)
         {
-            var isBad = i % 2 == 0;
-            var pool = isBad ? bad : good;
-            csv.Append(CultureInfo.InvariantCulture, $"{rng.NextDouble():F4},\"{pool[i % 2]} {i}\",{(isBad ? "yes" : "no")}\n");
+            var text = string.Join(" ", Enumerable.Range(0, 3 + rng.Next(5)).Select(_ => words[rng.Next(words.Length)]));
+            var isBad = (text.Contains("failed") || text.Contains("refused")) != (rng.NextDouble() < 0.25);
+            csv.Append(CultureInfo.InvariantCulture, $"{rng.NextDouble():F4},\"{text}\",{(isBad ? "yes" : "no")}\n");
         }
         await File.WriteAllTextAsync("datasets/train.csv", csv.ToString());
         var (trainExit, trainOutput, _) = await CliRunner.RunAsync(
@@ -258,6 +258,35 @@ public sealed class ExportCommandTests : IDisposable
         var note = Assert.Single(manifest.Inputs, i => i.Name == "note");
         Assert.Equal("string", note.ElementType);
         Assert.Contains("\"portable\": true", await File.ReadAllTextAsync(Path.Combine("models", "default", "staging", "exp-001", "config.json")));
+        Assert.Equal(OnnxTextReading.Mloop, manifest.TextReading);
+
+        // Text with line breaks and padding, as a host would hold it: the graph answers as mloop predict does only after the manifest's rule.
+        string[] written = ["  disk volume\r\nfailed nightly run ", "backup finished\nuser\n\ndevice\t", "\u00a0login refused\raddress user", "run\r\n\r\nbackup disk   "];
+        var rows = string.Join(",", written.Select(t => JsonSerializer.Serialize(new Dictionary<string, object> { ["x"] = 0.5, ["note"] = t })));
+        await File.WriteAllTextAsync("rows.json", $"[{rows}]");
+        var (predictExit, predicted, predictError) = await CliRunner.RunAsync("predict", "rows.json", "--experiment", "exp-001", "--json");
+        Assert.True(predictExit == 0, predicted + predictError);
+        using var answers = JsonDocument.Parse(predicted);
+        var served = answers.RootElement.GetProperty("predictions").EnumerateArray().Select(p => p.GetProperty("score").GetDouble()).ToArray();
+
+
+        float[] GraphProbabilities(IEnumerable<string> texts)
+        {
+            using var session = new Microsoft.ML.OnnxRuntime.InferenceSession(Path.Combine(Path.GetDirectoryName(doc.RootElement.GetProperty("manifestPath").GetString()!)!, manifest.OnnxFile));
+            var list = texts.ToArray();
+            var feeds = manifest.Inputs.Select(i => i.ElementType == "string"
+                ? Microsoft.ML.OnnxRuntime.NamedOnnxValue.CreateFromTensor(i.Name, new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<string>(list, [list.Length, 1]))
+                : Microsoft.ML.OnnxRuntime.NamedOnnxValue.CreateFromTensor(i.Name, new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float>(Enumerable.Repeat(0.5f, list.Length).ToArray(), [list.Length, 1]))).ToList();
+            using var results = session.Run(feeds);
+            // predict answers a binary model with its probability, which the graph carries as Probability.
+            var score = manifest.Outputs.Single(o => o.Column == "Probability").Name;
+            // Then the manifest's calibration, as its decision rule says: the graph carries the trained model's own probability.
+            return [.. results.Single(r => r.Name == score).AsEnumerable<float>().Select(p => (float)(manifest.Calibration?.Map(p) ?? p))];
+        }
+
+        var byRule = GraphProbabilities(written.Select(MLoop.Core.Data.LineBreaks.AsRead));
+        Assert.All(served.Zip(byRule), p => Assert.Equal(p.First, p.Second, 3));
+        // That the graph itself does not hold the rule, and the file's reading is the same rule: OnnxExportTests, PlainCellsTests.
     }
 
     [Fact]

@@ -62,7 +62,12 @@ public sealed class FeaturesCommand : Command
             if (ctx == null) return 1;
 
             var config = await ctx.ConfigLoader.LoadUserConfigAsync();
-            if (!config.Models.TryGetValue(modelName, out var model))
+            if (!config.Models.TryGetValue(modelName, out var model) && allModels)
+            {
+                // The project's selection belongs to no one model; the answer shows what it comes to for the first.
+                (modelName, model) = config.Models.Count > 0 ? config.Models.First() : new(modelName, new ModelDefinition { Task = "", Label = "" });
+            }
+            if (model is null)
             {
                 ErrorConsole.Error($"Model '{modelName}' not found in mloop.yaml.",
                     $"Available models: {string.Join(", ", config.Models.Keys)}");
@@ -83,6 +88,7 @@ public sealed class FeaturesCommand : Command
             var warnings = new List<string>();
             var written = allModels ? config.Features : model.Features;
             var columns = await TrainColumnsAsync(ctx, config);
+            string?[] roles = [model.Label, .. ModelTrainingConfig.From(model, modelName, "", 0, 0).RoleColumns];
 
             if (reset)
             {
@@ -107,6 +113,11 @@ public sealed class FeaturesCommand : Command
                 var dropping = !string.IsNullOrWhiteSpace(dropCsv);
                 if (!dropping) csv = keepCsv!;
                 var entries = SplitCsv(csv);
+                if (entries.Count == 0)
+                {
+                    ErrorConsole.Error($"{(dropping ? "--drop" : "--keep")} names no column.");
+                    return 1;
+                }
                 foreach (var entry in entries)
                 {
                     if (FeatureSelection.ListFile(entry, ctx.ProjectRoot) is { } file && !File.Exists(file))
@@ -126,12 +137,10 @@ public sealed class FeaturesCommand : Command
                     if (unknown.Count > 0)
                         warnings.Add($"Not found in train data header, skipped: {string.Join(", ", unknown)}");
                     entries = [.. entries.Except(unknown, StringComparer.Ordinal)];
-                }
-
-                if (!dropping && entries.Count == 0)
-                {
-                    ErrorConsole.Error("--keep names no column of the train data, which would leave no feature.", $"Columns: {string.Join(", ", columns!.Take(20))}");
-                    return 1;
+                    // A list is kept whole, as a file is the user's to correct: what it names in vain is said.
+                    if (new FeatureSelection { Drop = [.. entries.Where(entry => FeatureSelection.ListFile(entry, ctx.ProjectRoot) is not null)] }
+                            .Read(columns, ctx.ProjectRoot, []).Unmatched is { Count: > 0 } listed)
+                        warnings.Add($"Not found in train data header, listed in vain: {string.Join(", ", listed)}");
                 }
 
                 // A model's selection stands in place of the project's, so it starts from it: dropping one more column must not bring back the rest.
@@ -142,6 +151,16 @@ public sealed class FeaturesCommand : Command
                     Keep = dropping ? start?.Keep : entries,
                 };
                 if (written.Drop is { Count: 0 }) written.Drop = null;
+                if (!dropping && columns is not null
+                    && (entries.Count == 0 || LeavesNoFeature(written, columns, ctx.ProjectRoot, roles)))
+                {
+                    ErrorConsole.Error(
+                        entries.Count == 0 || LeavesNoFeature(new FeatureSelection { Keep = entries }, columns, ctx.ProjectRoot, roles)
+                            ? "--keep names no feature of the train data, which would leave none."
+                            : $"What --keep names is also dropped ({string.Join(", ", written.Drop!)}), which would leave no feature. Start anew with --reset.",
+                        $"Columns: {string.Join(", ", columns.Take(20))}");
+                    return 1;
+                }
                 if (written is { Drop: null, Keep: null }) written = null;
 
                 applied = new FeaturesApplied(dropping ? "drop" : "keep", entries, ResetCount: null);
@@ -173,7 +192,7 @@ public sealed class FeaturesCommand : Command
                 .Select(kv => kv.Key)
                 .Union(columns is null || effective is null
                     ? []
-                    : effective.Read(columns, ctx.ProjectRoot, [model.Label, model.Weight, model.GroupColumn, model.UserColumn, model.ItemColumn]).Excluded)
+                    : effective.Read(columns, ctx.ProjectRoot, roles).Excluded)
                 .ToList();
             if (!json)
             {
@@ -245,6 +264,12 @@ public sealed class FeaturesCommand : Command
         !string.IsNullOrEmpty(config.Data?.Train)
             ? ctx.FileSystem.CombinePath(ctx.ProjectRoot, config.Data.Train)
             : ctx.FileSystem.CombinePath(ctx.ProjectRoot, ProjectLayout.DatasetsDirectory, ProjectLayout.TrainFileName);
+
+    private static bool LeavesNoFeature(FeatureSelection selection, IReadOnlyList<string> columns, string projectRoot, IReadOnlyList<string?> roles)
+    {
+        var excluded = selection.Read(columns, projectRoot, roles).Excluded.ToHashSet(StringComparer.Ordinal);
+        return columns.All(column => excluded.Contains(column) || roles.Contains(column, StringComparer.OrdinalIgnoreCase));
+    }
 
     private static List<string> SplitCsv(string csv) =>
         csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();

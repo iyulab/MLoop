@@ -543,7 +543,7 @@ public static partial class TrainCommand
         }
 
         // A text task that cannot learn from this table is said to be that before an experiment is made (TextTaskInput).
-        if (TrainingInput.TextDataRefusal(resolvedDataFile, effectiveDefinition, allowUnreadText, reportedAs: namedDataFile) is { } textRefusal)
+        if (TrainingInput.TextDataRefusal(resolvedDataFile, effectiveDefinition, allowUnreadText, reportedAs: namedDataFile, projectRoot: projectRoot) is { } textRefusal)
         {
             ShowRefusal(textRefusal);
             return PreparedData.Exit(1);

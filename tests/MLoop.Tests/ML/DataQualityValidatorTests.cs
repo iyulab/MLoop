@@ -40,6 +40,25 @@ public class DataQualityValidatorTests : IDisposable
         return CreateCsv("reading,other,y\n" + string.Join("\n", rows) + "\n");
     }
 
+    // What a feature column holds does not depend on there being a label: these checks were skipped together with the label's.
+    [Theory]
+    [InlineData("clustering")]
+    [InlineData("anomaly-detection")]
+    public void ValidateTrainingData_WithoutALabel_StillChecksTheFeatureColumns(string task)
+    {
+        var stray = _validator.ValidateTrainingData(TableWithStrayReadings(20), "", task);
+
+        Assert.True(stray.IsValid);
+        Assert.Contains("20 of 10,500", Assert.Single(stray.Warnings, w => w.Contains("'reading'", StringComparison.Ordinal)), StringComparison.Ordinal);
+
+        var formatted = _validator.ValidateTrainingData(
+            CreateCsv("x,price\n" + string.Concat(Enumerable.Range(1, 60).Select(i => $"{i % 7},\"{i},{100 + i}\"\n"))), "", task);
+
+        Assert.True(formatted.IsValid);
+        Assert.Contains(formatted.Warnings, w => w.Contains("'price'", StringComparison.Ordinal));
+        Assert.Contains(formatted.Warnings, w => w.Contains("is not in the model", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ValidateTrainingData_StrayTextFarBelowTheTypingSample_IsNamedWithItsCountAndLine()
     {
