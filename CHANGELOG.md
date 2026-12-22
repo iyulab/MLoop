@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.59.2] - 2026-12-22
+
 ### Security
 
 - **A `mloop.yaml` could end the process** (YamlDotNet's GHSA-r5w3-c3gf-w53h, fixed in the 18.1.2 now required). A list that holds itself, used as
