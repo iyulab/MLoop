@@ -37,7 +37,7 @@ Limits: generated tables of one shape each, three seeds, a season of 7 and a hor
 
 ## The season of the year (`long_season`)
 
-`long_season.py` compares `long_season: 0` with `long_season: 364`: 20 series, four later days to forecast from, ten trials, three seeds. `yearly` gives every series one pattern of the year, `yearly-phase` each its own, `none` and `drift` have none. WAPE:
+`settings.py` compares `long_season: 0` with `long_season: 364`: 20 series, four later days to forecast from, ten trials, three seeds. `yearly` gives every series one pattern of the year, `yearly-phase` each its own, `none` and `drift` have none. WAPE:
 
 | horizon | days of history | table | without | with | change by seed |
 |---|---|---|---|---|---|

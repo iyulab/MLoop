@@ -109,6 +109,10 @@ public sealed record RetainedTrial(
 /// True when the refit of the trial the search chose scored far below its validated score on the rows it learned, so
 /// <paramref name="Best"/> is the trial whose refit stands in (<see cref="FallbackReason"/> says which and why).
 /// </param>
+/// <param name="FitOn">
+/// Fits <see cref="Best"/>'s pipeline on other rows of the same columns — more of them than the partition it was searched on, once it has been
+/// measured. Answers no model, and why, when the fit fails or does not reproduce the validated score on the rows it learned.
+/// </param>
 public sealed record SearchResult(
     IReadOnlyList<TrialResult> Trials,
     TrialResult Best,
@@ -120,7 +124,8 @@ public sealed record SearchResult(
     OutOfFoldScores? OutOfFold = null,
     IReadOnlyList<RetainedTrial>? Retained = null,
     SamplingOutcome? Sampling = null,
-    bool RefitNotReproduced = false);
+    bool RefitNotReproduced = false,
+    Func<IDataView, CancellationToken, (ITransformer? Model, string? Why)>? FitOn = null);
 
 /// <summary>What probing a large table decided (<see cref="SearchSample"/>).</summary>
 /// <param name="Rows">Rows of the training partition.</param>
@@ -538,7 +543,27 @@ public sealed class TrialRunner
                 .Select(e => new RetainedTrial(e.Trial, e.OutOfFold!, e.Pipeline, e.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1) * scale))]
             : null;
         return new SearchResult(trials, used.Trial, used.Score, model, fallback, plan, top.Trial, used.OutOfFold, retained,
-            sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced);
+            sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced, (rows, cancel) => refitRows < keys.Length
+                ? (null, "a fit on all of them would take more of the time budget than it may")
+                : FitOn(used, rows, cancel));
+    }
+
+    private (ITransformer? Model, string? Why) FitOn(Scored trial, IDataView rows, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var context = new MLContext(_request.Settings.Seed);
+            using var stop = FitCancellation.Register(context, cancellationToken);
+            var fitted = trial.Pipeline(context).Fit(rows);
+            var learned = ScoreOn(fitted, rows);
+            return Reproduces(trial, learned)
+                ? (fitted, null)
+                : (null, $"it scored {Format(learned!.Value)} on the rows it learned, against {Format(trial.Value)} validated");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return (null, ex.GetBaseException().Message);
+        }
     }
 
     // The groups or the times of the rows, and the times their labels are known.

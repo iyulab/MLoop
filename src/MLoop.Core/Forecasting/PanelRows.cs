@@ -32,6 +32,7 @@ public enum PanelLabelForm
 /// <param name="KnownAhead">Columns whose values are known for the dates forecast (a planned promotion, a price): read at the target date. Every other column is not read.</param>
 /// <param name="Form">How the label is written (<see cref="PanelLabelForm"/>).</param>
 /// <param name="LongSeason">The steps of a longer season around <paramref name="Season"/>, a whole number of them (364 days, the year of 52 weeks); null or 0 reads none.</param>
+/// <param name="Refit">Whether the model is fitted again on every origin once it is measured on the latest ones; absent from a record made before there was a choice, when it was not (<see cref="Models.TrainingConfig.RefitOnEveryRow"/>).</param>
 public sealed record PanelRecipe(
     IReadOnlyList<string> Series,
     string Time,
@@ -40,7 +41,8 @@ public sealed record PanelRecipe(
     int Season = 7,
     IReadOnlyList<string>? KnownAhead = null,
     PanelLabelForm Form = PanelLabelForm.Scaled,
-    int? LongSeason = null)
+    int? LongSeason = null,
+    bool Refit = false)
 {
     /// <summary>The seasons the long mean looks back.</summary>
     public const int LongSeasons = 13;
@@ -453,7 +455,8 @@ public static class PanelRows
         return values;
     }
 
-    private static string Format(DateTime date) => date.TimeOfDay == TimeSpan.Zero
+    /// <summary>A date as the rows and the forecasts write it.</summary>
+    public static string Format(DateTime date) => date.TimeOfDay == TimeSpan.Zero
         ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         : date.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 

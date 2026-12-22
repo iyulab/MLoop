@@ -157,6 +157,12 @@ public record TrainingConfig
     public string? LabelTime { get; init; }
 
     /// <summary>
+    /// With <see cref="SplitTime"/>: once the model is measured on the latest times, fit its pipeline again on every row, those times included, and
+    /// keep that one. The metrics and the interval widths stay those of the model that had not seen the period tested. A blend is not fitted again.
+    /// </summary>
+    public bool RefitOnEveryRow { get; init; }
+
+    /// <summary>
     /// How a table of many series is turned into the rows a regression forecasts from (<c>panel-forecasting</c>). Training reads
     /// <see cref="DataFile"/> by it into those rows before anything else, and the experiment records it, so a forecast builds its rows alike.
     /// </summary>

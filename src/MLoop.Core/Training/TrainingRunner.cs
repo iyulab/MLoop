@@ -259,6 +259,7 @@ public partial class TrainingRunner
 
         // Load and split data
         IDataView trainSet, testSet;
+        IDataView? wholeTable = null;
         var isTimeSeriesTask = IsTimeSeriesTask(config.Task);
 
         // Collect columns that must be preserved as individual columns (not merged into Features vector)
@@ -339,6 +340,7 @@ public partial class TrainingRunner
             // featurization by construction. The exclusion set still flows through so the saved
             // schema predict replays describes exactly what was fitted.
             var dataView = loader.LoadDataWithColumnKinds(config.DataFile, config.LabelColumn, config.Task, preserve, config.FeatureExclusions, config.LabelKind, declaredKinds);
+            wholeTable = dataView;
             // A ranking is judged per query, so a query is held out whole: a split by row leaves the held-out documents of a
             // query whose other documents were trained on, and the reported ranking score is for queries the model has seen.
             (trainSet, testSet) = GroupedSplit.Applies(config.Task, config.GroupColumn, dataView)
@@ -439,6 +441,24 @@ public partial class TrainingRunner
                 $"{undefinedMetrics.Count} metric(s) were undefined (NaN/Infinity), most likely because the " +
                 $"test split has too few samples (near-zero variance). Recorded as worst-case so they cannot be " +
                 $"mistaken for a good model: {string.Join(", ", undefinedMetrics)}. Provide more data for reliable metrics.");
+
+        // Measured on the latest times without having seen them; what forecasts from here on has learned them too.
+        if (config.RefitOnEveryRow && testPeriod is not null && wholeTable is not null)
+        {
+            var (again, why) = result.FitOn is { } fitOn
+                ? await Task.Run(() => fitOn(wholeTable, cancellationToken), cancellationToken).ConfigureAwait(false)
+                : (null, "it is a blend of several");
+            if (result.FitOn is null)
+                _logger.Info($"Not fitted again on every row: {why}. The model learned nothing after {testPeriod.TrainTo}.");
+            else if (again is null)
+                _logger.Warning($"The model was not fitted again on every row ({why}); the one measured, which learned nothing after {testPeriod.TrainTo}, is kept.");
+            else
+            {
+                testPeriod = testPeriod with { RefitThrough = TimedSplit.Latest(GroupedParts.Keys(wholeTable, config.LabelTime ?? config.SplitTime!)) };
+                result = result with { Model = again };
+                _logger.Info($"Fitted again on every row, up to {testPeriod.RefitThrough}: the metrics are of the model before that.");
+            }
+        }
 
         // Capture input schema from training data for prediction use.
         // `with` rather than a hand-written copy: this rewrap used to list every property, so each
@@ -912,7 +932,12 @@ public partial class TrainingRunner
             Trials = records,
             RankingMetric = metric,
             ValidationScore = search.BestValidation.Mean.TryGetValue(metric, out var validation) ? validation : null,
-            Search = request.Settings
+            Search = request.Settings,
+            FitOn = ensemble?.Model is not null || search.FitOn is not { } fitOn ? null : (rows, cancel) =>
+            {
+                var (fitted, why) = fitOn(portableText?.Transform(rows) ?? rows, cancel);
+                return (fitted is null ? null : PortableTextFeaturizer.Prepend(portableText, fitted), why);
+            },
         };
     }
 
@@ -2906,6 +2931,9 @@ public record TrainedModel
     /// 6,000 rows and another on 240).
     /// </summary>
     public long? TestRows { get; init; }
+
+    /// <summary>Fits the kept pipeline on other rows, or answers why not (<see cref="SearchResult.FitOn"/>). Null for a blend and on a path without the search.</summary>
+    internal Func<IDataView, CancellationToken, (ITransformer? Model, string? Why)>? FitOn { get; init; }
 
     /// <summary>The periods trained and tested on, when the rows were split by time (<see cref="TrainingConfig.SplitTime"/>).</summary>
     public TestPeriod? TestPeriod { get; init; }

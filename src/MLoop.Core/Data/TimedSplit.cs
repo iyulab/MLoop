@@ -95,6 +95,10 @@ public static class TimedSplit
         return (times[all.MinBy(i => order[i])], times[all.MaxBy(i => order[i])]);
     }
 
+    /// <summary>The last of <paramref name="times"/>, as its cell is written.</summary>
+    internal static string Latest(IReadOnlyList<string> times)
+        => Span(times, TimedParts.Read(times).Order ?? throw new ArgumentException("A cell is no time.", nameof(times)), Enumerable.Range(0, times.Count)).To;
+
     /// <summary>The periods two sides cover.</summary>
     public static Models.TestPeriod Describe(string timeColumn, IReadOnlyList<string> train, IReadOnlyList<string> test)
     {

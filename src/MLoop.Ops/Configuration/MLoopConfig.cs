@@ -228,6 +228,9 @@ public class PanelDefinition
     /// The values one and two of them before the date forecast are then read too. Unset or 0: none.
     /// </summary>
     public int? LongSeason { get; set; }
+
+    /// <summary>Whether the model, once measured on the latest dates, is fitted again on all of them. Unset: yes; <c>false</c> keeps the model that was measured.</summary>
+    public bool? Refit { get; set; }
 }
 
 /// <summary>

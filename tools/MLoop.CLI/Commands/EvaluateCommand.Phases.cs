@@ -250,6 +250,10 @@ public static partial class EvaluateCommand
                 return 1;
             }
         }
+        if (PanelEvaluation.LearnedDatesWarning(experimentId, experiment, history) is { } learned)
+            WarningConsole.Warn(Markup.Escape(learned));
+        if (baseline is not null && PanelEvaluation.LearnedDatesWarning(baseline.ExperimentId!, baseline.Data!, history) is { } learnedByOther)
+            WarningConsole.Warn(Markup.Escape(learnedByOther));
         var score = await Task.Run(() => PanelEvaluation.Evaluate(modelPath, experiment, history));
         var comparison = baseline is null ? null : await Task.Run(() => PanelEvaluation.Compare(score, experiment, baseline, history));
 

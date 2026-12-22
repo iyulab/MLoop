@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.ML;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Forecasting;
@@ -17,6 +18,21 @@ public static class PanelEvaluation
         !string.IsNullOrWhiteSpace(weight) ? $"A weight ({weight.Trim()}) counts rows, and a forecast of many series is scored by date and series: evaluate without it."
         : !string.IsNullOrWhiteSpace(sliceBy) ? $"Slices ({sliceBy.Trim()}) are not made of a forecast of many series: evaluate without them, or on a file of the series you want apart."
         : null;
+
+    /// <summary>
+    /// The sentence to warn with when the model learned dates it is scored on, being fitted again on its whole table after it was measured
+    /// (<see cref="MLoop.Core.Models.TestPeriod.RefitThrough"/>), or <c>null</c>.
+    /// </summary>
+    public static string? LearnedDatesWarning(string experimentId, ExperimentData experiment, string historyPath)
+    {
+        ArgumentNullException.ThrowIfNull(experiment);
+        if (experiment.Config.Panel is not { } recipe || experiment.Result?.TestPeriod?.RefitThrough is not { } through
+            || !DateTime.TryParse(through, CultureInfo.InvariantCulture, DateTimeStyles.None, out var learned)
+            || PanelRows.Read(historyPath, recipe).BeforeLast(recipe.Horizon - 1) is not { } first || first > learned)
+            return null;
+        return $"{experimentId} was fitted on every date up to {through} (panel.refit), and the dates scored start at {PanelRows.Format(first)}: " +
+            "it learned some of these answers, so the score is better than its forecasts will be. Give a history that ends at least one horizon later.";
+    }
 
     /// <summary>The model's score on the last horizon dates of <paramref name="historyPath"/>.</summary>
     /// <exception cref="InvalidOperationException">The history cannot be read, or not forecast from the date before them.</exception>

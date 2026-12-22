@@ -10,4 +10,9 @@ namespace MLoop.Core.Models;
 /// <param name="TestFrom">The earliest time tested on.</param>
 /// <param name="TestTo">The latest time tested on.</param>
 /// <param name="TestTimes">How many different times were tested on.</param>
-public sealed record TestPeriod(string Column, string TrainFrom, string TrainTo, string TestFrom, string TestTo, int TestTimes);
+/// <param name="RefitThrough">
+/// The latest time whose label the kept model learned, when it was fitted again on every row after it was measured
+/// (<see cref="TrainingConfig.RefitOnEveryRow"/>): the score is of the model before that, and rows up to this time say nothing about the kept one. Null otherwise.
+/// </param>
+public sealed record TestPeriod(string Column, string TrainFrom, string TrainTo, string TestFrom, string TestTo, int TestTimes,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? RefitThrough = null);

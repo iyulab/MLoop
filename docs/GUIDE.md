@@ -1411,7 +1411,12 @@ others ([benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md
 as much as a large one; `difference` learns the value less the level in the series' unit, `ratio` the value over the level (refused for a series whose
 level is 0 or less). The model's metrics are in the label's unit: with `scaled` an `mae` of 0.1 is a tenth of a series' size. One
 regression learns from every series at once, so a series learns from the others' seasons. The latest origins are held out, by their date, from the
-test split and the search alike, and a row whose target date falls in the period held out is trained on in neither part.
+test split and the search alike, and a row whose target date falls in the period held out is trained on in neither part. Once the model is measured
+that way, its settings are fitted again on every row, the latest dates included, and that model is kept: with a horizon that is long against the table, the
+rows held out are a third or more of it, and the latest. The metrics and the width of the band stay those of the model that had not seen the period tested;
+`testPeriod.refitThrough` (in `train --json`, the experiment and its report) is the last date the kept one learned. The fit comes after the time budget. It is not made for
+a blend, nor when the search ran on a sample because the whole table was too large, and a fit that does not reproduce the validated score is given up with a warning. `refit: false` under
+`panel:` keeps the model that was measured.
 
 `mloop predict history.csv` takes the series' values up to the day the forecast starts from — the last date any series has a value at — and the
 rows of the dates after it with their known-ahead cells and no value. It answers `series, date, forecast, lower, upper`, `horizon` steps for each series.
@@ -1420,9 +1425,10 @@ its rows — `[{"date": "2024-05-01", "shop": "a", "sales": 12, "promo": 0}, …
 forecast cannot start from is a `400` that names the series and the date. Such forecasts are not logged (`--log` is refused): no row sent has an answer of its own.
 `mloop evaluate <history.csv>` (and `POST /evaluate`) holds out the last `horizon` dates of a history, forecasts them from the date before, and scores them in the
 series' own unit: `mae`, `rmse`, `wape` (the summed error over the summed values), `mase` (each series' error over that of repeating its last season, averaged
-over the series; 1 is as good as repeating) and `interval_coverage` (the share of values inside the band, which aims at 0.9). Give it dates the model was not trained on. The
+over the series; 1 is as good as repeating) and `interval_coverage` (the share of values inside the band, which aims at 0.9). Give it dates the model was not trained on: on dates
+a refit model learned, a warning says so. The
 training run's own metrics are in the unit of the label it learned, so they are not shown beside these. `--against` pairs the two models by series, one scaled
-error each, since the dates of one series miss together; they may differ in `label_form`, `long_season` and the columns known ahead, not in series, dates, horizon or season.
+error each, since the dates of one series miss together; they may differ in `label_form`, `long_season`, `refit` and the columns known ahead, not in series, dates, horizon or season.
 `--weight` and `--slice-by` are refused. Automatic promotion makes the same comparison on the history `data.test` names, when its last `horizon` dates
 come after every date the new model was trained on and it has at least 10 series; otherwise the recorded scores decide, except after a change of `label_form` or
 `horizon`: those scores are in different units, and the model stays in staging until it is promoted explicitly.

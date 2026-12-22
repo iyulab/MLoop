@@ -3,6 +3,7 @@ using System.Text;
 using MLoop.Core.Forecasting;
 using MLoop.Ops.Configuration;
 using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 
 namespace MLoop.Tests.Commands;
 
@@ -86,6 +87,45 @@ public sealed class PanelForecastingTests : IDisposable
         Assert.Equal(allowed, ModelTrainingConfig.PanelConflict(definition) is null);
         if (allowed)
             Assert.Equal(longSeason, ModelTrainingConfig.PanelOf(definition)!.LongSeason);
+    }
+
+    [Fact]
+    public async Task AModelFittedAgainOnEveryRow_KeepsTheScoreItWasMeasuredAt_AndAnEvaluationOnDatesItLearnedSaysSo()
+    {
+        Assert.True(ModelTrainingConfig.PanelOf(Definition())!.Refit);
+        var (exit, output, error) = await CliRunner.RunAsync("init", "p", "--task", "regression");
+        Assert.True(exit == 0, output);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        await File.WriteAllTextAsync("datasets/train.csv", Shops(160));
+        await File.WriteAllTextAsync("later.csv", Shops(167));
+        var fileSystem = new FileSystemManager();
+        var store = new ExperimentStore(fileSystem, new ProjectDiscovery(fileSystem));
+        var forecasts = new List<string>();
+        foreach (var (id, refit) in new[] { ("exp-001", "\n      refit: false"), ("exp-002", "") })
+        {
+            await File.WriteAllTextAsync("mloop.yaml", Yaml.Replace("time: date", "time: date" + refit, StringComparison.Ordinal));
+            (exit, output, error) = await CliRunner.RunAsync("train", "datasets/train.csv", "--no-promote");
+            Assert.True(exit == 0, error + "\n---\n" + output);
+            (exit, output, error) = await CliRunner.RunAsync("predict", "later.csv", "--experiment", id, "--output", id + ".csv");
+            Assert.True(exit == 0, error + "\n---\n" + output);
+            forecasts.Add(await File.ReadAllTextAsync(id + ".csv"));
+        }
+        var (measured, refitted) = (await store.LoadAsync("default", "exp-001", CancellationToken.None), await store.LoadAsync("default", "exp-002", CancellationToken.None));
+
+        // One search and one score; only the model that answers has learned the period tested, up to the table's last date.
+        Assert.Equal(measured.Metrics!["mae"], refitted.Metrics!["mae"], 6);
+        Assert.Null(measured.Result!.TestPeriod!.RefitThrough);
+        Assert.Equal(Start.AddDays(159).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), refitted.Result!.TestPeriod!.RefitThrough);
+        Assert.Equal(measured.Result.TestPeriod.TestFrom, refitted.Result.TestPeriod.TestFrom);
+        Assert.NotEqual(forecasts[0], forecasts[1]);
+
+        // The table's own last dates were learned; the ones after it were not.
+        Assert.Contains("it learned some of these answers", PanelEvaluation.LearnedDatesWarning("exp-002", refitted, "datasets/train.csv"), StringComparison.Ordinal);
+        Assert.Null(PanelEvaluation.LearnedDatesWarning("exp-002", refitted, "later.csv"));
+        Assert.Null(PanelEvaluation.LearnedDatesWarning("exp-001", measured, "datasets/train.csv"));
+        (exit, output, error) = await CliRunner.RunAsync("evaluate", "exp-002", "datasets/train.csv");
+        Assert.True(exit == 0, error + "\n---\n" + output);
+        Assert.Contains("panel.refit", error + output, StringComparison.Ordinal);
     }
 
     [Theory]

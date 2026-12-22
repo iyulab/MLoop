@@ -218,7 +218,8 @@ internal static class ExperimentReport
         }
         if (experiment.Result?.TestPeriod is { } period)
         {
-            sb.AppendLine($"Trained on `{period.Column}` {period.TrainFrom} to {period.TrainTo}, tested on {period.TestFrom} to {period.TestTo}.");
+            sb.AppendLine($"Trained on `{period.Column}` {period.TrainFrom} to {period.TrainTo}, tested on {period.TestFrom} to {period.TestTo}." +
+                (period.RefitThrough is { } through ? $" The kept model was then fitted again on every row, up to {through}: the metrics are of the one before that." : ""));
             sb.AppendLine();
         }
         sb.AppendLine("| Metric | Value |");

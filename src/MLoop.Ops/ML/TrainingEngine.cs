@@ -673,6 +673,7 @@ public class TrainingEngine : ITrainingEngine
                 LabelColumn = MLoop.Core.Forecasting.PanelRows.LabelColumn,
                 SplitTime = MLoop.Core.Forecasting.PanelRows.OriginColumn,
                 LabelTime = MLoop.Core.Forecasting.PanelRows.TargetColumn,
+                RefitOnEveryRow = panel.Refit,
             };
             dataFilePath = rowsPath;
         }

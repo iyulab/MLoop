@@ -540,6 +540,10 @@ public static class ExperimentEndpoints
         }
         try
         {
+            if (PanelEvaluation.LearnedDatesWarning(experimentId, experiment, history) is { } learned)
+                warnings.Add(learned);
+            if (baseline is not null && PanelEvaluation.LearnedDatesWarning(baseline.ExperimentId!, baseline.Data!, history) is { } learnedByOther)
+                warnings.Add(learnedByOther);
             var score = await Task.Run(() => PanelEvaluation.Evaluate(modelPath, experiment, history), ct);
             var comparison = baseline is null ? null : await Task.Run(() => PanelEvaluation.Compare(score, experiment, baseline, history), ct);
             return TypedResults.Ok(new EvaluateResponse(modelName, experimentId, experiment.Task, request.TestDataPath, null, score.Metrics, null,

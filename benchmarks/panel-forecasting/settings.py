@@ -1,8 +1,8 @@
-"""Whether reading the season of the year helps `panel-forecasting`: `long_season: 0` against `long_season: 364`, through the product.
+"""Two values of one setting of `panel-forecasting` against each other, through the product: `long_season` 0 and 364, or `--setting refit`, false and true.
 
-    python long_season.py --mloop <path to mloop> [--cells 28:560,28:1095,112:730] [--seeds 1,2] [--jobs 6]
+    python settings.py --mloop <path to mloop> [--cells 28:560,28:1095,112:730] [--seeds 1,2] [--jobs 6] [--setting long_season|refit]
 
-A cell is horizon:days of history. Prints, for each kind of series and seed, the WAPE without and with the year, and the change. The history ends
+A cell is horizon:days of history. Prints, for each kind of series and seed, the WAPE without and with it, and the change. The history ends
 on the same day whatever its length; forecasts of up to 112 days are made from four later days.
 """
 import argparse
@@ -33,7 +33,14 @@ def panel(kind, seed, days):
     return out[:, DAYS - AFTER - days:]
 
 
-def run(mloop, kind, seed, days, horizon):
+# Without and with; the season of the year is compared on the models as they were measured.
+SETTINGS = {
+    "long_season": ("long_season: 0\n      refit: false", "long_season: 364\n      refit: false"),
+    "refit": ("refit: false", "refit: true"),
+}
+
+
+def run(mloop, setting, kind, seed, days, horizon):
     values = panel(kind, seed, days)
     folder = tempfile.mkdtemp(prefix="mloop-panel-")
 
@@ -55,7 +62,7 @@ def run(mloop, kind, seed, days, horizon):
         os.makedirs(os.path.join(folder, "datasets"))
         write("datasets/train.csv", days)
         wape = []
-        for experiment, year in (("exp-001", 0), ("exp-002", 364)):
+        for experiment, lines in zip(("exp-001", "exp-002"), SETTINGS[setting]):
             with open(os.path.join(folder, "mloop.yaml"), "w") as f:
                 f.write(f"""project: p
 models:
@@ -66,7 +73,7 @@ models:
     panel:
       series: [shop]
       time: date
-      long_season: {year}
+      {lines}
     training:
       metric: mae
       max_trials: 10
@@ -95,12 +102,13 @@ def main():
     p.add_argument("--cells", default="28:560,28:730,28:1095,112:730,112:900,112:1095")
     p.add_argument("--seeds", default="1,2")
     p.add_argument("--jobs", type=int, default=6)
+    p.add_argument("--setting", choices=list(SETTINGS), default="long_season")
     a = p.parse_args()
     cells = [(k, int(s), int(c.split(":")[1]), int(c.split(":")[0])) for c in a.cells.split(",") for k in KINDS for s in a.seeds.split(",")]
     print("horizon,days,kind,seed,without,with,change")
     with ThreadPoolExecutor(a.jobs) as pool:
-        for (kind, seed, days, horizon), (without, year) in zip(cells, pool.map(lambda c: run(a.mloop, *c), cells)):
-            print(f"{horizon},{days},{kind},{seed},{without:.4f},{year:.4f},{year / without - 1:+.0%}", flush=True)
+        for (kind, seed, days, horizon), (without, with_it) in zip(cells, pool.map(lambda c: run(a.mloop, a.setting, *c), cells)):
+            print(f"{horizon},{days},{kind},{seed},{without:.4f},{with_it:.4f},{with_it / without - 1:+.0%}", flush=True)
 
 
 if __name__ == "__main__":
