@@ -30,6 +30,7 @@ public sealed class ExclusiveFileLock : IDisposable
     /// Holds <paramref name="lockPath"/> exclusively if nobody else does, without waiting; null when another holder has it. For a lock held
     /// for a process's life, where waiting would only delay the same refusal.
     /// </summary>
+    /// <exception cref="IOException">There is no room on the disk for the lock file: nobody holds it, and nobody can.</exception>
     public static ExclusiveFileLock? TryAcquire(string lockPath)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(lockPath))!);
@@ -37,7 +38,7 @@ public sealed class ExclusiveFileLock : IDisposable
         {
             return new ExclusiveFileLock(new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 1));
         }
-        catch (IOException)
+        catch (IOException ex) when (!DiskFull.Is(ex))
         {
             return null;
         }
@@ -46,7 +47,7 @@ public sealed class ExclusiveFileLock : IDisposable
     /// <summary>
     /// Waits until <paramref name="lockPath"/> can be held exclusively, retrying with a short growing pause.
     /// </summary>
-    /// <exception cref="IOException">Nobody let go within <paramref name="timeout"/>; the message names the file.</exception>
+    /// <exception cref="IOException">Nobody let go within <paramref name="timeout"/>; the message names the file. Or there is no room on the disk for the lock file, said at once.</exception>
     public static async Task<ExclusiveFileLock> AcquireAsync(
         string lockPath, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
@@ -61,11 +62,11 @@ public sealed class ExclusiveFileLock : IDisposable
                 var handle = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 1);
                 return new ExclusiveFileLock(handle);
             }
-            catch (IOException) when (DateTime.UtcNow < give)
+            catch (IOException ex) when (!DiskFull.Is(ex) && DateTime.UtcNow < give)
             {
                 // Held by another process or thread (a sharing violation, or flock refused): wait and ask again.
             }
-            catch (IOException ex)
+            catch (IOException ex) when (!DiskFull.Is(ex))
             {
                 throw new IOException(
                     $"Another mloop process has held '{lockPath}' for {(timeout ?? DefaultTimeout).TotalSeconds:0} seconds. " +

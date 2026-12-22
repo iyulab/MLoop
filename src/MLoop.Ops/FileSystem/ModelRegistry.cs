@@ -87,8 +87,11 @@ public class ModelRegistry : IModelRegistry
 
         var experiment = await _experimentStore.LoadAsync(resolvedName, experimentId, cancellationToken);
 
-        // The change is recorded after the swap: a history that cannot be read is said now, while production is as it was.
-        await new MLoop.Ops.Services.FilePromotionManager(_projectRoot).GetHistoryAsync(resolvedName, cancellationToken);
+        // The change is recorded after the swap: a history that cannot be read is said now, while production is as it was. An earlier
+        // change that was stopped before its entry was written is still known to the slot this one replaces: it is written first.
+        var history = new MLoop.Ops.Services.FilePromotionManager(_projectRoot);
+        await history.SettleAsync(resolvedName, cancellationToken);
+        var record = HistoryRecord(resolvedName, experiment, previous, action, gatePolicyRefusal, origin);
 
         // The new slot is written whole beside the one in place and swapped in at the end (ProductionSlot): a promotion stopped
         // while it writes - Ctrl-C, a killed process - leaves production as it was, never this model under the previous pointer.
@@ -145,6 +148,9 @@ public class ModelRegistry : IModelRegistry
                     await _fileSystem.CopyFileAsync(sourceRecordPath, _fileSystem.CombinePath(recordPath, file), overwrite: true, cancellationToken);
             }
 
+            // The history's entry goes in with the slot: whatever stops this process after the swap, the change is on record.
+            await MLoop.Ops.Services.FilePromotionManager.WriteSlotRecordAsync(targetPath, record, cancellationToken);
+
             // Save production metadata — the single authority for the production pointer + its snapshot
             // (experimentId/metrics/task/trainer/label), read back via ProductionMetadata. This is the only
             // production-state artifact written; the parallel registry.json 'production' entry that used to
@@ -172,8 +178,7 @@ public class ModelRegistry : IModelRegistry
         }
         ProductionSlot.Commit(productionPath);
 
-        await new MLoop.Ops.Services.FilePromotionManager(_projectRoot)
-            .RecordAsync(HistoryRecord(resolvedName, experiment, previous, action, gatePolicyRefusal, origin), CancellationToken.None);
+        await history.SettleAsync(resolvedName, CancellationToken.None);
     }
 
     /// <summary>

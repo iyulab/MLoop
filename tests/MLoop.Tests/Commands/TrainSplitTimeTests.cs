@@ -170,6 +170,17 @@ public sealed class TrainSplitTimeTests : IDisposable
     }
 
     [Fact]
+    public async Task RowsSetApartByTheCaller_DoNotReplaceTheLaterPeriod()
+    {
+        // What a retraining turn passes: rows of its own to decide on. Taken as the test rows they would be of any time, and the score would not be of a later one.
+        await ProjectAsync(Drifting());
+        await File.WriteAllLinesAsync("apart.csv", (await File.ReadAllLinesAsync("datasets/train.csv")).Take(101));
+        await TrainAsync("--no-promote", "--split-time", "day", "--held-out", "apart.csv");
+        var result = (await ExperimentAsync("exp-001")).Result!;
+        Assert.Equal((240, "2022-04-26", "2022-08-23"), (result.TestRows, result.TestPeriod!.TestFrom, result.TestPeriod.TestTo));
+    }
+
+    [Fact]
     public async Task AClassificationIsSplitByTheTimeToo_AndTheJsonSaysThePeriods()
     {
         await ProjectAsync(Classes(), "binary-classification");

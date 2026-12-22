@@ -221,6 +221,7 @@ internal class Program
             CompareCommand.Create(),
             PromoteCommand.Create(),
             RollbackCommand.Create(),
+            RetrainCommand.Create(),
             ThresholdCommand.Create(),
             CalibrateCommand.Create(),
             ExplainCommand.Create(),
