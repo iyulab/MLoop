@@ -334,7 +334,8 @@ public static partial class PredictCommand
                     return 1;
                 }
                 panelRows = Path.Combine(Path.GetTempPath(), "mloop-panel-" + Guid.NewGuid().ToString("N") + ".csv");
-                (var origin, forecastRows) = MLoop.Core.Forecasting.PanelRows.ForecastRows(MLoop.Core.Forecasting.PanelRows.Read(resolvedDataFile, panel), panel);
+                (var origin, forecastRows) = MLoop.Core.Forecasting.PanelRows.ForecastRows(
+                    MLoop.Core.Forecasting.PanelRows.Read(await ScoringTable.OpenAsync(resolvedDataFile, model.TaskType, WarningConsole.WarnText, records), panel), panel);
                 MLoop.Core.Forecasting.PanelRows.Write(panelRows, panel, forecastRows);
                 AnsiConsole.MarkupLine($"[green]>[/] Forecasting {panel.Horizon} steps after {origin}: {forecastRows.Count:N0} rows of series and steps");
                 resolvedDataFile = panelRows;

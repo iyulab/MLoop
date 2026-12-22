@@ -94,6 +94,9 @@ public static class PanelRows
         /// <summary>The last step any series has a value at.</summary>
         public int LastStep => BySeries.Values.SelectMany(s => s.Where(kv => kv.Value.Value is not null).Select(kv => kv.Key)).DefaultIfEmpty(-1).Max();
 
+        /// <summary>The date <paramref name="steps"/> before the last one any series has a value at; null when none has one.</summary>
+        public DateTime? BeforeLast(int steps) => LastStep is >= 0 and var last ? DateOf(last - steps) : null;
+
         internal DateTime DateOf(int step) => Start + Unit * step;
     }
 
@@ -102,7 +105,22 @@ public static class PanelRows
     public static Panel Read(string path, PanelRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
-        using var reader = new StreamReader(path);
+        // A spreadsheet's CP949 export is read as every other table is.
+        var (utf8, encoding) = EncodingDetector.ConvertToUtf8WithBom(path);
+        try
+        {
+            return ReadUtf8(utf8, path, recipe);
+        }
+        finally
+        {
+            if (encoding.WasConverted)
+                File.Delete(utf8);
+        }
+    }
+
+    private static Panel ReadUtf8(string utf8, string path, PanelRecipe recipe)
+    {
+        using var reader = new StreamReader(utf8);
         using var csv = CsvReader.Create(reader, CsvDialect.Reader(trim: true));
         csv.ReadHeader();
         var header = csv.Headers.Count > 0 ? csv.Headers.ToArray() : throw new InvalidOperationException($"'{path}' has no header.");

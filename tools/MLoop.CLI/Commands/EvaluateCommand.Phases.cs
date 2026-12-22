@@ -1,7 +1,7 @@
 using System.CommandLine;
-using MLoop.CLI.Infrastructure.ML;
 using System.Globalization;
 using MLoop.CLI.Infrastructure.Diagnostics;
+using MLoop.CLI.Infrastructure.ML;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Storage;

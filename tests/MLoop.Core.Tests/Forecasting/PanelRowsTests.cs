@@ -273,4 +273,18 @@ public sealed class PanelRowsTests : IDisposable
             PanelRows.FromRows([Row("2024-01-01T00:00:00.0000000"), Row("2024-01-01T00:00:00.0000001"), Row("9999-12-31")], Recipe));
         Assert.Contains("span more than 20,000,000 steps", refused.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ACp949Table_IsReadByItsKoreanNames()
+    {
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        var path = Path.Combine(_dir, "korean.csv");
+        File.WriteAllText(path, "날짜,매장,매출\n" + string.Concat(Enumerable.Range(0, 40).Select(d => $"{new DateTime(2024, 1, 1).AddDays(d):yyyy-MM-dd},강남점,{d}\n")),
+            System.Text.Encoding.GetEncoding(949));
+
+        var panel = PanelRows.Read(path, new PanelRecipe(["매장"], "날짜", "매출", Horizon: 3));
+
+        Assert.Equal(["강남점"], panel.Names);
+        Assert.Equal(39, panel.LastStep);
+    }
 }
