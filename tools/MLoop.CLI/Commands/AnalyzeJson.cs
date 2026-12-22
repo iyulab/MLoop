@@ -64,7 +64,8 @@ public static class AnalyzeJson
         Dictionary<string, (long MissingCount, int UniqueCount)> stats,
         int rowCount,
         IReadOnlyCollection<string>? monotonicColumns = null,
-        IReadOnlyCollection<string>? numberLikeTextFlags = null)
+        IReadOnlyCollection<string>? numberLikeTextFlags = null,
+        string? label = null)
     {
         var profileLookup = new Dictionary<string, ColumnProfile>();
         if (report?.Columns != null)
@@ -109,7 +110,9 @@ public static class AnalyzeJson
             if (p?.UnknownCodes is { Count: > 0 } codes)
             {
                 flags.Add($"unknown-code-candidate: {name} ({string.Join(", ", codes.Select(code => $"{code.Spellings[0]} in {code.Count} rows"))}, far from every other value; " +
-                    $"if it stands for \"unknown\", the prep step replace-values makes it missing: --columns {name} --values {string.Join(",", codes.SelectMany(code => code.Spellings))})");
+                    (name.Equals(label, StringComparison.OrdinalIgnoreCase)
+                        ? "if it stands for \"unknown\", those rows have no answer to learn from: leave them out with the prep step filter-rows, operator neq)"
+                        : $"if it stands for \"unknown\", the prep step replace-values makes it missing: --columns {name} --values {string.Join(",", codes.SelectMany(code => code.Spellings))})"));
             }
 
             // strictly-increasing integer columns are likely ID/index — using them as

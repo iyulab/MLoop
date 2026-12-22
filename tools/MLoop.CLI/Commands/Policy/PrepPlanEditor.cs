@@ -1,3 +1,5 @@
+using System.Globalization;
+using MLoop.Core.Data;
 using MLoop.Core.Preprocessing;
 
 namespace MLoop.CLI.Commands.Policy;
@@ -5,13 +7,27 @@ namespace MLoop.CLI.Commands.Policy;
 /// <summary>
 /// Pure, filesystem-free editing of a model's prep step list. Upsert key is
 /// (normalized type, column-set) — D-P2a: the same transform may target different
-/// column groups, and re-issuing the same (type, columns) is idempotent.
+/// column groups, and re-issuing the same (type, columns) is idempotent. A <c>replace-values</c> step writes one value, so a column
+/// commonly has several: what it writes is part of its key, and a cell it names is taken out of the others.
 /// </summary>
 public static class PrepPlanEditor
 {
     /// <summary>Upsert: replace a step with the same (type, column-set), else append.</summary>
     public static void SetStep(List<PrepStep> steps, PrepStep step)
     {
+        if (IsReplacement(step))
+        {
+            // Left in a step before this one the cell would be gone when this one looks for it.
+            foreach (var other in steps.Where(s => IsReplacement(s) && ColumnKey(s) == ColumnKey(step) && (s.To ?? "") != (step.To ?? "")).ToList())
+            {
+                var left = (other.Values ?? []).Where(value => step.Values?.Any(v => SameCell(v, value)) != true).ToList();
+                if (left.Count == 0)
+                    steps.Remove(other);
+                else
+                    other.Values = left;
+            }
+        }
+
         var idx = steps.FindIndex(s => SameTarget(s, step));
         if (idx >= 0) steps[idx] = step;
         else steps.Add(step);
@@ -42,7 +58,16 @@ public static class PrepPlanEditor
 
     internal static bool SameTarget(PrepStep a, PrepStep b) =>
         string.Equals(Norm(a.Type), Norm(b.Type), StringComparison.Ordinal)
-        && ColumnKey(a) == ColumnKey(b);
+        && ColumnKey(a) == ColumnKey(b)
+        && (!IsReplacement(a) || (a.To ?? "") == (b.To ?? ""));
+
+    private static bool IsReplacement(PrepStep step) => PrepStepRules.Canonical(step.Type) == "replace-values";
+
+    /// <summary>Whether two entries of <c>values</c> name the same cells, as the step reads them: a number in any spelling, any other text as it is written.</summary>
+    private static bool SameCell(string a, string b) =>
+        CanonicalText.Nfc(a) == CanonicalText.Nfc(b)
+        || (double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
+            && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && x.Equals(y));
 
     private static string Norm(string s) => s.ToLowerInvariant().Replace('_', '-');
 

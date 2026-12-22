@@ -18,17 +18,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `train` on the training file and the sample — did not recover from a change in how the answers depend on the inputs: the original
   file outweighed the new rows, and every labeled row went into training, leaving none to compare the models on.
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
-  makes them missing.
+  makes them missing - for the label, the `filter-rows` step that leaves those rows out.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the
-  model leans on the others. Columns are given by name, pattern or `@file`, as for `features select`; `--json` has the groups under `groups`.
+  model leans on the others. Columns are given by name, pattern or `@file`, as for `features select`; `--json` has the groups under `groups`, each with the `columns` shuffled and those
+  the model does not read (`notRead`), which the table names too.
 - **Features can be selected by pattern and by a list file, for one model or all.** `mloop features select --drop "visits_*,@notes.txt"` (and `--keep`)
   writes the entries as given under a new key `features: {drop, keep}`, of a model or - with `--all-models` - of the project, whose selection holds
   for every model without its own. Training reads them against the columns of its file, says which entry matches none, and records the result
-  with the experiment, which is what scoring reads. A table of hundreds of like-named columns needed each name, in each model.
+  with the experiment, which is what scoring reads. A list file is read in the encoding it is written in, the settings `train` shows name the
+  selection, and one that would leave no feature is refused. A table of hundreds of like-named columns needed each name, in each model.
 - **The prep step `replace-values`** replaces whole cells of its `columns`: `values` lists what they hold, a number standing for every spelling of it
   (`99` is also `99.0`), and `to` is what they become - without it the cell is missing. Surveys and registers often write "unknown" as a number (`99` in a column of grades 1 to 4),
   which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
-  column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one.
+  column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one;
+  a column has a step for each text it writes, and a cell named anew is taken out of the step that had it.
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
 - **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has

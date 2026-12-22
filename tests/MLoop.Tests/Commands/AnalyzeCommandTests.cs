@@ -118,6 +118,28 @@ public class AnalyzeCommandTests
     }
 
     [Fact]
+    public async Task Profile_OfACodeInTheLabel_NamesTheStepThatLeavesTheRowsOut()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"mloop-codes-{Guid.NewGuid():N}.csv");
+        await File.WriteAllLinesAsync(path, Enumerable.Range(0, 400).Select(i => $"{i % 7}.5,{(i % 20 == 0 ? 99 : i % 4 + 1)}").Prepend("size,grade"));
+        try
+        {
+            var (exit, output, error) = await CliRunner.RunAsync("analyze", "profile", path, "--label", "grade", "--json");
+
+            Assert.True(exit == 0, output + error);
+            using var json = System.Text.Json.JsonDocument.Parse(output);
+            var flag = Assert.Single(json.RootElement.GetProperty("flags").EnumerateArray().Select(f => f.GetString()!), f => f.StartsWith("unknown-code-candidate", StringComparison.Ordinal));
+            Assert.Contains("filter-rows", flag);
+            // Training refuses that step on the label.
+            Assert.DoesNotContain("replace-values", flag);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void MapProfile_OneValueBesideEmptyCells_IsNotConstant()
     {
         // The rule training excludes by: an empty cell is a value, so one value beside gaps varies.
