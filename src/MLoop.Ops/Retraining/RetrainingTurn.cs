@@ -1,5 +1,6 @@
 using System.Globalization;
 using MLoop.Core.Evaluation;
+using MLoop.Core.Models;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
 using MLoop.DataStore.Interfaces;
@@ -99,6 +100,10 @@ public static class RetrainingTurn
         var model = ModelName.Require(context.ModelName);
         var started = context.Now();
 
+        // A name nothing in the project has is a slip of the command line: recording the turn would make a folder for it under models/.
+        if (await UnknownModelAsync(context, model, cancellationToken) is { } unknown)
+            return Unrecorded(context, model, "turn-0001", started, unknown.Message, unknown);
+
         try
         {
             return await RunRecordedAsync(context, model, started, cancellationToken);
@@ -107,19 +112,44 @@ public static class RetrainingTurn
         {
             // Not even the turn's start could be written: it ran nothing and is in no record, so only this answer says so.
             var lines = await TurnLog.ReadAsync(context.ProjectRoot, model, cancellationToken);
-            return new TurnRecord
-            {
-                Turn = NextTurn(lines),
-                Event = "finished",
-                Model = model,
-                StartedAt = started,
-                FinishedAt = context.Now(),
-                Outcome = TurnOutcomes.Failed,
-                Reason = DiskFullReason,
-                Error = DiskFullError(io),
-                ProcessId = Environment.ProcessId,
-            };
+            return Unrecorded(context, model, NextTurn(lines), started, DiskFullReason, DiskFullError(io));
         }
+    }
+
+    private static TurnRecord Unrecorded(TurnContext context, string model, string turn, DateTimeOffset started, string reason, TurnError error) => new()
+    {
+        Turn = turn,
+        Event = "finished",
+        Model = model,
+        StartedAt = started,
+        FinishedAt = context.Now(),
+        Outcome = TurnOutcomes.Failed,
+        Reason = reason,
+        Error = error,
+        ProcessId = Environment.ProcessId,
+    };
+
+    /// <summary>Why <paramref name="model"/> is no model of the project — neither trained nor declared — or null when it is one.</summary>
+    private static async Task<TurnError?> UnknownModelAsync(TurnContext context, string model, CancellationToken cancellationToken)
+    {
+        var modelsRoot = Path.Combine(context.ProjectRoot, ExperimentLayout.ModelsDirectory);
+        if (Directory.Exists(Path.Combine(modelsRoot, model)))
+            return null;
+        MLoopConfig config;
+        try
+        {
+            config = await context.LoadConfig(cancellationToken);
+        }
+        catch (UnreadableConfigException)
+        {
+            return null; // the turn itself names the line
+        }
+        if (config.Models.ContainsKey(model))
+            return null;
+        var trained = Directory.Exists(modelsRoot) ? Directory.EnumerateDirectories(modelsRoot).Select(d => Path.GetFileName(d)!) : [];
+        var known = config.Models.Keys.Concat(trained).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        return new TurnError($"This project has no model '{model}', trained or declared.",
+            (known.Count > 0 ? $"It has: {string.Join(", ", known)}. To start a new one: " : "Train and promote it first: ") + $"mloop train <data> --name {model}.");
     }
 
     private static string NextTurn(IReadOnlyList<TurnRecord> lines)
@@ -297,6 +327,28 @@ public static class RetrainingTurn
 
         private MLoopConfig _config = null!;
 
+        private const string RetrainByHand = "Retrain it by hand: mloop sample create, mloop train, mloop evaluate --against production, mloop promote.";
+
+        /// <summary>
+        /// A turn trains what mloop.yaml declares. Said on every turn, not only on the one that has to train: a scheduler's run is when
+        /// somebody can still put the file back in time.
+        /// </summary>
+        private void RequireDeclared(string task, string label)
+        {
+            _config.Models.TryGetValue(model, out var declared);
+            if (string.IsNullOrWhiteSpace(declared?.Task) || string.IsNullOrWhiteSpace(declared.Label))
+            {
+                var what = !File.Exists(Path.Combine(Root, "mloop.yaml")) ? "mloop.yaml is missing"
+                    : declared is null ? $"mloop.yaml does not declare the model '{model}'"
+                    : $"mloop.yaml declares '{model}' without its {(string.IsNullOrWhiteSpace(declared.Task) ? "task" : "label")}";
+                throw new TurnFailure($"{what}, so a turn cannot train.",
+                    $"Put the file back as it was, or declare the model under models: {model}: with task: {task} and label: {label} (what production was trained with). Production still answers as before.");
+            }
+            if (!Serves(TaskTypes.Canonical(declared.Task)))
+                throw new TurnFailure($"mloop.yaml declares '{model}' as {declared.Task}, and production is a {task} model; mloop retrain keeps table models that answer a class or a number learning.",
+                    $"Put back task: {task} if the change was not meant. {RetrainByHand}");
+        }
+
         public async Task<TurnRecord> RunAsync(CancellationToken cancellationToken)
         {
             // Read inside the turn, so that a file that cannot be read is a failed turn in the record like any other.
@@ -318,7 +370,8 @@ public static class RetrainingTurn
             var task = productionData.Task;
             if (!Serves(task))
                 throw new TurnFailure($"'{model}' is a {task} model; mloop retrain keeps table models that answer a class or a number learning.",
-                    "Retrain it by hand: mloop sample create, mloop train, mloop evaluate --against production, mloop promote.");
+                    RetrainByHand);
+            RequireDeclared(task, productionData.Config.LabelColumn);
 
             var since = WindowStart;
             _changeSince = LastCompleted?.ChangeSince;

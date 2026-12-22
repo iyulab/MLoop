@@ -31,6 +31,34 @@ public class PrepPlanEditorTests
         Assert.Equal(2, steps.Count); // 다른 컬럼군 → 별도 step
     }
 
+    private static PrepStep Replace(string? to, params string[] values) => new() { Type = "replace-values", Columns = ["g"], Values = [.. values], To = to };
+
+    private static string Plan(List<PrepStep> steps) => string.Join(" | ", steps.Select(s => $"{string.Join(",", s.Values!)}>{s.To}"));
+
+    [Fact]
+    public void SetStep_ReplaceValues_KeepsAStepForEachValueItWrites()
+    {
+        List<PrepStep> steps = [];
+        PrepPlanEditor.SetStep(steps, Replace(null, "98", "99"));
+        PrepPlanEditor.SetStep(steps, Replace("other", "x", "y"));
+        Assert.Equal("98,99> | x,y>other", Plan(steps));
+
+        // The same answer again is the same step, corrected.
+        PrepPlanEditor.SetStep(steps, Replace("other", "x"));
+        Assert.Equal("98,99> | x>other", Plan(steps));
+
+        // A cell has one replacement: the last one given, whatever the spelling of the number.
+        PrepPlanEditor.SetStep(steps, Replace("0", "99.0"));
+        Assert.Equal("98> | x>other | 99.0>0", Plan(steps));
+        PrepPlanEditor.SetStep(steps, Replace(null, "99"));
+        Assert.Equal("99> | x>other", Plan(steps));
+
+        // A leading zero makes a code of its own, as the step reads it.
+        PrepPlanEditor.SetStep(steps, Replace("seven", "007"));
+        PrepPlanEditor.SetStep(steps, Replace("few", "7"));
+        Assert.Equal("99> | x>other | 007>seven | 7>few", Plan(steps));
+    }
+
     [Fact]
     public void RemoveStep_MatchingType_RemovesAndReturnsCount()
     {
