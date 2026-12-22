@@ -657,12 +657,15 @@ public class TrainingEngine : ITrainingEngine
             Directory.CreateDirectory(input.StratifiedSplitDirectory);
             var table = MLoop.Core.Forecasting.PanelRows.Read(dataFilePath, panel);
             var origins = MLoop.Core.Forecasting.PanelRows.TrainingOrigins(table, panel);
+            if (panel.LongSeason is > 0 and var around && origins.LastOrDefault(-1) < around - 1)
+                throw new InvalidOperationException($"No forecast origin of '{Path.GetFileName(originalDataFile)}' has {around} dates up to it (panel.long_season) and {panel.Horizon} after it (horizon): " +
+                    "nothing could be learned from the longer season. Leave long_season out, or give a longer table.");
             var rowsPath = Path.Combine(input.StratifiedSplitDirectory, "rows.csv");
             var rows = MLoop.Core.Forecasting.PanelRows.Write(rowsPath, panel,
                 MLoop.Core.Forecasting.PanelRows.Build(table, panel, origins, withLabel: true));
             if (rows == 0)
                 throw new InvalidOperationException($"No series of '{Path.GetFileName(originalDataFile)}' is long enough for a forecast {panel.Horizon} steps ahead with a season of {panel.Season}.");
-            Notices.Narrate($"[Info] {table.Names.Count} series, {origins.Count} forecast origins a season apart, {rows:N0} rows of one origin and one step ahead (horizon {panel.Horizon}, labels as {panel.Form.ToString().ToLowerInvariant()}).");
+            Notices.Narrate($"[Info] {table.Names.Count} series, {origins.Count} forecast origins a season apart, {rows:N0} rows of one origin and one step ahead (horizon {panel.Horizon}, {(panel.LongSeason is > 0 ? $"longer season {panel.LongSeason}, " : "")}labels as {panel.Form.ToString().ToLowerInvariant()}).");
             config = config with
             {
                 Task = "regression",

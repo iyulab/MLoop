@@ -287,4 +287,34 @@ public sealed class PanelRowsTests : IDisposable
         Assert.Equal(["강남점"], panel.Names);
         Assert.Equal(39, panel.LastStep);
     }
+
+    private static PanelRows.Panel OneSeries(int count, TimeSpan unit, PanelRecipe recipe) => PanelRows.FromRows([.. Enumerable.Range(0, count).Select(i =>
+        new Dictionary<string, object> { ["date"] = (new DateTime(2020, 1, 1) + unit * i).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), ["shop"] = "a", ["sales"] = 100.0 + i })], recipe);
+
+    [Fact]
+    public void ALongerSeason_IsReadAtOrBeforeTheOrigin()
+    {
+        var recipe = new PanelRecipe(["shop"], "date", "sales", Horizon: 10, Season: 2, Form: PanelLabelForm.Difference, LongSeason: 8);
+        var panel = OneSeries(40, TimeSpan.FromDays(1), recipe);
+        var columns = PanelRows.Columns(recipe).ToList();
+        string Cell(string[] row, string column) => row[columns.IndexOf(column)];
+
+        // Values are 100 + the day; the level at day 20 is 119.5. Eight steps ahead the season before is the origin itself, nine ahead it is a season further back.
+        var rows = PanelRows.Build(panel, recipe, [20], withLabel: true).ToList();
+        Assert.Equal((0.5, -7.5), (Number(Cell(rows[7], "same_long")), Number(Cell(rows[7], "same_long_1"))));
+        Assert.Equal(-6.5, Number(Cell(rows[8], "same_long")));
+
+        // Six days in the value of two longer seasons back is from before the table: an empty cell.
+        var early = PanelRows.Build(panel, recipe, [6], withLabel: true).ToList();
+        Assert.Equal("", Cell(early[0], "same_long_1"));
+        Assert.DoesNotContain("same_long", PanelRows.Columns(recipe with { LongSeason = 0 }));
+
+        // A forecast from a history with no whole longer season behind it is refused, with the day it has to start on.
+        var refusal = Assert.Throws<InvalidOperationException>(() => PanelRows.ForecastRows(OneSeries(5, TimeSpan.FromDays(1), recipe), recipe));
+        Assert.Contains("give the history from 2019-12-29 on", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(10, PanelRows.ForecastRows(OneSeries(8, TimeSpan.FromDays(1), recipe), recipe).Rows.Count);
+
+        static double Number(string cell) => double.Parse(cell, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
 }

@@ -34,3 +34,35 @@ Means of three seeds (`max_trials: 10`; `mae`, and `rmse` for the intermittent t
 - Two more were measured and not kept. The value itself (no level) had 34 % more WAPE than `difference` over all tables. Dividing by the mean absolute change over a season instead of the mean absolute value was within 1 % of `scaled` over all tables, and is harder to read.
 
 Limits: generated tables of one shape each, three seeds, a season of 7 and a horizon of 14.
+
+## The season of the year (`long_season`)
+
+`long_season.py` compares `long_season: 0` with `long_season: 364`: 20 series, four later days to forecast from, ten trials, three seeds. `yearly` gives every series one pattern of the year, `yearly-phase` each its own, `none` and `drift` have none. WAPE:
+
+| horizon | days of history | table | without | with | change by seed |
+|---|---|---|---|---|---|
+| 28 | 560 | yearly | 0.093 | 0.092 | -2%, -1%, +1% |
+| 28 | 560 | yearly-phase | 0.120 | 0.118 | -3%, -2%, -0% |
+| 28 | 560 | none | 0.083 | 0.083 | +0%, -0%, -0% |
+| 28 | 560 | drift | 0.093 | 0.092 | -2%, -0%, +0% |
+| 28 | 730 | yearly | 0.104 | 0.104 | +2%, +1%, -1% |
+| 28 | 730 | yearly-phase | 0.100 | 0.106 | -6%, +19%, +5% |
+| 28 | 730 | none | 0.082 | 0.083 | +0%, +0%, -0% |
+| 28 | 730 | drift | 0.090 | 0.090 | +0%, +0%, -1% |
+| 28 | 1000 | yearly | 0.087 | 0.087 | +8%, +3%, -12% |
+| 28 | 1000 | yearly-phase | 0.105 | 0.106 | -13%, +14%, +6% |
+| 28 | 1000 | none | 0.082 | 0.082 | -0%, +0%, +0% |
+| 28 | 1000 | drift | 0.090 | 0.089 | -1%, +0%, -0% |
+| 112 | 730 | yearly | 0.098 | 0.098 | +1%, -1%, -1% |
+| 112 | 730 | yearly-phase | 0.180 | 0.129 | -30%, -31%, -22% |
+| 112 | 730 | none | 0.085 | 0.085 | -0%, +0%, +0% |
+| 112 | 730 | drift | 0.109 | 0.109 | +0%, -1%, -1% |
+| 112 | 1000 | yearly | 0.092 | 0.095 | +6%, +5%, +2% |
+| 112 | 1000 | yearly-phase | 0.180 | 0.181 | -39%, +40%, +6% |
+| 112 | 1000 | none | 0.085 | 0.085 | +0%, -0%, -0% |
+| 112 | 1000 | drift | 0.108 | 0.109 | +1%, -0%, +0% |
+
+- It is not read unless asked for. Without a season of the year it costs nothing; with one the change ran from -39 % to +40 %, and only one cell (112 days ahead from two years, each series its own phase) gained in every seed by more than a few percent.
+- Where all series share the pattern, the month of the target date already carries it.
+- The swings come from the search more than from the column. Rows are held out by origin, and a row whose target lies in the period held out is not trained on: with a long horizon the rows left are from the first year, where the value a year back is missing, so the search cannot see what it is worth.
+- The mean of the last long season was measured as a third column and not kept: over six tables WAPE was 0.161 without it and 0.173 with it.

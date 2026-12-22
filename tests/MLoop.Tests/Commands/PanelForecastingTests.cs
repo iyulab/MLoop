@@ -74,6 +74,21 @@ public sealed class PanelForecastingTests : IDisposable
     }
 
     [Theory]
+    [InlineData(null, 364, true)]
+    [InlineData(null, 0, true)]
+    [InlineData(null, 365, false)]      // a Monday would be set against a Sunday
+    [InlineData(null, 7, false)]
+    [InlineData(null, -7, false)]
+    [InlineData(4, 52, true)]
+    public void ALongerSeason_IsAWholeNumberOfSeasons_OrNone(int? season, int longSeason, bool allowed)
+    {
+        var definition = Definition(panel: new PanelDefinition { Series = ["shop"], Time = "date", Season = season, LongSeason = longSeason });
+        Assert.Equal(allowed, ModelTrainingConfig.PanelConflict(definition) is null);
+        if (allowed)
+            Assert.Equal(longSeason, ModelTrainingConfig.PanelOf(definition)!.LongSeason);
+    }
+
+    [Theory]
     [InlineData("regression", 7, "shop", "date", null, "applies to panel-forecasting")]
     [InlineData("panel-forecasting", 7, null, "date", null, "names the columns of its series")]
     [InlineData("panel-forecasting", 7, "shop", null, null, "names the column of its dates")]
@@ -168,6 +183,21 @@ public sealed class PanelForecastingTests : IDisposable
         Assert.True(exit == 0, error + "\n---\n" + output);
         Assert.Contains("not in one unit", string.Join(' ', $"{output} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
         Assert.Equal("exp-001", (await new ModelRegistry(fileSystem, new ProjectDiscovery(fileSystem), new ExperimentStore(fileSystem, new ProjectDiscovery(fileSystem))).GetProductionAsync("default"))!.ExperimentId);
+    }
+
+    [Fact]
+    public async Task ALongerSeasonTheTableIsTooShortFor_IsRefusedBeforeTraining()
+    {
+        var (exit, output, _) = await CliRunner.RunAsync("init", "p", "--task", "regression");
+        Assert.True(exit == 0, output);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        await File.WriteAllTextAsync("mloop.yaml", Yaml.Replace("time: date", "time: date\n      long_season: 364", StringComparison.Ordinal));
+        await File.WriteAllTextAsync("datasets/train.csv", Shops(140));
+
+        (exit, output, var error) = await CliRunner.RunAsync("train", "datasets/train.csv");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("has 364 dates up to it", string.Join(' ', $"{output} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }
 
     [Fact]

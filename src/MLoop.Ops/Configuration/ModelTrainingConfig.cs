@@ -77,7 +77,8 @@ public static class ModelTrainingConfig
             : new MLoop.Core.Forecasting.PanelRecipe(
                 [.. definition.Panel!.Series!.Select(s => s.Trim())], definition.Panel.Time!.Trim(), definition.Label, definition.Horizon!.Value,
                 definition.Panel.Season ?? 7, [.. (definition.Panel.KnownAhead ?? []).Select(k => k.Trim())],
-                Enum.Parse<MLoop.Core.Forecasting.PanelLabelForm>(definition.Panel.LabelForm?.Trim() ?? "scaled", ignoreCase: true));
+                Enum.Parse<MLoop.Core.Forecasting.PanelLabelForm>(definition.Panel.LabelForm?.Trim() ?? "scaled", ignoreCase: true),
+                definition.Panel.LongSeason);
     }
 
     /// <summary>What a <c>panel-forecasting</c> model's definition lacks, or null.</summary>
@@ -95,6 +96,8 @@ public static class ModelTrainingConfig
             return "panel.season is the steps of one season and is above 0.";
         if (definition.Panel.LabelForm is { } form && !Enum.TryParse<MLoop.Core.Forecasting.PanelLabelForm>(form.Trim(), ignoreCase: true, out _))
             return $"panel.label_form '{form}' is none of scaled, difference, ratio.";
+        if (definition.Panel.LongSeason is { } around and not 0 && (around <= (definition.Panel.Season ?? 7) || around % (definition.Panel.Season ?? 7) != 0))
+            return $"panel.long_season is a whole number of seasons of {definition.Panel.Season ?? 7} steps, more than one (364 for the year of daily data), or 0 for none.";
         return null;
     }
 

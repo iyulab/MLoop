@@ -1403,7 +1403,10 @@ series. `panel:` names the columns that name a series (`series`), the dates (`ti
 whose values are known for the dates forecast (`known_ahead`, such as a planned promotion); every other column is not read. Training reads the table
 into one row a series, a forecast origin and a step ahead (origins a season apart, back from the end): what is known at the origin — the value a
 season before the target, the last value, means over the last 4 and 13 seasons, their spread — the calendar of the target date, and the known-ahead
-cells of the target date, with the series' name, level and size. The label is learned against the series' level, the mean of its last season at the origin: `label_form: scaled`
+cells of the target date, with the series' name, level and size. `long_season` (unset: none) adds the values one and two longer seasons
+before the target: 364 for the year of daily data, a whole number of weeks so that a Monday is set against a Monday. Set it when the season of the year differs from series to
+series and compare it with the model without (`mloop evaluate <history.csv> --against`): it lowered the error by a quarter to a third on some generated tables and raised it on
+others ([benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md)). A history to forecast from then has to reach that far back. The label is learned against the series' level, the mean of its last season at the origin: `label_form: scaled`
 (unset) learns the value less the level over the series' size (the mean of its absolute values over the last 13 seasons), so a small series counts
 as much as a large one; `difference` learns the value less the level in the series' unit, `ratio` the value over the level (refused for a series whose
 level is 0 or less). The model's metrics are in the label's unit: with `scaled` an `mae` of 0.1 is a tenth of a series' size. One
@@ -1419,7 +1422,7 @@ forecast cannot start from is a `400` that names the series and the date. Such f
 series' own unit: `mae`, `rmse`, `wape` (the summed error over the summed values), `mase` (each series' error over that of repeating its last season, averaged
 over the series; 1 is as good as repeating) and `interval_coverage` (the share of values inside the band, which aims at 0.9). Give it dates the model was not trained on. The
 training run's own metrics are in the unit of the label it learned, so they are not shown beside these. `--against` pairs the two models by series, one scaled
-error each, since the dates of one series miss together; they may differ in `label_form` and in the columns known ahead, not in series, dates, horizon or season.
+error each, since the dates of one series miss together; they may differ in `label_form`, `long_season` and the columns known ahead, not in series, dates, horizon or season.
 `--weight` and `--slice-by` are refused. Automatic promotion makes the same comparison on the history `data.test` names, when its last `horizon` dates
 come after every date the new model was trained on and it has at least 10 series; otherwise the recorded scores decide, except after a change of `label_form` or
 `horizon`: those scores are in different units, and the model stays in staging until it is promoted explicitly.

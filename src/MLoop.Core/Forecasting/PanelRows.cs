@@ -31,6 +31,7 @@ public enum PanelLabelForm
 /// <param name="Season">The steps of one season (7 for days of a week); lags are taken a whole number of seasons back.</param>
 /// <param name="KnownAhead">Columns whose values are known for the dates forecast (a planned promotion, a price): read at the target date. Every other column is not read.</param>
 /// <param name="Form">How the label is written (<see cref="PanelLabelForm"/>).</param>
+/// <param name="LongSeason">The steps of a longer season around <paramref name="Season"/>, a whole number of them (364 days, the year of 52 weeks); null or 0 reads none.</param>
 public sealed record PanelRecipe(
     IReadOnlyList<string> Series,
     string Time,
@@ -38,7 +39,8 @@ public sealed record PanelRecipe(
     int Horizon,
     int Season = 7,
     IReadOnlyList<string>? KnownAhead = null,
-    PanelLabelForm Form = PanelLabelForm.Scaled)
+    PanelLabelForm Form = PanelLabelForm.Scaled,
+    int? LongSeason = null)
 {
     /// <summary>The seasons the long mean looks back.</summary>
     public const int LongSeasons = 13;
@@ -211,6 +213,7 @@ public static class PanelRows
     public static IReadOnlyList<string> Features(PanelRecipe recipe) =>
     [
         "step", "same", "same_1", "same_2", "last", "mean_short", "mean_long", "spread",
+        .. recipe.LongSeason is not > 0 ? [] : new[] { "same_long", "same_long_1" },
         "weekday", "month", "day", .. (recipe.KnownAhead ?? []).Select(k => k),
     ];
 
@@ -253,7 +256,7 @@ public static class PanelRows
                             continue;
                     }
                     // The same moment of the season, as many seasons back as it takes to be at or before the origin.
-                    var same = target - recipe.Season * (int)Math.Ceiling(step / (double)recipe.Season);
+                    var same = Back(target, step, recipe.Season);
                     var date = panel.DateOf(target);
                     var known = series.TryGetValue(target, out var cells) ? cells.Known : [.. (recipe.KnownAhead ?? []).Select(_ => "")];
                     yield return
@@ -263,12 +266,15 @@ public static class PanelRows
                         Relative(At(same)), Relative(At(same - recipe.Season)), Relative(At(same - 2 * recipe.Season)), Relative(At(origin)),
                         Relative(shortValues.Count == 0 ? null : shortValues.Average()), Relative(longValues.Count == 0 ? null : longValues.Average()),
                         spread is { } s ? Number(recipe.Form == PanelLabelForm.Ratio ? s / level : s / scale) : "",
+                        .. recipe.LongSeason is > 0 and var years
+                            ? new[] { Relative(At(Back(target, step, years))), Relative(At(Back(target, step, years) - years)) } : [],
                         ((int)date.DayOfWeek).ToString(CultureInfo.InvariantCulture), date.Month.ToString(CultureInfo.InvariantCulture), date.Day.ToString(CultureInfo.InvariantCulture),
                         .. known,
                         label is { } y ? Number(Written(recipe.Form, y, level, scale)) : "",
                     ];
                 }
 
+                static int Back(int target, int step, int season) => target - season * (int)Math.Ceiling(step / (double)season);
                 string Relative(double? value) => value is { } v ? Number(Written(recipe.Form, v, level, scale)) : "";
             }
         }
@@ -344,6 +350,10 @@ public static class PanelRows
     internal static (string Origin, IReadOnlyList<string[]> Rows) RowsAt(Panel history, PanelRecipe recipe, int origin, bool withLabel)
     {
         var which = withLabel ? $"the date {recipe.Horizon} before the last of {history.Source}" : $"the last date of {history.Source} with a value";
+        // With no series reaching a longer season back, the model would answer as if there were none.
+        if (recipe.LongSeason is > 0 and var around && origin < around - 1)
+            throw new InvalidOperationException($"The model reads the values of the {around} dates up to {Format(history.DateOf(origin))}, {which}, and {history.Source} starts on {Format(history.Start)}: " +
+                $"give the history from {Format(history.DateOf(origin - around + 1))} on.");
         foreach (var (name, series) in history.BySeries.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             // Every series starts from the same day: one that stopped earlier would be forecast from an older day than its rows say.

@@ -222,6 +222,12 @@ public class PanelDefinition
 
     /// <summary>How the label is learned: <c>scaled</c> (unset: the difference from the series' level over the series' size), <c>difference</c> from the level, or <c>ratio</c> to it.</summary>
     public string? LabelForm { get; set; }
+
+    /// <summary>
+    /// The steps of a longer season around <see cref="Season"/>, a whole number of them: the year of daily data is 364, 52 weeks.
+    /// The values one and two of them before the date forecast are then read too. Unset or 0: none.
+    /// </summary>
+    public int? LongSeason { get; set; }
 }
 
 /// <summary>
