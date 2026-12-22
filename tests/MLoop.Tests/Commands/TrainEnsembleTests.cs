@@ -65,8 +65,8 @@ public sealed class TrainEnsembleTests : IDisposable
     }
 
     [Fact]
-    public void ABlendThatIsAlsoPortable_IsRefused()
-        => Assert.Contains("ONNX", ModelTrainingConfig.EnsembleConflict(Definition("regression", true, portable: true)));
+    public void ABlendThatIsAlsoPortable_IsNoConflict()
+        => Assert.Null(ModelTrainingConfig.EnsembleConflict(Definition("regression", true, portable: true)));
 
     [Fact]
     public void TheYamlKey_IsOneThatIsRead()
