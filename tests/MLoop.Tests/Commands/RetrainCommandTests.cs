@@ -35,6 +35,15 @@ public sealed class RetrainCommandTests : IClassFixture<EveryCommandRunsContract
         Assert.True(seen.Exit == 0, seen.Out + seen.Err);
     }
 
+    private async Task RefusesAsync(string cause)
+    {
+        var run = await _project.RunAsync("retrain", "--json");
+        Assert.Equal(1, run.Exit);
+        var error = run.Json().GetProperty("error");
+        Assert.StartsWith(cause, error.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Contains("task: binary-classification", error.GetProperty("hint").GetString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Labels_too_few_to_judge_are_read_again_with_the_next_turns()
     {
@@ -64,6 +73,18 @@ public sealed class RetrainCommandTests : IClassFixture<EveryCommandRunsContract
         var text = System.Text.RegularExpressions.Regex.Replace(history.Out, @"\s+", " "); // lines wrap at the console's width
         Assert.Contains("too few to tell", text, StringComparison.Ordinal);
         Assert.Contains("20 of 20 labels carry a recorded weight", text, StringComparison.Ordinal);
+
+        // Without the file that says what the model learns, a turn fails for that reason, even with no label to learn from.
+        var yaml = Path.Combine(_project.Root, "mloop.yaml");
+        var declared = await File.ReadAllTextAsync(yaml);
+        File.Delete(yaml);
+        await RefusesAsync("mloop.yaml is missing");
+        await File.WriteAllTextAsync(yaml, "");
+        await RefusesAsync("mloop.yaml does not declare the model 'default'");
+        Assert.Contains("binary-classification", declared, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(yaml, declared.Replace("binary-classification", "clustering", StringComparison.Ordinal));
+        await RefusesAsync("mloop.yaml declares 'default' as clustering");
+        await File.WriteAllTextAsync(yaml, declared);
 
         // The rest of the labels, and the training file gone: the turn learns from the labels alone and says why not from the file too.
         await Label(40, 360);

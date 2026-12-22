@@ -209,7 +209,7 @@ public static class AnalyzeCommand
             var (convertedForScan, _) = EncodingDetector.ConvertToUtf8WithBom(ctx.Value.DataFile);
             var monotonic = CsvDataLoader.DetectMonotonicColumns(convertedForScan, ctx.Value.Label);
 
-            var env = AnalyzeJson.MapProfile(profile, stats, rowCount, monotonic, numberLikeText);
+            var env = AnalyzeJson.MapProfile(profile, stats, rowCount, monotonic, numberLikeText, ctx.Value.Label);
             Emit(env, json, e => RenderProfileConsole(e, profile, stats, rowCount));
             return 0;
         }

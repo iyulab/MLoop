@@ -414,9 +414,10 @@ public static class TrainingInput
     /// said before an experiment is made: a column it would read is empty in every row, its text is in letters the pretrained model
     /// cannot read (unless <paramref name="allowUnreadText"/>), a NER row's tags do not match its words, or no column says where an
     /// answer starts — <see cref="MLoop.Core.DeepLearning.TextTaskInput"/>. <c>null</c> for another task or a file this cannot read
-    /// (training then says what it finds). <paramref name="reportedAs"/> as in <see cref="LabelColumnRefusal"/>.
+    /// (training then says what it finds). <paramref name="reportedAs"/> as in <see cref="LabelColumnRefusal"/>; <paramref name="projectRoot"/>
+    /// is where a list file under <c>features:</c> is looked for.
     /// </summary>
-    public static Refusal? TextDataRefusal(string dataFile, ModelDefinition definition, bool allowUnreadText, string? reportedAs = null)
+    public static Refusal? TextDataRefusal(string dataFile, ModelDefinition definition, bool allowUnreadText, string? reportedAs = null, string? projectRoot = null)
     {
         if (!MLoop.Core.DeepLearning.TextTaskInput.IsTextTask(definition.Task) || string.IsNullOrEmpty(definition.Label) || !File.Exists(dataFile))
             return null;
@@ -436,7 +437,9 @@ public static class TrainingInput
         {
             return null;
         }
-        var overrides = definition.Columns?.ToDictionary(column => column.Key, column => column.Value.Type);
+        // The columns training will read: those `features:` leaves out are none of them. What an entry matches is the run's to say.
+        var overrides = FeatureSelection.Applied(
+            ModelTrainingConfig.From(definition, "preflight", dataFile, 0, 0), dataFile, projectRoot ?? Directory.GetCurrentDirectory(), warn: null).ColumnOverrides;
         return MLoop.Core.DeepLearning.TextTaskInput.Refusal(data, definition.Task!, definition.Label, overrides, name, allowUnreadText) is { } problem
             ? new Refusal(problem.Message, problem.Hint)
             : null;

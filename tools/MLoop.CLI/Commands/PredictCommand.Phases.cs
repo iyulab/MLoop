@@ -144,7 +144,7 @@ public static partial class PredictCommand
             // The slot's pointer before anything of it is read: the model is loaded only after the rows were read and checked, and a
             // promotion in between would answer with one experiment's model under another's name and schema (ProductionMoved).
             productionSlot = modelRegistry.GetProductionPath(resolvedModelName);
-            slotPointer = ProductionSlot.Pointer(productionSlot);
+            slotPointer = ProductionSlot.State(productionSlot);
 
             // Auto-load production model for the specified model name
             var productionModel = await modelRegistry.GetProductionAsync(resolvedModelName, CancellationToken.None);
@@ -224,7 +224,7 @@ public static partial class PredictCommand
     /// </summary>
     private static bool ProductionMoved(PredictModel model)
     {
-        if (model.ProductionSlot is not { } slot || ProductionSlot.Pointer(slot) == model.SlotPointer)
+        if (model.ProductionSlot is not { } slot || ProductionSlot.Unchanged(slot, model.SlotPointer))
             return false;
         ErrorConsole.Error(
             $"Production changed while this run predicted (it started with {model.ExperimentId ?? "no experiment"}): its answers " +

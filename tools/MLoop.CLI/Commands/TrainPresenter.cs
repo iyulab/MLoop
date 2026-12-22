@@ -150,6 +150,14 @@ internal static class TrainPresenter
             table.AddRow("Column Overrides", $"[yellow]{Markup.Escape(overrideSummary)}[/]");
         }
 
+        // As it is written: which columns it comes to is read from the file, and the run says what matches none.
+        var (keep, drop) = (definition.Features?.Keep ?? [], definition.Features?.Drop ?? []);
+        if (keep.Count + drop.Count > 0)
+        {
+            table.AddRow("Features", $"[yellow]{Markup.Escape((keep.Count > 0 ? $"only {string.Join(", ", keep)}" : "all")
+                + (drop.Count > 0 ? $" but {string.Join(", ", drop)}" : ""))}[/]");
+        }
+
         AnsiConsole.Write(table);
         AnsiConsole.WriteLine();
     }

@@ -77,6 +77,7 @@ public sealed class CliJsonShapeContractTests : IClassFixture<EveryCommandRunsCo
         new("evaluate", "evaluate", "evaluate", "exp-001", "datasets/test.csv", "--json"),
         new("evaluate-missing", "evaluate", "evaluate", "exp-099", "datasets/test.csv", "--json"),
         new("explain", "explain", "explain", "exp-001", "--data", "datasets/test.csv", "--repeats", "2", "--rows", "100", "--json"),
+        new("explain-groups", "explain", "explain", "exp-001", "--data", "datasets/test.csv", "--repeats", "2", "--rows", "100", "--group", "some=x,y", "--json"),
         new("predict", "predict", "predict", "datasets/test.csv", "--json"),
         new("threshold", "threshold", "threshold", "exp-001", "--precision", "0.8", "--data", "datasets/test.csv", "--json"),
         new("threshold-clear", "threshold", "threshold", "exp-001", "--clear", "--json"),

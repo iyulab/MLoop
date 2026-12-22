@@ -173,6 +173,19 @@ public sealed class TextDataRefusalTests : IDisposable
     }
 
     [Fact]
+    public void A_column_the_selection_leaves_out_is_not_the_text_that_is_judged()
+    {
+        var file = Write("two.csv", "Original,Text,Label", KoreanReviews.Zip(EnglishReviews, (korean, english) => $"{korean.Split(',')[0]},{english}"));
+        var definition = Definition("text-classification", "Label");
+        Assert.NotNull(TrainingInput.TextDataRefusal(file, definition, allowUnreadText: false));
+
+        File.WriteAllText(Path.Combine(_directory, "out.txt"), "Orig*\n");
+        definition.Features = new() { Drop = ["@out.txt"] };
+
+        Assert.Null(TrainingInput.TextDataRefusal(file, definition, allowUnreadText: false, projectRoot: _directory));
+    }
+
+    [Fact]
     public void A_column_whose_text_encoder_is_not_installed_is_refused_before_the_data_is_read()
     {
         var before = Environment.GetEnvironmentVariable("MLOOP_ENCODERS");

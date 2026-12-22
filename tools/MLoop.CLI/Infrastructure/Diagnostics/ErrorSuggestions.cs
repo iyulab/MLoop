@@ -116,13 +116,15 @@ public static partial class ErrorSuggestions
         return false;
     }
 
-    private static bool HasInChain<T>(Exception ex) where T : Exception
+    private static bool HasInChain<T>(Exception ex) where T : Exception => AnyInChain(ex, e => e is T);
+
+    private static bool AnyInChain(Exception ex, Func<Exception, bool> matches)
     {
         for (Exception? current = ex; current is not null; current = current.InnerException)
         {
-            if (current is T) return true;
+            if (matches(current)) return true;
             if (current is AggregateException aggregate
-                && aggregate.Flatten().InnerExceptions.Any(inner => HasInChain<T>(inner)))
+                && aggregate.Flatten().InnerExceptions.Any(inner => AnyInChain(inner, matches)))
             {
                 return true;
             }
@@ -139,6 +141,12 @@ public static partial class ErrorSuggestions
     {
         var suggestions = new List<string>();
 
+        // No room on the disk: whatever the command was doing, nothing else in the message is the matter.
+        if (AnyInChain(ex, e => e is IOException io && MLoop.Core.Storage.DiskFull.Is(io)))
+        {
+            suggestions.Add("The disk is full: free space on it, then run the command again");
+            return suggestions;
+        }
         // The values are named in the message; advice about column names (the keyword rules below) would point away from them.
         if (HasInChain<MissingLabelsException>(ex))
         {
