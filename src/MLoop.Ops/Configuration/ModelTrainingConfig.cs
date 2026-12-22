@@ -34,6 +34,7 @@ public static class ModelTrainingConfig
             Task = definition.Task,
             TimeLimitSeconds = timeLimitSeconds,
             MaxTrials = definition.Training?.MaxTrials,
+            Trainers = definition.Training?.Trainers,
             Epochs = definition.Training?.Epochs,
             Metric = definition.Training?.Metric ?? ConfigDefaults.DefaultMetric,
             TestSplit = testSplit,
@@ -115,6 +116,22 @@ public static class ModelTrainingConfig
         return MLoop.Core.Training.TrainingRunner.TimeBudgetUnused(definition.Task) is { } why
             ? $"max trials: '{definition.Task}' {why}, so it has no trials to count; leave --max-trials / training.max_trials unset."
             : null;
+    }
+
+    /// <summary>
+    /// Why the trainers named in <paramref name="definition"/> cannot be honoured, or <c>null</c>: a task that searches no trainers, or a name that is
+    /// none of the task's — refused with the names there are, since a search that quietly left it out would be another search than the one asked for.
+    /// </summary>
+    public static string? TrainersConflict(ModelDefinition definition)
+    {
+        if (definition.Training?.Trainers is not { Count: > 0 } named)
+            return null;
+        if (MLoop.Core.Training.TrainingRunner.TimeBudgetUnused(definition.Task) is { } why)
+            return $"trainers: '{definition.Task}' {why}, so there are no trainers to choose among; leave --trainers / training.trainers unset.";
+        var known = MLoop.Core.Training.TrainingRunner.TrainersOf(definition.Task);
+        var unknown = named.Where(n => !known.Contains(n?.Trim() ?? "", StringComparer.OrdinalIgnoreCase)).ToList();
+        return unknown.Count == 0 ? null
+            : $"trainers: '{string.Join("', '", unknown)}' {(unknown.Count == 1 ? "is not a trainer" : "are not trainers")} of {definition.Task}; it has {string.Join(", ", known)}.";
     }
 
     /// <summary>

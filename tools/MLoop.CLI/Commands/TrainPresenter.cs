@@ -109,6 +109,8 @@ internal static class TrainPresenter
             : $"{definition.Training?.TimeLimitSeconds ?? ConfigDefaults.DefaultTimeLimitSeconds}s");
         if (definition.Training?.MaxTrials is { } maxTrials)
             table.AddRow("Max Trials", maxTrials.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (definition.Training?.Trainers is { Count: > 0 } trainers)
+            table.AddRow("Trainers", Markup.Escape(string.Join(", ", trainers)));
         if (definition.Training?.Epochs is { } epochs)
             table.AddRow("Epochs", epochs.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (definition.AnomalyThreshold is { } anomalyThreshold)

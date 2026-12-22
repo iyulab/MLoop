@@ -232,6 +232,27 @@ public partial class TrainingRunner
             _ => null,
         };
 
+    /// <summary>The names of the trainers a search of <paramref name="task"/> tries, in the catalog's order; none for a task without a search.</summary>
+    public static IReadOnlyList<string> TrainersOf(string? task) =>
+        Models.TaskTypes.Canonical(task) switch
+        {
+            "binary-classification" => [.. CandidateCatalog.Binary().Select(c => c.Name)],
+            "multiclass-classification" => [.. CandidateCatalog.Multiclass().Select(c => c.Name)],
+            "regression" => [.. CandidateCatalog.Regression().Select(c => c.Name)],
+            _ => [],
+        };
+
+    // The candidates config names, or all of them. Names were checked against the task before the run (ModelTrainingConfig.TrainersConflict); what can
+    // still be missing is a trainer this platform has no library for.
+    private static IReadOnlyList<TrainerCandidate> Chosen(IReadOnlyList<TrainerCandidate> candidates, TrainingConfig config)
+    {
+        if (config.Trainers is not { Count: > 0 } named)
+            return candidates;
+        IReadOnlyList<TrainerCandidate> chosen = [.. candidates.Where(c => named.Any(n => string.Equals(n.Trim(), c.Name, StringComparison.OrdinalIgnoreCase)))];
+        return chosen.Count > 0 ? chosen : throw new InvalidOperationException(
+            $"None of the trainers named ({string.Join(", ", named)}) can run here; this machine has {string.Join(", ", candidates.Select(c => c.Name))}.");
+    }
+
     /// <summary>
     /// Why <paramref name="task"/> has no epoch count to set, or <c>null</c> when it has one. The tasks that
     /// do are the ones whose fit runs a fixed number of epochs (<c>EpochProgress</c>) — image classification
@@ -704,7 +725,7 @@ public partial class TrainingRunner
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
-            CandidateCatalog.Binary(name => name != "LightGbm" || LightGbmLoads.Value),
+            Chosen(CandidateCatalog.Binary(name => name != "LightGbm" || LightGbmLoads.Value), config),
             OptimizingMetric(config), ScoreBinaryWithCalibrationError, progress, cancellationToken,
             (model, predictions, outOfFold) => FinishBinary(model, trainSet, testSet, predictions, outOfFold, config));
 
@@ -1495,7 +1516,7 @@ public partial class TrainingRunner
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
-            CandidateCatalog.Multiclass(name => name != "LightGbm" || LightGbmLoads.Value),
+            Chosen(CandidateCatalog.Multiclass(name => name != "LightGbm" || LightGbmLoads.Value), config),
             OptimizingMetric(config), ScoreMulticlass, progress, cancellationToken,
             (model, predictions, outOfFold) => FinishMulticlass(model, testSet, predictions, outOfFold, config));
 
@@ -1527,7 +1548,7 @@ public partial class TrainingRunner
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
-            CandidateCatalog.Regression(name => name != "LightGbm" || LightGbmLoads.Value),
+            Chosen(CandidateCatalog.Regression(name => name != "LightGbm" || LightGbmLoads.Value), config),
             OptimizingMetric(config), ScoreRegression, progress, cancellationToken,
             (model, predictions, _) =>
             {

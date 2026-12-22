@@ -80,7 +80,7 @@ public static class TrainingDefinition
         // The request's portable in --portable's place; refused, like the definition's, where the task has no ONNX form.
         if (portable)
             definition.Portable = true;
-        if ((ModelTrainingConfig.MaxTrialsConflict(definition) ?? ModelTrainingConfig.TestSplitConflict(definition) ?? ModelTrainingConfig.EpochsConflict(definition) ?? ModelTrainingConfig.AnomalyThresholdConflict(definition) ?? ModelTrainingConfig.ContaminationConflict(definition)) is { } maxTrialsError)
+        if ((ModelTrainingConfig.MaxTrialsConflict(definition) ?? ModelTrainingConfig.TrainersConflict(definition) ?? ModelTrainingConfig.TestSplitConflict(definition) ?? ModelTrainingConfig.EpochsConflict(definition) ?? ModelTrainingConfig.AnomalyThresholdConflict(definition) ?? ModelTrainingConfig.ContaminationConflict(definition)) is { } maxTrialsError)
             return (null, maxTrialsError);
         if (ModelTrainingConfig.WeightConflict(definition) is { } weightError)
             return (null, weightError);

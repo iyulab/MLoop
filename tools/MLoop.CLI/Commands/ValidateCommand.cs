@@ -393,6 +393,10 @@ public static class ValidateCommand
             }
         }
 
+        // Validate the trainers named: the task's own, and only for a task that searches
+        if (ModelTrainingConfig.TrainersConflict(new ModelDefinition { Task = task ?? "", Label = "", Training = training }) is { } trainersConflict)
+            errors.Add(new ValidationError($"{prefix}.trainers", trainersConflict));
+
         // Validate the epoch count: one epoch at least, and only for a task that trains by epochs
         if (training.Epochs.HasValue)
         {

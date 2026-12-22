@@ -294,6 +294,11 @@ public class TrainingSettings
     public int? MaxTrials { get; set; }
 
     /// <summary>
+    /// The trainers the search tries (default: every trainer of the task). A table whose good trainers are known is searched among them alone.
+    /// </summary>
+    public List<string>? Trainers { get; set; }
+
+    /// <summary>
     /// How many epochs a deep-learning task trains for (default: 10). The time limit does not shorten such a fit.
     /// </summary>
     public int? Epochs { get; set; }

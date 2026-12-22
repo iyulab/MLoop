@@ -138,6 +138,11 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               forecasting, deep learning) refuse it. With a trial limit there is no
 #                               auto-time estimate (it would run the same search twice): --time, or 300s,
 #                               is only the ceiling, and --auto-time with --max-trials is refused
+#   --trainers <a,b>            Search among these trainers only (also training.trainers: [a, b] in
+#                               mloop.yaml), e.g. SdcaMaximumEntropy,LightGbm. A retraining of a table
+#                               whose good trainer is known need not try the others again: with one
+#                               trainer and a small --max-trials it is a few fits. A name the task does
+#                               not have is refused with the list of those it has
 #   --no-auto-time              Disable the estimate (falls back to 300s)
 #                               Deep-learning tasks (text classification, NER, sentence similarity,
 #                               question answering, object detection) run 10 epochs whatever the
