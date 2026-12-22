@@ -1403,8 +1403,10 @@ series. `panel:` names the columns that name a series (`series`), the dates (`ti
 whose values are known for the dates forecast (`known_ahead`, such as a planned promotion); every other column is not read. Training reads the table
 into one row a series, a forecast origin and a step ahead (origins a season apart, back from the end): what is known at the origin — the value a
 season before the target, the last value, means over the last 4 and 13 seasons, their spread — the calendar of the target date, and the known-ahead
-cells of the target date. The label is learned against the series' level, the mean of its last season at the origin: `label_form: difference`
-(unset) learns the value less the level, `ratio` the value over it (refused for a series whose level is 0 or less), `raw` the value itself. One
+cells of the target date. The label is learned against the series' level, the mean of its last season at the origin: `label_form: scaled`
+(unset) learns the value less the level over the series' size (the mean of its absolute values over the last 13 seasons), so a small series counts
+as much as a large one; `difference` learns the value less the level in the series' unit, `ratio` the value over the level (refused for a series whose
+level is 0 or less). The model's metrics are in the label's unit: with `scaled` an `mae` of 0.1 is a tenth of a series' size. One
 regression learns from every series at once, so a series learns from the others' seasons. The latest origins are held out, by their date, from the
 test split and the search alike, and a row whose target date falls in the period held out is trained on in neither part.
 
@@ -1424,9 +1426,11 @@ models:
       known_ahead: [promo]
 ```
 
-On generated tables of 30 series over two years (one seed), forecast 14 days ahead: on series whose level drifts, the absolute error summed over the
-14 days and the series was 2.1 % of the values (a forecaster a series, `forecasting`: 3.7 %; each series' mean of its last 7 days: 3.3 %); on small
-counts with promotions, 37.6 % (a forecaster a series: 42.7 %).
+On generated tables of 30 series over two years, forecast 14 days ahead from four later days (three seeds each,
+[benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md)), the absolute error summed over days and series was, as a share of the
+values, 1.7 % on series whose level drifts (each series' mean of its last 7 days: 2.3 %), 7.5 % on series that grow by shares (18.0 %), 12.4 % on
+series whose sizes lie up to four orders apart (20.5 %) and 36.7 % on small counts (42.8 %). On series that are mostly zeros no form was of use:
+the error was larger than that of answering zero.
 
 **Table anomaly (`anomaly-detection`).** The model learns what the rows of a table look like (their columns standardized, then the few
 directions that carry 90 % of the variance) and scores a row by how far it lies from what those directions rebuild: `anomalyScore` is that squared

@@ -7,11 +7,14 @@ namespace MLoop.Core.Forecasting;
 /// <summary>How the label of a row of <see cref="PanelRows"/> is written against its series' recent level.</summary>
 public enum PanelLabelForm
 {
-    /// <summary>The value itself.</summary>
-    Raw,
-    /// <summary>The value less the series' level at the forecast origin: one model learns series of any size, and a zero or negative level is no problem.</summary>
+    /// <summary>
+    /// The value less the series' level at the forecast origin, over the series' size (the mean of its absolute values over the long mean's
+    /// seasons): a series counts by its own size and not by its unit, and a level of zero is no problem.
+    /// </summary>
+    Scaled,
+    /// <summary>The value less the level, in the series' own unit: series of the largest numbers decide what is learned.</summary>
     Difference,
-    /// <summary>The value divided by the series' level: for series that grow by shares. Needs a level above zero in every series.</summary>
+    /// <summary>The value divided by the series' level. Needs a level above zero in every series.</summary>
     Ratio,
 }
 
@@ -34,7 +37,7 @@ public sealed record PanelRecipe(
     int Horizon,
     int Season = 7,
     IReadOnlyList<string>? KnownAhead = null,
-    PanelLabelForm Form = PanelLabelForm.Difference)
+    PanelLabelForm Form = PanelLabelForm.Scaled)
 {
     /// <summary>The seasons the long mean looks back.</summary>
     public const int LongSeasons = 13;
@@ -65,6 +68,8 @@ public static class PanelRows
     public const string TargetColumn = "target";
     /// <summary>The series' level at the origin, the mean of its last season: what a relative label is read back with.</summary>
     public const string LevelColumn = "level";
+    /// <summary>The series' size at the origin, which <see cref="PanelLabelForm.Scaled"/> divides by; written for that form only.</summary>
+    public const string ScaleColumn = "scale";
     /// <summary>The label as written by the recipe's form.</summary>
     public const string LabelColumn = "label";
 
@@ -154,7 +159,7 @@ public static class PanelRows
 
     /// <summary>Every column <see cref="Build"/> writes, in order.</summary>
     public static IReadOnlyList<string> Columns(PanelRecipe recipe) =>
-        [SeriesColumn, OriginColumn, TargetColumn, LevelColumn, .. Features(recipe), LabelColumn];
+        [SeriesColumn, OriginColumn, TargetColumn, LevelColumn, .. recipe.Form == PanelLabelForm.Scaled ? new[] { ScaleColumn } : [], .. Features(recipe), LabelColumn];
 
     /// <summary>
     /// The rows for the origins given: for each series and origin, one row a step 1 to the horizon. A training row needs the value at its
@@ -174,10 +179,12 @@ public static class PanelRows
                 var level = levelValues.Average();
                 if (recipe.Form == PanelLabelForm.Ratio && level <= 0)
                     throw new InvalidOperationException($"Series '{name}' has a level of {level.ToString(CultureInfo.InvariantCulture)} on {panel.DateOf(origin):yyyy-MM-dd}: " +
-                        "a ratio to the level needs one above zero. Use the difference form (label_form: difference) for series that reach zero.");
+                        "a ratio to the level needs one above zero. Leave label_form unset (scaled) for series that reach zero.");
                 var shortValues = Values(At, origin - recipe.ShortSeasonsSteps() + 1, origin);
                 var longValues = Values(At, origin - recipe.History + 1, origin);
                 var spread = shortValues.Count > 1 ? Math.Sqrt(shortValues.Select(v => (v - shortValues.Average()) * (v - shortValues.Average())).Sum() / shortValues.Count) : (double?)null;
+                // A series of nothing but zeros has no size: its values are then written as they are.
+                var scale = recipe.Form == PanelLabelForm.Scaled && longValues.Average(Math.Abs) is > 0 and var size ? size : 1;
                 for (var step = 1; step <= recipe.Horizon; step++)
                 {
                     var target = origin + step;
@@ -194,36 +201,38 @@ public static class PanelRows
                     var known = series.TryGetValue(target, out var cells) ? cells.Known : [.. (recipe.KnownAhead ?? []).Select(_ => "")];
                     yield return
                     [
-                        name, Format(panel.DateOf(origin)), Format(date), Number(level),
+                        name, Format(panel.DateOf(origin)), Format(date), Number(level), .. recipe.Form == PanelLabelForm.Scaled ? new[] { Number(scale) } : [],
                         step.ToString(CultureInfo.InvariantCulture),
                         Relative(At(same)), Relative(At(same - recipe.Season)), Relative(At(same - 2 * recipe.Season)), Relative(At(origin)),
                         Relative(shortValues.Count == 0 ? null : shortValues.Average()), Relative(longValues.Count == 0 ? null : longValues.Average()),
-                        spread is { } s ? Number(recipe.Form == PanelLabelForm.Ratio ? s / level : s) : "",
+                        spread is { } s ? Number(recipe.Form == PanelLabelForm.Ratio ? s / level : s / scale) : "",
                         ((int)date.DayOfWeek).ToString(CultureInfo.InvariantCulture), date.Month.ToString(CultureInfo.InvariantCulture), date.Day.ToString(CultureInfo.InvariantCulture),
                         .. known,
-                        label is { } y ? Number(Written(recipe.Form, y, level)) : "",
+                        label is { } y ? Number(Written(recipe.Form, y, level, scale)) : "",
                     ];
                 }
 
-                string Relative(double? value) => value is { } v ? Number(Written(recipe.Form, v, level)) : "";
+                string Relative(double? value) => value is { } v ? Number(Written(recipe.Form, v, level, scale)) : "";
             }
         }
     }
 
-    /// <summary>The value written by the form, against the level.</summary>
-    public static double Written(PanelLabelForm form, double value, double level) => form switch
+    /// <summary>The value written by the form, against the level (and, scaled, the series' size).</summary>
+    public static double Written(PanelLabelForm form, double value, double level, double scale) => form switch
     {
+        PanelLabelForm.Scaled => (value - level) / scale,
         PanelLabelForm.Difference => value - level,
         PanelLabelForm.Ratio => value / level,
-        _ => value,
+        _ => throw new ArgumentOutOfRangeException(nameof(form), form, null),
     };
 
     /// <summary>A forecast written by the form, read back as a value of the series.</summary>
-    public static double ReadBack(PanelLabelForm form, double written, double level) => form switch
+    public static double ReadBack(PanelLabelForm form, double written, double level, double scale) => form switch
     {
+        PanelLabelForm.Scaled => written * scale + level,
         PanelLabelForm.Difference => written + level,
         PanelLabelForm.Ratio => written * level,
-        _ => written,
+        _ => throw new ArgumentOutOfRangeException(nameof(form), form, null),
     };
 
     /// <summary>
@@ -314,7 +323,7 @@ public static class PanelRows
         if (made.Count != answered.Count)
             throw new InvalidOperationException($"{answered.Count} answers to {made.Count} forecast rows.");
         int At(string[] header, string name) => Array.FindIndex(header, h => string.Equals(h, name, StringComparison.OrdinalIgnoreCase));
-        var (series, target, level) = (At(madeHeader, SeriesColumn), At(madeHeader, TargetColumn), At(madeHeader, LevelColumn));
+        var (series, target, level, scale) = (At(madeHeader, SeriesColumn), At(madeHeader, TargetColumn), At(madeHeader, LevelColumn), At(madeHeader, ScaleColumn));
         string[] bands = ["Score", "ScoreLowerBound", "ScoreUpperBound"];
         var read = bands.Select(b => At(answeredHeader, b)).ToArray();
         if (read[0] < 0)
@@ -328,11 +337,12 @@ public static class PanelRows
         for (var r = 0; r < made.Count; r++)
         {
             var lv = double.Parse(made[r][level], CultureInfo.InvariantCulture);
+            var by = scale < 0 ? 1 : double.Parse(made[r][scale], CultureInfo.InvariantCulture);
             output.WriteField(made[r][series]);
             output.WriteField(made[r][target]);
             foreach (var at in read.Where(i => i >= 0))
                 output.WriteField(double.TryParse(answered[r][at], NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
-                    ? Number(ReadBack(recipe.Form, v, lv)) : "");
+                    ? Number(ReadBack(recipe.Form, v, lv, by)) : "");
             output.EndRecord();
         }
         return made.Count;

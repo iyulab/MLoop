@@ -69,6 +69,7 @@ public sealed class PanelForecastingTests : IDisposable
         Assert.Null(ModelTrainingConfig.PanelConflict(new ModelDefinition { Task = "regression", Label = "y" }));
         var recipe = ModelTrainingConfig.PanelOf(Definition(panel: new PanelDefinition { Series = ["shop"], Time = "date", Season = 12, LabelForm = "Ratio" }));
         Assert.Equal((7, 12, PanelLabelForm.Ratio), (recipe!.Horizon, recipe.Season, recipe.Form));
+        Assert.Equal(PanelLabelForm.Scaled, ModelTrainingConfig.PanelOf(Definition())!.Form);
         Assert.Null(ModelTrainingConfig.PanelOf(new ModelDefinition { Task = "regression", Label = "y" }));
     }
 
@@ -77,7 +78,7 @@ public sealed class PanelForecastingTests : IDisposable
     [InlineData("panel-forecasting", 7, null, "date", null, "names the columns of its series")]
     [InlineData("panel-forecasting", 7, "shop", null, null, "names the column of its dates")]
     [InlineData("panel-forecasting", null, "shop", "date", null, "how many steps ahead")]
-    [InlineData("panel-forecasting", 7, "shop", "date", "log", "none of difference, ratio, raw")]
+    [InlineData("panel-forecasting", 7, "shop", "date", "log", "none of scaled, difference, ratio")]
     public void ADefinitionTheRunCouldNotHonour_IsRefusedWithTheReason(string task, int? horizon, string? series, string? time, string? form, string expected)
         => Assert.Contains(expected, ModelTrainingConfig.PanelConflict(
             Definition(task, horizon, new PanelDefinition { Series = series is null ? null : [series], Time = time, LabelForm = form })));

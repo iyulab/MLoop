@@ -17,7 +17,7 @@ public sealed class PanelRowsTests : IDisposable
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
-    private static readonly PanelRecipe Recipe = new(["shop"], "date", "sales", Horizon: 3, Season: 7, KnownAhead: ["promo"]);
+    private static readonly PanelRecipe Recipe = new(["shop"], "date", "sales", Horizon: 3, Season: 7, KnownAhead: ["promo"], Form: PanelLabelForm.Difference);
 
     // Two series of 60 days: a's value is its day, b's is 100 plus its day; a promotion on every tenth day.
     private string Table(int days = 60, Func<string, int, string>? value = null)
@@ -85,11 +85,53 @@ public sealed class PanelRowsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(PanelLabelForm.Raw)]
+    [InlineData(PanelLabelForm.Scaled)]
     [InlineData(PanelLabelForm.Difference)]
     [InlineData(PanelLabelForm.Ratio)]
     public void ALabelReadsBackAsTheValue(PanelLabelForm form) =>
-        Assert.Equal(42.5, PanelRows.ReadBack(form, PanelRows.Written(form, 42.5, 40), 40), 9);
+        Assert.Equal(42.5, PanelRows.ReadBack(form, PanelRows.Written(form, 42.5, 40, 8), 40, 8), 9);
+
+    [Fact]
+    public void Scaled_ASeriesAndTheSameSeriesAThousandTimesLarger_AreTheSameRows()
+    {
+        var recipe = Recipe with { Form = PanelLabelForm.Scaled };
+        var panel = PanelRows.Read(Table(value: (shop, d) => ((shop == "a" ? 1 : 1000) * (3 + d % 7)).ToString(CultureInfo.InvariantCulture)), recipe);
+        var rows = PanelRows.Build(panel, recipe, [30], withLabel: true).Select(r => Named(recipe, r)).ToList();
+
+        foreach (var (a, b) in rows.Where(r => r["series"] == "a").Zip(rows.Where(r => r["series"] == "b")))
+        {
+            Assert.Equal(1000 * D(a["scale"]), D(b["scale"]), 6);
+            foreach (var column in PanelRows.Features(recipe).Append(PanelRows.LabelColumn))
+                Assert.Equal(D(a[column]), D(b[column]), 9);
+        }
+    }
+
+    [Fact]
+    public void Scaled_ASeriesOfZerosIsWrittenAndReadBack()
+    {
+        var recipe = Recipe with { Form = PanelLabelForm.Scaled };
+        var panel = PanelRows.Read(Table(value: (shop, d) => shop == "a" && d <= 30 ? "0" : "5"), recipe);
+        var row = PanelRows.Build(panel, recipe, [30], withLabel: true).Select(r => Named(recipe, r)).First(r => r["series"] == "a");
+
+        Assert.Equal((0, 1, 5), (D(row["level"]), D(row["scale"]), D(row["label"])));
+    }
+
+    [Fact]
+    public void Scaled_ForecastsAreReadBackInTheSeriesOwnUnit()
+    {
+        var recipe = Recipe with { Form = PanelLabelForm.Scaled };
+        var history = Table(days: 63, value: (shop, d) => d >= 60 ? "" : shop == "a" ? "4" : "4000");
+        var rows = Path.Combine(_dir, "rows.csv");
+        var answers = Path.Combine(_dir, "answers.csv");
+        PanelRows.WriteForecastRows(history, recipe, rows);
+        File.WriteAllLines(answers, ["Score,ScoreLowerBound,ScoreUpperBound", .. Enumerable.Repeat("0.5,-0.25,1", 6)]);
+
+        PanelRows.ReadBackForecasts(answers, rows, recipe);
+
+        var read = File.ReadAllLines(answers);
+        Assert.Equal("a,2024-03-01,6,3,8", read[1]);
+        Assert.Equal("b,2024-03-01,6000,3000,8000", read[4]);
+    }
 
     [Fact]
     public void ARatioToALevelOfZeroIsRefused_NamingTheSeriesAndTheOtherForm()
@@ -98,7 +140,7 @@ public sealed class PanelRowsTests : IDisposable
 
         var refused = Assert.Throws<InvalidOperationException>(() => PanelRows.Build(panel, Recipe with { Form = PanelLabelForm.Ratio }, [20], true).ToList());
         Assert.Contains("'a'", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("difference", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("scaled", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

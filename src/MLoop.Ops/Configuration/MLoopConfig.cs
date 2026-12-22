@@ -220,7 +220,7 @@ public class PanelDefinition
     /// <summary>Columns whose values are known for the dates forecast — a planned promotion, a price. Every other column is not read.</summary>
     public List<string>? KnownAhead { get; set; }
 
-    /// <summary>How the label is learned: <c>difference</c> from the series' level (unset), <c>ratio</c> to it, or <c>raw</c>.</summary>
+    /// <summary>How the label is learned: <c>scaled</c> (unset: the difference from the series' level over the series' size), <c>difference</c> from the level, or <c>ratio</c> to it.</summary>
     public string? LabelForm { get; set; }
 }
 
