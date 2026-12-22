@@ -302,9 +302,9 @@ best model stands and `metadata.json` says why (`result.ensemble.skippedBecause`
 search is given 70 % of the time limit and the rest fits the members, the model file is several times
 larger and a single-row request to `serve` takes several times as long (measured once: a blend of five
 members answered in about 11 ms against 2.3 ms for the single model; scoring a 200,000-row file with
-`predict` took 1.08 times as long), and `mloop export onnx` refuses it (it names the ensemble; train without
-`--ensemble` to export). `--ensemble` cannot be combined with `--portable`. `POST /train` takes `"ensemble": true` for the same
-request (absent: `mloop.yaml` decides; refused with 400 for another task or with `portable`). The experiment records
+`predict` took 1.08 times as long). `mloop export onnx` writes a blend as one graph, its members and their average together; as with a
+single model, a column of free text needs `--portable`, which combines with `--ensemble`. `POST /train` takes `"ensemble": true` for the same
+request (absent: `mloop.yaml` decides; refused with 400 for another task). The experiment records
 `ensemble: true` in `config.json` and, under `result.ensemble` in `metadata.json`, the members, their
 weights and the out-of-fold score of the blend and of the best trial.
 

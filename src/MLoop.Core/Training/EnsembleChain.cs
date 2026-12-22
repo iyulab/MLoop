@@ -42,13 +42,19 @@ public sealed record EnsembleMember(Func<MLContext, IEstimator<ITransformer>> Pi
 /// Each member is fitted on the raw training rows and reads the raw columns when the chain scores: the chain keeps the table's
 /// columns under other names ahead of the first member and puts them back under their own after every member. A step that
 /// rewrites a column in place (a normalization, a one-hot or text featurization under the column's own name) would otherwise
-/// leave the next member a vector where it was fitted on a string. A blend is not exportable to ONNX
-/// (<c>Expression</c> has no graph) — that refusal is the caller's. The weights go in as integer counts over their sum, so
+/// leave the next member a vector where it was fitted on a string. <c>Expression</c> has no ONNX
+/// form, so an export writes that arithmetic itself (<see cref="MLoop.Core.Export.OnnxExport"/>). The weights go in as integer counts over their sum, so
 /// no decimal is ever printed into the expression and no culture can change it.
 /// </remarks>
 public static class EnsembleChain
 {
     private const string RawPrefix = "RawColumn_";
+
+    /// <summary>What the columns that hold the members' answers are named by, ahead of the member's number.</summary>
+    internal const string MemberPrefix = "Member";
+
+    /// <summary>How far a probability is held off 0 and 1 for its log-odds.</summary>
+    internal const float ProbabilityEdge = 0.000001f;
 
     /// <summary>The most members one blend holds: <c>Expression</c> reads at most five columns, and 5 is as far as the blend was measured.</summary>
     public const int MaxMembers = 5;
@@ -103,7 +109,7 @@ public static class EnsembleChain
             for (var c = 0; c < rewritten.Length; c++)
                 Add(mlContext.Transforms.CopyColumns(kept[c], rewritten[c]));
             steps.Add(member);
-            var name = $"Member{i}";
+            var name = $"{MemberPrefix}{i}";
             names.Add(name);
             Add(kind == EnsembleKind.Multiclass
                 ? mlContext.Transforms.Expression(name, MulticlassHead.ShareOfLog(counted[i].Count, total), answer)
@@ -155,7 +161,7 @@ public static class EnsembleChain
 
     /// <summary>The log-odds of <paramref name="probability"/> as <see cref="LogitLambda"/> computes them, for rows built outside the chain.</summary>
     public static float LogOdds(float probability)
-        => MathF.Log(Math.Max(probability, 0.000001f) / Math.Max(1 - probability, 0.000001f));
+        => MathF.Log(Math.Max(probability, ProbabilityEdge) / Math.Max(1 - probability, ProbabilityEdge));
 
     /// <summary>The lambda of a weighted mean over integer counts: <c>(a, b) =&gt; (2 * a + 3 * b) / 5</c>.</summary>
     public static string WeightedMean(IReadOnlyList<int> counts)

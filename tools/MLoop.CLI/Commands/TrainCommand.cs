@@ -157,7 +157,7 @@ public static partial class TrainCommand
         };
         var ensembleOption = new Option<bool>("--ensemble")
         {
-            Description = "Answer with a weighted blend of the best trials when it scores better out of fold (binary and multiclass classification and regression). Slower to fit and to score, and cannot be exported to ONNX; the search is given 70 % of the time limit and the rest fits the blend"
+            Description = "Answer with a weighted blend of the best trials when it scores better out of fold (binary and multiclass classification and regression). Slower to fit and to score, and several times larger; the search is given 70 % of the time limit and the rest fits the blend"
         };
         var groupColumnOption = new Option<string?>("--group-column")
         {

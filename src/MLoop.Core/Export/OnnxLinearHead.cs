@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Text;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Trainers;
@@ -114,7 +113,7 @@ public static class OnnxLinearHead
             for (var d = 0; d < head.Dimension; d++)
                 transposed[d * head.Classes + c] = head.Weights[c * head.Dimension + d];
 
-        var graph = new ProtoWriter();
+        var graph = new OnnxProtoWriter();
         graph.Message(1, Node("Mul", "scaled", [InputName, "scale"], "scaled"));
         graph.Message(1, Node("MatMul", "weighted", ["scaled", "weights"], "weighted"));
         graph.Message(1, Node("Add", "logits", ["weighted", "biases"], "logits"));
@@ -126,10 +125,10 @@ public static class OnnxLinearHead
         graph.Message(11, ValueInfo(InputName, head.Dimension));
         graph.Message(12, ValueInfo(ScoreOutputName, head.Classes));
 
-        var opset = new ProtoWriter();
+        var opset = new OnnxProtoWriter();
         opset.Int(2, OperatorSetVersion);   // the default domain is the empty string, which is not written
 
-        var model = new ProtoWriter();
+        var model = new OnnxProtoWriter();
         model.Int(1, IrVersion);
         model.String(2, "mloop");
         model.Message(7, graph);
@@ -137,9 +136,9 @@ public static class OnnxLinearHead
         destination.Write(model.Bytes);
     }
 
-    private static ProtoWriter Node(string operation, string name, string[] inputs, string output, int? axis = null)
+    private static OnnxProtoWriter Node(string operation, string name, string[] inputs, string output, int? axis = null)
     {
-        var node = new ProtoWriter();
+        var node = new OnnxProtoWriter();
         foreach (var input in inputs)
             node.String(1, input);
         node.String(2, output);
@@ -147,7 +146,7 @@ public static class OnnxLinearHead
         node.String(4, operation);
         if (axis is { } value)
         {
-            var attribute = new ProtoWriter();
+            var attribute = new OnnxProtoWriter();
             attribute.String(1, "axis");
             attribute.Int(3, value);
             attribute.Int(20, IntAttributeType);
@@ -156,9 +155,9 @@ public static class OnnxLinearHead
         return node;
     }
 
-    private static ProtoWriter Tensor(string name, long[] dimensions, float[] values)
+    private static OnnxProtoWriter Tensor(string name, long[] dimensions, float[] values)
     {
-        var tensor = new ProtoWriter();
+        var tensor = new OnnxProtoWriter();
         foreach (var dimension in dimensions)
             tensor.Int(1, dimension);
         tensor.Int(2, FloatElementType);
@@ -171,21 +170,21 @@ public static class OnnxLinearHead
     }
 
     // A float tensor of [pictures, width]: the first dimension is named, not fixed.
-    private static ProtoWriter ValueInfo(string name, int width)
+    private static OnnxProtoWriter ValueInfo(string name, int width)
     {
-        var rows = new ProtoWriter();
+        var rows = new OnnxProtoWriter();
         rows.String(2, "pictures");
-        var columns = new ProtoWriter();
+        var columns = new OnnxProtoWriter();
         columns.Int(1, width);
-        var shape = new ProtoWriter();
+        var shape = new OnnxProtoWriter();
         shape.Message(1, rows);
         shape.Message(1, columns);
-        var tensor = new ProtoWriter();
+        var tensor = new OnnxProtoWriter();
         tensor.Int(1, FloatElementType);
         tensor.Message(2, shape);
-        var type = new ProtoWriter();
+        var type = new OnnxProtoWriter();
         type.Message(1, tensor);
-        var info = new ProtoWriter();
+        var info = new OnnxProtoWriter();
         info.String(1, name);
         info.Message(2, type);
         return info;
@@ -219,41 +218,6 @@ public static class OnnxLinearHead
                 foreach (var step in Flatten(inner))
                     yield return step;
             }
-        }
-    }
-
-    /// <summary>Protocol-buffer wire format, the three field kinds an ONNX model of this shape uses.</summary>
-    private sealed class ProtoWriter
-    {
-        private readonly MemoryStream _stream = new();
-
-        public ReadOnlySpan<byte> Bytes => _stream.GetBuffer().AsSpan(0, (int)_stream.Length);
-
-        public void Int(int field, long value)
-        {
-            Varint((ulong)field << 3);
-            Varint((ulong)value);
-        }
-
-        public void String(int field, string value) => Bytes_(field, Encoding.UTF8.GetBytes(value));
-
-        public void Message(int field, ProtoWriter message) => Bytes_(field, message.Bytes);
-
-        public void Bytes_(int field, ReadOnlySpan<byte> value)
-        {
-            Varint(((ulong)field << 3) | 2);
-            Varint((ulong)value.Length);
-            _stream.Write(value);
-        }
-
-        private void Varint(ulong value)
-        {
-            while (value >= 0x80)
-            {
-                _stream.WriteByte((byte)(value | 0x80));
-                value >>= 7;
-            }
-            _stream.WriteByte((byte)value);
         }
     }
 }
