@@ -57,7 +57,7 @@
     <!-- Data Processing -->
     <PackageVersion Include="CsvHelper" Version="34.0.0" />
     <PackageVersion Include="Microsoft.Data.Analysis" Version="0.24.0" />
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <!-- CLI / Console -->
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="System.CommandLine" Version="2.0.14" />
