@@ -89,6 +89,18 @@ public class TrainPresenterTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("visits_*,id", null, @"Features\s*│\s*all but visits_\*, id\s")]
+    [InlineData(null, "size", @"Features\s*│\s*only size\s")]
+    [InlineData("id", "@few.txt", @"Features\s*│\s*only @few.txt but id\s")]
+    public void TheSelectionOfFeatures_IsOneOfTheSettings(string? drop, string? keep, string line)
+    {
+        var selection = new MLoop.Core.Models.FeatureSelection { Drop = drop?.Split(',').ToList(), Keep = keep?.Split(',').ToList() };
+
+        Assert.Matches(line, Settings(new ModelDefinition { Task = "regression", Label = "y", Features = selection }));
+        Assert.DoesNotContain("Features", Settings(new ModelDefinition { Task = "regression", Label = "y" }), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnImageAnomalyRun_SaysWhatItHoldsOut_AndThatItHasNoLabelOrMetric()
     {

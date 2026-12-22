@@ -18,17 +18,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `train` on the training file and the sample — did not recover from a change in how the answers depend on the inputs: the original
   file outweighed the new rows, and every labeled row went into training, leaving none to compare the models on.
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
-  makes them missing.
+  makes them missing - for the label, the `filter-rows` step that leaves those rows out.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the
-  model leans on the others. Columns are given by name, pattern or `@file`, as for `features select`; `--json` has the groups under `groups`.
+  model leans on the others. Columns are given by name, pattern or `@file`, as for `features select`; `--json` has the groups under `groups`, each with the `columns` shuffled and those
+  the model does not read (`notRead`), which the table names too.
 - **Features can be selected by pattern and by a list file, for one model or all.** `mloop features select --drop "visits_*,@notes.txt"` (and `--keep`)
   writes the entries as given under a new key `features: {drop, keep}`, of a model or - with `--all-models` - of the project, whose selection holds
   for every model without its own. Training reads them against the columns of its file, says which entry matches none, and records the result
-  with the experiment, which is what scoring reads. A table of hundreds of like-named columns needed each name, in each model.
+  with the experiment, which is what scoring reads. A list file is read in the encoding it is written in, the settings `train` shows name the
+  selection, and one that would leave no feature is refused. A table of hundreds of like-named columns needed each name, in each model.
 - **The prep step `replace-values`** replaces whole cells of its `columns`: `values` lists what they hold, a number standing for every spelling of it
   (`99` is also `99.0`), and `to` is what they become - without it the cell is missing. Surveys and registers often write "unknown" as a number (`99` in a column of grades 1 to 4),
   which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
-  column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one.
+  column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one;
+  a column has a step for each text it writes, and a cell named anew is taken out of the step that had it.
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
 - **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has
@@ -70,8 +73,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A clustering or anomaly detection model trained on yes/no columns, some complete and one with empty cells, can be used.** Training
+  reads a complete yes/no column as a boolean and one with an empty cell as text, but without a label the saved schema recorded all of
+  them as categories. With two or more complete ones, `mloop predict` then refused every file, the training file included ("Feature vector
+  dimension mismatch"). The schema of a model without a label now records each column as training read it, as it does with a label.
+  **Train such a model again**: the schema saved with it does not say how the columns were read.
+- **Training clustering or anomaly detection warns of number columns with cells that are not numbers, and of numbers written for people**
+  (`1,234`, `12%`), as training with a label does. Such cells load as missing values, and such a column is not in the model; nothing said so.
+- **A `POST /predict` answer names the experiment whose model gave it also when promotions follow one another closely.** Two reads still
+  passed as made of one promotion when they were not: one that began and ended in the moment a promotion has no slot in place, and one made
+  after waiting a few seconds in vain for a promotion to finish. Both are checked now; when production is replaced under every read for
+  several seconds, the request is refused instead of answered. `mloop predict` gives nothing in the first case, as when production changed.
+  `MLoop.Core`: `ProductionSlot.State` and `ProductionSlot.Unchanged` in place of `ProductionSlot.Pointer`.
+- **An exported ONNX manifest says how a text cell is read** (`textReading`). Training and `predict` read a text cell with each line break as one space
+  and without the white space at its ends; the graph counts the characters it is given. A host that fed a value with a line break or a padded value got
+  another probability than `predict`, and nothing said so. A host applies the rule to every `string` input before the graph, as
+  [`examples/onnx-consumer`](examples/onnx-consumer/) now does.
 - A disk without room was taken for another process: a command waited 30 seconds and said `Another mloop process has held …`, and `mloop serve`
-  said another server serves the project. The error now says at once that there is no space left.
+  said another server serves the project. The error now says at once that there is no space left, and every command says to free space
+  where some answered with advice about something else.
 - A prediction-log or feedback line cut short by a full disk swallowed the next line, which was then in no reading of the file. An append the disk
   cuts short is taken back, and a line left without its end is closed before the next one is written.
 - **A promotion stopped right after it changed production is in the history.** The history file is written after the new model is in place; a

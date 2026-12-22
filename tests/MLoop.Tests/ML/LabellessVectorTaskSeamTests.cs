@@ -94,6 +94,55 @@ public class LabellessVectorTaskSeamTests : IDisposable
         Assert.Equal(8, served.Rows.Count);
     }
 
+    // Without a label the schema was typed from the values alone, not from the layout training read the file by: two complete yes/no
+    // columns were recorded as categories, and one with an empty cell, which training reads as text, as a category that is a boolean.
+    // Every reader then folded the three into the vector the model was fitted on two of, and refused every file.
+    [Theory]
+    [InlineData("clustering")]
+    [InlineData("anomaly-detection")]
+    public async Task A_yes_no_column_with_an_empty_cell_is_recorded_as_training_read_it(string task)
+    {
+        string Write(string name, int rows, bool emptyCells)
+        {
+            var rnd = new Random(11);
+            var lines = new List<string> { "x,first,second,gaps" };
+            for (var i = 0; i < rows; i++)
+            {
+                var x = ((i % 2 == 0 ? 2.0 : 8.0) + rnd.NextDouble()).ToString("F3", CultureInfo.InvariantCulture);
+                lines.Add($"{x},{(rnd.Next(2) == 0 ? "yes" : "no")},{(rnd.Next(2) == 0 ? "true" : "false")},{(emptyCells && i % 5 == 1 ? "" : i % 3 == 0 ? "Y" : "N")}");
+            }
+            var path = Path.Combine(_tempDir, name);
+            File.WriteAllLines(path, lines);
+            return path;
+        }
+
+        var (experimentPath, schema) = await TrainAsync(Write("train.csv", 200, emptyCells: true), task);
+
+        ColumnSchema Column(string name) => schema.Columns.Single(c => c.Name == name);
+        Assert.Equal(SchemaDataTypes.Boolean, Column("first").DataType);
+        Assert.Equal(SchemaDataTypes.Boolean, Column("second").DataType);
+        Assert.True(Column("gaps").ReadAsText);
+
+        var modelPath = Path.Combine(experimentPath, ExperimentLayout.ModelFileName);
+        foreach (var asked in new[] { Write("gaps.csv", 20, emptyCells: true), Write("full.csv", 20, emptyCells: false) })
+        {
+            var output = Path.Combine(_tempDir, "out.csv");
+            await new PredictionEngine().PredictAsync(modelPath, asked, output, schema,
+                CategoricalMapper.UnknownValueStrategy.Auto, cancellationToken: default,
+                labelColumnOverride: null, preserveColumns: null, interval: null, taskType: task);
+            var header = File.ReadLines(output).First().TrimStart('\uFEFF').Split(',');
+            var answer = Array.IndexOf(header, task == "clustering" ? "PredictedLabel" : "Score");
+            Assert.True(answer >= 0, string.Join(",", header));
+            var filed = File.ReadLines(output).Skip(1).Select(l => double.Parse(l.Split(',')[answer], CultureInfo.InvariantCulture)).ToList();
+
+            var served = new PredictionEngine().PredictWithService(PredictionEngine.LoadCsvAsRows(asked, schema, null), schema, modelPath, task, null)
+                .Rows.Select(r => task == "clustering" ? (double)r.ClusterId!.Value : r.AnomalyScore!.Value).ToList();
+
+            Assert.Equal(20, filed.Count);
+            Assert.All(filed.Zip(served), pair => Assert.Equal(pair.First, pair.Second, 3));
+        }
+    }
+
     // x first: the column that used to stand in as a label and be set apart from the vector.
     private string WriteTable(string name, int rows, bool withYesNoColumn)
     {

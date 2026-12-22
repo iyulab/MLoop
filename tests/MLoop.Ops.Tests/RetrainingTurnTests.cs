@@ -93,6 +93,19 @@ public sealed class RetrainingTurnTests : IDisposable
     }
 
     [Fact]
+    public async Task A_name_no_model_has_fails_and_leaves_nothing_behind()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "models", "trained-only"));
+        var record = await RetrainingTurn.RunAsync(Context() with { ModelName = "defualt" });
+
+        Assert.Equal(TurnOutcomes.Failed, record.Outcome);
+        Assert.Contains("no model 'defualt'", record.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("default, trained-only", record.Error.Hint, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(_root, "models", "defualt")));
+        Assert.False(File.Exists(ExclusiveFileLock.PathFor(_root, "defualt-retrain")));
+    }
+
+    [Fact]
     public async Task A_second_turn_while_one_runs_changes_nothing_and_says_so()
     {
         using (ExclusiveFileLock.TryAcquire(ExclusiveFileLock.PathFor(_root, "default-retrain")))
@@ -144,9 +157,14 @@ public sealed class RetrainingTurnTests : IDisposable
         var fileSystem = new FileSystemManager();
         var discovery = new FixedRoot(_root);
         var store = new ExperimentStore(fileSystem, discovery);
-        return new TurnContext(_root, "default", _ => Task.FromResult(new MLoopConfig()), store, new ModelRegistry(fileSystem, discovery, store), new DatasetDiscovery(fileSystem),
+        return new TurnContext(_root, "default", _ => Task.FromResult(Declared()), store, new ModelRegistry(fileSystem, discovery, store), new DatasetDiscovery(fileSystem),
             (_, _) => throw new InvalidOperationException("no training in these turns"));
     }
+
+    private static MLoopConfig Declared() => new()
+    {
+        Models = { ["default"] = new ModelDefinition { Task = "binary-classification", Label = "y" } },
+    };
 
     private sealed class FixedRoot(string root) : IProjectDiscovery
     {

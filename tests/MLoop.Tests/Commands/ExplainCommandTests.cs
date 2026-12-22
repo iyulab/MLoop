@@ -127,6 +127,15 @@ public sealed class ExplainCommandTests : IDisposable
         Assert.Equal(["s_1", "s_2"], groups[0].GetProperty("columns").EnumerateArray().Select(c => c.GetString()));
         Assert.True(groups[0].GetProperty("importance").GetDouble() > Math.Max(alone["s_1"], alone["s_2"]));
 
+        Assert.Empty(groups[0].GetProperty("notRead").EnumerateArray());
+
+        // The label is in the group by its pattern, and the model does not read it.
+        var partly = (await JsonAsync("explain", "exp-001", "--data", "datasets/recheck.csv", "--repeats", "1", "--group", "some=w,y")).GetProperty("groups")[0];
+        Assert.Equal("w", Assert.Single(partly.GetProperty("columns").EnumerateArray()).GetString());
+        Assert.Equal("y", Assert.Single(partly.GetProperty("notRead").EnumerateArray()).GetString());
+        var said = await CliRunner.RunAsync("explain", "exp-001", "--data", "datasets/recheck.csv", "--repeats", "1", "--group", "some=w,y");
+        Assert.Contains("Group 'some': the model does not read y", said.Stdout);
+
         foreach (var (group, why) in new[] { ("signal", "name=columns"), ("a=gone_*", "gone_*"), ("a=y", "reads none") })
         {
             var refused = await CliRunner.RunAsync("explain", "exp-001", "--data", "datasets/recheck.csv", "--group", group);
