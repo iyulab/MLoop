@@ -5,6 +5,7 @@ using MLoop.CLI.Infrastructure.Diagnostics;
 using MLoop.Ops.Configuration;
 using MLoop.Ops.Display;
 using MLoop.Ops.FileSystem;
+using MLoop.Ops.ML;
 using MLoop.Ops.Retraining;
 using MLoop.Ops.Services;
 using Spectre.Console;
@@ -28,6 +29,10 @@ public static class RetrainCommand
         {
             Description = "List the turns run so far, newest last, instead of running one"
         };
+        var noSearchOption = new Option<bool>("--no-search")
+        {
+            Description = "Train with the trainer and hyperparameters of the model in production instead of searching again (mloop train --settings-from production)"
+        };
         var jsonOption = new Option<bool>("--json")
         {
             Description = "Output the turn's record (or, with --history, every turn) as JSON"
@@ -37,16 +42,17 @@ public static class RetrainCommand
             "One turn of the retraining loop, then exit (the line a scheduler runs)");
         command.Options.Add(nameOption);
         command.Options.Add(historyOption);
+        command.Options.Add(noSearchOption);
         command.Options.Add(jsonOption);
         command.SetAction((parseResult, cancellationToken) => ExecuteAsync(
-            parseResult.GetValue(nameOption), parseResult.GetValue(historyOption), parseResult.GetValue(jsonOption), cancellationToken));
+            parseResult.GetValue(nameOption), parseResult.GetValue(historyOption), parseResult.GetValue(jsonOption), parseResult.GetValue(noSearchOption), cancellationToken));
         return command;
     }
 
     /// <summary>The record as <c>--json</c> writes it: camelCase, every field present (a missing one is <c>null</c>).</summary>
     internal static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    private static async Task<int> ExecuteAsync(string? modelName, bool history, bool json, CancellationToken cancellationToken)
+    private static async Task<int> ExecuteAsync(string? modelName, bool history, bool json, bool noSearch, CancellationToken cancellationToken)
     {
         using var machineOutput = json ? new JsonOutputScope() : null;
         var fileSystem = new FileSystemManager();
@@ -67,7 +73,7 @@ public static class RetrainCommand
 
         var store = new ExperimentStore(fileSystem, discovery);
         var registry = new ModelRegistry(fileSystem, discovery, store);
-        var context = new TurnContext(projectRoot, model, ct => new ConfigLoader(fileSystem, discovery).LoadUserConfigAsync(ct), store, registry, new DatasetDiscovery(fileSystem), TrainInProcessAsync)
+        var context = new TurnContext(projectRoot, model, ct => new ConfigLoader(fileSystem, discovery).LoadUserConfigAsync(ct), store, registry, new DatasetDiscovery(fileSystem), (request, ct) => TrainInProcessAsync(request, noSearch, ct))
         {
             Progress = json ? null : line => AnsiConsole.MarkupLine($"[grey]{Markup.Escape(line)}…[/]"),
         };
@@ -228,10 +234,11 @@ public static class RetrainCommand
     /// hooks and search as by hand — with its output kept from this command's own. Its result event names the experiment; its error
     /// event, why there is none.
     /// </summary>
-    private static async Task<TurnTrainResult> TrainInProcessAsync(TurnTrainRequest request, CancellationToken cancellationToken)
+    private static async Task<TurnTrainResult> TrainInProcessAsync(TurnTrainRequest request, bool noSearch, CancellationToken cancellationToken)
     {
         string[] args = ["train", "--data", .. request.DataFiles, "--name", request.ModelName, "--no-promote", "--json",
             .. request.WeightColumn is { } w ? new[] { "--weight", w } : [],
+            .. noSearch ? new[] { "--settings-from", RecordedSettings.Production } : [],
             "--held-out", request.HeldOutFile];
         var previousOut = Console.Out;
         var previousError = Console.Error;

@@ -64,6 +64,11 @@ public static partial class TrainCommand
             Description = "Trainers the search tries, separated by commas (e.g. SdcaMaximumEntropy,LightGbm); without it, every trainer of the task. A name it does not have is refused with the ones it has"
         };
 
+        var settingsFromOption = new Option<string?>("--settings-from")
+        {
+            Description = "Train the trainer and hyperparameters an earlier run settled on instead of searching again: an experiment id, or 'production'. One validated fit and its refit, so a table trained again every month takes minutes less; binary, multiclass and regression"
+        };
+
         var epochsOption = new Option<int?>("--epochs")
         {
             Description = "Epochs a deep-learning task trains for (default 10) — the time limit does not shorten such a fit; text, sentence-similarity, NER, question-answering and object-detection tasks"
@@ -215,6 +220,7 @@ public static partial class TrainCommand
         command.Options.Add(timeOption);
         command.Options.Add(maxTrialsOption);
         command.Options.Add(trainersOption);
+        command.Options.Add(settingsFromOption);
         command.Options.Add(epochsOption);
         command.Options.Add(metricOption);
         command.Options.Add(testSplitOption);
@@ -277,7 +283,7 @@ public static partial class TrainCommand
             {
                 balance = "auto";
             }
-            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), parseResult.GetValue(heldOutOption), parseResult.GetValue(trainersOption), cancellationToken);
+            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), parseResult.GetValue(heldOutOption), parseResult.GetValue(trainersOption), parseResult.GetValue(settingsFromOption), cancellationToken);
         });
 
         return command;
@@ -326,6 +332,7 @@ public static partial class TrainCommand
         string? splitGroup = null,
         string? heldOut = null,
         string? trainers = null,
+        string? settingsFrom = null,
         CancellationToken cancellationToken = default)
     {
         // --json reserves stdout for the event stream: every renderer and narrator in the training
@@ -368,6 +375,29 @@ public static partial class TrainCommand
             if (setup is null)
                 return 1;
             var (projectRoot, resolvedModelName, configLoader, userConfig, effectiveDefinition, requiresLabel) = setup;
+
+            // Before the data is read: a run told to take settings that are not there does not start.
+            TrainerDescriptor? fixedSettings = null;
+            if (!string.IsNullOrWhiteSpace(settingsFrom))
+            {
+                string[] searching = [.. maxTrials is not null ? ["--max-trials"] : Array.Empty<string>(), .. !string.IsNullOrWhiteSpace(trainers) ? ["--trainers"] : Array.Empty<string>(),
+                    .. ensemble ? ["--ensemble"] : Array.Empty<string>(), .. autoTime ? ["--auto-time"] : Array.Empty<string>()];
+                if (searching.Length > 0)
+                {
+                    ErrorConsole.Error($"--settings-from trains one recorded setting without a search, so {string.Join(", ", searching)} would do nothing; leave one or the other out.");
+                    return 1;
+                }
+                var store = new ExperimentStore(fileSystem, projectDiscovery);
+                var (settings, from, refusal) = await RecordedSettings.OfAsync(
+                    store, new ModelRegistry(fileSystem, projectDiscovery, store), resolvedModelName, settingsFrom, effectiveDefinition.Task, cancellationToken);
+                if (refusal is not null)
+                {
+                    ErrorConsole.Error(Markup.Escape(refusal), "Train without --settings-from to search.");
+                    return 1;
+                }
+                fixedSettings = settings;
+                AnsiConsole.MarkupLine($"[green]>[/] No search: the settings of [cyan]{Markup.Escape(from!)}[/] — {Markup.Escape(settings!.Display)}");
+            }
 
             var datasetDiscovery = new DatasetDiscovery(fileSystem);
             var isDirectoryBased = DataLoaderFactory.IsDirectoryBased(effectiveDefinition.Task);
@@ -451,7 +481,7 @@ public static partial class TrainCommand
             // an estimated budget would run the same fixed-seed search twice. Auto-time probing samples CSV rows,
             // which does not apply to image directories. The rule is the one a POST /train job follows.
             var useAutoTime = autoTime
-                || (!time.HasValue && !noAutoTime && TrainingInput.EstimatesTheBudget(effectiveDefinition));
+                || (fixedSettings is null && !time.HasValue && !noAutoTime && TrainingInput.EstimatesTheBudget(effectiveDefinition));
 
             // Display training configuration (auto-time shows an "auto" limit, not the yaml/default seconds,
             // so the summary matches what the engine actually does — honest record vs. actual)
@@ -484,6 +514,8 @@ public static partial class TrainCommand
                 preFeaturizer,
                 preFeaturizerColumns,
                 appliedPrepSteps);
+            if (fixedSettings is not null)
+                trainingConfig = trainingConfig with { Fixed = fixedSettings, Trainers = null, MaxTrials = null, Ensemble = false };
             trainingConfig = trainingConfig with
             {
                 SourceDataFile = Path.GetFullPath(sourceDataFile),

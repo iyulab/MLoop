@@ -242,11 +242,25 @@ public partial class TrainingRunner
             _ => [],
         };
 
+    // The recorded hyperparameters as a point of the candidate's space.
+    private static MLoop.Search.Tuning.SearchPoint PointOf(TrainerCandidate candidate, TrainerDescriptor recorded)
+    {
+        try
+        {
+            return candidate.Space.PointRecorded(recorded.Params ?? new Dictionary<string, string>());
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidOperationException(
+                $"The recorded settings of {recorded.Name} are not ones this version trains with ({ex.Message.Split(" (Parameter")[0]}) — train once with a search.", ex);
+        }
+    }
+
     // The candidates config names, or all of them. Names were checked against the task before the run (ModelTrainingConfig.TrainersConflict); what can
     // still be missing is a trainer this platform has no library for.
     private static IReadOnlyList<TrainerCandidate> Chosen(IReadOnlyList<TrainerCandidate> candidates, TrainingConfig config)
     {
-        if (config.Trainers is not { Count: > 0 } named)
+        if ((config.Fixed is { } again ? [again.Name] : config.Trainers) is not { Count: > 0 } named)
             return candidates;
         IReadOnlyList<TrainerCandidate> chosen = [.. candidates.Where(c => named.Any(n => string.Equals(n.Trim(), c.Name, StringComparison.OrdinalIgnoreCase)))];
         return chosen.Count > 0 ? chosen : throw new InvalidOperationException(
@@ -825,7 +839,8 @@ public partial class TrainingRunner
             KeepTopOutOfFold: UsesEnsemble(config) ? 2 * EnsembleSelection.DefaultMaxMembers : 0,
             // A multiclass part is measured as the run will serve it - tempered, by a temperature fitted once to the whole part.
             AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
-            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup);
+            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup,
+            Fixed: config.Fixed is { } again ? PointOf(candidates[0], again) : null);
 
         SearchResult search;
         try

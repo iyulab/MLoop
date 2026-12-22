@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`mloop train --settings-from <experiment>|production` trains an earlier run's trainer and hyperparameters without searching, and `mloop retrain --no-search`
+  does so with those of the model in production.** The run is one validated trial and its refit; the promotion is decided as before. Refused, before the data is
+  read, when the earlier run's trials are gone, when it was another task's, or together with an option that only a search reads.
 - **`mloop train --trainers a,b` (`training.trainers` in `mloop.yaml`) searches among the trainers named.** Where a table's good trainer is known, as when it
   is trained again every month, the search need not pay for the others: one trainer and a small `--max-trials` are a few fits. A name the task does not have
   is refused with those it has, before anything is trained; so is the option on a task that searches no trainers.

@@ -46,6 +46,10 @@ namespace MLoop.Search;
 /// (<see cref="GroupedParts"/>), so a trial is scored, and a calibration fitted, on groups its model has not seen. Never a feature: its role is
 /// <see cref="ColumnRole.Ignored"/>. Null: the folds are dealt by row.
 /// </param>
+/// <param name="Fixed">
+/// The hyperparameters to train instead of searching: one trial of the one candidate at this point, validated and refit as a search's best is.
+/// When it fails there is no model — other hyperparameters would be another training than the one asked for. Null: a search.
+/// </param>
 public sealed record SearchRequest(
     IReadOnlyList<TrainerCandidate> Candidates,
     IMetricPolicy Metric,
@@ -60,7 +64,8 @@ public sealed record SearchRequest(
     int KeepTopOutOfFold = 0,
     bool SampleLargeTables = true,
     Func<IDataView, IDataView>? AsServed = null,
-    string? Group = null);
+    string? Group = null,
+    SearchPoint? Fixed = null);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -225,6 +230,8 @@ public sealed class TrialRunner
         _request = request ?? throw new ArgumentNullException(nameof(request));
         if (request.Candidates.Count == 0)
             throw new ArgumentException("A search needs at least one candidate trainer.", nameof(request));
+        if (request.Fixed is not null && request.Candidates.Count != 1)
+            throw new ArgumentException("Fixed hyperparameters are of one candidate trainer.", nameof(request));
         ArgumentOutOfRangeException.ThrowIfNegative(request.KeepTopOutOfFold);
         if (request.KeepTopOutOfFold > 0 && !request.KeepOutOfFold)
             throw new ArgumentException("Keeping the best trials' answers needs the answers kept (KeepOutOfFold).", nameof(request));
@@ -310,6 +317,8 @@ public sealed class TrialRunner
             var deadline = _request.Budget.TotalSeconds - reserve;
             if (best is not null && clock.Elapsed.TotalSeconds >= deadline)
                 break;
+            if (_request.Fixed is not null && trialId > 0)
+                break;
             if (_request.MaxTrials is { } max && trialId >= max && best is not null)
                 break;
 
@@ -319,7 +328,7 @@ public sealed class TrialRunner
             if (schemaId is null)
                 break;
             var schema = schemas.First(s => s.Id == schemaId);
-            var point = tuners[schemaId].Propose(trialId);
+            var point = _request.Fixed ?? tuners[schemaId].Propose(trialId);
             var trialContext = new MLContext(settings.Seed);
             // The trial's pipeline, made in a given context — the trial's own, and again for the refit, whose
             // context must not be one a budget cut has stopped (FitCancellation marks the context, not the fit).
@@ -603,7 +612,7 @@ public sealed class TrialRunner
             var probePlan = FoldPlan.ForKeys(probeKeys, _request.Stratify, settings.Seed, groups: groups?.Where((_, i) => keep[i]).ToArray());
             var first = new EciSchemaProposer([.. schemas.Select(s => (s.Id, s.Candidate.CostFor(classes)))], settings.Seed).Propose();
             var schema = schemas.First(s => s.Id == first);
-            var point = new CostFrugalTuner(schema.Candidate.Space, settings.Seed, startingPoints: [.. schema.Candidate.StartingPoints.Select(schema.Candidate.Space.PointOf)]).Propose(0);
+            var point = _request.Fixed ?? new CostFrugalTuner(schema.Candidate.Space, settings.Seed, startingPoints: [.. schema.Candidate.StartingPoints.Select(schema.Candidate.Space.PointOf)]).Propose(0);
             var context = new MLContext(settings.Seed);
             var pipeline = PipelineFor(context, train.Schema, roles, withMissingValues, columns, schema.Candidate, point, probeKeys.Length);
             var fitStarted = clock.Elapsed;

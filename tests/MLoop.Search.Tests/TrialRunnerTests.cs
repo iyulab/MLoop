@@ -68,6 +68,36 @@ public sealed class TrialRunnerTests
         MaxTrials: maxTrials);
 
     [Fact]
+    public void FixedHyperparameters_AreTheOneTrial_AndTheModel()
+    {
+        var ml = new MLContext(1);
+        var (data, roles) = Data(ml);
+        var searched = new TrialRunner(Request(ml, TimeSpan.FromMinutes(5), maxTrials: 8)).Run(data, roles).Best;
+        var candidate = CandidateCatalog.Binary().Single(c => c.Name == searched.Trainer);
+        var point = candidate.Space.PointRecorded(searched.Parameters!.ToDictionary(p => p.Key, p => p.Value));
+
+        var again = new TrialRunner(Request(ml, TimeSpan.FromMinutes(5), candidates: [candidate]) with { Fixed = point }).Run(data, roles);
+
+        var trial = Assert.Single(again.Trials);
+        Assert.Equal(searched.Parameters, trial.Parameters);
+        Assert.Equal(searched.Metrics!["auc"], trial.Metrics!["auc"], 6);
+        Assert.Throws<ArgumentException>(() => new TrialRunner(Request(ml, TimeSpan.FromMinutes(5)) with { Fixed = point }));
+    }
+
+    [Fact]
+    public void ARecordedPoint_ReadsBackEveryTrainersValues_AndRefusesWhatIsNotItsOwn()
+    {
+        foreach (var candidate in CandidateCatalog.Binary().Concat(CandidateCatalog.Multiclass()).Concat(CandidateCatalog.Regression()))
+        {
+            var point = candidate.Space.PointAt([.. Enumerable.Repeat(0.37, candidate.Space.FeatureDim)]);
+            var recorded = candidate.Space.Dimensions.ToDictionary(d => d.Name, d => d.Kind == DimensionKind.Choice
+                ? point.Choice(d.Name) : point[d.Name].ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(point.Values, candidate.Space.PointRecorded(recorded).Values);
+            Assert.ThrowsAny<ArgumentException>(() => candidate.Space.PointRecorded(new Dictionary<string, string>(recorded) { ["NoSuchThing"] = "1" }));
+        }
+    }
+
+    [Fact]
     public void ASearch_RanksTrialsByTheMetric_AndRefitsTheBest()
     {
         var ml = new MLContext(seed: 1);

@@ -287,6 +287,12 @@ public record TrainingConfig
     public IReadOnlyList<string>? Trainers { get; init; }
 
     /// <summary>
+    /// The trainer and hyperparameters to train instead of searching for them — an earlier run's; <see langword="null"/> to search. The run is one
+    /// validated trial and its refit; <see cref="Trainers"/>, <see cref="MaxTrials"/> and <see cref="Ensemble"/> have nothing to act on.
+    /// </summary>
+    public TrainerDescriptor? Fixed { get; init; }
+
+    /// <summary>
     /// Answer with a weighted blend of the search's best few trials instead of its single best (<see cref="MLoop.Core.Training.EnsembleChain"/>),
     /// when the blend scores better out of fold; the single model stands when it does not. Off by default: a blend is several
     /// models, so fitting, loading and scoring cost a multiple of one, and it cannot be exported to ONNX. Binary
