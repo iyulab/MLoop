@@ -1,6 +1,7 @@
 using MLoop.Core.Storage;
 using MLoop.Ops.Configuration;
 using MLoop.Ops.FileSystem;
+using MLoop.Ops.Interfaces;
 using MLoop.Ops.Retraining;
 using MLoop.Ops.Services;
 
@@ -116,6 +117,26 @@ public sealed class RetrainingTurnTests : IDisposable
         Assert.Contains("mloop validate", record.Error.Hint, StringComparison.Ordinal);
         var turns = TurnLog.Turns(await TurnLog.ReadAsync(_root, "default"));
         Assert.Equal([("turn-0001", "finished", TurnOutcomes.Failed)], turns.Select(t => (t.Turn, t.Event, t.Outcome)));
+    }
+
+    [Fact]
+    public async Task A_stopped_turn_gets_its_end_from_the_next_one_with_what_became_of_production()
+    {
+        var t0 = DateTimeOffset.UtcNow.AddHours(-2);
+        await TurnLog.AppendAsync(_root, new TurnRecord { Turn = "turn-0001", Event = "started", Model = "default", StartedAt = t0 });
+        await TurnLog.AppendAsync(_root, new TurnRecord { Turn = "turn-0002", Event = "started", Model = "default", StartedAt = t0.AddHours(1) });
+        await new FilePromotionManager(_root).RecordAsync(new PromotionRecord("default", "exp-002", "exp-001", PromotionActions.AutoPromote, null,
+            t0.AddHours(1).AddMinutes(1), Via: PromotionVia.Retrain, By: "turn-0002"));
+
+        await RetrainingTurn.RunAsync(Context());
+
+        var turns = TurnLog.Turns(await TurnLog.ReadAsync(_root, "default"));
+        Assert.Equal(["turn-0001", "turn-0002", "turn-0003"], turns.Select(t => t.Turn));
+        Assert.Equal((TurnOutcomes.DidNotFinish, null, null), (turns[0].Outcome, turns[0].ProductionBefore, turns[0].ProductionAfter));
+        Assert.Contains("had not changed production", turns[0].Reason, StringComparison.Ordinal);
+        Assert.Equal((TurnOutcomes.DidNotFinish, "exp-001", "exp-002"), (turns[1].Outcome, turns[1].ProductionBefore, turns[1].ProductionAfter));
+        // a stopped turn judged nothing: the next one reads the same labels
+        Assert.False(TurnOutcomes.Consumes(TurnOutcomes.DidNotFinish));
     }
 
     private TurnContext Context()

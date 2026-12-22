@@ -43,6 +43,13 @@ public static class ExperimentLayout
     /// </summary>
     public const string ProductionRecordDirectory = "record";
 
+    /// <summary>
+    /// The promotion that made this slot, inside <c>production/</c>: the same entry the promotion history gets. It is part of the slot,
+    /// so it is in place the moment the model is; the history file is written after, and a process that died between the two is read
+    /// from here. Absent in a slot promoted before it existed.
+    /// </summary>
+    public const string ProductionPromotionFileName = "promotion.json";
+
     /// <summary>The files of an experiment folder that say what its model was trained on and how it scored.</summary>
     public static IReadOnlyList<string> RecordFileNames { get; } = [ConfigFileName, MetadataFileName, MetricsFileName];
 

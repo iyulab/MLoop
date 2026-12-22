@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MLoop.Core.Storage;
+using MLoop.Ops.Interfaces;
 
 namespace MLoop.Ops.Retraining;
 
@@ -24,6 +25,12 @@ public static class TurnOutcomes
 
     /// <summary>The turn could not do its work; production answers as before. The only outcome with a non-zero exit code.</summary>
     public const string Failed = "failed";
+
+    /// <summary>The turn is running now — only in what <c>mloop retrain --history</c> shows, never in the file.</summary>
+    public const string Running = "running";
+
+    /// <summary>The turn was stopped (killed, or the machine went down) before it wrote how it ended.</summary>
+    public const string DidNotFinish = "did-not-finish";
 
     /// <summary>The outcomes after which the next turn reads only what arrives later.</summary>
     public static bool Consumes(string outcome) => outcome is NothingNew or Kept or Promoted or RolledBack;
@@ -184,6 +191,28 @@ public static class TurnLog
             }
         }
         return records;
+    }
+
+    /// <summary>
+    /// The account of a turn that has a start and no end. What it was doing is not known; whether it had changed production is: the
+    /// promotion history names the turn that made each change.
+    /// </summary>
+    public static TurnRecord Stopped(TurnRecord start, IEnumerable<PromotionRecord> history)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        ArgumentNullException.ThrowIfNull(history);
+        var change = history.LastOrDefault(r => r.Via == PromotionVia.Retrain && r.By == start.Turn && r.Timestamp >= start.StartedAt);
+        return start with
+        {
+            Event = "finished",
+            Outcome = TurnOutcomes.DidNotFinish,
+            ProductionBefore = change?.PreviousExperimentId,
+            ProductionAfter = change?.ExperimentId,
+            Reason = change is null
+                ? "the turn was stopped before it ended; it had not changed production"
+                : $"the turn was stopped before it ended, after it had changed production from {change.PreviousExperimentId} to {change.ExperimentId} ({change.Action}); " +
+                  $"what it decided on is under {RetrainingTurn.FilesRoot.Replace('\\', '/')}/{start.Model}/{start.Turn}",
+        };
     }
 
     /// <summary>

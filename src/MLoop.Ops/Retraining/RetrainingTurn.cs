@@ -97,7 +97,15 @@ public static class RetrainingTurn
         var model = ModelName.Require(context.ModelName);
         var started = context.Now();
 
-        using var turnLock = ExclusiveFileLock.TryAcquire(ExclusiveFileLock.PathFor(context.ProjectRoot, $"{model}-retrain"));
+        var lockPath = LockPath(context.ProjectRoot, model);
+        var turnLock = ExclusiveFileLock.TryAcquire(lockPath);
+        if (turnLock is null)
+        {
+            // A reader of the history holds the lock for an instant to see whether a turn runs; that is not another turn.
+            await Task.Delay(ProbeWait, cancellationToken);
+            turnLock = ExclusiveFileLock.TryAcquire(lockPath);
+        }
+        using var held = turnLock;
         var lines = await TurnLog.ReadAsync(context.ProjectRoot, model, cancellationToken);
         var turnId = $"turn-{lines.Select(l => l.Turn).Distinct(StringComparer.Ordinal).Count() + 1:0000}";
         if (turnLock is null)
@@ -127,6 +135,8 @@ public static class RetrainingTurn
             ProcessId = Environment.ProcessId,
         }, cancellationToken);
 
+        await CloseStoppedAsync(context.ProjectRoot, model, lines, cancellationToken);
+
         var turn = new Turn(context, model, turnId, started, TurnLog.Turns(lines));
         TurnRecord record;
         try
@@ -149,11 +159,49 @@ public static class RetrainingTurn
         {
             await TurnLog.AppendAsync(context.ProjectRoot, record, CancellationToken.None);
         }
-        catch (IOException io) when (DiskFull(io) && record.Outcome == TurnOutcomes.Failed)
+        catch (IOException io) when (DiskFull(io))
         {
-            // The account cannot be written either; the turn's start stands in the record as one that did not finish.
+            // The account cannot be written either; the next turn records this one as stopped, with what became of production.
         }
         return record;
+    }
+
+    private static readonly TimeSpan ProbeWait = TimeSpan.FromMilliseconds(300);
+
+    private static string LockPath(string projectRoot, string model) => ExclusiveFileLock.PathFor(projectRoot, $"{model}-retrain");
+
+    /// <summary>Whether a turn of <paramref name="model"/> is running on this machine: its lock goes with its process.</summary>
+    public static bool IsRunning(string projectRoot, string model)
+    {
+        try
+        {
+            using var probe = ExclusiveFileLock.TryAcquire(LockPath(projectRoot, model));
+            return probe is null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Gives every turn that was stopped its end line. Only the holder of the turn lock can say that a turn without one is not running.
+    /// </summary>
+    private static async Task CloseStoppedAsync(string projectRoot, string model, IReadOnlyList<TurnRecord> lines, CancellationToken cancellationToken)
+    {
+        var stopped = TurnLog.Turns(lines).Where(t => t.Event == "started").ToList();
+        if (stopped.Count == 0)
+            return;
+        try
+        {
+            var history = await new FilePromotionManager(projectRoot).GetHistoryAsync(model, cancellationToken);
+            foreach (var start in stopped)
+                await TurnLog.AppendAsync(projectRoot, TurnLog.Stopped(start, history), cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnreadableStateFileException)
+        {
+            // The account of an earlier turn is not worth this one; the next turn writes it.
+        }
     }
 
     private static bool DiskFull(IOException io)
@@ -457,7 +505,7 @@ public static class RetrainingTurn
             // A full disk is said as such: the training's own words for it name a temporary file and advise on the data.
             if (error is not null && DiskFullText(error))
                 error = "the disk is full: the training could not write its files";
-            _trained.Add(new TurnTraining(recipe, result.ExperimentId, rows, labeledRows, relative, error, weight));
+            _trained.Add(new TurnTraining(recipe, result.ExperimentId, error is null ? rows : 0, error is null ? labeledRows : 0, relative, error, weight));
         }
 
         private async Task<(bool Moved, string Where)?> InputsMovedAsync(DateTimeOffset? since, CancellationToken cancellationToken)

@@ -2298,7 +2298,8 @@ every case, and the next turn starts over (no file to delete):
 | the disk is full (also when it fills during training) | free space where the project is |
 
 **The record** is `models/<name>/retrain-turns.jsonl` in the project folder, one JSON line when a turn starts and one when it ends; a turn
-that was stopped (killed, or the machine went down) has a start and no end, and `--history` shows it as one that did not finish. A turn's
+that was stopped (killed, or the machine went down) has a start and no end. `--history` shows it as one that did not finish and says
+whether it had changed production before it stopped; the next turn writes that down as its end (`did-not-finish`). A turn's
 record holds: when it ran; what it read (`evidence`: the window, the labeled answers, production's accuracy or RMSE with its interval and the
 held-out score it was set against, whether that says worse, how many labels carry a recorded weight and what they are worth as rows);
 where the change began (`changeSince`); what it trained (`trained`: each recipe, its experiment, its rows and files, the weight column it

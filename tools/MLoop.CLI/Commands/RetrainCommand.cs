@@ -6,6 +6,7 @@ using MLoop.Ops.Configuration;
 using MLoop.Ops.Display;
 using MLoop.Ops.FileSystem;
 using MLoop.Ops.Retraining;
+using MLoop.Ops.Services;
 using Spectre.Console;
 
 namespace MLoop.CLI.Commands;
@@ -174,9 +175,18 @@ public static class RetrainCommand
     private static async Task<int> ShowHistoryAsync(string projectRoot, string model, bool json, CancellationToken cancellationToken)
     {
         var turns = TurnLog.Turns(await TurnLog.ReadAsync(projectRoot, model, cancellationToken));
+        if (turns.Any(t => t.Event != "finished"))
+        {
+            var promotions = await new FilePromotionManager(projectRoot).GetHistoryAsync(model, cancellationToken);
+            // The newest turn without an end can be the one running now; only then is the lock of the turns held.
+            var running = RetrainingTurn.IsRunning(projectRoot, model) ? turns.Last(t => t.Event != "finished").Turn : null;
+            turns = [.. turns.Select(t => t.Event == "finished" ? t
+                : t.Turn == running ? t with { Outcome = TurnOutcomes.Running, Reason = "this turn is running now" }
+                : TurnLog.Stopped(t, promotions))];
+        }
         if (json)
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { model, turns = turns.Select(t => t with { Outcome = t.Outcome ?? "did-not-finish" }) }, JsonOptions));
+            Console.WriteLine(JsonSerializer.Serialize(new { model, turns }, JsonOptions));
             return 0;
         }
         if (turns.Count == 0)
@@ -188,17 +198,19 @@ public static class RetrainCommand
         // mid-word at 80 columns.
         foreach (var t in turns)
         {
-            var decision = t.Event != "finished"
-                ? $"did not finish — production unchanged ({t.ProductionBefore ?? "as it was"})"
-                : t.Outcome switch
-                {
-                    TurnOutcomes.Promoted => $"promoted {t.ProductionBefore} → {t.ProductionAfter}",
-                    TurnOutcomes.RolledBack => $"rolled back {t.ProductionBefore} → {t.ProductionAfter}",
-                    TurnOutcomes.Failed => "failed",
-                    TurnOutcomes.Skipped => "skipped",
-                    TurnOutcomes.NothingNew => $"nothing new · kept {t.ProductionAfter}",
-                    _ => $"kept {t.ProductionAfter}",
-                };
+            var decision = t.Outcome switch
+            {
+                TurnOutcomes.Running => "running",
+                TurnOutcomes.DidNotFinish => t.ProductionAfter is null
+                    ? "did not finish — production unchanged"
+                    : $"did not finish — production had changed {t.ProductionBefore} → {t.ProductionAfter}",
+                TurnOutcomes.Promoted => $"promoted {t.ProductionBefore} → {t.ProductionAfter}",
+                TurnOutcomes.RolledBack => $"rolled back {t.ProductionBefore} → {t.ProductionAfter}",
+                TurnOutcomes.Failed => "failed",
+                TurnOutcomes.Skipped => "skipped",
+                TurnOutcomes.NothingNew => $"nothing new · kept {t.ProductionAfter}",
+                _ => $"kept {t.ProductionAfter}",
+            };
             AnsiConsole.MarkupLine($"[bold]{Markup.Escape(t.Turn)}[/] · {Markup.Escape(TimestampDisplay.Local(t.StartedAt))} · {Markup.Escape(decision)}");
             foreach (var (label, text) in Account(t))
                 Line("  " + label, text);

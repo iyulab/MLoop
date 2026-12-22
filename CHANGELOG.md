@@ -54,6 +54,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A promotion stopped right after it changed production is in the history.** The history file is written after the new model is in place; a
+  process killed between the two left a change of production that `promote --history`, `rollback` and `GET /promotions` did not know. The
+  entry is now part of what is put in place (`production/promotion.json`) and is read from there until the file has it.
 - **The search's first SDCA trial reads the weak columns of a wide table.** A weight stays at zero until its column says more than L1 times L2,
   and from an L1 of 1 most did: on 60 columns of which 20 carry a little signal, two were read and the trial scored an AUC of 0.65 where 0.77 was within
   reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.
