@@ -1,4 +1,6 @@
 using System.Text;
+using Microsoft.ML;
+using Microsoft.ML.Data;
 using MLoop.Core.Data;
 
 namespace MLoop.Core.Tests.Data;
@@ -15,6 +17,23 @@ public sealed class PlainCellsTests : IDisposable
         var path = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".csv");
         File.WriteAllText(path, text, encoding ?? new UTF8Encoding(false));
         return path;
+    }
+
+    [Fact]
+    public void ATextCell_IsReadForTraining_ByTheRuleAServedRowAndAnExportedGraphsHostApply()
+    {
+        // The rule a served row is read by and an exported graph's manifest states (LineBreaks.AsRead) is how training reads the file:
+        // this step, then the loader.
+        string[] written = ["  disk volume\r\nfailed nightly run ", "backup finished\nuser\n\ndevice\t", "\u00a0login refused\raddress user", "run\r\n\r\nbackup disk   ", "plain"];
+        var csv = new StringBuilder("note,label\n");
+        for (var i = 0; i < written.Length; i++)
+            csv.Append(System.Globalization.CultureInfo.InvariantCulture, $"\"{written[i]}\",{i % 2}\n");
+
+        var fitted = PlainCells.Fitted(Write(csv.ToString()), "binary-classification", out _);
+        var read = new CsvDataLoader(new Microsoft.ML.MLContext(seed: 0)).LoadData(fitted, "label")
+            .GetColumn<ReadOnlyMemory<char>>("note").Select(m => m.ToString()).ToArray();
+
+        Assert.Equal(written.Select(LineBreaks.AsRead), read);
     }
 
     [Theory]

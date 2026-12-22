@@ -2342,6 +2342,11 @@ Two files land in the experiment's directory (or `--output`):
   instance the version of the preprocessing that feeds the graph), at most 32 pairs, keys to 64 and values to 1,024
   characters, written in key order. They are in the file, so a hash or signature over the manifest covers them.
 
+A text cell is read before the model sees it: each line break (`\r\n`, `\n` or `\r`) is one space, then the white space at both ends
+is removed — in training, in `predict` and in `serve` alike. The graph does not hold that step: it counts the characters it is given.
+When the graph has a `string` input, the manifest states the rule (`textReading`), and a host applies it to every string before it
+feeds the graph; a value with a line break or a padded value gets another answer otherwise.
+
 The graph is the trained model. A calibration (`mloop calibrate`) and a decision threshold
 (`mloop threshold`) beside it are not in the graph: the manifest carries them (`calibration`,
 `decisionThreshold`) and `label.decision` says how to apply them, in the order `mloop predict` does —
