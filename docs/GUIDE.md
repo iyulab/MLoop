@@ -1420,8 +1420,9 @@ series' own unit: `mae`, `rmse`, `wape` (the summed error over the summed values
 over the series; 1 is as good as repeating) and `interval_coverage` (the share of values inside the band, which aims at 0.9). Give it dates the model was not trained on. The
 training run's own metrics are in the unit of the label it learned, so they are not shown beside these. `--against` pairs the two models by series, one scaled
 error each, since the dates of one series miss together; they may differ in `label_form` and in the columns known ahead, not in series, dates, horizon or season.
-`--weight` and `--slice-by` are refused. After a change of `label_form` or `horizon` the recorded scores of the new model and production are in different units:
-such a model stays in staging until it is promoted explicitly.
+`--weight` and `--slice-by` are refused. Automatic promotion makes the same comparison on the history `data.test` names, when its last `horizon` dates
+come after every date the new model was trained on and it has at least 10 series; otherwise the recorded scores decide, except after a change of `label_form` or
+`horizon`: those scores are in different units, and the model stays in staging until it is promoted explicitly.
 
 ```yaml
 models:

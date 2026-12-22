@@ -14,8 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and `mloop predict <history.csv>` builds the rows of the last date with a value and answers `series, date, forecast, lower, upper`; `--json` and
   `POST /predict`, whose rows are then the history, answer the same as `series`, `date`, `score` and its band. `mloop evaluate` and
   `POST /evaluate` score the last `horizon` dates of a history in the series' own unit (`mae`, `rmse`, `wape`, `mase`, `interval_coverage`), and `--against`
-  pairs two such models by series. A model whose `label_form` or `horizon` differs from production's is not promoted on recorded scores, which are then in
-  different units. `predict` refuses a history
+  pairs two such models by series, as automatic promotion does on the history `data.test` names. Without such a history, a model whose `label_form` or
+  `horizon` differs from production's is not promoted on recorded scores, which are then in different units. `predict` refuses a history
   in which a series has no value on the day the forecast starts from, or no known-ahead cell on a date forecast. Before, `forecasting` read one series a model, which learned from that
   series' history only.
 - **`TrainingConfig.LabelTime`: rows whose label is known later than their own time.** With `SplitTime`, a row before the tested (or validated) period whose label

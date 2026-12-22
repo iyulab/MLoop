@@ -1,6 +1,7 @@
 using System.Globalization;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
+using MLoop.Core.Forecasting;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
 using MLoop.DataStore.Interfaces;
@@ -40,6 +41,12 @@ public static class PromotionComparison
     /// <summary>The fewest effective rows ((Σw)²/Σw²) a comparison is read from.</summary>
     public const int MinimumRows = 30;
 
+    /// <summary>
+    /// The fewest series two models of many series are compared by. The percentile bootstrap of fewer is too narrow: between two equal models it
+    /// called the candidate better in 10 % of simulated comparisons of 4 series, and in 5 to 6 % of 10.
+    /// </summary>
+    public const int MinimumSeries = 10;
+
     /// <summary>The comparison, or <c>null</c> when the project has no rows to make it on and the recorded scores are what there is.</summary>
     public static async Task<PromotionComparisonResult?> JudgeAsync(
         string projectRoot, string modelName, string candidateId, ExperimentData candidate, string productionId, MLoopConfig config,
@@ -47,16 +54,8 @@ public static class PromotionComparison
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(config);
-        // Two models of many series that write their label differently, or look another number of steps ahead, recorded errors in different
-        // units: the smaller number is not the better model, so the recorded scores do not decide either.
-        if (candidate.Config?.Panel is { } panel && !string.Equals(candidateId, productionId, StringComparison.OrdinalIgnoreCase)
-            && store.ExperimentExists(modelName, productionId)
-            && (await store.LoadAsync(modelName, productionId, cancellationToken)).Config?.Panel is { } inProduction
-            && (panel.Form != inProduction.Form || panel.Horizon != inProduction.Horizon))
-            return new(false, $"its scores and those of production ({productionId}) are not in one unit (labels as {panel.Form.ToString().ToLowerInvariant()}, {panel.Horizon} steps ahead; " +
-                $"production: {inProduction.Form.ToString().ToLowerInvariant()}, {inProduction.Horizon}) — " + (panel.Horizon == inProduction.Horizon
-                    ? $"compare them on a history (mloop evaluate {candidateId} <history.csv> --against {productionId}) and promote it explicitly if it is the one you want"
-                    : "promote it explicitly if it is the one you want"));
+        if (candidate.Config?.Panel is not null)
+            return await JudgeManySeriesAsync(projectRoot, modelName, candidateId, candidate, productionId, config, store, registry, cancellationToken);
         // A forecast is of the points after its own model's series: two models trained to different ends do not answer the same rows.
         if (PairedComparison.MeasureOf(candidate.Task) is null || TrainingRunner.IsTimeSeriesTask(candidate.Task)
             || string.IsNullOrEmpty(candidate.Config?.LabelColumn)
@@ -169,6 +168,72 @@ public static class PromotionComparison
         return await UnseenAsync(projectRoot, answered, candidate, weight, Path.Combine(directory, "feedback-unseen.csv"), cancellationToken) is { } unseen
             ? (unseen, weight, "production's answers with weighted feedback")
             : null;
+    }
+
+    // A model of many series against production, on the last horizon dates of the history data.test names, paired by series.
+    private static async Task<PromotionComparisonResult?> JudgeManySeriesAsync(
+        string projectRoot, string modelName, string candidateId, ExperimentData candidate, string productionId, MLoopConfig config,
+        IExperimentStore store, IModelRegistry registry, CancellationToken cancellationToken)
+    {
+        if (string.Equals(candidateId, productionId, StringComparison.OrdinalIgnoreCase) || !store.ExperimentExists(modelName, productionId))
+            return null;
+        var baseline = await ModelComparison.ResolveBaselineAsync(productionId, modelName, candidateId, candidate, store, registry, cancellationToken);
+        if (baseline.Error is not null || baseline.Data?.Config?.Panel is not { } inProduction)
+            return null;
+
+        var panel = candidate.Config.Panel!;
+        try
+        {
+            if (panel.Horizon == inProduction.Horizon && await TestHistoryAsync(projectRoot, candidate, config, cancellationToken) is { } history)
+            {
+                var score = PanelEvaluation.Evaluate(Path.Combine(store.GetExperimentPath(modelName, candidateId), ExperimentLayout.ModelFileName), candidate, history);
+                if (PanelEvaluation.Compare(score, candidate, baseline, history).Paired is { Rows: >= MinimumSeries } p)
+                {
+                    var measured = string.Create(CultureInfo.InvariantCulture,
+                        $"on the {panel.Horizon} dates after {score.Origin} (data.test, {config.Data!.Test}), over {p.Rows} series: {p.Measure} {p.Candidate:0.0000} vs {p.Baseline:0.0000}, difference {p.Difference:+0.0000;-0.0000} (95% interval {p.Low:+0.0000;-0.0000} to {p.High:+0.0000;-0.0000})");
+                    return p.Verdict switch
+                    {
+                        PairedVerdict.CandidateBetter => new(true, $"it is clearly better than production ({productionId}) {measured}"),
+                        PairedVerdict.BaselineBetter => new(false, $"production ({productionId}) is better {measured}"),
+                        _ => new(false, $"it is not clearly better than production ({productionId}) {measured}"),
+                    };
+                }
+            }
+        }
+        // As above: the model is already saved, so what goes wrong here is a reason and not the run's failure.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new(false, $"it could not be set against production ({productionId}) on data.test ({config.Data?.Test}): {ex.Message.TrimEnd('.')} — promote it explicitly if it is the one you want");
+        }
+
+        // Without a history to compare on, the recorded scores decide - unless the two wrote their label differently or look another number of
+        // steps ahead: their errors are then in different units, and the smaller number is not the better model.
+        if (panel.Form == inProduction.Form && panel.Horizon == inProduction.Horizon)
+            return null;
+        return new(false, $"its scores and those of production ({productionId}) are not in one unit (labels as {panel.Form.ToString().ToLowerInvariant()}, {panel.Horizon} steps ahead; " +
+            $"production: {inProduction.Form.ToString().ToLowerInvariant()}, {inProduction.Horizon}) — " + (panel.Horizon == inProduction.Horizon
+                ? $"compare them on a history (mloop evaluate {candidateId} <history.csv> --against {productionId}) and promote it explicitly if it is the one you want"
+                : "promote it explicitly if it is the one you want"));
+    }
+
+    // The history data.test names, when it is this model's and its last horizon dates come after every date the candidate was trained on.
+    private static async Task<string?> TestHistoryAsync(string projectRoot, ExperimentData candidate, MLoopConfig config, CancellationToken cancellationToken)
+    {
+        var panel = candidate.Config.Panel!;
+        if (string.IsNullOrWhiteSpace(config.Data?.Test) || string.IsNullOrEmpty(candidate.Config.DataFile))
+            return null;
+        var (declared, trainedOn) = (ProjectPaths.Resolve(config.Data.Test, projectRoot), ProjectPaths.Resolve(candidate.Config.DataFile, projectRoot));
+        if (!TabularDataFile.Exists(declared) || !TabularDataFile.Exists(trainedOn)
+            || DataFingerprint.IsFingerprint(candidate.Config.DataFileHash)
+                && await DataFingerprint.ComputeAsync(trainedOn, cancellationToken) != candidate.Config.DataFileHash)
+            return null;
+        var history = await ScoringTable.OpenAsync(declared, candidate.Task, Notices.Warn);
+        // data.test is the project's, not one model's: a file without this model's columns is another model's test set.
+        if (TrainingInput.HeaderRecord(history) is not { } header
+            || !panel.Series.Append(panel.Time).Append(panel.Label).All(c => header.Contains(c, StringComparer.OrdinalIgnoreCase)))
+            return null;
+        var trained = PanelRows.Read(await ScoringTable.OpenAsync(trainedOn, candidate.Task, _ => { }), panel).BeforeLast(0);
+        return trained is { } last && PanelRows.Read(history, panel).BeforeLast(panel.Horizon) is { } origin && last <= origin ? history : null;
     }
 
     private static async Task<(string Path, string? Weight, string Source)?> TestRowsAsync(

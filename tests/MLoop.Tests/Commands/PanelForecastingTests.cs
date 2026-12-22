@@ -33,12 +33,12 @@ public sealed class PanelForecastingTests : IDisposable
         => new() { Task = task, Label = "sales", Horizon = horizon, Panel = panel ?? new PanelDefinition { Series = ["shop"], Time = "date" } };
 
     // Four shops a day, each at its own level, with a weekly pattern: the last `blank` days have no sales yet.
-    private static string Shops(int days, int blank = 0)
+    private static string Shops(int days, int blank = 0, int shops = 4, int from = 0)
     {
         var rng = new Random(3);
         var csv = new StringBuilder("date,shop,sales\n");
-        for (var d = 0; d < days; d++)
-            for (var shop = 0; shop < 4; shop++)
+        for (var d = from; d < days; d++)
+            for (var shop = 0; shop < shops; shop++)
             {
                 var sales = 20 * (shop + 1) + 5 * ((d % 7) is 5 or 6 ? 1 : 0) + rng.NextDouble();
                 csv.Append(CultureInfo.InvariantCulture, $"{Start.AddDays(d):yyyy-MM-dd},s{shop},{(d >= days - blank ? "" : sales.ToString("F3", CultureInfo.InvariantCulture))}\n");
@@ -168,5 +168,33 @@ public sealed class PanelForecastingTests : IDisposable
         Assert.True(exit == 0, error + "\n---\n" + output);
         Assert.Contains("not in one unit", string.Join(' ', $"{output} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
         Assert.Equal("exp-001", (await new ModelRegistry(fileSystem, new ProjectDiscovery(fileSystem), new ExperimentStore(fileSystem, new ProjectDiscovery(fileSystem))).GetProductionAsync("default"))!.ExperimentId);
+    }
+
+    [Fact]
+    public async Task ANewModelOfManySeries_IsSetAgainstProductionOnTheProjectsTestHistory_WhenItsLastDatesAreNewToIt()
+    {
+        var (exit, output, _) = await CliRunner.RunAsync("init", "p", "--task", "regression");
+        Assert.True(exit == 0, output);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        await File.WriteAllTextAsync("mloop.yaml", Yaml + "\ndata:\n  test: datasets/later.csv\n");
+        await File.WriteAllTextAsync("datasets/train.csv", Shops(140, shops: 12));
+        await File.WriteAllTextAsync("datasets/later.csv", Shops(161, shops: 12));
+
+        async Task<string> TrainAsync()
+        {
+            var (code, written, error) = await CliRunner.RunAsync("train", "datasets/train.csv");
+            Assert.True(code == 0, error + "\n---\n" + written);
+            return string.Join(' ', $"{written} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        await TrainAsync();
+        // Another label form is compared on the history too: there both are scored in the series' own unit.
+        await File.WriteAllTextAsync("mloop.yaml", Yaml.Replace("time: date", "time: date\n      label_form: difference", StringComparison.Ordinal) + "\ndata:\n  test: datasets/later.csv\n");
+        var compared = await TrainAsync();
+        Assert.Contains("on the 7 dates after 2023-06-04 (data.test, datasets/later.csv), over 12 series: scaled_error", compared);
+
+        // Trained up to the history's end: its dates are no test of that model, and the scores recorded in two units do not decide either.
+        await File.WriteAllTextAsync("datasets/train.csv", Shops(161, shops: 12, from: 1));
+        Assert.Contains("not in one unit", await TrainAsync());
     }
 }
