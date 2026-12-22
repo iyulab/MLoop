@@ -45,6 +45,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the rows left. The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
   periods, and the `result` event of `train --json` and the experiment's `metadata.json` carry them as `testPeriod`, as does `GET /experiments/{id}`. Binary and multiclass classification and regression; not
   together with `split_group`. A cell that is no time, or a period that holds one class of two, is refused before an experiment is made.
+  A `mloop retrain` turn splits its training by the time too when the answers were logged with the column; when they were not, it tests on the rows it keeps for
+  its decision and says so.
 - **A regression can learn the logarithm of its label: `mloop train --label-transform log`, `label_transform: log` in `mloop.yaml`, `"labelTransform"` for
   `POST /train`.** On a label whose sizes lie orders of magnitude apart the large rows decide what is learned, and the small ones are answered badly as a
   share of their size. Predictions, their intervals and the error metrics stay in the label's own unit wherever the model is read. Every label must be above zero - a row that

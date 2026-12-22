@@ -180,6 +180,46 @@ public sealed class TrainSplitTimeTests : IDisposable
         Assert.Equal((240, "2022-04-26", "2022-08-23"), (result.TestRows, result.TestPeriod!.TestFrom, result.TestPeriod.TestTo));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARetrainingTurnTrains_WhetherTheAnswersCarryTheTimeOrNot(bool carried)
+    {
+        var rng = new Random(2);
+        await ProjectAsync("day,line,x,y\n" + string.Concat(Enumerable.Range(0, 1200).Select(i => (Line: i % 2, X: rng.NextDouble(), Day: i / 2)).Select(r =>
+            string.Create(CultureInfo.InvariantCulture, $"{Start.AddDays(r.Day):yyyy-MM-dd},{r.Line},{r.X:F4},{50 + 3 * r.Line + 5 * r.X + rng.NextDouble():F3}\n"))));
+        await TrainAsync("--split-time", "day", "--max-trials", "2");
+        await File.WriteAllTextAsync("mloop.yaml",
+            "project: p\nmodels:\n  default:\n    task: regression\n    label: y\n    split_time: day\n    training:\n      max_trials: 2\n");
+        async Task Run(params string[] args)
+        {
+            var (exit, output, error) = await CliRunner.RunAsync(args);
+            Assert.True(exit == 0, string.Join(' ', args) + error + output);
+        }
+        await Run("promote", "exp-001");
+        await File.WriteAllTextAsync("asked.csv", (carried ? "day,line,x\n" : "line,x\n") + string.Concat(Enumerable.Range(0, 500).Select(i =>
+            (carried ? $"{Start.AddDays(600 + i / 2):yyyy-MM-dd}," : "") + string.Create(CultureInfo.InvariantCulture, $"{i % 2},{rng.NextDouble():F4}\n"))));
+        await Run("predict", "asked.csv", "--log");
+        // The level fell by twenty, so the turn has something to learn.
+        var labels = Directory.EnumerateFiles(Path.Combine(".mloop", "logs"), "*.jsonl", SearchOption.AllDirectories).SelectMany(File.ReadLines)
+            .Select(line => JsonDocument.Parse(line).RootElement).Select(e => $"{e.GetProperty("id").GetString()},{(20 + 3 * int.Parse(e.GetProperty("input").GetProperty("line").ToString(), CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)},1");
+        await File.WriteAllTextAsync("labels.csv", "id,actual,weight\n" + string.Join('\n', labels) + "\n");
+        await Run("feedback", "add", "--from-file", "labels.csv", "--id-column", "id", "--actual-column", "actual", "--weight-column", "weight");
+
+        var (turnExit, turnOutput, turnError) = await CliRunner.RunAsync("retrain", "--json");
+
+        Assert.True(turnExit == 0, turnError + turnOutput);
+        var trained = JsonDocument.Parse(turnOutput).RootElement.GetProperty("trained").EnumerateArray().ToList();
+        Assert.Equal(2, trained.Count);
+        foreach (var training in trained)
+        {
+            Assert.True(training.GetProperty("experimentId").ValueKind == JsonValueKind.String, training.ToString());
+            var experiment = await ExperimentAsync(training.GetProperty("experimentId").GetString()!);
+            Assert.Equal(carried ? "day" : null, experiment.Config.SplitTime);
+            Assert.DoesNotContain(experiment.Config.InputSchema!.Columns, c => c.Name == "day" && c.Purpose == "Feature");
+        }
+    }
+
     [Fact]
     public async Task AClassificationIsSplitByTheTimeToo_AndTheJsonSaysThePeriods()
     {
