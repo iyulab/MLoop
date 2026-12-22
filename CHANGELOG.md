@@ -54,6 +54,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A disk without room was taken for another process: a command waited 30 seconds and said `Another mloop process has held …`, and `mloop serve`
+  said another server serves the project. The error now says at once that there is no space left.
+- A prediction-log or feedback line cut short by a full disk swallowed the next line, which was then in no reading of the file. An append the disk
+  cuts short is taken back, and a line left without its end is closed before the next one is written.
 - **A promotion stopped right after it changed production is in the history.** The history file is written after the new model is in place; a
   process killed between the two left a change of production that `promote --history`, `rollback` and `GET /promotions` did not know. The
   entry is now part of what is put in place (`production/promotion.json`) and is read from there until the file has it.

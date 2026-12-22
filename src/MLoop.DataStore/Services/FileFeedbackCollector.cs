@@ -143,7 +143,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
             recordedRows.Add((id, row.Row));
         }
 
-        await LineAppend.AppendAsync(_projectRoot, LineAppend.Feedback, byFile.Select(kv => (kv.Key, kv.Value.ToString())), cancellationToken)
+        await LineAppend.AppendAsync(_projectRoot, LineAppend.Feedback, byFile.Select(kv => (kv.Key, kv.Value.ToString())), cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
         var repeats = recordedRows
@@ -338,7 +338,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
         var json = JsonSerializer.Serialize(entry, _jsonOptions);
         var filePath = GetFeedbackFilePath(entry.ModelName!, entry.Timestamp);
 
-        await LineAppend.AppendAsync(_projectRoot, LineAppend.Feedback, filePath, json + Environment.NewLine, cancellationToken)
+        await LineAppend.AppendAsync(_projectRoot, LineAppend.Feedback, filePath, json + Environment.NewLine, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
     }
 

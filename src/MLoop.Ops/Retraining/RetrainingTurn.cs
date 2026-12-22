@@ -99,6 +99,38 @@ public static class RetrainingTurn
         var model = ModelName.Require(context.ModelName);
         var started = context.Now();
 
+        try
+        {
+            return await RunRecordedAsync(context, model, started, cancellationToken);
+        }
+        catch (IOException io) when (DiskFull.Is(io))
+        {
+            // Not even the turn's start could be written: it ran nothing and is in no record, so only this answer says so.
+            var lines = await TurnLog.ReadAsync(context.ProjectRoot, model, cancellationToken);
+            return new TurnRecord
+            {
+                Turn = NextTurn(lines),
+                Event = "finished",
+                Model = model,
+                StartedAt = started,
+                FinishedAt = context.Now(),
+                Outcome = TurnOutcomes.Failed,
+                Reason = DiskFullReason,
+                Error = DiskFullError(io),
+                ProcessId = Environment.ProcessId,
+            };
+        }
+    }
+
+    private static string NextTurn(IReadOnlyList<TurnRecord> lines)
+        => $"turn-{lines.Select(l => l.Turn).Distinct(StringComparer.Ordinal).Count() + 1:0000}";
+
+    private const string DiskFullReason = "the disk is full";
+
+    private static TurnError DiskFullError(IOException io) => new($"The disk is full ({io.Message.TrimEnd('.')}).", DiskFullHint);
+
+    private static async Task<TurnRecord> RunRecordedAsync(TurnContext context, string model, DateTimeOffset started, CancellationToken cancellationToken)
+    {
         var lockPath = LockPath(context.ProjectRoot, model);
         var turnLock = ExclusiveFileLock.TryAcquire(lockPath);
         if (turnLock is null)
@@ -109,7 +141,7 @@ public static class RetrainingTurn
         }
         using var held = turnLock;
         var lines = await TurnLog.ReadAsync(context.ProjectRoot, model, cancellationToken);
-        var turnId = $"turn-{lines.Select(l => l.Turn).Distinct(StringComparer.Ordinal).Count() + 1:0000}";
+        var turnId = NextTurn(lines);
         if (turnLock is null)
         {
             var running = TurnLog.Turns(lines).LastOrDefault(t => t.Event == "started");
@@ -149,19 +181,16 @@ public static class RetrainingTurn
         {
             record = turn.Finish(TurnOutcomes.Failed, failure.Message) with { Error = new TurnError(failure.Message, failure.Hint) };
         }
-        catch (IOException io) when (DiskFull(io))
+        catch (IOException io) when (DiskFull.Is(io))
         {
-            record = turn.Finish(TurnOutcomes.Failed, "the disk is full") with
-            {
-                Error = new TurnError($"The disk is full ({io.Message.TrimEnd('.')}).", DiskFullHint),
-            };
+            record = turn.Finish(TurnOutcomes.Failed, DiskFullReason) with { Error = DiskFullError(io) };
         }
 
         try
         {
             await TurnLog.AppendAsync(context.ProjectRoot, record, CancellationToken.None);
         }
-        catch (IOException io) when (DiskFull(io))
+        catch (IOException io) when (DiskFull.Is(io))
         {
             // The account cannot be written either; the next turn records this one as stopped, with what became of production.
         }
@@ -180,8 +209,9 @@ public static class RetrainingTurn
             using var probe = ExclusiveFileLock.TryAcquire(LockPath(projectRoot, model));
             return probe is null;
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
+            // The lock file cannot even be made: nobody holds it.
             return false;
         }
     }
@@ -205,15 +235,6 @@ public static class RetrainingTurn
             // The account of an earlier turn is not worth this one; the next turn writes it.
         }
     }
-
-    private static bool DiskFull(IOException io)
-        // ENOSPC (28) on Linux and macOS, ERROR_DISK_FULL (112) and ERROR_HANDLE_DISK_FULL (39) on Windows.
-        => (io.HResult & 0xFFFF) is 28 or 112 or 39 || DiskFullText(io.Message);
-
-    /// <summary>Whether a message — the runtime's for ENOSPC, or a training's that carried it — says the disk is full.</summary>
-    private static bool DiskFullText(string message)
-        => message.Contains("No space left", StringComparison.OrdinalIgnoreCase) || message.Contains("disk was full", StringComparison.OrdinalIgnoreCase)
-           || message.Contains("disk is full", StringComparison.OrdinalIgnoreCase) || message.Contains("not enough space on the disk", StringComparison.OrdinalIgnoreCase);
 
     private const string DiskFullHint = "Free space where the project is; production still answers as before, and the next turn starts over.";
 
@@ -319,14 +340,16 @@ public static class RetrainingTurn
                     : "no labeled answer arrived since the last turn; nothing was trained");
             }
 
-            // ① Back: is the model production replaced clearly better again, on rows newer than both?
-            if (await RollbackAsync(production.ExperimentId, window, cancellationToken) is { } rolledBack)
-                return rolledBack;
-
-            // ② Worse: production on its own answers in the window, against its held-out rows.
+            // How production did on its own answers in the window, against its held-out rows.
             var metrics = await feedback.CalculateMetricsAsync(model, from: since?.AddTicks(1), to: started, cancellationToken: cancellationToken,
                 experimentId: production.ExperimentId, valueAnswers: valueAnswers);
             _evidence = Evidence(since, window.Count, metrics, production.Metrics, valueAnswers) with { WeightedRows = window.Count(f => f.Weight is > 0) };
+
+            // ① Back: is a model production held before clearly better again, on rows newer than both?
+            if (await RollbackAsync(production.ExperimentId, window, cancellationToken) is { } rolledBack)
+                return rolledBack;
+
+            // ② Worse: the first window that says so marks where the change began.
             if (_evidence.Worse && _changeSince is null)
                 _changeSince = since ?? window.Min(f => f.Timestamp);
             if (_changeSince is null)
@@ -385,7 +408,7 @@ public static class RetrainingTurn
             if (_trained.All(t => t.ExperimentId is null))
             {
                 var errors = _trained.Where(t => t.Error is not null && !t.Error.StartsWith("not trained:", StringComparison.Ordinal)).Select(t => t.Error!).ToList();
-                if (errors.Count > 0 && errors.All(DiskFullText))
+                if (errors.Count > 0 && errors.All(DiskFull.IsText))
                     throw new TurnFailure("The disk is full: the training could not write its files.", DiskFullHint);
                 throw new TurnFailure($"No model could be trained: {(errors.FirstOrDefault() ?? _trained[0].Error!).TrimEnd('.')}.",
                     $"Production still answers with {ProductionBefore}. Fix what the message names; the next turn tries again.");
@@ -484,7 +507,6 @@ public static class RetrainingTurn
             if (best is null)
                 return null;
 
-            _evidence = new TurnEvidence(WindowStart, started, window.Count, 0, null, null, null, null, null, null, false, WeightedRows: window.Count(f => f.Weight is > 0));
             await new FilePromotionManager(Root).BackupProductionAsync(model, cancellationToken);
             await context.Registry.PromoteAsync(model, best.Candidate, PromotionActions.Rollback, null, new PromotionOrigin(PromotionVia.Retrain, turnId), CancellationToken.None);
             _productionAfter = best.Candidate;
@@ -509,7 +531,7 @@ public static class RetrainingTurn
             }
             var error = result.ExperimentId is null ? result.Error ?? "the training made no experiment" : null;
             // A full disk is said as such: the training's own words for it name a temporary file and advise on the data.
-            if (error is not null && DiskFullText(error))
+            if (error is not null && DiskFull.IsText(error))
                 error = "the disk is full: the training could not write its files";
             _trained.Add(new TurnTraining(recipe, result.ExperimentId, error is null ? rows : 0, error is null ? labeledRows : 0, relative, error, weight));
         }

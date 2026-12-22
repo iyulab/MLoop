@@ -70,6 +70,10 @@ public sealed class RetrainLoopRunTests : IClassFixture<EveryCommandRunsContract
         Assert.True(undone.GetProperty("outcome").GetString() == "rolled-back", undone.ToString());
         Assert.Equal("exp-001", undone.GetProperty("productionAfter").GetString());
         Assert.Equal(JsonValueKind.Null, undone.GetProperty("trained").ValueKind);
+        // What was read says how the model that gave the answers did on them: it gave every one, and every one was wrong.
+        var read = undone.GetProperty("evidence");
+        Assert.Equal(read.GetProperty("labeledRows").GetInt32(), read.GetProperty("productionRows").GetInt32());
+        Assert.Equal(0, read.GetProperty("value").GetDouble());
 
         // Both changes of production name their turn.
         var history = (await Run("promote", "--history", "--json")).Out;

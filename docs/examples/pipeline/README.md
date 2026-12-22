@@ -77,7 +77,7 @@ What each turn read, trained, compared and decided is in `models/<name>/retrain-
 ```bash
 mloop retrain --history           # each turn in a few lines, with why it decided as it did
 mloop retrain --history --json    # the whole record
-mloop promote --history           # every change of production, each naming the turn that made it
+mloop promote --history --json    # every change of production, each naming the turn that made it (`by`)
 ```
 
 ## Try it without a hosted repository

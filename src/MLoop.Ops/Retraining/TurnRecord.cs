@@ -40,7 +40,7 @@ public static class TurnOutcomes
 /// <param name="Since">The start of the window (the last completed turn's <see cref="Until"/>); <c>null</c> for the first turn.</param>
 /// <param name="Until">The end of the window: when this turn started.</param>
 /// <param name="LabeledRows">Answers of this model given a label in the window (the latest label per answer).</param>
-/// <param name="ProductionRows">Of those, the answers production gave — what <see cref="Value"/> is read from.</param>
+/// <param name="ProductionRows">Of those, the answers the model in production when the turn started gave — what <see cref="Value"/> is read from.</param>
 /// <param name="Measure"><c>accuracy</c> or <c>rmse</c>; <c>null</c> when nothing could be measured.</param>
 /// <param name="Value">Production's <see cref="Measure"/> on its answers in the window (weighted where the labels carry weights).</param>
 /// <param name="Low">The lower end of its 95 % interval.</param>
@@ -159,17 +159,11 @@ public static class TurnLog
     {
         ArgumentNullException.ThrowIfNull(record);
         var path = PathFor(projectRoot, record.Model);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var writing = await ExclusiveFileLock.AcquireAsync(
-            ExclusiveFileLock.PathFor(projectRoot, $"{record.Model}-retrain-log"), cancellationToken: cancellationToken);
-        var line = JsonSerializer.Serialize(record, TurnRecord.FileOptions) + "\n";
-        await using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
-        await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(line), cancellationToken);
-        await stream.FlushAsync(cancellationToken);
-        stream.Flush(flushToDisk: true);
+        await LineAppend.AppendAsync(projectRoot, $"{record.Model}-retrain-log", path,
+            JsonSerializer.Serialize(record, TurnRecord.FileOptions) + "\n", flushToDisk: true, cancellationToken);
     }
 
-    /// <summary>Every line, oldest first. A line that cannot be read (a write cut off by a full disk) is left out.</summary>
+    /// <summary>Every line, oldest first. A line that cannot be read (a write the machine going down cut off) is left out.</summary>
     public static async Task<IReadOnlyList<TurnRecord>> ReadAsync(string projectRoot, string modelName, CancellationToken cancellationToken = default)
     {
         var path = PathFor(projectRoot, modelName);
@@ -209,8 +203,8 @@ public static class TurnLog
             ProductionBefore = change?.PreviousExperimentId,
             ProductionAfter = change?.ExperimentId,
             Reason = change is null
-                ? "the turn was stopped before it ended; it had not changed production"
-                : $"the turn was stopped before it ended, after it had changed production from {change.PreviousExperimentId} to {change.ExperimentId} ({change.Action}); " +
+                ? "the turn was stopped before it wrote how it ended (or the disk had no room for it); it had not changed production"
+                : $"the turn was stopped before it wrote how it ended (or the disk had no room for it), after it had changed production from {change.PreviousExperimentId} to {change.ExperimentId} ({change.Action}); " +
                   $"what it decided on is under {RetrainingTurn.FilesRoot.Replace('\\', '/')}/{start.Model}/{start.Turn}",
         };
     }
