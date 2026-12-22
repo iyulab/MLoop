@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- **A `mloop.yaml` could end the process** (YamlDotNet's GHSA-r5w3-c3gf-w53h, fixed in the 18.1.2 now required). A list that holds itself, used as
+  a key under a key MLoop does not know, overflowed the stack of whatever read the file: a command, or `mloop serve`. It takes someone who can
+  write the project's `mloop.yaml`; no request to the server reaches it.
+
 ### Added
 
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
