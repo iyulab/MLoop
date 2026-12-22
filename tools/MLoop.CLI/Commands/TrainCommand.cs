@@ -138,6 +138,8 @@ public static partial class TrainCommand
         {
             Description = "Column that says when a row is from (dates, or numbers that grow with time): the latest rows are held out, so the score is for a later period than the one trained on; never a feature. Binary, multiclass and regression; not with --split-group. Saved to mloop.yaml (split_time)"
         };
+        // For `mloop retrain`, which sets its decision rows apart itself: they are this training's test rows, and all of the data file is learned from.
+        var heldOutOption = new Option<string?>("--held-out") { Hidden = true };
         var encoderOption = new Option<string?>("--encoder")
         {
             Description = "Image encoder a picture model reads its images through (an installed encoder's id). image-anomaly: default the only one installed. image-classification: a linear head on the encoder's vectors, no TensorFlow (default: TensorFlow transfer learning)"
@@ -230,6 +232,7 @@ public static partial class TrainCommand
         command.Options.Add(weightOption);
         command.Options.Add(splitGroupOption);
         command.Options.Add(splitTimeOption);
+        command.Options.Add(heldOutOption);
         command.Options.Add(encoderOption);
         command.Options.Add(bankSizeOption);
         command.Options.Add(portableOption);
@@ -273,7 +276,7 @@ public static partial class TrainCommand
             {
                 balance = "auto";
             }
-            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), parseResult.GetValue(splitTimeOption), cancellationToken);
+            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), parseResult.GetValue(splitTimeOption), parseResult.GetValue(heldOutOption), cancellationToken);
         });
 
         return command;
@@ -321,6 +324,7 @@ public static partial class TrainCommand
         string? inputContract = null,
         string? splitGroup = null,
         string? splitTime = null,
+        string? heldOut = null,
         CancellationToken cancellationToken = default)
     {
         // --json reserves stdout for the event stream: every renderer and narrator in the training
@@ -420,7 +424,7 @@ public static partial class TrainCommand
             {
                 var prepared = await PrepareTabularDataAsync(
                     resolvedDataFile, effectiveDefinition, projectRoot, records, maxRows, samplingStrategy, seed,
-                    dropMissingLabels, analyzeData, generateScript, balance, events, allowUnreadText);
+                    dropMissingLabels, analyzeData, generateScript, balance, events, allowUnreadText, heldOut);
                 if (prepared.ExitCode is { } exitCode)
                     return exitCode;
                 resolvedDataFile = prepared.DataFile;

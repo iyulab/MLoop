@@ -74,6 +74,15 @@ public sealed class ProjectDataFilesTests : IDisposable
     }
 
     [Fact]
+    public void WhenTheDeclaredFileIsTheConventionalOne_TheMessageNamesItOnce()
+    {
+        var found = ProjectDataFiles.Resolve(DatasetRole.Train, Declaring(train: "datasets/train.csv"), _root, _discovery);
+
+        Assert.Equal("No training file found: data.train in mloop.yaml names 'datasets/train.csv', which does not exist.",
+            found.NotFoundMessage(DatasetRole.Train, "training file"));
+    }
+
+    [Fact]
     public void WithNothingDeclared_TheMessageIsTheConventionalOne()
     {
         var found = ProjectDataFiles.Resolve(DatasetRole.Predict, new MLoopConfig(), _root, _discovery);

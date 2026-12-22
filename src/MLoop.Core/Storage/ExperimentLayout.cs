@@ -43,12 +43,26 @@ public static class ExperimentLayout
     /// </summary>
     public const string ProductionRecordDirectory = "record";
 
+    /// <summary>
+    /// The promotion that made this slot, inside <c>production/</c>: the same entry the promotion history gets. It is part of the slot,
+    /// so it is in place the moment the model is; the history file is written after, and a process that died between the two is read
+    /// from here. Absent in a slot promoted before it existed.
+    /// </summary>
+    public const string ProductionPromotionFileName = "promotion.json";
+
     /// <summary>The files of an experiment folder that say what its model was trained on and how it scored.</summary>
     public static IReadOnlyList<string> RecordFileNames { get; } = [ConfigFileName, MetadataFileName, MetricsFileName];
 
     /// <summary>The serialized ML.NET model artifact — under each <c>staging/{expId}/</c> and the
     /// promoted <c>production/</c> slot. The single most-duplicated layout literal before this.</summary>
     public const string ModelFileName = "model.zip";
+
+    /// <summary>
+    /// The record of <c>mloop retrain</c>'s turns, one JSON line when a turn starts and one when it ends, beside the model's
+    /// <c>staging</c> and <c>production</c> folders (<c>models/&lt;name&gt;/retrain-turns.jsonl</c>). A turn with a start and no end did not
+    /// finish.
+    /// </summary>
+    public const string RetrainTurnsFileName = "retrain-turns.jsonl";
 
     /// <summary>
     /// The training inputs' distribution, column by column (<c>MLoop.Core.Monitoring.DriftProfile</c>) —

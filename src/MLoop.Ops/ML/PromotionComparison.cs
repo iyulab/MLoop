@@ -14,6 +14,16 @@ namespace MLoop.Ops.ML;
 public sealed record PromotionComparisonResult(bool CandidateBetter, string Sentence);
 
 /// <summary>
+/// Two models on rows the caller chose: the paired result, or why there is none. <see cref="PairedResult.Difference"/> is the candidate's
+/// loss less the baseline's — negative favours the candidate.
+/// </summary>
+public sealed record RowsComparison(string CandidateId, string BaselineId, PairedResult? Paired, string? NotCompared)
+{
+    /// <summary>The candidate is clearly better on these rows (the 95 % interval of the difference is below zero).</summary>
+    public bool CandidateBetter => NotCompared is null && Paired?.Verdict == PairedVerdict.CandidateBetter;
+}
+
+/// <summary>
 /// Sets a newly trained candidate against production on rows both models answer, for the automatic promotion: the candidate goes in only
 /// when it is clearly better there. Each model's recorded score is of its own held-out rows; once the data has moved, the two describe
 /// different distributions and the model that stopped fitting keeps the better-looking number.
@@ -84,6 +94,48 @@ public static class PromotionComparison
             }
             // There were rows to judge by and no judgement was made: production stays, rather than the recorded scores deciding after all.
             return new(false, $"it could not be set against production ({productionId}) on the same rows ({source}): {measured.TrimEnd('.')} — promote it explicitly if it is the one you want");
+        }
+        finally
+        {
+            try { Directory.Delete(directory, recursive: true); } catch (IOException) { /* temp files; the OS reclaims them */ }
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="candidateId"/> against <paramref name="baselineId"/> on the labeled rows of <paramref name="rowsCsv"/> that the
+    /// caller chose — the paired comparison <see cref="JudgeAsync"/> makes, on rows that are not production's whole feedback. With
+    /// <paramref name="leaveOutTrained"/> the rows the candidate was trained on are taken out first (by their inputs, as
+    /// <see cref="JudgeAsync"/> does); a comparison left with fewer than <see cref="MinimumRows"/> effective rows is none.
+    /// </summary>
+    public static async Task<RowsComparison> CompareOnRowsAsync(
+        string projectRoot, string modelName, string candidateId, string baselineId, string rowsCsv, string? weightColumn, bool leaveOutTrained,
+        IExperimentStore store, IModelRegistry registry, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        var candidate = await store.LoadAsync(modelName, candidateId, cancellationToken);
+        var baseline = await ModelComparison.ResolveBaselineAsync(baselineId, modelName, candidateId, candidate, store, registry, cancellationToken);
+        if (baseline.Error is not null)
+            return new RowsComparison(candidateId, baselineId, null, baseline.Error);
+        var directory = Path.Combine(Path.GetTempPath(), "mloop-rows-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var rows = rowsCsv;
+            if (leaveOutTrained)
+            {
+                if (await UnseenAsync(projectRoot, rowsCsv, candidate, weightColumn, Path.Combine(directory, "unseen.csv"), cancellationToken) is not { } unseen)
+                    return new RowsComparison(candidateId, baselineId, null,
+                        $"fewer than {MinimumRows} effective rows that {candidateId} was not trained on are left to compare on");
+                rows = unseen;
+            }
+            var comparison = await ModelComparison.CompareAsync(new EvaluationEngine(), candidateId,
+                Path.Combine(store.GetExperimentPath(modelName, candidateId), ExperimentLayout.ModelFileName), candidate,
+                baseline, rows, weightColumn, cancellationToken);
+            // The rows are counted here, not their weights: a weighted file is held to MinimumRows effective rows where it is written.
+            return comparison.Paired is { } p && p.Rows >= MinimumRows
+                ? new RowsComparison(candidateId, baselineId, p, null)
+                : new RowsComparison(candidateId, baselineId, comparison.Paired, comparison.NotPaired
+                    ?? $"fewer than {MinimumRows} rows to compare on");
         }
         finally
         {

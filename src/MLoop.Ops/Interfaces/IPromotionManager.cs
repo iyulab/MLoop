@@ -126,6 +126,9 @@ public static class PromotionVia
 
     /// <summary>The HTTP server (<c>POST /promote</c>, <c>POST /rollback</c>, or the promotion at the end of a <c>POST /train</c> job).</summary>
     public const string Http = "http";
+
+    /// <summary>A turn of <c>mloop retrain</c>; the record's <c>by</c> names the turn.</summary>
+    public const string Retrain = "retrain";
 }
 
 /// <summary>

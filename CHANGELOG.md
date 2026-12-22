@@ -22,6 +22,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   their most common class (and their class shares, for `log_loss`) for a classification, weighted as the model's metrics are. `mloop train` prints the
   better one under its table; `train --json`, `compare --json`, `GET /jobs/{id}`, `GET /experiments/{id}` and `report.md` carry them. An error such
   as an `rmse` of 12 had nothing beside it to say whether it is small.
+- **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
+  labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
+  them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
+  with the training file) and promotes the model that is clearly better on a fixed 40% of those answers kept out of every training. Then it
+  exits: 0 for every outcome but a failure, which names its cause. Every turn is recorded in `models/<name>/retrain-turns.jsonl`
+  (`mloop retrain --history [--json]`); a promotion or rollback it makes is in `mloop promote --history` with `via: retrain` and the
+  turn's name. Table models that answer a class or a number. The loop the guide described before — `trigger check`, `sample create`,
+  `train` on the training file and the sample — did not recover from a change in how the answers depend on the inputs: the original
+  file outweighed the new rows, and every labeled row went into training, leaving none to compare the models on.
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
   makes them missing.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the
@@ -76,16 +85,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A classification of many rare classes is no longer called near random for its macro accuracy alone.** The diagnostics after training read the score
   against always answering the most common class, and say which of the two a low average over classes is: a model that learned nothing, or one that
   answers most rows right and misses classes with few rows. A regression's are read against the mean the same way.
+- A disk without room was taken for another process: a command waited 30 seconds and said `Another mloop process has held …`, and `mloop serve`
+  said another server serves the project. The error now says at once that there is no space left.
+- A prediction-log or feedback line cut short by a full disk swallowed the next line, which was then in no reading of the file. An append the disk
+  cuts short is taken back, and a line left without its end is closed before the next one is written.
+- **A promotion stopped right after it changed production is in the history.** The history file is written after the new model is in place; a
+  process killed between the two left a change of production that `promote --history`, `rollback` and `GET /promotions` did not know. The
+  entry is now part of what is put in place (`production/promotion.json`) and is read from there until the file has it.
 - **The search's first SDCA trial reads the weak columns of a wide table.** A weight stays at zero until its column says more than L1 times L2,
   and from an L1 of 1 most did: on 60 columns of which 20 carry a little signal, two were read and the trial scored an AUC of 0.65 where 0.77 was within
   reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.
 - **`predict` says when it reads an empty yes/no cell as a "no".** A yes/no column that was full in training has no missing value, so a later file's empty cell is
   answered as a "no". `predict` on a file was silent about it, and `predict --json` and `serve` called it a missing value.
-
-### Fixed
-
 - Rows that were already prepared keep the columns `extract-date`, `rolling` and `rename-columns` made in them when they are scored. The steps were applied again, so a window
   was worked out anew over the rows of that file.
+
+## [0.59.2] - 2026-12-22
+
+### Security
+
+- **A `mloop.yaml` could end the process** (YamlDotNet's GHSA-r5w3-c3gf-w53h, fixed in the 18.1.2 now required). A list that holds itself, used as
+  a key under a key MLoop does not know, overflowed the stack of whatever read the file: a command, or `mloop serve`. It takes someone who can
+  write the project's `mloop.yaml`; no request to the server reaches it.
 
 ## [0.59.1] - 2026-12-20
 
