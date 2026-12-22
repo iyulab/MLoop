@@ -82,4 +82,44 @@ public sealed class RefitReproducesTests
         Assert.NotNull(result.FallbackReason);
         Assert.True(learned >= 0.75, $"the model scores {learned} on the rows it was fitted on (validated {result.Best.Metrics!["micro_accuracy"]}); fallback: {result.FallbackReason}");
     }
+
+    private sealed class Reading
+    {
+        public string When { get; set; } = "";
+        public float X { get; set; }
+        public float Y { get; set; }
+    }
+
+    private sealed record Error(string Name = "mae", bool HigherIsBetter = false) : IMetricPolicy;
+
+    // The rows validated on are the latest, and may be easier than the ones before them. A refit scored on all the rows it learned then falls
+    // short of a score those rows never gave, and the best trial was given up for a worse one.
+    [Fact]
+    public void ARunSplitByTime_WhoseEarlierRowsAreHarder_KeepsItsBestTrial()
+    {
+        var random = new Random(5);
+        var rows = Enumerable.Range(0, 1000).Select(i =>
+        {
+            var x = (float)random.NextDouble() * 10;
+            return new Reading { When = new DateTime(2024, 1, 1).AddDays(i / 5).ToString("yyyy-MM-dd"), X = x, Y = 3 * x + (float)(random.NextDouble() - 0.5) * (i < 800 ? 8 : 0.4f) };
+        }).ToList();
+        var ml = new MLContext(1);
+        var data = ml.Data.LoadFromEnumerable(rows);
+        var request = new SearchRequest(
+            [.. CandidateCatalog.Regression(name => name is "FastTree" or "FastForest")],
+            new Error(),
+            scored => new Dictionary<string, double> { ["mae"] = ml.Regression.Evaluate(scored, "Y").MeanAbsoluteError },
+            TimeSpan.FromMinutes(2),
+            new SearchSettings(Seed: 1, Threads: 1),
+            Stratify: false,
+            MaxTrials: 4,
+            Time: "When");
+
+        var result = new TrialRunner(request, null).Run(data, new ColumnRoles("Y", [new("X", ColumnRole.Numeric)]));
+
+        var learned = ml.Regression.Evaluate(result.Model.Transform(data), "Y").MeanAbsoluteError;
+        Assert.True(learned > 1.3 * result.BestValidation.Mean["mae"], $"the rows before are no harder: {learned} against {result.BestValidation.Mean["mae"]}");
+        Assert.False(result.RefitNotReproduced, result.FallbackReason);
+        Assert.Same(result.TopScoring, result.Best);
+    }
 }

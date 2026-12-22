@@ -91,6 +91,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The best trial of a search is no longer given up because the rows it was not validated on are harder.** The model fitted again on the whole
+  training partition has to reproduce the score that chose it, and was scored on every row it learned; it is now scored on the rows of that score. With one
+  part held out — the latest period, when the rows are split by time — the two are different rows: a trial with an error of 0.15 on the latest period was
+  replaced by one with 0.26, since the periods before it were harder.
 - **A classification of many rare classes is no longer called near random for its macro accuracy alone.** The diagnostics after training read the score
   against always answering the most common class, and say which of the two a low average over classes is: a model that learned nothing, or one that
   answers most rows right and misses classes with few rows. A regression's are read against the mean the same way.

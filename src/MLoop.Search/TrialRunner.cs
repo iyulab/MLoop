@@ -106,12 +106,12 @@ public sealed record RetainedTrial(
 /// </param>
 /// <param name="Sampling">How many rows the search ran on and the model was fitted on, when the table was probed (<see cref="SearchSample"/>); null below it.</param>
 /// <param name="RefitNotReproduced">
-/// True when the refit of the trial the search chose scored far below its validated score on the rows it learned, so
+/// True when the refit of the trial the search chose scored far below its validated score on the very rows of that score, which it had learned, so
 /// <paramref name="Best"/> is the trial whose refit stands in (<see cref="FallbackReason"/> says which and why).
 /// </param>
 /// <param name="FitOn">
 /// Fits <see cref="Best"/>'s pipeline on other rows of the same columns — more of them than the partition it was searched on, once it has been
-/// measured. Answers no model, and why, when the fit fails or does not reproduce the validated score on the rows it learned.
+/// measured. Answers no model, and why, when the fit fails or does not reproduce the validated score on the rows of that score.
 /// </param>
 public sealed record SearchResult(
     IReadOnlyList<TrialResult> Trials,
@@ -470,7 +470,10 @@ public sealed class TrialRunner
         // them. That the two agree is an assumption, and a solver whose result moves with the row count breaks it (a linear
         // model scored 0.97 on 80-row folds and 0.67 on the 120 rows it was then fitted on, its own training rows). The refit is
         // scored on the rows it learned: one that falls far short of the validated score did not reproduce what chose it, and
-        // the next-best trial's refit stands in, as long as the time allows.
+        // the next-best trial's refit stands in, as long as the time allows. It is scored on the rows the trial was validated on — every
+        // row, over the folds; with a held-out part, that part alone. The other rows may be harder or easier (the periods before the
+        // latest one, when the rows are split by time), and their score is not one to set beside the validated one.
+        var validatedRows = plan.IsHoldout ? ValidatedRows(searchTrain, plan) : refitData;
         string? fallback = null;
         var notReproduced = false;
         ITransformer? model = null;
@@ -510,7 +513,7 @@ public sealed class TrialRunner
             }
             lastRefitSeconds = (clock.Elapsed - attemptStarted).TotalSeconds;
 
-            var learned = ScoreOn(fitted, refitData);
+            var learned = ScoreOn(fitted, validatedRows);
             if (attempt == 0 && learned is { } first)
                 winnerLearned = first;
             if (Reproduces(candidate, learned))
@@ -545,17 +548,17 @@ public sealed class TrialRunner
         return new SearchResult(trials, used.Trial, used.Score, model, fallback, plan, top.Trial, used.OutOfFold, retained,
             sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced, (rows, cancel) => refitRows < keys.Length
                 ? (null, "a fit on all of them would take more of the time budget than it may")
-                : FitOn(used, rows, cancel));
+                : FitOn(used, rows, validatedRows, cancel));
     }
 
-    private (ITransformer? Model, string? Why) FitOn(Scored trial, IDataView rows, CancellationToken cancellationToken)
+    private (ITransformer? Model, string? Why) FitOn(Scored trial, IDataView rows, IDataView validatedRows, CancellationToken cancellationToken)
     {
         try
         {
             var context = new MLContext(_request.Settings.Seed);
             using var stop = FitCancellation.Register(context, cancellationToken);
             var fitted = trial.Pipeline(context).Fit(rows);
-            var learned = ScoreOn(fitted, rows);
+            var learned = ScoreOn(fitted, validatedRows);
             return Reproduces(trial, learned)
                 ? (fitted, null)
                 : (null, $"it scored {Format(learned!.Value)} on the rows it learned, against {Format(trial.Value)} validated");
@@ -584,10 +587,13 @@ public sealed class TrialRunner
     private const int RefitAlternatives = 3;
     private const double RefitOverrun = 1.5;
 
-    // A refit is scored on the rows it learned and may fall short of the validated score by this many standard errors, or this
+    // A refit is scored on the rows its trial was validated on, which it has learned, and may fall short of the validated score by this many standard errors, or this
     // share of the score, whichever is wider — a model scored on its own rows does not usually do worse than on rows it never saw.
     private const double RefitSlackErrors = 4;
     private const double RefitSlackShare = 0.1;
+
+    private static IDataView ValidatedRows(IDataView rows, FoldPlan plan)
+        => new MLContext().Data.FilterRowsByColumn(new HoldoutView(rows, plan.FoldOf, plan.Validated[0]), HoldoutView.ColumnName, 0.5, 1.5);
 
     // The request's metric of the model on the rows, or null when it has none to judge by.
     private double? ScoreOn(ITransformer model, IDataView rows)
@@ -605,7 +611,7 @@ public sealed class TrialRunner
         }
     }
 
-    // Whether a refit's score on the rows it learned is close enough to the trial's validated score. No score to judge by: it is.
+    // Whether a refit's score on the validated rows, which it learned, is close enough to the trial's validated score. No score to judge by: it is.
     private bool Reproduces(Scored trial, double? learned)
     {
         var error = trial.Score.StandardError is { } errors && errors.TryGetValue(_request.Metric.Name, out var se) && double.IsFinite(se) ? se : 0;
