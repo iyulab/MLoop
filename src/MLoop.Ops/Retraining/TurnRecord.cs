@@ -65,7 +65,7 @@ public sealed record TurnEvidence(
 /// <summary>One model a turn trained, or tried to.</summary>
 /// <param name="Recipe"><c>recent</c> (the labeled rows since the change alone) or <c>original-and-recent</c> (the project's training file and those rows).</param>
 /// <param name="ExperimentId">The experiment it made; <c>null</c> when it failed before making one.</param>
-/// <param name="Rows">The rows it was given: the training file's and the labeled rows'.</param>
+/// <param name="Rows">The rows it was given: the training file's and the labeled rows'; 0 when it was not trained.</param>
 /// <param name="LabeledRows">Of those, the labeled answers.</param>
 /// <param name="Files">The files it was trained on, relative to the project.</param>
 /// <param name="Error">Why it failed, or why it was not trained; <c>null</c> when it trained.</param>

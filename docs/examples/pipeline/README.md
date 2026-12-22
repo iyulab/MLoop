@@ -68,9 +68,9 @@ repository's at the next sync.
 - **Kept** — production is not worse, or no trained model was clearly better: the run succeeds and production is as it was.
 - **Promoted / rolled back** — the run commits the new production model with the record; the next `sync-serving.sh`
   swaps it in and the server answers with it from its next request, without a restart.
-- **Failed** — a `mloop.yaml` that cannot be read, a training file missing with too few labeled answers to learn from
-  alone, a training budget too small to finish one model: `mloop retrain` exits 1, its message says what to fix, the job
-  fails (GitHub mails you), and production is as it was. The failed turn is committed to the record too.
+- **Failed** — a `mloop.yaml` that cannot be read, no model in production, a full disk, a training file that training
+  refuses: `mloop retrain` exits 1, its message says what to fix, the job fails (GitHub mails you), and production is as
+  it was. The failed turn is committed to the record too.
 
 What each turn read, trained, compared and decided is in `models/<name>/retrain-turns.jsonl`:
 

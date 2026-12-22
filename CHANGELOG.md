@@ -59,9 +59,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.
 - **`predict` says when it reads an empty yes/no cell as a "no".** A yes/no column that was full in training has no missing value, so a later file's empty cell is
   answered as a "no". `predict` on a file was silent about it, and `predict --json` and `serve` called it a missing value.
-
-### Fixed
-
 - Rows that were already prepared keep the columns `extract-date`, `rolling` and `rename-columns` made in them when they are scored. The steps were applied again, so a window
   was worked out anew over the rows of that file.
 

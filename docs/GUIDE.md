@@ -2278,7 +2278,8 @@ A turn, in order — each step only when the one before leaves something to do:
    and checks of `mloop.yaml` included): on those rows alone, and on the project's training file (`data.train`, or `datasets/train.csv`)
    with those rows added. The training file is the world before the change, which the change can have made wrong — the first recipe is the
    one that can follow a change, the second the one that keeps what still holds. A recipe that cannot run (the training file is gone; fewer
-   than 30 rows to learn from alone) is in the record with the reason, and the turn goes on with the other.
+   than 30 rows to learn from alone) is in the record with the reason, and the turn goes on with the other. While the answers kept out
+   are worth fewer than 30 rows there is nothing to decide on yet, so nothing is trained (`kept`): they add up over the next turns.
 6. **Decide.** Each model against production on the rows kept out. The clearly better one, past the quality gate and the project's own
    `gate:` rules, replaces production (`promoted`, recorded in `mloop promote --history` as an automatic promotion with `via: retrain`
    and the turn's name). A running `mloop serve` answers with it from the next request. Neither clearly better → production stays.
@@ -2293,7 +2294,7 @@ every case, and the next turn starts over (no file to delete):
 |---|---|
 | no model in production | train and promote the first one |
 | `mloop.yaml` cannot be read | the line it names; `mloop validate` checks the file |
-| neither model could be trained (the training file is gone and too few labeled answers to learn from alone; a file training refuses) | why, for each; put the file back or set `data.train` |
+| neither model could be trained (a file training refuses, for one) | why, and what to fix |
 | the disk is full (also when it fills during training) | free space where the project is |
 
 **The record** is `models/<name>/retrain-turns.jsonl` in the project folder, one JSON line when a turn starts and one when it ends; a turn

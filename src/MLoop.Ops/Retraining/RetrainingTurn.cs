@@ -319,7 +319,7 @@ public static class RetrainingTurn
             if (recentRows >= PromotionComparison.MinimumRows)
                 await TrainAsync("recent", [recentFile], weight, recentRows, recentRows, cancellationToken);
             else
-                _trained.Add(new TurnTraining("recent", null, recentRows, recentRows, [],
+                _trained.Add(new TurnTraining("recent", null, 0, 0, [],
                     $"not trained: {recentRows} labeled answers since the change to learn from, fewer than the {PromotionComparison.MinimumRows} a model of them alone needs"));
             if (originalPath is not null)
             {
@@ -327,7 +327,7 @@ public static class RetrainingTurn
                 await TrainAsync("original-and-recent", files, weight, TrainingRows(originalPath) + recentRows, recentRows, cancellationToken);
             }
             else
-                _trained.Add(new TurnTraining("original-and-recent", null, recentRows, recentRows, [],
+                _trained.Add(new TurnTraining("original-and-recent", null, 0, 0, [],
                     $"not trained: {original.NotFoundMessage(DatasetRole.Train, "training file").TrimEnd('.')}"));
             if (_trained.All(t => t.ExperimentId is null))
             {
