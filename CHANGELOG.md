@@ -39,6 +39,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `file`, `on` and `aggregates` (`amount:sum:total`). The table is read again wherever the model is used, `serve` included, so rows are sent with the key
   alone; a table that is no longer the one training read is said, and one that is missing is refused.
   `mloop prep plan --set join-aggregate --file datasets/orders.csv --on customer --aggregates amount:sum:total,amount:mean`.
+- **`event:` in `mloop.yaml` declares that some rows were still being watched** - customers who have not left, machines that have not failed: `column` says whether
+  it has happened, `time` how long the row was watched. Neither is a feature any longer, and training on such a table warns that it takes the time so
+  far for the time it took. Labels and scores do not change.
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
 - **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has

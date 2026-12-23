@@ -58,6 +58,7 @@ public static class ModelTrainingConfig
             AppliedPrepSteps = appliedPrepSteps,
             WeightColumn = string.IsNullOrWhiteSpace(definition.Weight) ? null : definition.Weight.Trim(),
             SplitGroup = string.IsNullOrWhiteSpace(definition.SplitGroup) ? null : definition.SplitGroup.Trim(),
+            Event = definition.Event,
             Portable = definition.Portable == true,
             Ensemble = definition.Ensemble == true,
         };
@@ -209,6 +210,25 @@ public static class ModelTrainingConfig
             return $"weight '{weight}' is also declared as a {declared.Value.Type} column in mloop.yaml; a weight is never a feature.";
         if (!string.IsNullOrEmpty(balance) && !string.Equals(balance, "none", StringComparison.OrdinalIgnoreCase))
             return $"--balance and weight '{weight}' both change how often rows count; use one of them.";
+        return null;
+    }
+
+    /// <summary>Why the <c>event:</c> of <paramref name="definition"/> cannot be kept to, or <c>null</c>.</summary>
+    public static string? EventConflict(ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (definition.Event is not { } declared)
+            return null;
+        var (column, time) = (declared.Column?.Trim(), declared.Time?.Trim());
+        if (string.IsNullOrEmpty(column) || string.IsNullOrEmpty(time))
+            return "event: names two columns: `column`, whether it has happened, and `time`, how long the row was watched.";
+        if (string.Equals(column, time, StringComparison.OrdinalIgnoreCase))
+            return $"event: '{column}' is both the event and its time; they are columns of their own.";
+        if (!RowWeights.Supports(definition.Task))
+            return $"event: applies to binary-classification, multiclass-classification and regression, not '{definition.Task}'.";
+        if (definition.Columns?.FirstOrDefault(c => declared.ColumnsBeside(definition.Label).Contains(c.Key.Trim(), StringComparer.OrdinalIgnoreCase)
+                && !string.Equals(c.Value.Type, "ignore", StringComparison.OrdinalIgnoreCase)) is { Key: not null } feature)
+            return $"event: '{feature.Key}' is also declared as a {feature.Value.Type} column in mloop.yaml; it says something of the answer and is never a feature.";
         return null;
     }
 

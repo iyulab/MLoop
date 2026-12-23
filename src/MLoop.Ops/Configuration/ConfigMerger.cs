@@ -90,6 +90,7 @@ public class ConfigMerger
             GroupColumn = baseDefinition?.GroupColumn,
             Weight = baseDefinition?.Weight,
             SplitGroup = baseDefinition?.SplitGroup,
+            Event = baseDefinition?.Event,
             Encoder = baseDefinition?.Encoder,
             BankSize = baseDefinition?.BankSize,
             Portable = baseDefinition?.Portable,

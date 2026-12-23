@@ -698,6 +698,9 @@ public class TrainingEngine : ITrainingEngine
 
             config = FeatureSelection.Applied(config, dataFilePath, _projectRoot ?? Directory.GetCurrentDirectory(), Notices.Warn);
 
+            if (config.Event is { } watched)
+                Notices.Warn(watched.Caution(config.LabelColumn));
+
             // Validate data quality before training (label column + dataset size)
             var dataQualityValidator = new DataQualityValidator(_mlContext);
             var qualityResult = dataQualityValidator.ValidateTrainingData(dataFilePath, config.LabelColumn, config.Task, config.ColumnOverrides?.Keys);

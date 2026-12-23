@@ -94,13 +94,13 @@ public record TrainingConfig
     /// that keeps a column out of the features (the saved schema, AutoML's column information) reads
     /// this one map. It is also in <see cref="ClaimedColumns"/>, so no exclusion heuristic removes it from the data. A weight that leaked into the features would let the model
     /// learn the sampling — a 1/π weight correlates with the label wherever the sampling did. Which group a row belongs to is as
-    /// little a feature: the model is meant for groups it has not seen.
+    /// little a feature: the model is meant for groups it has not seen. The columns of <see cref="Event"/> are parts of the answer.
     /// </remarks>
     public Dictionary<string, string>? ColumnOverrides
     {
         get
         {
-            string[] roles = [.. new[] { WeightColumn, SplitGroup }.OfType<string>().Where(c => c.Length > 0)];
+            string[] roles = [.. new[] { WeightColumn, SplitGroup }.OfType<string>().Where(c => c.Length > 0), .. Event?.ColumnsBeside(LabelColumn) ?? []];
             if (roles.Length == 0)
                 return _columnOverrides;
             var merged = _columnOverrides is null
@@ -141,6 +141,9 @@ public record TrainingConfig
     /// seen. Null splits by row. Never a feature. Not <see cref="GroupColumn"/>, a ranking's query, which the model reads when it answers.
     /// </summary>
     public string? SplitGroup { get; init; }
+
+    /// <summary>The columns that say whether an event has happened and how long each row was watched; null when none are declared. Never features.</summary>
+    public EventDeclaration? Event { get; init; }
 
     /// <summary>
     /// prep 통계 변환을 ML.NET AutoML에 fold-내 fit으로 위임하기 위한 pre-featurizer.
@@ -296,9 +299,9 @@ public record TrainingConfig
     /// </summary>
     public int? Epochs { get; init; }
 
-    /// <summary>The columns beside the label that this run reads as something other than a feature: the ranking group, the recommendation user and item, the row weight, the split group.</summary>
+    /// <summary>The columns beside the label that this run reads as something other than a feature: the ranking group, the recommendation user and item, the row weight, the split group, the event and its time.</summary>
     public IReadOnlyList<string> RoleColumns =>
-        [.. new[] { GroupColumn, UserColumn, ItemColumn, WeightColumn, SplitGroup }.OfType<string>().Where(column => column.Length > 0)];
+        [.. new[] { GroupColumn, UserColumn, ItemColumn, WeightColumn, SplitGroup }.OfType<string>().Where(column => column.Length > 0), .. Event?.ColumnsBeside(LabelColumn) ?? []];
 
     /// <summary>
     /// Columns this run has claimed for a purpose of its own — the ranking group, the recommendation
