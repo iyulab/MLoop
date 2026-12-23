@@ -37,32 +37,50 @@ Limits: generated tables of one shape each, three seeds, a season of 7 and a hor
 
 ## The season of the year (`long_season`)
 
-`settings.py` compares `long_season: 0` with `long_season: 364`: 20 series, four later days to forecast from, ten trials, three seeds. `yearly` gives every series one pattern of the year, `yearly-phase` each its own, `none` and `drift` have none. WAPE:
+`settings.py` compares `long_season: 0` with `long_season: 364`: 20 series, four later days to forecast from, ten trials, two seeds. `yearly` gives every series one pattern of the year, `yearly-phase` each its own, `none` and `drift` have none. WAPE:
 
 | horizon | days of history | table | without | with | change by seed |
 |---|---|---|---|---|---|
-| 28 | 560 | yearly | 0.093 | 0.092 | -2%, -1%, +1% |
-| 28 | 560 | yearly-phase | 0.120 | 0.118 | -3%, -2%, -0% |
-| 28 | 560 | none | 0.083 | 0.083 | +0%, -0%, -0% |
-| 28 | 560 | drift | 0.093 | 0.092 | -2%, -0%, +0% |
-| 28 | 730 | yearly | 0.104 | 0.104 | +2%, +1%, -1% |
-| 28 | 730 | yearly-phase | 0.100 | 0.106 | -6%, +19%, +5% |
-| 28 | 730 | none | 0.082 | 0.083 | +0%, +0%, -0% |
-| 28 | 730 | drift | 0.090 | 0.090 | +0%, +0%, -1% |
-| 28 | 1000 | yearly | 0.087 | 0.087 | +8%, +3%, -12% |
-| 28 | 1000 | yearly-phase | 0.105 | 0.106 | -13%, +14%, +6% |
-| 28 | 1000 | none | 0.082 | 0.082 | -0%, +0%, +0% |
-| 28 | 1000 | drift | 0.090 | 0.089 | -1%, +0%, -0% |
-| 112 | 730 | yearly | 0.098 | 0.098 | +1%, -1%, -1% |
-| 112 | 730 | yearly-phase | 0.180 | 0.129 | -30%, -31%, -22% |
-| 112 | 730 | none | 0.085 | 0.085 | -0%, +0%, +0% |
-| 112 | 730 | drift | 0.109 | 0.109 | +0%, -1%, -1% |
-| 112 | 1000 | yearly | 0.092 | 0.095 | +6%, +5%, +2% |
-| 112 | 1000 | yearly-phase | 0.180 | 0.181 | -39%, +40%, +6% |
-| 112 | 1000 | none | 0.085 | 0.085 | +0%, -0%, -0% |
-| 112 | 1000 | drift | 0.108 | 0.109 | +1%, -0%, +0% |
+| 28 | 1000 | yearly | 0.083 | 0.087 | +7%, +2% |
+| 28 | 1000 | yearly-phase | 0.113 | 0.110 | -14%, +12% |
+| 28 | 1000 | none | 0.081 | 0.081 | +0%, -0% |
+| 112 | 560 | yearly | 0.222 | 0.220 | -2%, -0% |
+| 112 | 560 | yearly-phase | 0.256 | 0.151 | -39%, -43% |
+| 112 | 730 | yearly | 0.117 | 0.108 | -15%, +1% |
+| 112 | 730 | yearly-phase | 0.181 | 0.118 | -38%, -31% |
+| 112 | 730 | none | 0.085 | 0.085 | -0%, -0% |
+| 112 | 730 | drift | 0.106 | 0.106 | -1%, +1% |
+| 112 | 1000 | yearly | 0.091 | 0.096 | +6%, +5% |
+| 112 | 1000 | yearly-phase | 0.180 | 0.114 | -38%, -35% |
+| 112 | 1000 | none | 0.085 | 0.085 | +0%, +0% |
+| 112 | 1000 | drift | 0.104 | 0.105 | +1%, -0% |
 
-- It is not read unless asked for. Without a season of the year it costs nothing; with one the change ran from -39 % to +40 %, and only one cell (112 days ahead from two years, each series its own phase) gained in every seed by more than a few percent.
-- Where all series share the pattern, the month of the target date already carries it.
-- The swings come from the search more than from the column. Rows are held out by origin, and a row whose target lies in the period held out is not trained on: with a long horizon the rows left are from the first year, where the value a year back is missing, so the search cannot see what it is worth.
+- 112 days ahead it lowered the error by 31 to 43 % in every cell where each series has its own phase. Where all series share the pattern the month of the target date already carries it, and the change ran from -15 % to +6 %. Without a season of the year it costs nothing.
+- 28 days ahead, each series with its own phase, one seed gained 14 % and the other lost 12 %.
+- It is not read unless asked for, since what it is worth depends on the table; training says when the history is long enough to try it.
 - The mean of the last long season was measured as a third column and not kept: over six tables WAPE was 0.161 without it and 0.173 with it.
+
+## Fitting again on every row (`refit`)
+
+`settings.py --setting refit` compares the model that was measured (`refit: false`) with the same settings fitted again on every row (`refit: true`, the default): two seeds, the rest as above. WAPE:
+
+| horizon | days of history | table | measured | fitted again | change by seed |
+|---|---|---|---|---|---|
+| 28 | 365 | yearly | 0.150 | 0.148 | -2%, -1% |
+| 28 | 365 | yearly-phase | 0.121 | 0.120 | +3%, -5% |
+| 28 | 365 | none | 0.083 | 0.083 | +1%, +0% |
+| 28 | 365 | drift | 0.086 | 0.086 | -0%, +0% |
+| 112 | 500 | yearly | 0.137 | 0.153 | +7%, +17% |
+| 112 | 500 | yearly-phase | 0.244 | 0.251 | +2%, +3% |
+| 112 | 500 | none | 0.086 | 0.087 | +1%, +1% |
+| 112 | 500 | drift | 0.107 | 0.107 | -0%, +1% |
+| 112 | 1000 | yearly | 0.092 | 0.091 | +1%, -3% |
+| 112 | 1000 | yearly-phase | 0.190 | 0.180 | -6%, -4% |
+| 112 | 1000 | none | 0.085 | 0.085 | -0%, +0% |
+| 112 | 1000 | drift | 0.104 | 0.104 | +1%, -0% |
+
+- From 1000 days of history, each series with its own phase of the year gained 4 % and 6 %, and nothing lost more than 1 %.
+- It lost where 112 days were forecast from 500: 2 to 17 % on the tables with a season of the year. Set `refit: false` for such a table.
+- No rule on the length of the history separated the two: with fixed settings (scikit-learn, the same rows, six seeds) 28 and 56 days ahead, from histories as short, gained or lost less than 2 % on average, so none is built in.
+
+Limits: generated tables of one shape each, two seeds. A slow machine changes the result when the time budget forces the search onto a sample of the rows; the script gives it an hour.

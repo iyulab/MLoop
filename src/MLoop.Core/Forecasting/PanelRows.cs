@@ -455,6 +455,24 @@ public static class PanelRows
         return values;
     }
 
+    /// <summary>
+    /// The sentence that says a table of daily rows is long enough to learn from the values of a year back, when the recipe does not say whether to
+    /// (<see cref="PanelRecipe.LongSeason"/> null; 0 is an answer), or null.
+    /// </summary>
+    /// <param name="table">The table trained on.</param>
+    /// <param name="recipe">The recipe.</param>
+    /// <param name="lastOrigin">The step of the latest origin trained or tested on.</param>
+    public static string? LongSeasonNotice(Panel table, PanelRecipe recipe, int lastOrigin)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(recipe);
+        const int Year = 364;
+        return recipe.LongSeason is null && recipe.Season == 7 && table.Unit == TimeSpan.FromDays(1) && lastOrigin >= Year + recipe.Season * PanelRecipe.ShortSeasons
+            ? $"The table is long enough to read the values of a year back, and does not (panel.long_season: {Year}). Where the season of the year differs from series to series that can " +
+              "lower the error a lot, most of all far ahead; elsewhere it can raise it. Train with it and compare the two (mloop evaluate <history.csv> --against), or set 0 to leave it at that."
+            : null;
+    }
+
     /// <summary>A date as the rows and the forecasts write it.</summary>
     public static string Format(DateTime date) => date.TimeOfDay == TimeSpan.Zero
         ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)

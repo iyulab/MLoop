@@ -1405,8 +1405,8 @@ into one row a series, a forecast origin and a step ahead (origins a season apar
 season before the target, the last value, means over the last 4 and 13 seasons, their spread — the calendar of the target date, and the known-ahead
 cells of the target date, with the series' name, level and size. `long_season` (unset: none) adds the values one and two longer seasons
 before the target: 364 for the year of daily data, a whole number of weeks so that a Monday is set against a Monday. Set it when the season of the year differs from series to
-series and compare it with the model without (`mloop evaluate <history.csv> --against`): it lowered the error by a quarter to a third on some generated tables and raised it on
-others ([benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md)). A history to forecast from then has to reach that far back. The label is learned against the series' level, the mean of its last season at the origin: `label_form: scaled`
+series and compare it with the model without (`mloop evaluate <history.csv> --against`): 112 days ahead it lowered the error by a third on generated tables
+where it differs, and elsewhere changed it by -15 % to +12 %; training says when the table is long enough to try, `0` answers no ([benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md)). A history to forecast from then has to reach that far back. The label is learned against the series' level, the mean of its last season at the origin: `label_form: scaled`
 (unset) learns the value less the level over the series' size (the mean of its absolute values over the last 13 seasons), so a small series counts
 as much as a large one; `difference` learns the value less the level in the series' unit, `ratio` the value over the level (refused for a series whose
 level is 0 or less). The model's metrics are in the label's unit: with `scaled` an `mae` of 0.1 is a tenth of a series' size. One

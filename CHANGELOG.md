@@ -11,7 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The task `panel-forecasting` forecasts many series with one model.** `panel: {series, time, season, long_season, known_ahead, label_form, refit}` and `horizon` say how a
   table of many series is read into rows of one series, one forecast origin and one step ahead, built from nothing after the origin, whose label is
   learned against the series' level and size (`label_form: scaled`; `difference` and `ratio` are the others); one regression is trained on those rows, split by origin,
-  and once measured is fitted again on every row (`refit: false` keeps the one measured; `testPeriod.refitThrough` is the last date learned, and an evaluation on dates up to it warns). The experiment records the recipe (`config.panel`),
+  and once measured is fitted again on every row (`refit: false` keeps the one measured; `testPeriod.refitThrough` is the last date learned, and an evaluation on dates up to it warns).
+  `long_season` is read only when asked for, and training says when a daily table is long enough to try the year. The experiment records the recipe (`config.panel`),
   and `mloop predict <history.csv>` builds the rows of the last date with a value and answers `series, date, forecast, lower, upper`; `--json` and
   `POST /predict`, whose rows are then the history, answer the same as `series`, `date`, `score` and its band. `mloop evaluate` and
   `POST /evaluate` score the last `horizon` dates of a history in the series' own unit (`mae`, `rmse`, `wape`, `mase`, `interval_coverage`), and `--against`

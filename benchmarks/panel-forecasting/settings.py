@@ -33,9 +33,9 @@ def panel(kind, seed, days):
     return out[:, DAYS - AFTER - days:]
 
 
-# Without and with; the season of the year is compared on the models as they were measured.
+# Without and with.
 SETTINGS = {
-    "long_season": ("long_season: 0\n      refit: false", "long_season: 364\n      refit: false"),
+    "long_season": ("long_season: 0", "long_season: 364"),
     "refit": ("refit: false", "refit: true"),
 }
 
@@ -77,7 +77,7 @@ models:
     training:
       metric: mae
       max_trials: 10
-      time_limit_seconds: 600
+      time_limit_seconds: 3600
 """)
             call("train", "datasets/train.csv", "--no-promote")
             error = total = 0

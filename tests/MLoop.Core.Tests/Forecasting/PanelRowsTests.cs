@@ -317,4 +317,27 @@ public sealed class PanelRowsTests : IDisposable
         static double Number(string cell) => double.Parse(cell, System.Globalization.CultureInfo.InvariantCulture);
     }
 
+
+    [Theory]
+    [InlineData(420, null, 7, 1, true)]
+    [InlineData(420, 0, 7, 1, false)]      // answered: none
+    [InlineData(420, 364, 7, 1, false)]    // asked for already
+    [InlineData(380, null, 7, 1, false)]   // hardly a row has a value of a year back
+    [InlineData(420, null, 4, 1, false)]   // no week
+    [InlineData(420, null, 7, 7, false)]   // no days
+    public void ATableOfDaysOverAYearLong_IsSaidToBeLongEnoughForTheYear(int steps, int? longSeason, int season, int days, bool said)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(path, Enumerable.Range(0, steps).Select(i => $"{new DateTime(2023, 1, 2).AddDays(i * days):yyyy-MM-dd},a,{i % 7 + 1}").Prepend("date,shop,sales"));
+            var recipe = new PanelRecipe(["shop"], "date", "sales", Horizon: 7, Season: season, LongSeason: longSeason);
+            var table = PanelRows.Read(path, recipe);
+            Assert.Equal(said, PanelRows.LongSeasonNotice(table, recipe, PanelRows.TrainingOrigins(table, recipe)[^1]) is not null);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

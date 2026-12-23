@@ -666,6 +666,8 @@ public class TrainingEngine : ITrainingEngine
             if (rows == 0)
                 throw new InvalidOperationException($"No series of '{Path.GetFileName(originalDataFile)}' is long enough for a forecast {panel.Horizon} steps ahead with a season of {panel.Season}.");
             Notices.Narrate($"[Info] {table.Names.Count} series, {origins.Count} forecast origins a season apart, {rows:N0} rows of one origin and one step ahead (horizon {panel.Horizon}, {(panel.LongSeason is > 0 ? $"longer season {panel.LongSeason}, " : "")}labels as {panel.Form.ToString().ToLowerInvariant()}).");
+            if (MLoop.Core.Forecasting.PanelRows.LongSeasonNotice(table, panel, origins[^1]) is { } yearBack)
+                Notices.Narrate($"[Info] {yearBack}");
             config = config with
             {
                 Task = "regression",
