@@ -197,6 +197,7 @@ public static class ExplainCommand
                 {
                     group = f.Column,
                     columns = e.Groups.Single(g => g.Name == f.Column).Columns,
+                    notRead = e.Groups.Single(g => g.Name == f.Column).NotRead,
                     importance = f.Importance,
                     standardDeviation = f.StandardDeviation,
                 }),
@@ -216,6 +217,8 @@ public static class ExplainCommand
         AnsiConsole.MarkupLine(e.Groups is null
             ? "[grey]A column's fall is how much the score drops when its values are shuffled among the rows: the model relies on it that much. Near zero: it does not.[/]"
             : "[grey]A group's fall is how much the score drops when its columns are shuffled among the rows together: the model relies on them that much. It does not say how a model trained without them would score.[/]");
+        foreach (var group in (e.Groups ?? []).Where(g => g.NotRead.Count > 0))
+            AnsiConsole.MarkupLineInterpolated($"[yellow]Group '{group.Name}': the model does not read {string.Join(", ", group.NotRead)}, so the fall is that of its other columns.[/]");
         if (e.NotShuffled.Count > 0)
             AnsiConsole.MarkupLineInterpolated($"[grey]Not shuffled (the model does not read them as features): {string.Join(", ", e.NotShuffled)}[/]");
         return 0;

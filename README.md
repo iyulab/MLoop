@@ -22,30 +22,31 @@ MLoop fills the gap left by the discontinued ML.NET CLI, providing a simple yet 
 - **One command to train**: `mloop train datasets/train.csv --label price --time 60`
 - **Automatic model selection**: MLoop's trainer search finds the best ML.NET algorithm and settings for your data
 - **No feature engineering required**: Optional FilePrepper integration for complex preprocessing
-- **Production-ready in minutes**: From CSV to deployed model in 3 commands
+- **Three commands from a CSV to predictions**: `init` → `train` → `predict`
 
 **3. Extensibility Through Dynamic Scripting**
 - **Optional customization**: Start simple, add complexity only when needed
 - **Code-based hooks**: Inject custom logic at any pipeline stage (pre-train, post-train, etc.)
 - **Custom metrics**: Define business-specific optimization objectives
 - **C# scripting**: Full IDE support with IntelliSense and debugging
-- **Zero overhead**: <1ms performance impact when extensions aren't used
+- **Nothing to pay when unused**: without a `.mloop/scripts/` folder, all that happens is the check that it is not there
 
 **4. Minimum Cost, Maximum Value**
-- **Development cost**: 3-command workflow vs traditional multi-week ML projects
+- **Development cost**: a 3-command workflow, with no training code to write or maintain
 - **Knowledge cost**: AutoML handles algorithm selection automatically
 - **Operational cost**: Filesystem-based MLOps eliminates infrastructure complexity
-- **Time cost**: From CSV to production model in minutes, not days
+- **Time cost**: the search runs for the budget you give it (`--time`)
 
-### What Makes MLoop Different
+### What It Takes
 
-| Traditional ML Workflow | MLoop Workflow |
-|------------------------|----------------|
-| **Weeks**: Data prep → Feature engineering → Model selection → Training → Deployment | **Minutes**: `init` → `train` → `predict` |
-| **Requires**: Python, Jupyter, scikit-learn, pandas, Docker, Kubernetes | **Requires**: the .NET SDK (time-series training on Linux also needs an OpenMP library and runs on x64 only, and deep-learning tasks download their runtime on demand where one exists for the platform (`mloop runtime list` shows which) — see below) |
-| **Expertise**: ML engineering, DevOps, data science | **Expertise**: Basic CSV understanding |
-| **Cost**: Engineering team, infrastructure, training | **Cost**: Developer time only |
-| **Result**: Custom solution, high maintenance | **Result**: Production-ready, git-trackable MLOps |
+| | |
+|---|---|
+| **You install** | the .NET SDK and the `mloop` tool. Time-series training on Linux also needs an OpenMP library and runs on x64 only, and deep-learning tasks download their runtime on demand where one exists for the platform (`mloop runtime list` shows which) — see below |
+| **You bring** | a table, and the name of the column to predict |
+| **State lives in** | files in the project folder — experiments, the production model, prediction logs, feedback. No database |
+| **Always running** | nothing. Each command exits; `mloop serve` is there when you want HTTP |
+| **When a model gets worse** | `mloop feedback`, `mloop drift` and `mloop trigger check` read it from logged predictions, `mloop retrain` does one turn of retraining from a scheduler, and `mloop rollback` undoes a promotion |
+| **When a model is not good enough** | promotion refuses it and says why (`--force` overrides) |
 
 ### Key Features
 
@@ -160,6 +161,9 @@ Invoke-WebRequest https://github.com/iyulab/MLoop/releases/latest/download/mloop
 curl -fL https://github.com/iyulab/MLoop/releases/latest/download/mloop-linux-x64 -o mloop && chmod +x mloop
 ```
 
+The [release notes](https://github.com/iyulab/MLoop/releases/latest) list each file's SHA-256. Compare it with yours before the first run:
+`Get-FileHash "$HOME\tools\mloop.exe"` on Windows, `sha256sum mloop` on Linux, `shasum -a 256 mloop` on macOS. `mloop update` makes the comparison itself.
+
 **On a machine with no .NET and no network** (a scoring environment that takes only the files you bring): carry the runtime with the
 binary. Download the .NET 10 *runtime* archive for that platform (the `Microsoft.NETCore.App` runtime, not the SDK or ASP.NET Core —
 from dotnet.microsoft.com, `dotnet-runtime-10.*-linux-x64.tar.gz`), unpack it beside the binary, and point `DOTNET_ROOT` at it.
@@ -259,6 +263,11 @@ To watch a model once it is serving, log what it is asked and what really happen
 (see `mloop logs`), `mloop feedback add --prediction-id <id> --actual-value <value>` records the truth, then `mloop drift` (needs about 300 logged
 predictions) names the input columns that moved and `mloop trigger check` says whether retraining is due.
 
+To keep it learning with nobody at the keyboard, put one line into cron, Task Scheduler or a CI job: `mloop retrain` runs one turn of the
+loop and exits. It reads the labels that arrived since the last turn (record them with `--weight 1`, or 1/p for answers reviewed with
+probability p), goes back to the previous model or trains and promotes one that is clearly better on rows kept out of its training, and
+records every turn (`mloop retrain --history`). See [`mloop retrain`](docs/GUIDE.md#mloop-retrain).
+
 ## Core Commands
 
 ```bash
@@ -293,6 +302,7 @@ mloop threshold [exp-id] --precision <p> --data <file>   # Binary decision thres
 mloop calibrate [exp-id] --data <file> [--method platt|isotonic|temperature]  # Probability calibration on labeled rows, no retraining
 mloop drift [--rows N] [--slice-by <col>] [--json]  # Recent logged inputs vs the training data (PSI per column)
 mloop trigger check                    # Evaluate the retraining triggers
+mloop retrain [--name <model>] [--json] [--history]  # One turn of the retraining loop, then exit — the line a scheduler runs
 mloop logs [--limit N] [--json]        # View prediction logs (`logs prune` drops those past the retention period)
 mloop feedback add --prediction-id <id> --actual-value <value> [--source <source>]  # Record feedback on a prediction (`feedback list` and `feedback metrics` read it back)
 mloop feedback add --from-file <table>                                          # ... or many at once: a table with a prediction id and an actual value per row
@@ -522,6 +532,7 @@ The section above shows the ones a first project uses. This is the whole surface
 | `feedback` | Manage prediction feedback for model monitoring |
 | `sample` | Sample data from CSV files or prediction logs |
 | `trigger` | Evaluate retraining triggers for models |
+| `retrain` | One turn of the retraining loop for a scheduler: learn from new labels, promote a clearly better model or go back to the previous one, record the turn |
 | `drift` | Compare recent inputs and answers with the training data (PSI) |
 | `serve` | Start the REST API server for model serving |
 | `token` | Issue a JWT bearer token for the local serve API |

@@ -26,9 +26,14 @@ public class DataQualityValidator
     public DataQualityResult ValidateTrainingData(string dataFile, string labelColumn, string? taskType = null,
         IEnumerable<string>? declaredColumns = null)
     {
-        // Skip label validation for unsupervised tasks
+        // Without a label (clustering, anomaly detection) there is none to validate; what the feature columns hold is asked all the same.
         if (string.IsNullOrEmpty(labelColumn))
-            return new DataQualityResult { IsValid = true };
+        {
+            var unlabelled = new DataQualityResult { IsValid = true };
+            if (TrainingRunner.ReadsFeatureColumns(taskType))
+                CheckFeatureColumns(dataFile, labelColumn, declaredColumns, unlabelled);
+            return unlabelled;
+        }
 
         // First validate label column
         var result = ValidateLabelColumn(dataFile, labelColumn, taskType);
@@ -41,14 +46,17 @@ public class DataQualityValidator
         var readsFeatureColumns = TrainingRunner.ReadsFeatureColumns(taskType);
         CheckDatasetSize(dataFile, result, readsFeatureColumns, TrainingRunner.IsTimeSeriesTask(taskType));
 
-        // And the columns the model would read as words that are numbers written for people.
         if (readsFeatureColumns)
-        {
-            CheckFormattedNumbers(dataFile, labelColumn, result);
-            CheckNonNumericCells(dataFile, labelColumn, declaredColumns, result);
-        }
+            CheckFeatureColumns(dataFile, labelColumn, declaredColumns, result);
 
         return result;
+    }
+
+    /// <summary>The columns the model would read as words that are numbers written for people, and the number columns with cells that are none.</summary>
+    private void CheckFeatureColumns(string dataFile, string labelColumn, IEnumerable<string>? declaredColumns, DataQualityResult result)
+    {
+        CheckFormattedNumbers(dataFile, labelColumn, result);
+        CheckNonNumericCells(dataFile, labelColumn, declaredColumns, result);
     }
 
     /// <summary>How many data rows are read to judge whether a text column is numbers written for people.</summary>
@@ -88,7 +96,9 @@ public class DataQualityValidator
                     continue;
 
                 result.Warnings.Add($"⚠ Column '{names[i]}' holds numbers written for people (e.g. {example}) and is read as text");
-                result.Warnings.Add("   A thousands separator, a percent sign, a currency sign or full-width digits make a number words to the model: it sees the characters, not the size");
+                result.Warnings.Add(string.IsNullOrEmpty(labelColumn)
+                    ? "   A thousands separator, a percent sign, a currency sign or full-width digits make a number words, and a model without a label reads numbers and yes/no columns only: this column is not in the model"
+                    : "   A thousands separator, a percent sign, a currency sign or full-width digits make a number words to the model: it sees the characters, not the size");
                 result.Warnings.Add("");
                 result.Suggestions.Add($"💡 Write '{names[i]}' as a plain number in the file (1234.5), or convert it in a preprocessing script (.mloop/scripts/preprocess/)");
             }
@@ -111,7 +121,7 @@ public class DataQualityValidator
         {
             var declared = new HashSet<string>(declaredColumns ?? [], StringComparer.OrdinalIgnoreCase);
             var readable = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
-            var layout = ColumnLayoutInference.Infer(_mlContext, readable, labelColumn);
+            var layout = ColumnLayoutInference.Infer(_mlContext, readable, string.IsNullOrEmpty(labelColumn) ? null : labelColumn);
             using var reader = new StreamReader(readable, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             if (reader.ReadLine() is not { } header)
                 return;

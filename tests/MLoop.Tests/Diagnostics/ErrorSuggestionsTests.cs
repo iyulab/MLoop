@@ -30,6 +30,16 @@ public class ErrorSuggestionsTests
         => Assert.Empty(ErrorSuggestions.GetSuggestions(new InvalidOperationException(fault.Message, fault), "evaluation"));
 
     [Fact]
+    public void GetSuggestions_AFullDisk_IsTheOneThingSaid()
+    {
+        var full = new IOException("No space left on device : '/p/models/default/config.json'");
+        foreach (var ex in new Exception[] { full, new InvalidOperationException("Training failed: " + full.Message, new AggregateException(full)) })
+            Assert.Contains("free space", Assert.Single(ErrorSuggestions.GetSuggestions(ex, "training")), StringComparison.Ordinal);
+
+        Assert.DoesNotContain(ErrorSuggestions.GetSuggestions(new IOException("The file is being used by another process")), s => s.Contains("free space"));
+    }
+
+    [Fact]
     public void GetSuggestions_AFailedDownloadIsNotAMissingModel()
     {
         // "download" contains "load", and a weights URL contains "models/" — together they read as a
@@ -304,6 +314,25 @@ public class ErrorSuggestionsTests
         Assert.Contains("B: column unreadable", ex.Message);
         Assert.DoesNotContain("budget was too small", ex.Message);
         Assert.False(new NoSuccessfulTrialException(900, null).AllTrainersFailed);
+        Assert.False(new NoSuccessfulTrialException(900, null).MetricUndefined);
+    }
+
+    /// <summary>Trials that finished without a score ran out of neither time nor memory, whichever way the search ended.</summary>
+    [Theory]
+    [InlineData(true, "stopped early")]
+    [InlineData(false, "ended with its time budget (900s)")]
+    public void NoSuccessfulTrial_WhenTheMetricIsUndefined_DoesNotAdviseMoreTime(bool retired, string how)
+    {
+        var search = new MLoop.Search.SearchFailedException(
+            [new() { Trainer = "A", Metrics = new Dictionary<string, double> { ["r_squared"] = double.NaN } }], "no score", retired);
+        var ex = new NoSuccessfulTrialException(900, search);
+
+        Assert.True(ex.MetricUndefined);
+        Assert.Contains(how, ex.Message, StringComparison.Ordinal);
+        Assert.Contains("metric could be computed", ex.Message, StringComparison.Ordinal);
+        var suggestions = ErrorSuggestions.GetSuggestions(ex, "training");
+        Assert.Contains(suggestions, s => s.Contains("more time will not change it", StringComparison.Ordinal));
+        Assert.DoesNotContain(suggestions, s => s.Contains("--time", StringComparison.Ordinal) || s.Contains("each trainer's own error", StringComparison.Ordinal));
     }
 
     // Four trainers that fail on the same label read the same sentence four times; the cause is one, and said once with who it hit.

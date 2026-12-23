@@ -63,8 +63,8 @@ public sealed record OnnxManifest
     public string? WeightColumn { get; init; }
 
     /// <summary>
-    /// Whether the model was trained portable — with text featurized by character n-gram counts,
-    /// which are case-sensitive and take the text as it is (no normalization).
+    /// Whether the model was trained portable — with text featurized by character n-gram counts, which are case-sensitive.
+    /// The text they count is the cell as <see cref="TextReading"/> reads it, not as it was written.
     /// </summary>
     public bool Portable { get; init; }
 
@@ -80,6 +80,13 @@ public sealed record OnnxManifest
     /// scores the row. Null when there were none.
     /// </summary>
     public IReadOnlyList<Preprocessing.PrepStep>? PrepSteps { get; init; }
+
+    /// <summary>
+    /// How the model read every text cell, in training and in <c>mloop predict</c>: a rule the graph does not hold, so a host applies it to each
+    /// <c>string</c> input before it feeds the graph. Without it a value with a line break or white space at an end gets another answer than the
+    /// server's. Null when the graph has no string input.
+    /// </summary>
+    public OnnxTextReading? TextReading { get; init; }
 
     /// <summary>
     /// The binary model's decision threshold, when one was chosen (<c>mloop threshold</c>): the graph does
@@ -127,6 +134,26 @@ public sealed record OnnxManifest
         using var stream = File.OpenRead(path);
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
+}
+
+/// <summary>How a text cell is read before the graph sees it (<see cref="Data.LineBreaks.AsRead"/>).</summary>
+public sealed record OnnxTextReading
+{
+    /// <summary>The rule as MLoop applies it: <see cref="Data.LineBreaks.AsRead"/>.</summary>
+    public static OnnxTextReading Mloop { get; } = new();
+
+    /// <summary>What stands for each line break — <c>\r\n</c>, <c>\n</c> or <c>\r</c>, each one break.</summary>
+    public string LineBreak { get; init; } = Data.LineBreaks.Joiner.ToString();
+
+    /// <summary>
+    /// Whether white space at both ends is then removed: U+0009–U+000D, U+0020, U+0085, U+00A0 and the Unicode space, line and paragraph
+    /// separators (.NET's <see cref="char.IsWhiteSpace(char)"/>).
+    /// </summary>
+    public bool TrimEnds { get; init; } = true;
+
+    /// <summary>The rule in words, for a reader of the manifest.</summary>
+    public string Rule { get; init; } =
+        "Replace each line break (\\r\\n, \\n or \\r) with one space, then remove the white space at both ends (U+0009-U+000D, U+0020, U+0085, U+00A0 and the Unicode space, line and paragraph separators); apply to every string input.";
 }
 
 /// <summary>How an exported model's answer reads.</summary>

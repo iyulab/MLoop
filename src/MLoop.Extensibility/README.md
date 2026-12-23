@@ -11,7 +11,7 @@ MLoop.Extensibility provides interfaces for extending MLoop's AutoML capabilitie
 ## Features
 
 - ✅ **Completely Optional**: Works without any extensions
-- ✅ **Zero-Overhead**: < 1ms impact when not used
+- ✅ **Nothing to pay when unused**: only a check that the folder exists
 - ✅ **Type-Safe**: Full C# type system with IDE support
 - ✅ **Auto-Discovery**: Convention-based discovery from filesystem
 

@@ -18,7 +18,7 @@ internal static class CommandGroups
         ("Train and judge", ["train", "list", "evaluate", "explain", "compare", "threshold", "calibrate"]),
         ("Put a model in production", ["promote", "rollback", "export", "docker"]),
         ("Answer with it", ["predict", "serve", "token"]),
-        ("Watch it and retrain", ["logs", "feedback", "drift", "trigger", "sample"]),
+        ("Watch it and retrain", ["logs", "feedback", "drift", "trigger", "retrain", "sample"]),
         ("Pretrained encoders", ["encoder", "embed"]),
         ("The tool itself", ["new", "runtime", "update"]),
     ];

@@ -70,6 +70,11 @@ public sealed class EveryCommandRunsContractTests : IClassFixture<EveryCommandRu
             }),
         ["sample stats"] = new(["sample", "stats"], (s, _) => Assert.NotEmpty(s.Out)),
         ["trigger check"] = new(["trigger", "check"], (s, _) => Assert.NotEmpty(s.Out)),
+        ["retrain"] = new(["retrain", "--json"], (s, project) =>
+        {
+            Assert.NotEqual("failed", s.Json().GetProperty("outcome").GetString());
+            File(Path.Combine("models", "default", MLoop.Core.Storage.ExperimentLayout.RetrainTurnsFileName))(s, project);
+        }),
         ["drift"] = new(["drift", "--json"], (s, _) =>
         {
             var json = s.Json();

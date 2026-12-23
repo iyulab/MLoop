@@ -922,9 +922,12 @@ message above and exits non-zero, and `POST /predict` answers `409` with it. The
 model, so this catches damage and a model swapped without its pointer, not someone who rewrites both files — it is an integrity
 check, not a signature.
 
-A complete pipeline that retrains, compares with production on the same rows, promotes through the gate and watches the served model
-with `mloop trigger check` is in [`docs/examples/pipeline`](examples/pipeline/README.md): a GitHub Actions workflow, a cron script and
-the page that explains the stages.
+A promotion replaces the slot while the server answers, and an answer is always of one model. When promotions follow one another so
+closely that no read of several seconds was of one, `POST /predict` and `POST /evaluate` answer `503` with `Retry-After`: ask again.
+
+To run the retraining loop from CI rather than from cron on the serving machine, [`docs/examples/pipeline`](examples/pipeline/README.md)
+has a GitHub Actions workflow that runs one `mloop retrain` turn and keeps its result in the repository, and the script that
+syncs the serving machine with it.
 
 ### `mloop threshold`
 
@@ -1082,7 +1085,7 @@ The table lists the 20 columns the model relies on most and says how many it lef
 | `--repeats` | Shuffles per column; the importance is their mean (default 3) |
 | `--rows` | Most rows scored (default 2,000); a larger file is sampled — every column costs `--repeats` scorings |
 | `--seed` | Seed of the sample and the shuffles; the same seed gives the same numbers (default 1) |
-| `--json` | `features` (`column`, `importance`, `standardDeviation`), or with `--group` `groups` (`group`, `columns`, and the same two), `metric`, `higherIsBetter`, `baseline`, `rows`, `repeats`, `notShuffled` |
+| `--json` | `features` (`column`, `importance`, `standardDeviation`), or with `--group` `groups` (`group`, `columns`, `notRead`: columns of the group the model does not read, which were not shuffled, and the same two), `metric`, `higherIsBetter`, `baseline`, `rows`, `repeats`, `notShuffled` |
 
 **Cost.** One scoring of 2,000 rows takes about a tenth of a second on a laptop, and the whole run is columns × `--repeats` of them: a table of 50 columns takes about 4 seconds with one shuffle each
 (12 seconds at the default of three) and 150 columns about 13 seconds (40 at three). A progress bar shows where it is (with `--json`, a line on stderr at each tenth of a run of 300 scorings or more); lower `--rows` or `--repeats` for a very wide table.
@@ -1260,7 +1263,7 @@ When an analysis cannot run - too few rows or numeric columns, or every value un
 `profile` flags, besides constant and mostly-empty columns and likely indexes, a column that holds numbers but that the profile does not read as numbers (so it has no mean or range): `numbers-read-as-text: <column> (…)` when a few cells are not numbers (`N/A`, `--`), with their count and the first one's line, and `formatted-numbers: <column> (…)` when the numbers carry a thousands separator, a percent sign or a currency sign — the same two causes `train` and `info` warn of.
 
 `unknown-code-candidate: <column> (…)` is a number that may stand for "unknown" or "not applicable" - `99` on a scale of 1 to 4, one far-off value that many rows share. It is read as a
-number by every statistic and model until it is made missing, which the prep step `replace-values` does; the flag gives the cells as they are written. It is a candidate: a true
+number by every statistic and model until it is made missing, which the prep step `replace-values` does; the flag gives the cells as they are written. In the label it stands for rows without an answer, which `filter-rows` leaves out. It is a candidate: a true
 value can be as far off, and nothing is changed for you.
 
 Every subcommand takes the same arguments, except that `series` has no label and no model: it takes `--column` / `-c` (the series; optional when the CSV has one column), `--max-lag` and `--around-trend` (test around a linear trend instead of a constant level) in their place.
@@ -2236,6 +2239,85 @@ than 300 logged predictions — is not met and shows `-` (`currentValue: null` i
 nobody measured is not 0%. `GET /trigger?name=` answers the same evaluation over HTTP; both read one set of
 conditions (`RetrainingDefaults`).
 
+### `mloop retrain`
+
+One turn of the retraining loop, then exit — the line to put into a scheduler. It reads the labeled answers that arrived since the
+last turn and decides, by the rules the commands above use by hand, whether to do nothing, to go back to the model production
+replaced, or to train and promote a model that is clearly better. Then it records what it did.
+
+```bash
+# cron: every morning at 6 (the scheduler is yours; mloop runs one turn and exits)
+# cron runs with a short PATH: name the tool by its full path (`which mloop` tells it; a dotnet tool sits in ~/.dotnet/tools)
+0 6 * * *  cd /srv/churn && $HOME/.dotnet/tools/mloop retrain >> .mloop/retrain.log 2>&1
+
+mloop retrain                      # one turn for model 'default' (--name for another)
+mloop retrain --json               # the turn's record as one JSON document
+mloop retrain --history [--json]   # every turn so far, newest last
+```
+
+**What it learns from** is feedback on production's answers: serve the model (`mloop serve`, or `mloop predict --log`), and record the
+true value of answers as you learn them — `mloop feedback add --prediction-id <id> --actual-value <value> --weight 1`, or many at once
+with `--from-file`. **Give every label a weight**: 1 when every answer is reviewed or the reviewed ones are picked at random, 1/p for an
+answer reviewed with probability p. A label without a recorded weight is still learned from, but it does not decide between two models
+(nothing says how it was chosen), and a turn says so when that leaves too few rows to decide on.
+
+A turn, in order — each step only when the one before leaves something to do:
+
+1. **One at a time.** A second turn of the same model while one runs says so, changes nothing and exits 0.
+2. **New labels.** The window is the labeled answers since the last completed turn (and those of earlier turns that were too few to
+   judge, below). None new → nothing is trained (`nothing-new`); when at
+   least 300 answers were logged in the window, the turn also says whether their inputs moved from the training data (`input_drift`'s rule), so
+   that a scheduler's log tells you labels are what is missing.
+3. **Back.** The models production held before (up to five, newest first) are set against production on the window's labeled answers —
+   rows newer than either model's training — and the best of those **clearly better** comes back (`rolled-back`): the paired comparison of
+   `mloop evaluate --against`, the 95% interval of the difference entirely on its side. Nothing is trained in that turn.
+4. **Worse?** Production's accuracy on its own answers in the window against the accuracy it made on its held-out rows: worse when the upper
+   end of its 95% interval is more than 2 points below (at least 30 effective rows). A model that answers a number: `error_rise`'s rule, its
+   feedback RMSE established at 1.25 times its held-out RMSE. Not worse → production stays and nothing is trained (`kept`). Fewer than 30
+   rows' worth of weighted labels cannot tell either way: the turn says so, and the next turn reads them again with its own, so a model that
+   gets a few labels a day is still judged. The first window that finds it worse marks where the change began.
+5. **Train.** The labeled answers since the change are split by their prediction id: a fixed 40% is kept out of every training, to decide
+   on, before anything is trained; they are also the test rows each model is measured on, so every other labeled answer is learned from
+   (a project with `split_group:` or preprocessing scripts of its own splits off a test part of the rest as `mloop train` does). Two
+   models are trained on the rest, each as `mloop train --no-promote` would (the `prep:` steps, hooks and checks of `mloop.yaml` included): on those rows alone, and on the project's training file (`data.train`, or `datasets/train.csv`)
+   with those rows added. The training file is the world before the change, which the change can have made wrong — the first recipe is the
+   one that can follow a change, the second the one that keeps what still holds. A recipe that cannot run (the training file is gone; fewer
+   than 30 rows to learn from alone) is in the record with the reason, and the turn goes on with the other. While the answers kept out
+   are worth fewer than 30 rows there is nothing to decide on yet, so nothing is trained (`kept`): they add up over the next turns.
+6. **Decide.** Each model against production on the rows kept out. The clearly better one, past the quality gate and the project's own
+   `gate:` rules, replaces production (`promoted`, recorded in `mloop promote --history` as an automatic promotion with `via: retrain`
+   and the turn's name). A running `mloop serve` answers with it from the next request. Neither clearly better → production stays.
+   The change stays open while a turn finds a model ahead of production, clearly or not: the next turn trains again on more rows. Two
+   turns in a row that train and find none ahead, with production no longer worse, close it.
+
+**Exit codes.** `nothing-new`, `kept`, `promoted`, `rolled-back` and `skipped` exit 0; only a turn that could not do its work exits 1
+(`failed`) — so a scheduler that mails on failure mails only then. A failure names its cause and what to do; production answers as before in
+every case, and the next turn starts over (no file to delete):
+
+| Failure | What the turn says |
+|---|---|
+| no model in production | train and promote the first one |
+| `mloop.yaml` cannot be read | the line it names; `mloop validate` checks the file |
+| neither model could be trained (a file training refuses, for one) | why, and what to fix |
+| the disk is full (also when it fills during training) | free space where the project is |
+
+**The record** is `models/<name>/retrain-turns.jsonl` in the project folder, one JSON line when a turn starts and one when it ends; a turn
+that was stopped (killed, or the machine went down) has a start and no end. `--history` shows it as one that did not finish and says
+whether it had changed production before it stopped; the next turn writes that down as its end (`did-not-finish`). A turn's
+record holds: when it ran; what it read (`evidence`: the window, the labeled answers, production's accuracy or RMSE with its interval and the
+held-out score it was set against, whether that says worse, how many labels carry a recorded weight and what they are worth as rows);
+where the change began (`changeSince`); what it trained (`trained`: each recipe, its experiment, its rows and files, the weight column it
+counted rows by — or why it was not trained); every comparison it made (`compared`: the two models, the rows and where they came from, the
+weight column and what the rows are worth, each model's mean loss, the difference and its interval, the verdict); and the outcome and why
+(`reason`). The files a turn trained and decided on are kept under `.mloop/retrain/<name>/<turn>/` — `kept-out.csv` is exactly the rows a
+promotion was decided on, so `mloop evaluate <candidate> .mloop/retrain/<name>/<turn>/kept-out.csv --against <production>` repeats it
+(with `--weight <column>` when its labels carry weights).
+`mloop retrain --history` prints the same account, a few lines per turn; `--json` gives the record itself.
+
+What it does not do: schedule itself, send messages, or collect labels. It keeps **table models that answer a class or a number** learning
+(binary and multiclass classification, regression); for other tasks it says so and exits 1. A world that changes faster than labels
+arrive, or a change smaller than the labeled rows can show, leaves production as it is — and the record says why.
+
 ### `mloop export`
 
 `mloop export onnx` writes a trained model as an [ONNX](https://onnx.ai) graph, for a runtime that cannot load ML.NET —
@@ -2263,6 +2345,11 @@ Two files land in the experiment's directory (or `--output`):
   `--annotation key=value`, an `annotations` object of them — opaque text mloop does not read (for
   instance the version of the preprocessing that feeds the graph), at most 32 pairs, keys to 64 and values to 1,024
   characters, written in key order. They are in the file, so a hash or signature over the manifest covers them.
+
+A text cell is read before the model sees it: each line break (`\r\n`, `\n` or `\r`) is one space, then the white space at both ends
+is removed — in training, in `predict` and in `serve` alike. The graph does not hold that step: it counts the characters it is given.
+When the graph has a `string` input, the manifest states the rule (`textReading`), and a host applies it to every string before it
+feeds the graph; a value with a line break or a padded value gets another answer otherwise.
 
 The graph is the trained model. A calibration (`mloop calibrate`) and a decision threshold
 (`mloop threshold`) beside it are not in the graph: the manifest carries them (`calibration`,
@@ -2393,6 +2480,8 @@ mloop runtime install torch         # libtorch CPU — object-detection, text-cl
 mloop runtime install onnxruntime   # ONNX Runtime CPU — image-anomaly, `mloop embed`, `mloop export onnx --verify`
 mloop runtime remove tf
 ```
+
+The package downloaded is compared with the SHA-512 MLoop records for its version, and refused when it differs.
 
 A task whose runtime is missing stops before training with the `runtime install` line to run.
 
@@ -2573,6 +2662,9 @@ The update keeps the kind of installation you have:
 | the single-file binary of a release | the GitHub releases | downloads this platform's binary and puts it in place of the running one |
 | a tool manifest (`dotnet tool install mloop`) | nuget.org | changes nothing and names the command to run beside the manifest |
 
+A downloaded binary is compared with the SHA-256 its release states before it replaces the running one. When they differ, or the release
+states none, nothing is replaced and the message names both values.
+
 It ends with a non-zero exit code when the version could not be asked for or the new one is not in place afterwards; a failed
 `dotnet tool update` passes its own exit code through.
 
@@ -2615,6 +2707,8 @@ column of grades 1 to 4), which a model reads as the largest grade; replaced by 
 spellings. A number in `values` stands for every spelling of it: `99` also finds `99.0`, as a program that keeps whole numbers with gaps as
 decimals writes it. Text is compared as the file writes it, case included, and so is a number with a leading zero (`007` is a code, not 7).
 The label column is refused: leave rows with an unknown answer out with `filter-rows`.
+`prep plan --set` keeps one step of a type for the same columns, and of `replace-values` one for each `--to`: setting `98` to missing and then `x` to `other`
+leaves both. A cell has one replacement, so a value given again with another `--to` leaves the step it was in.
 
 ```yaml
 prep:
@@ -2674,14 +2768,14 @@ excluded as well.
 mloop features select --drop customerID,notes   # these are not features
 mloop features select --keep age,income,region  # only these (and the label) are
 mloop features select --drop "visits_*,@notes.txt"   # by pattern, and by a file of names
-mloop features select --drop "visits_*" --all-models # for every model of the project
+mloop features select --drop "visits_*" --all-models # for every model of the project, whatever they are called
 mloop features select --reset                   # remove the selection, and every 'ignore' override
 mloop features select --drop notes --name churn --json
 ```
 
 An entry is a column's name; a pattern, where `*` is any run of characters and `?` is one (`\*` and `\?` are the characters
 themselves, and upper and lower case differ — the reading FilePrepper gives a list of columns); or `@file`, a text file of names and
-patterns, one a line, `#` starting a comment, found from the project's folder. A column whose own name starts with `@` is
+patterns, one a line, `#` starting a comment, found from the project's folder (or by a full path) and read in its own encoding, as a table is. A column whose own name starts with `@` is
 written `\@name`. Quote a pattern, or the shell may expand it into file names.
 
 The selection is kept as it was written:
@@ -2708,7 +2802,8 @@ record, and a later change of the policy does not change how an earlier model re
 and item columns are never features and no entry needs to spare them. `features: {}` on a model is no selection, whatever the project's is.
 
 `--drop` adds to what is dropped already (for a model without a selection, to the project's) and `--keep` replaces what was kept. With
-training data at hand, a name or pattern that matches none of its columns is skipped, saying so; without it the entry is recorded as given.
+training data at hand, a name or pattern that matches none of its columns is skipped, saying so; without it the entry is recorded as given. A list
+file is recorded whole, naming what it lists in vain, and a `--keep` that would leave no feature is refused.
 Use one of the three at a time.
 
 ### Quick Examples

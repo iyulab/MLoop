@@ -66,8 +66,13 @@ public sealed class UpdateNetworkTests : IDisposable
         => "[" + string.Join(",", releases.Select(r =>
             $"{{\"tag_name\":\"{r.Tag}\",\"assets\":[{string.Join(",", r.Assets.Select(a => $"{{\"name\":\"{a}\"}}"))}]}}")) + "]";
 
-    private void ServeReleases(string releasesJson, byte[]? binary = null)
-        => Serve(request => request.RequestUri!.ToString().Contains(ReleasesUrlPart, StringComparison.Ordinal)
+    private static string Digest(byte[] content) => "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(content));
+
+    // digest: what the release states for the asset; the binary's own when not given, "" for none.
+    private void ServeReleases(string releasesJson, byte[]? binary = null, string? digest = null)
+        => Serve(request => request.RequestUri!.ToString().Contains(ReleasesUrlPart + "/tags/", StringComparison.Ordinal)
+            ? Json($"{{\"tag_name\":\"v9.9.9\",\"assets\":[{{\"name\":\"another-file\",\"digest\":\"sha256:00\"}},{{\"name\":\"{Asset}\",\"digest\":{(digest == "" ? "null" : $"\"{digest ?? Digest(binary ?? [])}\"")}}}]}}")
+            : request.RequestUri!.ToString().Contains(ReleasesUrlPart, StringComparison.Ordinal)
             ? Json(releasesJson)
             : binary is null
                 ? new HttpResponseMessage(HttpStatusCode.NotFound)
@@ -175,7 +180,7 @@ public sealed class UpdateNetworkTests : IDisposable
         await UpdateChecker.DownloadLatestBinaryAsync("9.9.9", Rid, destination, (done, total) => progress.Add((done, total)));
 
         Assert.Equal(binary, await File.ReadAllBytesAsync(destination));
-        Assert.EndsWith($"/releases/download/v9.9.9/{Asset}", _requests.Single(), StringComparison.Ordinal);
+        Assert.EndsWith($"/releases/download/v9.9.9/{Asset}", _requests[^1], StringComparison.Ordinal);
         Assert.Equal(binary.Length, progress[^1].Downloaded);
         Assert.Equal(binary.Length, progress[^1].Total);
         Assert.True(progress.Count > 1, "a 200 KB body arrives in more than one read");
@@ -190,6 +195,32 @@ public sealed class UpdateNetworkTests : IDisposable
         await Assert.ThrowsAsync<HttpRequestException>(() => UpdateChecker.DownloadLatestBinaryAsync("9.9.9", Rid, destination));
 
         Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
+    public async Task AFileThatIsNotThePublishedOne_IsRefused_NamingBothDigests_AndIsNotLeftBehind()
+    {
+        var published = Digest([1, 2, 3]);
+        ServeReleases("[]", "a proxy's sign-in page"u8.ToArray(), published);
+        var destination = Path.Combine(_scratch, "downloaded");
+
+        var refused = await Assert.ThrowsAsync<UnverifiedDownloadException>(() => UpdateChecker.DownloadLatestBinaryAsync("9.9.9", Rid, destination));
+
+        Assert.Contains(published["sha256:".Length..], refused.Message, StringComparison.Ordinal);
+        Assert.Contains(Digest("a proxy's sign-in page"u8.ToArray())["sha256:".Length..], refused.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(destination));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("md5:0123")]
+    public async Task AReleaseThatStatesNoSha256_IsRefused_BeforeTheDownload(string digest)
+    {
+        ServeReleases("[]", [1, 2, 3], digest);
+
+        await Assert.ThrowsAsync<UnverifiedDownloadException>(() => UpdateChecker.DownloadLatestBinaryAsync("9.9.9", Rid, Path.Combine(_scratch, "downloaded")));
+
+        Assert.DoesNotContain(_requests, r => r.Contains("/download/", StringComparison.Ordinal));
     }
 
     // --- ReplaceExecutable ---
@@ -436,6 +467,20 @@ public sealed class UpdateNetworkTests : IDisposable
         File.WriteAllText(current, "old");
         UpdateChecker.ExecutablePath = current;
         ServeReleases(Releases(("v9.9.9", [Asset])), binary: null);   // the asset answers 404
+        UpdateCommand.DetectInstall = () => Binary;
+
+        Assert.Equal(1, await UpdateCommand.ExecuteAsync(checkOnly: false));
+
+        Assert.Equal("old", File.ReadAllText(current));
+    }
+
+    [Fact]
+    public async Task Update_OfAStandaloneBinary_WhenTheFileIsNotThePublishedOne_ExitsNonZero_AndKeepsTheExecutable()
+    {
+        var current = Path.Combine(_scratch, "mloop");
+        File.WriteAllText(current, "old");
+        UpdateChecker.ExecutablePath = current;
+        ServeReleases(Releases(("v9.9.9", [Asset])), binary: [1, 2, 3], digest: Digest([4]));
         UpdateCommand.DetectInstall = () => Binary;
 
         Assert.Equal(1, await UpdateCommand.ExecuteAsync(checkOnly: false));
