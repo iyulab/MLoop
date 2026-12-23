@@ -1415,7 +1415,7 @@ test split and the search alike, and a row whose target date falls in the period
 that way, its settings are fitted again on every row, the latest dates included, and that model is kept: with a horizon that is long against the table, the
 rows held out are a third or more of it, and the latest. The metrics and the width of the band stay those of the model that had not seen the period tested;
 `testPeriod.refitThrough` (in `train --json`, the experiment and its report) is the last date the kept one learned. The fit comes after the time budget. It is not made for
-a blend, nor when the search ran on a sample because the whole table was too large, and a fit that does not reproduce the validated score is given up with a warning. `refit: false` under
+a blend, nor when a fit on every row would take too much of the time budget, so that the model kept is one of a sample (a search on a sample alone does not prevent it), and a fit that does not reproduce the validated score is given up with a warning. `refit: false` under
 `panel:` keeps the model that was measured.
 
 `mloop predict history.csv` takes the series' values up to the day the forecast starts from — the last date any series has a value at — and the
