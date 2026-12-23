@@ -22,30 +22,31 @@ MLoop fills the gap left by the discontinued ML.NET CLI, providing a simple yet 
 - **One command to train**: `mloop train datasets/train.csv --label price --time 60`
 - **Automatic model selection**: MLoop's trainer search finds the best ML.NET algorithm and settings for your data
 - **No feature engineering required**: Optional FilePrepper integration for complex preprocessing
-- **Production-ready in minutes**: From CSV to deployed model in 3 commands
+- **Three commands from a CSV to predictions**: `init` → `train` → `predict`
 
 **3. Extensibility Through Dynamic Scripting**
 - **Optional customization**: Start simple, add complexity only when needed
 - **Code-based hooks**: Inject custom logic at any pipeline stage (pre-train, post-train, etc.)
 - **Custom metrics**: Define business-specific optimization objectives
 - **C# scripting**: Full IDE support with IntelliSense and debugging
-- **Zero overhead**: <1ms performance impact when extensions aren't used
+- **Nothing to pay when unused**: without a `.mloop/scripts/` folder, all that happens is the check that it is not there
 
 **4. Minimum Cost, Maximum Value**
-- **Development cost**: 3-command workflow vs traditional multi-week ML projects
+- **Development cost**: a 3-command workflow, with no training code to write or maintain
 - **Knowledge cost**: AutoML handles algorithm selection automatically
 - **Operational cost**: Filesystem-based MLOps eliminates infrastructure complexity
-- **Time cost**: From CSV to production model in minutes, not days
+- **Time cost**: the search runs for the budget you give it (`--time`)
 
-### What Makes MLoop Different
+### What It Takes
 
-| Traditional ML Workflow | MLoop Workflow |
-|------------------------|----------------|
-| **Weeks**: Data prep → Feature engineering → Model selection → Training → Deployment | **Minutes**: `init` → `train` → `predict` |
-| **Requires**: Python, Jupyter, scikit-learn, pandas, Docker, Kubernetes | **Requires**: the .NET SDK (time-series training on Linux also needs an OpenMP library and runs on x64 only, and deep-learning tasks download their runtime on demand where one exists for the platform (`mloop runtime list` shows which) — see below) |
-| **Expertise**: ML engineering, DevOps, data science | **Expertise**: Basic CSV understanding |
-| **Cost**: Engineering team, infrastructure, training | **Cost**: Developer time only |
-| **Result**: Custom solution, high maintenance | **Result**: Production-ready, git-trackable MLOps |
+| | |
+|---|---|
+| **You install** | the .NET SDK and the `mloop` tool. Time-series training on Linux also needs an OpenMP library and runs on x64 only, and deep-learning tasks download their runtime on demand where one exists for the platform (`mloop runtime list` shows which) — see below |
+| **You bring** | a table, and the name of the column to predict |
+| **State lives in** | files in the project folder — experiments, the production model, prediction logs, feedback. No database |
+| **Always running** | nothing. Each command exits; `mloop serve` is there when you want HTTP |
+| **When a model gets worse** | `mloop feedback`, `mloop drift` and `mloop trigger check` read it from logged predictions, `mloop retrain` does one turn of retraining from a scheduler, and `mloop rollback` undoes a promotion |
+| **When a model is not good enough** | promotion refuses it and says why (`--force` overrides) |
 
 ### Key Features
 

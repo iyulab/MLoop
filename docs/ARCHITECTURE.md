@@ -30,7 +30,7 @@ MLoop is a lightweight MLOps platform built on ML.NET, designed with a **filesys
 
 MLoop's identity, scope, quality trade-offs and change protocol are set in the [Constitution](CONSTITUTION.md); this document describes the architecture that carries them out. The mission is to let one person with their own data, using only the tools they installed, serve a model and close the loop in which its mistakes in the field are noticed from evidence and learned from again. This is accomplished through:
 
-1. **Minimal Development Cost**: 3-command workflow (`init` → `train` → `predict`) vs traditional multi-week ML projects
+1. **Minimal Development Cost**: a 3-command workflow (`init` → `train` → `predict`), with no training code to write or maintain
 2. **Minimal Knowledge Cost**: AutoML eliminates need for ML expertise (AI assistance via mloop-mcp)
 3. **Minimal Operational Cost**: Filesystem-based MLOps, no infrastructure complexity
 4. **Maximum Value**: Production-ready models with optional extensibility for expert users
@@ -57,7 +57,7 @@ MLoop's identity, scope, quality trade-offs and change protocol are set in the [
 **Extensibility Through Dynamic Scripting**
 - Optional C# scripts for custom logic (hooks, metrics, preprocessing)
 - Automatic compilation and caching for performance
-- Zero overhead when extensions aren't used (<1ms impact)
+- Nothing compiled or loaded when extensions aren't used (a check that the folder exists)
 - Full IDE support (IntelliSense, debugging, type safety)
 
 ### 1.3 Technical Design Principles
@@ -1292,7 +1292,7 @@ MLoop v0.2.0+ includes an **optional extensibility system** that allows users to
 
 **Key Principles:**
 - **Completely Optional**: Extensions never required for basic operation
-- **Zero-Overhead**: < 1ms performance impact when not used
+- **Nothing to pay when unused**: a check that the folder exists, nothing compiled or loaded
 - **Graceful Degradation**: Extension failures don't break AutoML
 - **Type-Safe**: Full C# type system with IDE support
 - **Convention-Based**: Automatic discovery via filesystem
@@ -1537,7 +1537,7 @@ mloop train data.csv --label target
        ↓
 2. Extension Check:
    - .mloop/scripts/ exists? → Yes/No
-   - Overhead if No: < 1ms (directory check only)
+   - If No: nothing more is done (directory check only)
        ↓
 3. If Yes, Script Discovery:
    - Scan .mloop/scripts/hooks/*.cs
@@ -1600,7 +1600,7 @@ private bool IsCacheValid(string scriptPath, string dllPath)
 
 **Performance:**
 ```
-Extension Check (no scripts):  < 1ms
+Extension Check (no scripts):  a directory check
 First Run (compile + cache):   ~500ms
 Cached Runs (load DLL):        ~50ms
 AutoML Training:               ~300s (unchanged)
@@ -1823,7 +1823,7 @@ $ mloop train data.csv --label target
 **Success Criteria**:
 - [ ] Dataset coverage: 100% (6/6 datasets trainable)
 - [ ] Backward compatibility: 100% (no breaking changes)
-- [ ] Extension overhead: < 1ms when not used
+- [ ] Extension overhead: a directory check when not used
 - [ ] Test coverage: >90% for new code
 - [ ] Documentation complete with examples
 
