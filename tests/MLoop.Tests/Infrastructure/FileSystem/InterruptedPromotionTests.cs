@@ -50,6 +50,29 @@ public sealed class InterruptedPromotionTests : IDisposable
         Assert.Contains(pointer!, calibration, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_promotion_stopped_after_the_swap_is_still_in_the_history_and_the_next_one_writes_it_down()
+    {
+        foreach (var id in new[] { "exp-001", "exp-002", "exp-003" })
+            await SeedExperimentAsync(id);
+        var registry = Registry(new FileSystemManager());
+        await registry.PromoteAsync(Model, "exp-001");
+        var historyFile = Path.Combine(_root, ExperimentLayout.ModelsDirectory, Model, "promotion-history.json");
+        var before = await File.ReadAllTextAsync(historyFile);
+        await registry.PromoteAsync(Model, "exp-002", PromotionActions.AutoPromote, null, new PromotionOrigin(PromotionVia.Retrain, "turn-0004"));
+        // What a process killed between the swap of the slot and the history's write leaves: the new slot, the old history file.
+        await File.WriteAllTextAsync(historyFile, before);
+
+        var manager = new MLoop.Ops.Services.FilePromotionManager(_root);
+        var read = await manager.GetHistoryAsync(Model);
+        Assert.Equal(["exp-001", "exp-002"], read.Select(r => r.ExperimentId));
+        Assert.Equal(("exp-001", "turn-0004", PromotionVia.Retrain), (read[1].PreviousExperimentId, read[1].By, read[1].Via));
+
+        await registry.PromoteAsync(Model, "exp-003");
+        Assert.Equal(["exp-001", "exp-002", "exp-003"], (await manager.GetHistoryAsync(Model)).Select(r => r.ExperimentId));
+        Assert.Contains("turn-0004", await File.ReadAllTextAsync(historyFile), StringComparison.Ordinal);
+    }
+
     private static ModelRegistry Registry(IFileSystemManager fileSystem)
     {
         var discovery = new ProjectDiscovery(fileSystem);

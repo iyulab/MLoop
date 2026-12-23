@@ -166,7 +166,8 @@ public static class InfoCommand
             // The columns `features:` leaves out are no features either, the model's selection standing before the project's as in training.
             Func<IReadOnlyList<string>, IReadOnlyList<string>>? leftOut = null;
             if ((modelDefForOverrides?.Features ?? config?.Features) is { } selection && projectRoot != null)
-                leftOut = columns => selection.Read(columns, projectRoot, [labelColumn]).Excluded;
+                leftOut = columns => selection.Read(columns, projectRoot,
+                    [labelColumn, .. modelDefForOverrides is null ? [] : ModelTrainingConfig.From(modelDefForOverrides, modelName, resolvedDataFile, 0, 0).RoleColumns]).Excluded;
 
             // Profile the dataset
             return await ProfileDatasetAsync(resolvedDataFile, labelColumn, labelSource, analyze, sampleSize, columnOverrides, jsonOutput, records, leftOut);

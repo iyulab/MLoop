@@ -107,13 +107,18 @@ public static class ProductionSlot
         var until = DateTime.UtcNow + ReaderWait;
         while (!Directory.Exists(productionDirectory))
         {
-            using (var held = ExclusiveFileLock.TryAcquire(lockPath))
+            try
             {
+                using var held = ExclusiveFileLock.TryAcquire(lockPath);
                 if (held is not null)
                 {
                     Recover(productionDirectory);
                     return;
                 }
+            }
+            catch (IOException ex) when (DiskFull.Is(ex))
+            {
+                return;
             }
             if (DateTime.UtcNow > until)
                 return;
@@ -124,92 +129,148 @@ public static class ProductionSlot
     /// <summary>
     /// What <paramref name="read"/> makes of several files of the slot <paramref name="file"/> lies in, all of one promotion: when the slot
     /// was replaced while it read, it reads again with the model's lock held, so no promotion can come between. A file outside a production
-    /// slot is simply read. <paramref name="read"/> can run twice and must leave nothing behind from the first time.
+    /// slot is simply read. <paramref name="read"/> can run several times and must leave nothing behind from an earlier one.
     /// </summary>
     /// <remarks>
     /// The lock is taken only after a replacement was seen: an ordinary load neither waits for a promotion nor holds one up. If the lock
-    /// cannot be had within a few seconds the second read is made without it.
+    /// cannot be had within a few seconds it reads on without it, and takes only a read no replacement came into.
     /// </remarks>
-    public static T ReadWhole<T>(string file, Func<T> read)
+    /// <exception cref="IOException">The lock could not be had, and the slot was replaced under every read for as long again.</exception>
+    public static T ReadWhole<T>(string file, Func<T> read) => ReadWhole(file, read, ReaderWait);
+
+    internal static T ReadWhole<T>(string file, Func<T> read, TimeSpan readerWait)
     {
         ArgumentNullException.ThrowIfNull(read);
-        var slot = Path.GetDirectoryName(Path.GetFullPath(file));
-        if (slot is null || Path.GetFileName(slot) != ExperimentLayout.ProductionDirectory || LockPathOf(slot) is not { } lockPath)
+        if (SlotOf(file) is not ({ } slot, { } lockPath))
             return read();
 
-        var before = PointerText(slot);
-        try
-        {
-            var whole = read();
-            if (PointerText(slot) == before)
-                return whole;
-        }
-        // Between the two renames there is no slot, and files read across them can fail in any way; a failure with the slot in place
-        // and unchanged is the model's own.
-        catch (Exception) when (PointerText(slot) != before || (before is null && BeingReplaced(slot)))
-        {
-        }
-
-        using var held = AcquireForReader(lockPath);
+        if (TryRead(out var whole))
+            return whole;
+        using var held = AcquireForReader(lockPath, readerWait);
         if (held is not null)
+        {
             Recover(slot);
-        return read();
+            return read();
+        }
+        var until = DateTime.UtcNow + readerWait;
+        do
+        {
+            if (TryRead(out whole))
+                return whole;
+            Thread.Sleep(20);
+        }
+        while (DateTime.UtcNow < until);
+        throw KeepsBeingReplaced(slot);
+
+        bool TryRead(out T result)
+        {
+            var before = State(slot);
+            try
+            {
+                result = read();
+                return Unchanged(slot, before);
+            }
+            // Between the two renames there is no slot, and files read across them can fail in any way; a failure with the slot in place
+            // and unchanged is the model's own.
+            catch (Exception) when (!Unchanged(slot, before))
+            {
+                result = default!;
+                return false;
+            }
+        }
     }
 
     /// <summary>
-    /// <see cref="ReadWhole{T}"/> for a read that awaits: what <paramref name="read"/> makes of the slot <paramref name="file"/> lies in -
+    /// <see cref="ReadWhole{T}(string, Func{T})"/> for a read that awaits: what <paramref name="read"/> makes of the slot <paramref name="file"/> lies in -
     /// its pointer, the experiment record the pointer names, the model - all of one promotion. A server request reads the three one after
     /// another; a promotion in between would answer with one experiment's model under another's name and schema.
     /// </summary>
     /// <remarks>
-    /// <paramref name="read"/> can run twice and must leave nothing behind from the first time. When it runs again it runs with the model's
+    /// <paramref name="read"/> can run several times and must leave nothing behind from an earlier one. It can run with the model's
     /// lock held, so it must not take that lock itself; a <see cref="ScoringModel"/> load inside it does not (it sees no replacement).
     /// </remarks>
-    public static async Task<T> ReadWholeAsync<T>(string file, Func<Task<T>> read, CancellationToken cancellationToken = default)
+    /// <exception cref="IOException">The lock could not be had, and the slot was replaced under every read for as long again.</exception>
+    public static Task<T> ReadWholeAsync<T>(string file, Func<Task<T>> read, CancellationToken cancellationToken = default)
+        => ReadWholeAsync(file, read, ReaderWait, cancellationToken);
+
+    internal static async Task<T> ReadWholeAsync<T>(string file, Func<Task<T>> read, TimeSpan readerWait, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(read);
-        var slot = Path.GetDirectoryName(Path.GetFullPath(file));
-        if (slot is null || Path.GetFileName(slot) != ExperimentLayout.ProductionDirectory || LockPathOf(slot) is not { } lockPath)
+        if (SlotOf(file) is not ({ } slot, { } lockPath))
             return await read().ConfigureAwait(false);
 
-        var before = PointerText(slot);
-        try
-        {
-            var whole = await read().ConfigureAwait(false);
-            if (PointerText(slot) == before)
-                return whole;
-        }
-        catch (Exception) when (PointerText(slot) != before || (before is null && BeingReplaced(slot)))
-        {
-        }
-
-        using var held = await AcquireForReaderAsync(lockPath, cancellationToken).ConfigureAwait(false);
+        if (await TryReadAsync().ConfigureAwait(false) is (true, var first))
+            return first;
+        using var held = await AcquireForReaderAsync(lockPath, readerWait, cancellationToken).ConfigureAwait(false);
         if (held is not null)
+        {
             Recover(slot);
-        return await read().ConfigureAwait(false);
+            return await read().ConfigureAwait(false);
+        }
+        var until = DateTime.UtcNow + readerWait;
+        do
+        {
+            if (await TryReadAsync().ConfigureAwait(false) is (true, var whole))
+                return whole;
+            await Task.Delay(20, cancellationToken).ConfigureAwait(false);
+        }
+        while (DateTime.UtcNow < until);
+        throw KeepsBeingReplaced(slot);
+
+        async Task<(bool Whole, T Result)> TryReadAsync()
+        {
+            var before = State(slot);
+            try
+            {
+                var result = await read().ConfigureAwait(false);
+                return (Unchanged(slot, before), result);
+            }
+            catch (Exception) when (!Unchanged(slot, before))
+            {
+                return (false, default!);
+            }
+        }
     }
 
     /// <summary>
-    /// The slot's pointer as it stands, to compare with itself later: a different value means the slot was replaced in between (every
-    /// promotion writes its own pointer, so a promotion and its undoing differ too). <see langword="null"/> when there is no slot.
-    /// For a reader that cannot read the slot's files in one <see cref="ReadWhole{T}"/>: it notes this before reading which experiment
-    /// production is, and refuses what it read when the value has changed by the time it would answer.
+    /// The slot as it stands, to compare with itself later: its pointer (every promotion writes its own, so a promotion and its undoing
+    /// differ too), or what says that there is none. <see langword="null"/> when it cannot be told, as between the two renames of a
+    /// promotion: that equals nothing, not even another <see langword="null"/>.
+    /// For a reader that cannot read the slot's files in one <see cref="ReadWhole{T}(string, Func{T})"/>: it notes this before reading which
+    /// experiment production is, and refuses what it read when <see cref="Unchanged"/> says otherwise by the time it would answer.
     /// </summary>
-    public static string? Pointer(string productionDirectory) => PointerText(Trim(productionDirectory));
-
-    private static bool BeingReplaced(string slot)
-        => Directory.Exists(slot) || Directory.Exists(IncomingPath(slot)) || Directory.Exists(RetiredPath(slot));
-
-    private static string? PointerText(string slot)
+    public static string? State(string productionDirectory)
     {
-        try { return File.ReadAllText(Path.Combine(slot, ExperimentLayout.MetadataFileName)); }
-        catch (IOException) { return null; }
+        var slot = Trim(productionDirectory);
+        var pointer = Path.Combine(slot, ExperimentLayout.MetadataFileName);
+        try { return File.ReadAllText(pointer); }
+        catch (IOException) { }
         catch (UnauthorizedAccessException) { return null; }
+        if (Directory.Exists(slot))
+            return File.Exists(pointer) ? null : "a slot without a pointer";
+        return BeingReplaced(slot) ? null : "no slot";
     }
 
-    private static async Task<IDisposable?> AcquireForReaderAsync(string lockPath, CancellationToken cancellationToken)
+    /// <summary>Whether the slot is the one <paramref name="before"/> (a <see cref="State"/>) was taken of.</summary>
+    public static bool Unchanged(string productionDirectory, string? before)
+        => before is not null && State(productionDirectory) == before;
+
+    private static (string? Slot, string? LockPath) SlotOf(string file)
     {
-        var until = DateTime.UtcNow + ReaderWait;
+        var slot = Path.GetDirectoryName(Path.GetFullPath(file));
+        return slot is null || Path.GetFileName(slot) != ExperimentLayout.ProductionDirectory ? (null, null) : (slot, LockPathOf(slot));
+    }
+
+    private static IOException KeepsBeingReplaced(string slot)
+        => new($"The production model in '{slot}' is being replaced again and again, so it could not be read as one model. Ask again in a moment.");
+
+    // The slot last: it may have come into place while the two beside it were looked for.
+    private static bool BeingReplaced(string slot)
+        => Directory.Exists(IncomingPath(slot)) || Directory.Exists(RetiredPath(slot)) || Directory.Exists(slot);
+
+    private static async Task<IDisposable?> AcquireForReaderAsync(string lockPath, TimeSpan readerWait, CancellationToken cancellationToken)
+    {
+        var until = DateTime.UtcNow + readerWait;
         while (DateTime.UtcNow < until)
         {
             try
@@ -217,15 +278,15 @@ public static class ProductionSlot
                 if (ExclusiveFileLock.TryAcquire(lockPath) is { } held)
                     return held;
             }
-            catch (UnauthorizedAccessException) { return null; }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return null; }
             await Task.Delay(20, cancellationToken).ConfigureAwait(false);
         }
         return null;
     }
 
-    private static IDisposable? AcquireForReader(string lockPath)
+    private static IDisposable? AcquireForReader(string lockPath, TimeSpan readerWait)
     {
-        var until = DateTime.UtcNow + ReaderWait;
+        var until = DateTime.UtcNow + readerWait;
         while (DateTime.UtcNow < until)
         {
             try
@@ -233,7 +294,7 @@ public static class ProductionSlot
                 if (ExclusiveFileLock.TryAcquire(lockPath) is { } held)
                     return held;
             }
-            catch (UnauthorizedAccessException) { return null; }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return null; }
             Thread.Sleep(20);
         }
         return null;

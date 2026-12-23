@@ -11,6 +11,14 @@ public static class LineBreaks
     public const char Joiner = ' ';
 
     /// <summary>
+    /// A text cell as every model reads it, in training and in scoring — a file's cells through <see cref="PlainCells"/>, a served row's
+    /// values through this: each line break as <see cref="Joiner"/> (<see cref="AsOneLine"/>), then the
+    /// white space at both ends (<see cref="char.IsWhiteSpace(char)"/>) removed. An exported graph does not hold this step; its manifest states it
+    /// (<c>textReading</c>) for the host that feeds the graph.
+    /// </summary>
+    public static string AsRead(string value) => AsOneLine(value).Trim();
+
+    /// <summary>
     /// <paramref name="value"/> with every line break (<c>\r\n</c>, <c>\n</c>, <c>\r</c> - the ends a line reader knows) read as
     /// <see cref="Joiner"/>; the same instance when it holds none.
     /// </summary>

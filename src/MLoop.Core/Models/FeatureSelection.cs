@@ -1,12 +1,14 @@
 using FilePrepper.Utils;
 using MLoop.Core.Data;
+using MLoop.Core.Storage;
 
 namespace MLoop.Core.Models;
 
 /// <summary>
 /// <c>features:</c> in mloop.yaml — which columns a model may learn from, kept as it was written and read against the columns of
 /// the file a training is given. An entry is a column's name, a pattern (<c>visits_*</c>, <c>q?</c> — the reading of
-/// <see cref="ColumnSelector"/>), or <c>@file</c>: a text file of names and patterns, one a line, beside mloop.yaml.
+/// <see cref="ColumnSelector"/>), or <c>@file</c>: a text file of names and patterns, one a line, in any encoding a table is read in, its
+/// path as any other of the project's (<see cref="ProjectPaths.Resolve"/>). Names are compared as text, however their letters are composed.
 /// </summary>
 public sealed class FeatureSelection
 {
@@ -30,12 +32,13 @@ public sealed class FeatureSelection
     {
         var drop = Entries(Drop, projectRoot);
         var keep = Entries(Keep, projectRoot);
-        var dropped = ColumnSelector.Select(drop, columns).ToHashSet(StringComparer.Ordinal);
-        var kept = Keep is { Count: > 0 } ? ColumnSelector.Select(keep, columns).ToHashSet(StringComparer.Ordinal) : null;
+        string[] names = [.. columns.Select(CanonicalText.Nfc)];
+        var dropped = ColumnSelector.Select(drop, names).ToHashSet(StringComparer.Ordinal);
+        var kept = Keep is { Count: > 0 } ? ColumnSelector.Select(keep, names).ToHashSet(StringComparer.Ordinal) : null;
         var apart = otherRoles.Where(role => !string.IsNullOrWhiteSpace(role)).Select(role => role!.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return new Reading(
-            [.. columns.Where(column => !apart.Contains(column) && (dropped.Contains(column) || kept?.Contains(column) == false))],
-            [.. ColumnSelector.Unmatched(drop.Concat(keep), columns)]);
+            [.. columns.Where((column, at) => !apart.Contains(column) && (dropped.Contains(names[at]) || kept?.Contains(names[at]) == false))],
+            [.. ColumnSelector.Unmatched(drop.Concat(keep), names)]);
     }
 
     /// <summary>
@@ -49,7 +52,7 @@ public sealed class FeatureSelection
             return config;
 
         var reading = selection.Read(CsvDataLoader.FeatureColumnsLeft(dataFile, null, [], []), projectRoot,
-            [config.LabelColumn, config.WeightColumn, config.GroupColumn, config.UserColumn, config.ItemColumn]);
+            [config.LabelColumn, .. config.RoleColumns]);
         if (reading.Unmatched.Count > 0)
         {
             warn?.Invoke($"Feature selection: {string.Join(", ", reading.Unmatched)} — no column of {Path.GetFileName(dataFile)} has that name or matches; " +
@@ -64,7 +67,7 @@ public sealed class FeatureSelection
 
     /// <summary>The file an <c>@file</c> entry names, or <c>null</c> for an entry that is a name or a pattern.</summary>
     public static string? ListFile(string entry, string projectRoot) =>
-        entry.StartsWith('@') ? Path.GetFullPath(entry[1..].Trim(), projectRoot) : null;
+        entry.StartsWith('@') ? ProjectPaths.Resolve(entry[1..].Trim(), projectRoot) : null;
 
     private static List<string> Entries(IEnumerable<string>? written, string projectRoot)
     {
@@ -74,13 +77,18 @@ public sealed class FeatureSelection
             if (ListFile(entry, projectRoot) is not { } file)
             {
                 // A column whose own name starts with the sign is written \@name.
-                entries.Add(entry.StartsWith(@"\@", StringComparison.Ordinal) ? entry[1..] : entry);
+                entries.Add(CanonicalText.Nfc(entry.StartsWith(@"\@", StringComparison.Ordinal) ? entry[1..] : entry));
                 continue;
             }
 
             if (!File.Exists(file))
                 throw new InvalidOperationException($"Feature selection: the list of columns '{entry}' is not there ({file}). It is looked for from the folder of mloop.yaml.");
-            entries.AddRange(File.ReadLines(file).Select(line => line.Trim()).Where(line => line.Length > 0 && line[0] != '#'));
+            using var reader = MLoop.Core.Data.EncodingDetector.OpenReader(file);
+            while (reader.ReadLine() is { } line)
+            {
+                if (line.Trim() is { Length: > 0 } name && name[0] != '#')
+                    entries.Add(CanonicalText.Nfc(name));
+            }
         }
 
         return entries;

@@ -296,6 +296,10 @@ public record TrainingConfig
     /// </summary>
     public int? Epochs { get; init; }
 
+    /// <summary>The columns beside the label that this run reads as something other than a feature: the ranking group, the recommendation user and item, the row weight, the split group.</summary>
+    public IReadOnlyList<string> RoleColumns =>
+        [.. new[] { GroupColumn, UserColumn, ItemColumn, WeightColumn, SplitGroup }.OfType<string>().Where(column => column.Length > 0)];
+
     /// <summary>
     /// Columns this run has claimed for a purpose of its own — the ranking group, the recommendation
     /// user and item, the row weight, pre-featurizer inputs, and every column the user gave an
@@ -308,12 +312,7 @@ public record TrainingConfig
     {
         get
         {
-            var claimed = new List<string>();
-            if (!string.IsNullOrEmpty(GroupColumn)) claimed.Add(GroupColumn);
-            if (!string.IsNullOrEmpty(UserColumn)) claimed.Add(UserColumn);
-            if (!string.IsNullOrEmpty(ItemColumn)) claimed.Add(ItemColumn);
-            if (!string.IsNullOrEmpty(WeightColumn)) claimed.Add(WeightColumn);
-            if (!string.IsNullOrEmpty(SplitGroup)) claimed.Add(SplitGroup);
+            var claimed = new List<string>(RoleColumns);
             if (PreFeaturizerColumns is { Count: > 0 }) claimed.AddRange(PreFeaturizerColumns);
             if (TextEncoders is { Count: > 0 }) claimed.AddRange(TextEncoders.Keys);
             if (ColumnOverrides is not null)

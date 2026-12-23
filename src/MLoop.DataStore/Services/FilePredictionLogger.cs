@@ -68,7 +68,7 @@ public sealed class FilePredictionLogger : IPredictionLogger
         }
 
         var filePath = GetLogFilePath(modelName, DateTimeOffset.UtcNow);
-        await LineAppend.AppendAsync(_projectRoot, LineAppend.PredictionLogs, filePath, sb.ToString(), cancellationToken).ConfigureAwait(false);
+        await LineAppend.AppendAsync(_projectRoot, LineAppend.PredictionLogs, filePath, sb.ToString(), cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -124,7 +124,7 @@ public sealed class FilePredictionLogger : IPredictionLogger
         var json = JsonSerializer.Serialize(serializable, _jsonOptions);
         var filePath = GetLogFilePath(entry.ModelName, entry.Timestamp);
 
-        await LineAppend.AppendAsync(_projectRoot, LineAppend.PredictionLogs, filePath, json + Environment.NewLine, cancellationToken)
+        await LineAppend.AppendAsync(_projectRoot, LineAppend.PredictionLogs, filePath, json + Environment.NewLine, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
     }
 

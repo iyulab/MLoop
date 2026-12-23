@@ -1,78 +1,95 @@
-# A reference pipeline: retrain, compare, promote, watch
+# Keeping a served model learning from CI
 
-Two files take a model from fresh data to production and keep an eye on it afterwards. Both are examples to copy and
-change, not part of the tool.
+`mloop retrain` runs one turn of the retraining loop and exits: it reads the labeled answers that arrived since the last
+turn, goes back to a former production model when that one is clearly better again, trains when production has become
+worse, and promotes a model only when it is clearly better on rows kept out of its training. On the machine that serves
+the model a cron line is all it takes (see the guide's section on `mloop retrain`). These two files run the same turn from
+CI instead, for a project kept in a git repository. Both are examples to copy and change, not part of the tool.
 
 | File | Runs | Does |
 |------|------|------|
-| [`retrain-and-promote.yml`](retrain-and-promote.yml) | GitHub Actions, weekly or by hand | trains a candidate that stays in staging, compares it with production on the same rows, promotes it through the project's gate, keeps the evidence |
-| [`watch-production.sh`](watch-production.sh) | cron, on the machine that serves the model | asks `mloop trigger check` whether the model should be retrained and starts the workflow when it should |
+| [`retrain.yml`](retrain.yml) | GitHub Actions, daily or by hand | one `mloop retrain` turn on a checkout of the repository, then commits what the turn changed (`models/`, `.mloop/retrain/`) |
+| [`sync-serving.sh`](sync-serving.sh) | cron, on the machine that serves the model | commits the prediction log and the feedback to the repository, and brings the models and the turns back — a new production model swapped in whole |
 
-## What decides the promotion
+## Where things live
 
-The workflow does not decide; the project does. Put the rules in `mloop.yaml` and every way of promoting — this workflow,
-`mloop promote`, `POST /promote`, the end of a training run — applies them:
+A turn needs the project's prediction log and feedback (written on the serving machine) and its models (written by the
+turn). The repository carries both, and each side owns its own paths, so the two never have to merge:
 
-```yaml
-models:
-  default:
-    task: binary-classification
-    label: y
-    gate:
-      data: datasets/recheck.csv        # labeled rows of what the service sees now
-      better_than_production: true      # refused unless clearly better than production on these rows
-```
+| Path | Written by | Read by |
+|------|-----------|---------|
+| `.mloop/logs/`, `.mloop/feedback/` | the server (`POST /predict`, `mloop feedback add`) | the workflow |
+| `models/<name>/` — production, staging, `promotion-history.json`, `retrain-turns.jsonl` | the workflow | the server, the next run |
+| `.mloop/retrain/<name>/<turn>/` — the rows each turn trained and decided on | the workflow | the next run |
+| `mloop.yaml`, `datasets/` | you | both |
 
-`datasets/recheck.csv` should be labeled rows of the traffic the model serves today — for instance rows you reviewed from
-the prediction log — not the file the model was trained on. With `better_than_production` the candidate is compared with
-production row by row on exactly these rows, which is the comparison the workflow's third step prints. A candidate the
-gate refuses stays in staging, `mloop promote` exits non-zero and says which rule held it, and the job fails; nothing in
-production has moved. See the guide's section on a project's own gate policy for `limits` (of the rows labeled
-`actual`, at most `max` may be answered `predicted`).
+Promote only through the workflow while it runs: a model promoted by hand on the serving machine is replaced by the
+repository's at the next sync.
 
-Every change of production is recorded in the promotion history with who made it and how (`mloop promote --history`);
-the workflow names itself with `--by`, so the history says which run promoted a model.
+## Setting it up
 
-## Stages
+1. **Track the model files.** A project made by `mloop init` keeps `model.zip` out of git (`.gitignore`). Track them with
+   Git LFS instead:
 
-1. **Check** — `mloop validate` checks `mloop.yaml` (task types, column types, metrics, prep steps, the gate), so a broken project fails before the search starts.
-2. **Train a candidate** — `--no-promote` keeps the result in staging whatever it scores.
-3. **Compare** — `evaluate <candidate> <rows> --against production` scores both models on the same rows and reports the
-   paired difference with its interval and a verdict (`Indistinguishable`, `CandidateBetter` or `BaselineBetter`).
-4. **Promote** — through the gate (`--json` never asks for confirmation, so the step runs unattended). A first model has
-   nothing to be compared with and is promoted if it passes the fixed quality gate (it learned something).
-5. **Evidence** — the training events and the comparison are kept as a workflow artifact.
+   ```bash
+   git lfs install
+   git lfs track "models/**/*.zip"
+   # and delete the two lines under "# Model binaries" in .gitignore
+   git add .gitattributes .gitignore models
+   ```
 
-Deployment is left to you: `mloop serve` reloads the production model when its file changes, so shipping the promoted
-model is a copy of `models/<name>/production`. `mloop docker` writes Docker files for the project.
+   (Without LFS, deleting the two lines is enough; every promoted model then grows the repository by its size.)
 
-## Watching the served model
+2. **Copy `retrain.yml`** to `.github/workflows/`. Set `MODEL` if the model is not `default`. The job needs permission to
+   push to the branch it runs on.
 
-`watch-production.sh` asks the question the guide's trigger section describes: has accuracy on reported feedback fallen
-below the threshold, has enough feedback come in, is the model old, has the input drifted from what it was trained on.
-It runs where the prediction log and the feedback live — the machine that serves the model — and starts the workflow
-with the GitHub CLI when any condition is met. Run on a machine that has neither, it reports that nothing could be
-measured (`-`), which is not a reason to retrain.
+3. **On the serving machine**, clone the repository beside the project folder the server runs in, and put
+   `sync-serving.sh` into cron a little before and after the workflow's time:
 
-## Try it without a repository
+   ```bash
+   git clone <repository> /srv/churn-repo
+   # crontab -e
+   0 2,4 * * *  /srv/churn/sync-serving.sh /srv/churn /srv/churn-repo >> /srv/churn/.mloop/sync.log 2>&1
+   ```
 
-The same commands run on a table made on the spot. In an empty folder:
+   The clone needs credentials that can push, and `rsync`, `jq` and Git LFS installed.
+
+4. **Record the true values** of the answers as you learn them, on the serving machine, with a weight (1 when every answer
+   is reviewed or the reviewed ones are picked at random):
+
+   ```bash
+   mloop feedback add --from-file reviewed.csv --id-column predictionId --actual-column actual --weight-column weight
+   ```
+
+## What a run does
+
+- **Nothing new** — no labeled answer arrived since the last turn: the run succeeds and the record gains a line saying so
+  (and whether the inputs moved meanwhile).
+- **Kept** — production is not worse, or no trained model was clearly better: the run succeeds and production is as it was.
+- **Promoted / rolled back** — the run commits the new production model with the record; the next `sync-serving.sh`
+  swaps it in and the server answers with it from its next request, without a restart.
+- **Failed** — a `mloop.yaml` that cannot be read, no model in production, a full disk, a training file that training
+  refuses: `mloop retrain` exits 1, its message says what to fix, the job fails (GitHub mails you), and production is as
+  it was. The failed turn is committed to the record too.
+
+What each turn read, trained, compared and decided is in `models/<name>/retrain-turns.jsonl`:
 
 ```bash
-mloop init demo --task binary-classification --label y
-cd demo
+mloop retrain --history           # each turn in a few lines, with why it decided as it did
+mloop retrain --history --json    # the whole record
+mloop promote --history --json    # every change of production, each naming the turn that made it (`by`)
 ```
 
-Make `datasets/train.csv` and `datasets/recheck.csv` (any table with a `y` column), then:
+## Try it without a hosted repository
+
+A bare repository on disk stands in for the hosted one, and the job's steps run as written:
 
 ```bash
-mloop validate
-mloop train datasets/train.csv --no-promote --json
-mloop evaluate exp-001 datasets/recheck.csv --against production --json
-mloop promote exp-001 --by "me" --json
-mloop promote --history
-mloop trigger check --json
-```
+git init --bare --initial-branch=main /tmp/churn.git                 # git's default branch may be another; the workflow runs on main
+cd my-project && git init --initial-branch=main && git remote add origin /tmp/churn.git   # the project, model files tracked (step 1)
+git add -A && git commit -m "Project" && git push origin HEAD:main
 
-(Before the first promotion there is no production model to compare with, so skip the `--against production` line for the
-first run.)
+git clone /tmp/churn.git /tmp/ci && cd /tmp/ci                      # what the workflow's checkout does
+mloop retrain --json > turn.json; jq -r '"\(.outcome): \(.reason)"' turn.json
+git add models .mloop/retrain && git commit -m "retrain" && git push origin HEAD:main
+```

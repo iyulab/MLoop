@@ -329,6 +329,56 @@ public sealed class OnnxExportTests : IDisposable
         AssertClose(Floats(model.Transform(data), "Probability"), outputs["Probability.output"].Floats);
     }
 
+    [Fact]
+    public void PortableText_TheGraphReadsTheTextAsGiven_SoAHostAppliesTheManifestsReadingFirst()
+    {
+        // The graph counts the characters it is fed; the reading of a cell (LineBreaks.AsRead) happens before the model, in mloop.
+        // Fed a value with a line break or white space at an end, the graph answers another value than the model; read first, the same.
+        string[] words = ["disk", "volume", "failed", "backup", "finished", "login", "refused", "user", "device", "nightly"];
+        var rng = new Random(3);
+        var rows = Enumerable.Range(0, 240).Select(_ =>
+        {
+            var text = string.Join(" ", Enumerable.Range(0, 2 + rng.Next(5)).Select(_ => words[rng.Next(words.Length)]));
+            return Row($"\"{text}\"", (text.Contains("failed") || text.Contains("refused")) != (rng.NextDouble() < 0.2) ? "true" : "false");
+        });
+        var path = WriteCsv("text,label", rows);
+        var loader = new TextLoader.Options
+        {
+            HasHeader = true,
+            Separators = [','],
+            AllowQuoting = true,
+            Columns = [new TextLoader.Column("text", DataKind.String, 0), new TextLoader.Column("label", DataKind.Boolean, 1)],
+        };
+        var data = _ml.Data.CreateTextLoader(loader).Load(path);
+        var model = MLoop.Core.Training.PortableTextFeaturizer.For(_ml, "text")
+            .Append(_ml.Transforms.Concatenate("Features", "text"))
+            .Append(_ml.BinaryClassification.Trainers.SingleThreadSdcaLogisticRegression("label"))
+            .Fit(data);
+        var (_, onnx) = Export(model, data, loader, ["text", "label"], "label");
+
+        string[] written = ["  disk volume\r\nfailed nightly ", "backup finished\nuser\n\ndevice\t", "\u00a0login refused\rdevice", "user\r\n\r\nbackup disk   "];
+        var asRead = written.Select(MLoop.Core.Data.LineBreaks.AsRead).ToArray();
+        var expected = model.Transform(_ml.Data.LoadFromEnumerable(asRead.Select(t => new TextRow { text = t })))
+            .GetColumn<float>("Probability").ToArray();
+
+        float[] Graph(string[] texts)
+        {
+            using var session = new InferenceSession(onnx);
+            using var results = session.Run([NamedOnnxValue.CreateFromTensor("text", new DenseTensor<string>(texts, [texts.Length, 1]))]);
+            return [.. results.Single(r => r.Name == "Probability.output").AsEnumerable<float>()];
+        }
+
+        AssertClose(expected, Graph(asRead));
+        var asWritten = Graph(written);
+        Assert.All(expected.Zip(asWritten), p => Assert.True(Math.Abs(p.First - p.Second) > 1e-4, $"{p.First} and {p.Second}"));
+    }
+
+    private sealed class TextRow
+    {
+        public string text { get; set; } = "";
+        public bool label { get; set; }
+    }
+
     [Theory]
     [InlineData(true)]   // the portable featurizer: one extractor per length
     [InlineData(false)]  // one all-lengths extractor: exported wrongly once reloaded
