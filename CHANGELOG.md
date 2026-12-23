@@ -57,6 +57,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`mloop evaluate` of a ranking file refuses rows whose query it cannot read.** A model trained on numeric query ids read `1,001` or `q7` as no id
+  at all, and rows without an id were scored as one query - a whole file of them as a single list, whose NDCG was 1 for any model. The message says
+  how many rows and which column. (`POST /evaluate` answers 400.)
 - **`mloop update` checks the binary it downloads before replacing the running one**, against the SHA-256 the release states. What arrived was
   put in place unchecked, so a damaged file, or a page a proxy answered with instead, became the program. A file with another digest, or a
   release that states none, is refused with both values named, and the program stays as it was. (An installation as a .NET tool was not affected.)

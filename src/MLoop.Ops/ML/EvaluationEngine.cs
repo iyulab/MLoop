@@ -715,12 +715,13 @@ public class EvaluationEngine
     {
         var metricsDict = new Dictionary<string, double>();
 
+        // The queries are the test file's own (see RankingQueries): the model's "GroupId" key knows only the queries it trained on.
+        var (queryScored, groupIdCol) = MLoop.Core.Evaluation.RankingQueries.Of(_mlContext, predictions, groupColumn);
+        predictions = queryScored;
+        MLoop.Core.Evaluation.RankingQueries.RefuseRowsWithoutQuery(predictions, groupIdCol, groupColumn);
+
         try
         {
-            // The queries are the test file's own (see RankingQueries): the model's "GroupId" key knows only the queries it trained on.
-            var (queryScored, groupIdCol) = MLoop.Core.Evaluation.RankingQueries.Of(_mlContext, predictions, groupColumn);
-            predictions = queryScored;
-
             var metrics = _mlContext.Ranking.Evaluate(predictions,
                 labelColumnName: labelColumn,
                 rowGroupColumnName: groupIdCol);
