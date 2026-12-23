@@ -3051,7 +3051,9 @@ public class ProfitMetric : IMLoopMetric
 | `regression` | `float[]` | `float[]` — the predicted values |
 
 `Scores` are the probabilities the model serves — its calibration applied — so a script measuring log loss, a cost
-curve or a top-k rate sees what `predict` and `serve` return. Rows without a label are left out, so index `i` of every
+curve or a top-k rate sees what `predict` and `serve` return. `ctx.Column("region")` gives any column of the file for the
+same rows, as text — a segment to measure separately, or the amount an error costs — whether the model reads it or not
+(a column that a `prep:` step removed is gone; a name the file does not have fails that script alone). Rows without a label are left out, so index `i` of every
 array is the same row. Other tasks do not compute metric
 scripts (training says so). A result whose name the run already reports (`accuracy`, `auc`, …) or whose value is
 not finite is not recorded, with a warning; a script that fails to compile or throws is reported and skipped —

@@ -367,6 +367,8 @@ public partial class TrainingRunner
         // partitions and kept in memory — a numeric vector column the trainers read with the text's own featurization.
         // The saved schema is the data's, since that is what a prediction is given.
         var schemaSource = trainSet;
+        // The rows as the loader read them: a cached copy numbers its rows from its own first one.
+        var heldOut = testSet;
         TextEncodings? textEncodings = null;
         if (config.TextEncoders is { Count: > 0 } encoders)
         {
@@ -445,7 +447,14 @@ public partial class TrainingRunner
             };
         }
 
-        return result with { EvaluationData = result.EvaluationData ?? testSet, TextEncodings = textEncodings };
+        return result with
+        {
+            EvaluationData = result.EvaluationData ?? testSet,
+            TextEncodings = textEncodings,
+            EvaluationFile = result.EvaluationData is not null || DataLoaderFactory.IsDirectoryBased(config.Task) ? null
+                : string.IsNullOrEmpty(config.TestDataFile) ? new Metrics.ScoredFile(() => config.DataFile, () => Metrics.ScoredFile.IdsOf(heldOut))
+                : new Metrics.ScoredFile(() => config.TestDataFile),
+        };
     }
 
     // A classification's classes are spread over the two sides as the split by row spreads them (CsvSplitter).
@@ -2965,6 +2974,9 @@ public record TrainedModel
     /// metric scripts are computed over after training. Null where a task has no such partition.
     /// </summary>
     public IDataView? EvaluationData { get; init; }
+
+    /// <summary>The file <see cref="EvaluationData"/> was read from, for a metric script that reads one of its columns. Null where the rows are not a table's.</summary>
+    public Metrics.ScoredFile? EvaluationFile { get; init; }
 
     /// <summary>
     /// The kept trial's score on <see cref="RankingMetric"/> over its validation folds (or holdout) — what the search

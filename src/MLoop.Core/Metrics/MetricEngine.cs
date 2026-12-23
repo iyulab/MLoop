@@ -39,6 +39,14 @@ public class MetricEngine
     /// and a non-finite value cannot be recorded. Nothing happens without scripts; a task the metric
     /// contract does not cover (classification or regression predictions) is said once and skipped.
     /// </summary>
+    /// <param name="metrics">The run's metrics, added to.</param>
+    /// <param name="mlContext">The context the rows were scored in.</param>
+    /// <param name="scored">The scored held-out rows.</param>
+    /// <param name="task">The model's task.</param>
+    /// <param name="labelColumn">The label.</param>
+    /// <param name="modelName">The model, for the scripts to name.</param>
+    /// <param name="experimentId">The experiment, for the scripts to name.</param>
+    /// <param name="file">The file <paramref name="scored"/> was read from; without it a script cannot read a column.</param>
     /// <returns>The names added.</returns>
     public async Task<IReadOnlyList<string>> AddToAsync(
         Dictionary<string, double> metrics,
@@ -47,7 +55,8 @@ public class MetricEngine
         string task,
         string labelColumn,
         string? modelName = null,
-        string? experimentId = null)
+        string? experimentId = null,
+        ScoredFile? file = null)
     {
         if (!HasMetrics())
             return [];
@@ -64,6 +73,7 @@ public class MetricEngine
             Labels = inputs.Labels,
             Scores = inputs.Scores,
             ClassNames = inputs.ClassNames,
+            ColumnReader = file?.For(inputs, labelColumn),
             TaskType = task,
             ModelName = modelName,
             ExperimentId = experimentId,

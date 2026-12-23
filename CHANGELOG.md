@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A metric script reads the columns of the rows it scores: `ctx.Column("region")`.** Any column of the file, whether the model reads it or not, as text
+  and in the order of `Predictions` - in training and in `evaluate` - so a script can measure a segment by itself, or weigh an error by
+  an amount in the row.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and

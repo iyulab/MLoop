@@ -221,7 +221,18 @@ public class EvaluationEngine
 
                 // The project's metric scripts over the same scored rows, as training computes them.
                 if (metricScripts is not null)
-                    await metricScripts.AddToAsync(metrics, _mlContext, predictions, taskType, labelColumn).ConfigureAwait(false);
+                {
+                    // A column a script asks for is read from the file as the rows scored above were taken from it: prepared, and only the labeled ones.
+                    var made = tempFiles;
+                    var file = new MLoop.Core.Metrics.ScoredFile(() =>
+                    {
+                        var prepared = ScoringPrep.Apply(testDataPath, trainedSchema, taskType, preserveColumns);
+                        if (prepared != testDataPath)
+                            made.Add(prepared);
+                        return LabeledRows.Only(prepared, labelColumn, taskType, made);
+                    });
+                    await metricScripts.AddToAsync(metrics, _mlContext, predictions, taskType, labelColumn, file: file).ConfigureAwait(false);
+                }
 
                 // Single-authority guard: normalize any non-finite metric (NaN/±∞) to the
                 // direction-aware worst before it is returned/persisted (mirrors the training

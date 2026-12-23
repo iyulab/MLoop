@@ -22,7 +22,14 @@ public static class CustomMetricInputs
     /// class probabilities in score-slot order. Regression <c>float[]</c> — the predicted values.
     /// </param>
     /// <param name="ClassNames">Multiclass: the class of each score slot, when the model names them; otherwise <c>null</c>.</param>
-    public sealed record Inputs(Array Predictions, Array Labels, Array? Scores, IReadOnlyList<string>? ClassNames);
+    public sealed record Inputs(Array Predictions, Array Labels, Array? Scores, IReadOnlyList<string>? ClassNames)
+    {
+        /// <summary>The place of each entry among the scored rows, which also hold the rows without a label.</summary>
+        public IReadOnlyList<int> Rows { get; init; } = [];
+
+        /// <summary>How many scored rows there were.</summary>
+        public int Scanned { get; init; }
+    }
 
     /// <summary>The arrays, or <c>null</c> for a task the contract does not cover or scored rows it cannot read.</summary>
     public static Inputs? Of(IDataView scored, string? task, string labelColumn)
@@ -66,20 +73,24 @@ public static class CustomMetricInputs
         }
         bool p = default;
         float q = default;
+        var rows = new List<int>();
+        var scanned = 0;
         while (cursor.MoveNext())
         {
+            scanned++;
             if (truth() is not { } y)
                 continue;
             getPredicted(ref p);
             predictions.Add(p);
             labels.Add(y);
+            rows.Add(scanned - 1);
             if (getProbability is not null)
             {
                 getProbability(ref q);
                 probabilities.Add(q);
             }
         }
-        return new Inputs(predictions.ToArray(), labels.ToArray(), getProbability is null ? null : probabilities.ToArray(), null);
+        return new Inputs(predictions.ToArray(), labels.ToArray(), getProbability is null ? null : probabilities.ToArray(), null) { Rows = rows, Scanned = scanned };
     }
 
     private static Inputs? Multiclass(IDataView scored, string labelColumn)
@@ -99,8 +110,11 @@ public static class CustomMetricInputs
         var getScore = cursor.GetGetter<VBuffer<float>>(score.Value);
         uint k = default;
         VBuffer<float> scores = default;
+        var rows = new List<int>();
+        var scanned = 0;
         while (cursor.MoveNext())
         {
+            scanned++;
             getLabel(ref k);
             if (k == 0)
                 continue;
@@ -113,9 +127,11 @@ public static class CustomMetricInputs
             predictions.Add(top);
             labels.Add((int)k - 1);
             probabilities.Add(values);
+            rows.Add(scanned - 1);
         }
         return new Inputs(predictions.ToArray(), labels.ToArray(), probabilities.ToArray(),
-            MulticlassScoreVocabulary.Of(score.Value, vector.Size));
+            MulticlassScoreVocabulary.Of(score.Value, vector.Size))
+        { Rows = rows, Scanned = scanned };
     }
 
     private static Inputs? Regression(IDataView scored, string labelColumn)
@@ -131,16 +147,20 @@ public static class CustomMetricInputs
         var getLabel = cursor.GetGetter<float>(label.Value);
         var getScore = cursor.GetGetter<float>(score.Value);
         float y = default, s = default;
+        var rows = new List<int>();
+        var scanned = 0;
         while (cursor.MoveNext())
         {
+            scanned++;
             getLabel(ref y);
             if (float.IsNaN(y))
                 continue;
             getScore(ref s);
             predictions.Add(s);
             labels.Add(y);
+            rows.Add(scanned - 1);
         }
         var values = predictions.ToArray();
-        return new Inputs(values, labels.ToArray(), values, null);
+        return new Inputs(values, labels.ToArray(), values, null) { Rows = rows, Scanned = scanned };
     }
 }

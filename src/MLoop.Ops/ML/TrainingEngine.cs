@@ -233,7 +233,7 @@ public class TrainingEngine : ITrainingEngine
             // them, and seen by the post-train hooks below.
             if (_metricEngine != null && trained.EvaluationData is { } evaluationData)
                 await _metricEngine.AddToAsync(trained.Metrics, _mlContext, trained.ScoringModel(_mlContext).Transform(evaluationData),
-                    config.Task, config.LabelColumn, modelName, experimentId);
+                    config.Task, config.LabelColumn, modelName, experimentId, trained.EvaluationFile);
 
             // Execute PostTrain hooks
             string? hookRefusal = null;
