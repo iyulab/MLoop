@@ -401,7 +401,12 @@ public static partial class EvaluateCommand
         AnsiConsole.Write(table);
         if (comparison.Paired is { Rows: > 0 } p)
         {
-            var measure = p.Measure == PairedComparison.ErrorRate ? "error rate" : "squared error";
+            var measure = p.Measure switch
+            {
+                PairedComparison.ErrorRate => "error rate",
+                PairedComparison.AbsoluteError => "absolute error",
+                _ => "squared error",
+            };
             var verdict = p.Verdict switch
             {
                 PairedVerdict.CandidateBetter => "[green]this experiment is better on these rows[/]",

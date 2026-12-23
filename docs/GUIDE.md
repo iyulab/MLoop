@@ -1615,7 +1615,8 @@ defined there and is shown as `-`. More than 50 values is refused. `--json` adds
 
 `--against <experiment|production>` scores a second model on the same rows, with the same weights,
 and compares the two. Its metrics go beside the candidate's, and — for a classifier or a regressor —
-the two are paired row by row: each row's loss (a wrong class counts 1, or the squared error) under
+the two are paired row by row: each row's loss (a wrong class counts 1; a value its squared error, or its absolute
+error when the experiment was optimized for `mae`) under
 both models, the weighted mean of each, their difference (candidate − baseline, so negative favors
 the candidate) and a 95% paired bootstrap interval for it. Two models' metrics on one sample say how
 good each is there; the interval says whether the gap between them is more than which rows happened

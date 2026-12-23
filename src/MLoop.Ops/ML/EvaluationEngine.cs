@@ -279,7 +279,8 @@ public class EvaluationEngine
     /// <summary>
     /// Each test row's loss under this model, in file order — what a paired comparison of two models
     /// on the same rows reads (<see cref="PairedComparison"/>) — with each row's weight when
-    /// <paramref name="weightColumn"/> is given. <c>null</c> when the task has no per-row measure.
+    /// <paramref name="weightColumn"/> is given. <c>null</c> when the task has no per-row measure. <paramref name="metric"/>, the metric
+    /// the models are for, decides which loss (<see cref="PairedComparison.MeasureOf"/>).
     /// </summary>
     public async Task<(double[] Losses, double[]? Weights)?> RowLossesAsync(
         string modelPath,
@@ -288,12 +289,13 @@ public class EvaluationEngine
         string taskType,
         InputSchemaInfo? trainedSchema,
         string? weightColumn = null,
+        string? metric = null,
         CancellationToken cancellationToken = default)
     {
-        if (PairedComparison.MeasureOf(taskType) is null)
+        if (PairedComparison.MeasureOf(taskType, metric) is null)
             return null;
         return await ScoreAsync<(double[] Losses, double[]? Weights)?>(modelPath, testDataPath, labelColumn, taskType, trainedSchema, weightColumn,
-            (scored, weights) => PairedComparison.RowLosses(scored, taskType, labelColumn) is { } losses ? (losses, weights) : null,
+            (scored, weights) => PairedComparison.RowLosses(scored, taskType, labelColumn, metric) is { } losses ? (losses, weights) : null,
             cancellationToken);
     }
 

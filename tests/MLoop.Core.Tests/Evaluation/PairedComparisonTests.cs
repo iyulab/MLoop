@@ -130,6 +130,15 @@ public class PairedComparisonTests
     public void EachTaskIsComparedByItsOwnRowLoss(string task, string? measure)
         => Assert.Equal(measure, PairedComparison.MeasureOf(task));
 
+    [Theory]
+    [InlineData("regression", "mae", PairedComparison.AbsoluteError)]
+    [InlineData("regression", "rmse", PairedComparison.SquaredError)]
+    [InlineData("regression", "auto", PairedComparison.SquaredError)]
+    [InlineData("binary-classification", "mae", PairedComparison.ErrorRate)]
+    [InlineData("forecasting", "mae", PairedComparison.SquaredError)]
+    public void ARegressionIsComparedByTheErrorItsMetricAdds(string task, string metric, string measure)
+        => Assert.Equal(measure, PairedComparison.MeasureOf(task, metric));
+
     [Fact]
     public void LossesOverDifferentRows_AreRefused()
         => Assert.Throws<ArgumentException>(() => PairedComparison.Compare(PairedComparison.ErrorRate, [0, 1], [0]));

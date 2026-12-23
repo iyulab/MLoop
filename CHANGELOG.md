@@ -54,6 +54,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the metric, so a few rows with labels far from the rest decided what a model asked for the smallest mean absolute error learned. Up to five of
   the best trials are now fitted once more, each row weighted by one over its error, in at most a quarter of the time budget and beyond
   `--max-trials`; they are trials like the others (`AbsoluteError: true` among their parameters) and one becomes the model only when it scores better.
+- **Two models of a regression optimized for `mae` are compared by the absolute error** — by `evaluate --against`, a `better_than_production` gate, and
+  what decides whether a new model replaces production. They were compared by the squared error, so a model clearly better at the metric it was
+  trained for could be refused for a few large errors. `measure` in `--json` is then `absolute_error`.
 - **`mloop features select` writes `features:`** where it wrote `type: ignore` under `columns:`, which is still read. `--keep` no longer needs the training data,
   nor fixes "all others" to the columns it had that day. In `--json`, `features` is the selection in force and `ignored` the columns it comes to.
 - **The warning that one column alone predicts the label names `--split-group` when that column names things.** The other reading of such a

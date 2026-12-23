@@ -118,10 +118,12 @@ public static class ModelComparison
         var metrics = (await engine.EvaluateAsync(baseline.ModelPath, testDataFile, label, task, cancellationToken,
             b.Config.InputSchema, b.Config.GroupColumn, b.Config.UserColumn, b.Config.ItemColumn, weightColumn)).Metrics;
 
-        if (PairedComparison.MeasureOf(task) is not { } measure)
+        // The candidate's metric is what the model is asked for now; production may have been optimized for another.
+        var metric = candidate.RankingMetric ?? candidate.Config.Metric;
+        if (PairedComparison.MeasureOf(task, metric) is not { } measure)
             return new Comparison(baseline.ExperimentId, metrics, null, $"{task} has no per-row measure to pair — compare the metrics.");
-        var cl = await engine.RowLossesAsync(candidateModel, testDataFile, label, task, candidate.Config.InputSchema, weightColumn, cancellationToken);
-        var bl = await engine.RowLossesAsync(baseline.ModelPath, testDataFile, label, task, b.Config.InputSchema, weightColumn, cancellationToken);
+        var cl = await engine.RowLossesAsync(candidateModel, testDataFile, label, task, candidate.Config.InputSchema, weightColumn, metric, cancellationToken);
+        var bl = await engine.RowLossesAsync(baseline.ModelPath, testDataFile, label, task, b.Config.InputSchema, weightColumn, metric, cancellationToken);
         if (cl is not { } c || bl is not { } o)
             return new Comparison(baseline.ExperimentId, metrics, null, "The models' outputs do not carry the columns a per-row comparison reads.");
         if (c.Losses.Length != o.Losses.Length)

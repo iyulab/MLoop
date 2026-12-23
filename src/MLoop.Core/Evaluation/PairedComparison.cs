@@ -22,7 +22,7 @@ public enum PairedVerdict
 /// loss, their difference (candidate − baseline, so negative favors the candidate), and a 95% paired
 /// bootstrap interval for it.
 /// </summary>
-/// <param name="Measure">What a row's loss is — <see cref="PairedComparison.ErrorRate"/> or <see cref="PairedComparison.SquaredError"/>.</param>
+/// <param name="Measure">What a row's loss is — <see cref="PairedComparison.ErrorRate"/>, <see cref="PairedComparison.SquaredError"/> or <see cref="PairedComparison.AbsoluteError"/>.</param>
 /// <param name="Rows">Rows both models answered with a usable label and a positive weight.</param>
 /// <param name="Candidate">The candidate's weighted mean loss.</param>
 /// <param name="Baseline">The baseline's weighted mean loss.</param>
@@ -60,13 +60,21 @@ public static class PairedComparison
     /// <summary>A regressor's per-row loss: the squared difference from the label.</summary>
     public const string SquaredError = "squared_error";
 
+    /// <summary>The per-row loss of a regressor optimized for <c>mae</c>: the distance from the label.</summary>
+    public const string AbsoluteError = "absolute_error";
+
     /// <summary>Bootstrap resamples drawn.</summary>
     public const int Resamples = 2_000;
 
-    /// <summary>The per-row loss <paramref name="task"/> is compared by, or <c>null</c> when it has none.</summary>
-    public static string? MeasureOf(string? task)
+    /// <summary>
+    /// The per-row loss <paramref name="task"/> is compared by, or <c>null</c> when it has none. A regression optimized for <c>mae</c>
+    /// (<paramref name="metric"/>) is compared by the absolute error: by the squared one, a few rows with large errors would decide against the
+    /// model that does better at what it was asked for.
+    /// </summary>
+    public static string? MeasureOf(string? task, string? metric = null)
         => Models.TaskTypes.Canonical(task) switch
         {
+            "regression" when string.Equals(metric, "mae", StringComparison.OrdinalIgnoreCase) => AbsoluteError,
             "binary-classification" or "multiclass-classification" or "text-classification" => ErrorRate,
             "regression" or "forecasting" or "recommendation" => SquaredError,
             _ => null,
@@ -77,16 +85,17 @@ public static class PairedComparison
     /// <see cref="double.NaN"/> for a row without a usable label. <c>null</c> when the task has no
     /// measure or the columns it needs are missing.
     /// </summary>
-    public static double[]? RowLosses(IDataView scored, string task, string labelColumn)
+    public static double[]? RowLosses(IDataView scored, string task, string labelColumn, string? metric = null)
     {
         ArgumentNullException.ThrowIfNull(scored);
-        return MeasureOf(task) switch
+        return MeasureOf(task, metric) switch
         {
             ErrorRate when Models.TaskTypes.Canonical(task) == "binary-classification" => BinaryMisses(scored, labelColumn),
             ErrorRate when Models.TaskTypes.Canonical(task) == "text-classification" => NamedClassMisses(scored, labelColumn),
             ErrorRate => MulticlassMisses(scored, labelColumn),
             SquaredError when Models.TaskTypes.Canonical(task) == "forecasting" => ForecastSquaredErrors(scored, labelColumn),
-            SquaredError => SquaredErrors(scored, labelColumn),
+            SquaredError => ValueErrors(scored, labelColumn, error => error * error),
+            AbsoluteError => ValueErrors(scored, labelColumn, Math.Abs),
             _ => null,
         };
     }
@@ -197,7 +206,7 @@ public static class PairedComparison
         return [.. losses];
     }
 
-    private static double[]? SquaredErrors(IDataView scored, string labelColumn)
+    private static double[]? ValueErrors(IDataView scored, string labelColumn, Func<double, double> loss)
     {
         var label = scored.Schema.GetColumnOrNull(labelColumn);
         var score = scored.Schema.GetColumnOrNull("Score");
@@ -212,7 +221,7 @@ public static class PairedComparison
         {
             getLabel(ref y);
             getScore(ref s);
-            losses.Add(float.IsFinite(y) && float.IsFinite(s) ? (double)(y - s) * (y - s) : double.NaN);
+            losses.Add(float.IsFinite(y) && float.IsFinite(s) ? loss(y - s) : double.NaN);
         }
         return [.. losses];
     }

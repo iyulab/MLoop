@@ -77,7 +77,7 @@ public class EvaluateCommandJsonTests : IDisposable
     /// <see cref="ExperimentStore"/> so <c>ExperimentExists</c>/<c>LoadAsync</c> resolve it exactly
     /// as a real trained experiment would. Returns the test CSV path to evaluate against.
     /// </summary>
-    private async Task<string> CreateRegressionFixtureAsync(string modelName, string experimentId, bool scrambled = false)
+    private async Task<string> CreateRegressionFixtureAsync(string modelName, string experimentId, bool scrambled = false, string metric = "r_squared")
     {
         // Train from a CSV loaded exactly the way the product loads it: AutoML column inference
         // folds the non-label numerics into a single "Features" vector, and the fitted pipeline
@@ -123,7 +123,7 @@ public class EvaluateCommandJsonTests : IDisposable
                 DataFileHash = await DataFingerprint.ComputeAsync(trainCsvPath),
                 LabelColumn = LabelColumn,
                 TimeLimitSeconds = 10,
-                Metric = "r_squared",
+                Metric = metric,
                 TestSplit = 0.2,
                 // Real training always captures this; without it every consumer falls back to
                 // AutoML column inference, which is not the path a trained experiment takes.
@@ -318,6 +318,27 @@ public class EvaluateCommandJsonTests : IDisposable
         Assert.True(paired.GetProperty("difference").GetDouble() > 0); // the scrambled candidate errs more
         Assert.Equal("BaselineBetter", paired.GetProperty("verdict").GetString());
         Assert.True(paired.GetProperty("low").GetDouble() > 0);
+    }
+
+    // A model optimized for the mean absolute error is compared by it: by the squared one, a few rows with large errors would decide
+    // against the model that does better at what it was asked for.
+    [Fact]
+    public async Task Evaluate_Against_PairsModelsOptimizedForTheAbsoluteErrorByIt()
+    {
+        await CreateRegressionFixtureAsync("default", "exp-001");
+        var testCsvPath = await CreateRegressionFixtureAsync("default", "exp-002", scrambled: true, metric: "mae");
+
+        var (exitCode, stdout, stderr) = await CliRunner.RunAsync("evaluate", "exp-002", testCsvPath, "--against", "exp-001", "--json");
+
+        Assert.True(exitCode == 0, stdout + stderr);
+        using var doc = System.Text.Json.JsonDocument.Parse(stdout);
+        var paired = doc.RootElement.GetProperty("comparison").GetProperty("paired");
+        Assert.Equal("absolute_error", paired.GetProperty("measure").GetString());
+        // The mean of the rows' losses is the metric itself.
+        Assert.Equal(doc.RootElement.GetProperty("testMetrics").GetProperty("mae").GetDouble(), paired.GetProperty("candidate").GetDouble(), 4);
+
+        var human = await CliRunner.RunAsync("evaluate", "exp-002", testCsvPath, "--against", "exp-001");
+        Assert.Contains("by absolute error", string.Join(' ', human.Stdout.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }
 
     [Fact]
