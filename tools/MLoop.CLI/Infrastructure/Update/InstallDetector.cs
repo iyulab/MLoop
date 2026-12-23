@@ -14,6 +14,9 @@ public enum InstallMethod
     /// <summary>The single-file binary of a release.</summary>
     StandaloneBinary,
 
+    /// <summary>The folder of a release archive, which carries the .NET runtime and the server beside the program.</summary>
+    SelfContained,
+
     /// <summary>A build output: neither installed nor released, so nothing to update.</summary>
     SourceBuild
 }
@@ -27,6 +30,7 @@ public sealed record Installation(InstallMethod Method, string? ToolFolder = nul
         InstallMethod.DotnetTool => IsGlobal ? "dotnet-tool" : "dotnet-tool-path",
         InstallMethod.LocalTool => "dotnet-local-tool",
         InstallMethod.StandaloneBinary => "binary",
+        InstallMethod.SelfContained => "self-contained",
         _ => "source-build"
     };
 
@@ -65,6 +69,8 @@ public static class InstallDetector
         }
         if (singleFile)
             return new Installation(InstallMethod.StandaloneBinary);
+        if (CarriesRuntime(baseDirectory))
+            return new Installation(InstallMethod.SelfContained);
 
         // <package folder>/mloop/<version>/tools/<framework>/any/
         var parts = directory.Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -73,6 +79,10 @@ public static class InstallDetector
             ? new Installation(InstallMethod.LocalTool)
             : new Installation(InstallMethod.SourceBuild);
     }
+
+    /// <summary>Whether the programs in <paramref name="folder"/> were published with the .NET runtime beside them: they run by themselves, and need no <c>dotnet</c>.</summary>
+    internal static bool CarriesRuntime(string folder) =>
+        new[] { "hostfxr.dll", "libhostfxr.so", "libhostfxr.dylib" }.Any(host => File.Exists(Path.Combine(folder, host)));
 
     private static bool SameFolder(string a, string b) => string.Equals(
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),

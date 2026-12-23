@@ -48,6 +48,14 @@ public static class UpdateCommand
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
+    private const string SelfContainedTip = "Unpack the new version's archive in place of this folder: https://github.com/iyulab/MLoop/releases/latest";
+
+    private static int SelfContained()
+    {
+        ErrorConsole.Error("This copy of mloop is a folder with its own .NET runtime, which mloop does not replace file by file.", SelfContainedTip);
+        return 1;
+    }
+
     /// <summary>
     /// Returns the process exit code: <c>0</c> when the check or the update succeeded, non-zero
     /// when the version could not be checked or the update did not install.
@@ -95,9 +103,12 @@ public static class UpdateCommand
         if (checkOnly)
         {
             AnsiConsole.MarkupLine($"[yellow]A new version (v{info.LatestVersion}) is available![/]");
-            AnsiConsole.MarkupLine(installation.Method == InstallMethod.LocalTool
-                ? $"Update it where its tool manifest is: [blue]{installation.UpdateCommand}[/]"
-                : "Run [blue]mloop update[/] to install the update.");
+            AnsiConsole.MarkupLine(installation.Method switch
+            {
+                InstallMethod.LocalTool => $"Update it where its tool manifest is: [blue]{installation.UpdateCommand}[/]",
+                InstallMethod.SelfContained => SelfContainedTip,
+                _ => "Run [blue]mloop update[/] to install the update."
+            });
             return Done(null);
         }
 
@@ -105,6 +116,7 @@ public static class UpdateCommand
         {
             InstallMethod.DotnetTool => await UpdateViaDotnetToolAsync(installation, info),
             InstallMethod.StandaloneBinary => await UpdateViaStandaloneBinaryAsync(info.LatestVersion),
+            InstallMethod.SelfContained => SelfContained(),
             // The version a repository pins is its manifest's to say, and which manifest this copy was run from is not known here.
             _ => LocalTool(installation)
         };

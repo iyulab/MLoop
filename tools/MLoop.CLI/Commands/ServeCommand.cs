@@ -216,6 +216,7 @@ public class ServeCommand : Command
             // output it holds the caller's pipe open for as long as it runs (`mloop serve --detach | tee`, a CI step
             // reading the command's output, never returns), so on Unix it writes to a log beside the project's other
             // temporary files. (Windows starts it through the shell, which hands it no handles of the caller's.)
+            var (program, programArguments) = HowToRun(apiAssembly);
             string? detachedLog = null;
             ProcessStartInfo startInfo;
             if (detach && !OperatingSystem.IsWindows())
@@ -223,14 +224,14 @@ public class ServeCommand : Command
                 detachedLog = Path.Combine(projectRoot, ".mloop", "temp", $"serve-{port}.log");
                 Directory.CreateDirectory(Path.GetDirectoryName(detachedLog)!);
                 startInfo = DetachedStartInfo(
-                    "dotnet", [apiAssembly, "--urls", $"http://{host}:{port}"], detachedLog, projectRoot);
+                    program, [.. programArguments, "--urls", $"http://{host}:{port}"], detachedLog, projectRoot);
             }
             else
             {
                 startInfo = new ProcessStartInfo
                 {
-                    FileName = "dotnet",
-                    Arguments = $"\"{apiAssembly}\" --urls http://{host}:{port}",
+                    FileName = program,
+                    Arguments = $"{string.Concat(programArguments.Select(a => $"\"{a}\" "))}--urls http://{host}:{port}",
                     UseShellExecute = detach,
                     CreateNoWindow = !detach,
                     WorkingDirectory = projectRoot
@@ -350,6 +351,18 @@ public class ServeCommand : Command
             ErrorSuggestions.DisplayError(ex, "serve");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// How the server is started: by <c>dotnet</c>, or - where the .NET runtime lies beside it - as the program it is. A machine that was given
+    /// the runtime with mloop may have no <c>dotnet</c>.
+    /// </summary>
+    internal static (string Program, IReadOnlyList<string> Arguments) HowToRun(string apiAssembly)
+    {
+        var itself = Path.ChangeExtension(apiAssembly, OperatingSystem.IsWindows() ? ".exe" : null);
+        return Infrastructure.Update.InstallDetector.CarriesRuntime(Path.GetDirectoryName(apiAssembly)!) && File.Exists(itself)
+            ? (itself, [])
+            : ("dotnet", [apiAssembly]);
     }
 
     private static string? FindApiAssembly()

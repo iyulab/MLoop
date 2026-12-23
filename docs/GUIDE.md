@@ -2659,6 +2659,7 @@ The update keeps the kind of installation you have:
 | `dotnet tool install --global mloop` | nuget.org | runs `dotnet tool update --global mloop` |
 | `dotnet tool install --tool-path <folder> mloop` | nuget.org | runs `dotnet tool update --tool-path <folder> mloop` |
 | the single-file binary of a release | the GitHub releases | downloads this platform's binary and puts it in place of the running one |
+| the `-self-contained` archive of a release | the GitHub releases | changes nothing and says where the new archive is |
 | a tool manifest (`dotnet tool install mloop`) | nuget.org | changes nothing and names the command to run beside the manifest |
 
 A downloaded binary is compared with the SHA-256 its release states before it replaces the running one. When they differ, or the release
@@ -2668,7 +2669,7 @@ It ends with a non-zero exit code when the version could not be asked for or the
 `dotnet tool update` passes its own exit code through.
 
 With `--json` both forms answer one document — `currentVersion`, `latestVersion`, `updateAvailable`, `install` (`dotnet-tool`,
-`dotnet-tool-path`, `dotnet-local-tool` or `binary`), `command` (what updates this copy) and, without `--check`, `updated`.
+`dotnet-tool-path`, `dotnet-local-tool`, `binary` or `self-contained`), `command` (what updates this copy) and, without `--check`, `updated`.
 
 A project made by the earlier version needs no change. What a program that reads MLoop's answers can rely on across an update is in
 [AI-AGENTS.md](AI-AGENTS.md#what-a-program-can-rely-on).

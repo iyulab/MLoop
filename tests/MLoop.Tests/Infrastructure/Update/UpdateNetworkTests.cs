@@ -381,6 +381,7 @@ public sealed class UpdateNetworkTests : IDisposable
 
     [Theory]
     [InlineData(InstallMethod.LocalTool)]
+    [InlineData(InstallMethod.SelfContained)]
     [InlineData(InstallMethod.SourceBuild)]
     public async Task Update_OfACopyItCannotReplace_SaysSo_AndRunsNothing(InstallMethod method)
     {

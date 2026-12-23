@@ -165,20 +165,28 @@ The [release notes](https://github.com/iyulab/MLoop/releases/latest) list each f
 `Get-FileHash "$HOME\tools\mloop.exe"` on Windows, `sha256sum mloop` on Linux, `shasum -a 256 mloop` on macOS. `mloop update` makes the comparison itself.
 
 **On a machine with no .NET and no network** (a scoring environment that takes only the files you bring): carry the runtime with the
-binary. Download the .NET 10 *runtime* archive for that platform (the `Microsoft.NETCore.App` runtime, not the SDK or ASP.NET Core —
+binary, or bring the archive that holds all of it. `mloop-<platform>-self-contained` (`.tar.gz`, `.zip` for Windows) is a folder with mloop, the server and
+the .NET runtime; `mloop serve` works from it, and nothing else is installed:
+
+```bash
+tar -xzf mloop-linux-x64-self-contained.tar.gz    # a folder, mloop/
+mloop/mloop predict data.csv
+```
+
+To keep to the one-file binary instead, download the .NET 10 *runtime* archive for that platform (the `Microsoft.NETCore.App` runtime, not the SDK or ASP.NET Core —
 from dotnet.microsoft.com, `dotnet-runtime-10.*-linux-x64.tar.gz`), unpack it beside the binary, and point `DOTNET_ROOT` at it.
-The machine still needs the system libraries .NET runs on — on Linux, `libicu` among them:
+Either way the machine needs the system libraries .NET runs on — on Linux, `libicu` among them, and `libgomp1` for LightGBM:
 
 ```bash
 mkdir dotnet && tar -xzf dotnet-runtime-10.*-linux-x64.tar.gz -C dotnet
 DOTNET_ROOT="$PWD/dotnet" ./mloop predict data.csv
 ```
 
-| Platform | Binary |
-|----------|--------|
-| Windows x64 | `mloop-win-x64.exe` |
-| Linux x64 | `mloop-linux-x64` |
-| macOS x64 | `mloop-osx-x64` |
+| Platform | Binary | With the runtime and the server |
+|----------|--------|--------|
+| Windows x64 | `mloop-win-x64.exe` | `mloop-win-x64-self-contained.zip` |
+| Linux x64 | `mloop-linux-x64` | `mloop-linux-x64-self-contained.tar.gz` |
+| macOS x64 | `mloop-osx-x64` | `mloop-osx-x64-self-contained.tar.gz` |
 
 ```bash
 # Self-update to latest version anytime
