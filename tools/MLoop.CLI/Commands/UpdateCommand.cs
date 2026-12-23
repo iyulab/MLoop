@@ -242,6 +242,12 @@ public static class UpdateCommand
             UpdateChecker.ReplaceExecutable(tempPath);
             return 0;
         }
+        catch (UnverifiedDownloadException ex)
+        {
+            ErrorConsole.Error(Markup.Escape(ex.Message),
+                "Run 'mloop update' again; if it repeats, something on the way (a proxy, a gateway) changes the file. By hand: https://github.com/iyulab/MLoop/releases");
+            return 1;
+        }
         catch (Exception ex)
         {
             ErrorSuggestions.DisplayError(ex, "update");

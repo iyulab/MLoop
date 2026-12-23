@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -10,6 +11,9 @@ public record UpdateInfo(string LatestVersion, string CurrentVersion, bool Updat
 
 /// <summary>What asking for the latest version gave: the answer, or why there is none in words a person can act on.</summary>
 public sealed record UpdateCheck(UpdateInfo? Info, string? Failure = null, string? Tip = null);
+
+/// <summary>A download that is not known to be the published file, so nothing was replaced.</summary>
+public sealed class UnverifiedDownloadException(string message) : Exception(message);
 
 public static class UpdateChecker
 {
@@ -22,6 +26,8 @@ public static class UpdateChecker
     private static string CachePath => Path.Combine(CacheDirectory, "update-check.json");
 
     private const string GitHubReleasesUrl = "https://api.github.com/repos/iyulab/MLoop/releases?per_page=15";
+
+    private const string GitHubReleaseByTagUrl = "https://api.github.com/repos/iyulab/MLoop/releases/tags/v";
 
     /// <summary>The package's versions with whether each is listed — the plain version index names withdrawn ones too.</summary>
     private const string NuGetRegistrationUrl = "https://api.nuget.org/v3/registration5-gz-semver2/mloop/index.json";
@@ -124,6 +130,11 @@ public static class UpdateChecker
         return latest;
     }
 
+    /// <summary>
+    /// Downloads a version's binary and compares it with the SHA-256 the release states for it. The digest is asked for first: a file that
+    /// cannot be checked is not worth the wait.
+    /// </summary>
+    /// <exception cref="UnverifiedDownloadException">The release states no digest, or the file received has another; no file is left.</exception>
     public static async Task DownloadLatestBinaryAsync(
         string version, string rid, string destinationPath, Action<long, long?>? onProgress = null)
     {
@@ -134,24 +145,57 @@ public static class UpdateChecker
         using var http = new HttpClient(Handler, disposeHandler: false) { Timeout = TimeSpan.FromMinutes(5) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("MLoop-CLI");
 
+        var published = await PublishedSha256Async(http, version, assetName)
+            ?? throw new UnverifiedDownloadException($"The release v{version} states no SHA-256 for {assetName}, so a download could not be checked. Nothing was replaced.");
+
         using var response = await http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead);
         response.EnsureSuccessStatusCode();
 
         var totalBytes = response.Content.Headers.ContentLength;
 
-        await using var contentStream = await response.Content.ReadAsStreamAsync();
-        await using var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
-
-        var buffer = new byte[81920];
-        long totalRead = 0;
-        int bytesRead;
-
-        while ((bytesRead = await contentStream.ReadAsync(buffer)) > 0)
+        string received;
+        using (var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
         {
-            await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead));
-            totalRead += bytesRead;
-            onProgress?.Invoke(totalRead, totalBytes);
+            await using var contentStream = await response.Content.ReadAsStreamAsync();
+            await using var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
+
+            var buffer = new byte[81920];
+            long totalRead = 0;
+            int bytesRead;
+
+            while ((bytesRead = await contentStream.ReadAsync(buffer)) > 0)
+            {
+                sha256.AppendData(buffer, 0, bytesRead);
+                await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead));
+                totalRead += bytesRead;
+                onProgress?.Invoke(totalRead, totalBytes);
+            }
+            received = Convert.ToHexStringLower(sha256.GetHashAndReset());
         }
+
+        if (!string.Equals(received, published, StringComparison.OrdinalIgnoreCase))
+        {
+            File.Delete(destinationPath);
+            throw new UnverifiedDownloadException(
+                $"The file received is not the published {assetName} of v{version}: its SHA-256 is {received}, the release states {published}. Nothing was replaced.");
+        }
+    }
+
+    /// <summary>The SHA-256 (hex) the release page states for an asset, or null when it states none.</summary>
+    private static async Task<string?> PublishedSha256Async(HttpClient http, string version, string assetName)
+    {
+        const string Prefix = "sha256:";
+        GitHubRelease? release;
+        try
+        {
+            release = await http.GetFromJsonAsync(GitHubReleaseByTagUrl + version, GitHubSourceGenerationContext.Default.GitHubRelease);
+        }
+        catch (JsonException)
+        {
+            return null;   // a page in place of the answer, as a proxy's sign-in is
+        }
+        var digest = release?.Assets?.Find(a => a.Name == assetName)?.Digest;
+        return digest?.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) == true ? digest[Prefix.Length..] : null;
     }
 
     /// <summary>
@@ -371,6 +415,10 @@ internal class GitHubAsset
 {
     [JsonPropertyName("name")]
     public string Name { get; set; } = "";
+
+    /// <summary>What GitHub computed when the file was uploaded: <c>sha256:&lt;hex&gt;</c>.</summary>
+    [JsonPropertyName("digest")]
+    public string? Digest { get; set; }
 }
 
 [JsonSerializable(typeof(GitHubRelease))]
