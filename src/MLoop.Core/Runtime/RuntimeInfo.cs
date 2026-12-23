@@ -21,6 +21,10 @@ public static class RuntimeRegistry
             ["linux-x64"] = "SciSharp.TensorFlow.Redist",
         },
         Version = "2.16.0",
+        PackageSha512 = new Dictionary<string, string>
+        {
+            ["SciSharp.TensorFlow.Redist/2.16.0"] = "rT+dTUYt02HLvLnhVNx4AJggV+7Za0CrO5IGDY0fDV5saI9gGTXzdRDemWLdrVjBIikcpEqXoIVKxTS2B7D+Ew==",
+        },
         NativeLibraries = new Dictionary<string, string[]>
         {
             ["win-x64"] = ["tensorflow.dll"],
@@ -51,6 +55,13 @@ public static class RuntimeRegistry
         // Must match the libtorch version Microsoft.ML.TorchSharp 0.23.0 (TorchSharp) binds to —
         // TorchSharp refuses to load a different libtorch ABI. 0.23.0 → libtorch 2.2.1.1.
         Version = "2.2.1.1",
+        PackageSha512 = new Dictionary<string, string>
+        {
+            ["libtorch-cpu-win-x64/2.2.1.1"] = "L7/NKbWZkpokJvETfuC5jOUNaj9d9suJYB+YWoz6ck8fab5lkyXKy2xKWYTZ1lKrjP11YPuYpg4XmHAxV/KqrA==",
+            ["libtorch-cpu-linux-x64/2.2.1.1"] = "itipRFOvIH24zk0F4wyeqZzk8hE14RvJNKcxNH+5onwsmpXxa3ub30BmdgGrVpmWHbkh5bvG3m2PumlhfJt2QA==",
+            ["libtorch-cpu-osx-x64/2.2.1.1"] = "y9GNUxYy5jT1iUMqsuQp3k2bGm/pmxUxiaB2JuD5hl0tgVdAPRHx5z7u0lDnDVwg7ra5sEmOvaN4JKILBpMFig==",
+            ["libtorch-cpu-osx-arm64/2.2.1.1"] = "8IXoKqK4tbG0xetFlS4aJYmY9uMiDjuKDtfpa8c4K9KZQ1QGmog+j5YyMqlJxAWEnDqM9Wij/e3k3QzIHyPUHw==",
+        },
         NativeLibraries = new Dictionary<string, string[]>
         {
             ["win-x64"] = ["torch_cpu.dll", "c10.dll", "torch.dll"],
@@ -100,6 +111,11 @@ public static class RuntimeRegistry
             ["osx-arm64"] = "Microsoft.ML.OnnxRuntime",
         },
         Version = ManagedOnnxRuntimeVersion(),
+        // Raising the managed package needs the native package's hash of the new version here; a test fails until it is.
+        PackageSha512 = new Dictionary<string, string>
+        {
+            ["Microsoft.ML.OnnxRuntime/1.31.1"] = "QvE8+JyhEccfOL7Oz1m+cSXZGYd4QK7/BtsdoCan0eaF2qqgOSVDV/H7hN5D5JJGesJ5vINCDLDVdHLnO0xjJw==",
+        },
         NativeLibraries = new Dictionary<string, string[]>
         {
             ["win-x64"] = ["onnxruntime.dll"],
@@ -169,6 +185,13 @@ public class RuntimeDefinition
     public required string Description { get; init; }
     public required Dictionary<string, string> NuGetPackages { get; init; }
     public required string Version { get; init; }
+
+    /// <summary>
+    /// The SHA-512 (base64) of each package, by <c>id/version</c>: <c>packageHash</c> of the version's entry in nuget.org's catalog. A
+    /// package without one here, or with another, is not installed.
+    /// </summary>
+    public Dictionary<string, string> PackageSha512 { get; init; } = [];
+
     public required Dictionary<string, string[]> NativeLibraries { get; init; }
     public required Dictionary<string, string> NativeSearchPaths { get; init; }
 

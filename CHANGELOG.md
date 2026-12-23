@@ -57,6 +57,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`mloop update` checks the binary it downloads before replacing the running one**, against the SHA-256 the release states. What arrived was
+  put in place unchecked, so a damaged file, or a page a proxy answered with instead, became the program. A file with another digest, or a
+  release that states none, is refused with both values named, and the program stays as it was. (An installation as a .NET tool was not affected.)
+- **`mloop runtime install` checks the package it downloads** against the SHA-512 recorded for its version, and refuses another.
 - **A clustering or anomaly detection model trained on yes/no columns, some complete and one with empty cells, can be used.** Training
   reads a complete yes/no column as a boolean and one with an empty cell as text, but without a label the saved schema recorded all of
   them as categories. With two or more complete ones, `mloop predict` then refused every file, the training file included ("Feature vector

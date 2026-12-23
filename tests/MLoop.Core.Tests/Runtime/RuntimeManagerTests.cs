@@ -80,6 +80,13 @@ public class RuntimeManagerTests
         });
     }
 
+    // The ONNX Runtime version follows the managed package: raising that one without recording the new hash would leave an
+    // install that always refuses.
+    [Fact]
+    public void EveryPackage_HasTheHashOfTheVersionThatIsDownloaded()
+        => Assert.All(RuntimeRegistry.All, runtime => Assert.All(runtime.NuGetPackages.Values, package =>
+            Assert.Equal(64, Convert.FromBase64String(runtime.PackageSha512[$"{package}/{runtime.Version}"]).Length)));
+
     // TensorFlow's redistributable carries no macOS library (its osx-x64 folder is an empty placeholder): installing it
     // there downloaded 182 MB, unpacked every other platform's files beside nothing usable and failed with a stack trace.
     [Fact]

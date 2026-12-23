@@ -160,6 +160,9 @@ Invoke-WebRequest https://github.com/iyulab/MLoop/releases/latest/download/mloop
 curl -fL https://github.com/iyulab/MLoop/releases/latest/download/mloop-linux-x64 -o mloop && chmod +x mloop
 ```
 
+The [release notes](https://github.com/iyulab/MLoop/releases/latest) list each file's SHA-256. Compare it with yours before the first run:
+`Get-FileHash "$HOME\tools\mloop.exe"` on Windows, `sha256sum mloop` on Linux, `shasum -a 256 mloop` on macOS. `mloop update` makes the comparison itself.
+
 **On a machine with no .NET and no network** (a scoring environment that takes only the files you bring): carry the runtime with the
 binary. Download the .NET 10 *runtime* archive for that platform (the `Microsoft.NETCore.App` runtime, not the SDK or ASP.NET Core —
 from dotnet.microsoft.com, `dotnet-runtime-10.*-linux-x64.tar.gz`), unpack it beside the binary, and point `DOTNET_ROOT` at it.

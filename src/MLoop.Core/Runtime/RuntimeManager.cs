@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace MLoop.Core.Runtime;
 
@@ -120,6 +121,9 @@ public class RuntimeManager
         if (!runtime.NuGetPackages.TryGetValue(rid, out var packageId))
             throw new PlatformNotSupportedException(NoBuildMessage(runtime, rid));
 
+        if (!runtime.PackageSha512.TryGetValue($"{packageId}/{runtime.Version}", out var pinned))
+            throw new InvalidOperationException($"No SHA-512 is recorded for {packageId} {runtime.Version}, so a download could not be checked; nothing was installed.");
+
         var runtimeDir = GetRuntimeDir(runtime, rid);
 
         // Cross-process lock to prevent concurrent downloads. A file lock — not a named
@@ -169,6 +173,14 @@ public class RuntimeManager
         try
         {
             await DownloadFileAsync(nupkgUrl, tempFile, progress, cancellationToken).ConfigureAwait(false);
+
+            string received;
+            await using (var package = File.OpenRead(tempFile))
+                received = Convert.ToBase64String(await SHA512.HashDataAsync(package, cancellationToken).ConfigureAwait(false));
+            if (received != pinned)
+                throw new InvalidOperationException(
+                    $"The file received is not the published {packageId} {runtime.Version}: its SHA-512 is {received}, the published one {pinned}. " +
+                    "Nothing was installed. If it repeats, something on the way (a proxy, a gateway) changes the file.");
 
             // Phase 3: Extract native libraries
             progress?.Report(new RuntimeDownloadProgress

@@ -27,12 +27,16 @@ public sealed class RuntimeInstallTests : IDisposable
             File.Delete(leftover);
     }
 
+    /// <summary>The hash the definition records: that of the package served, unless a test names another.</summary>
+    private string _pinned = "";
+
     private RuntimeDefinition Runtime(string version = "1.2.3") => new()
     {
         Id = _id,
         DisplayName = "Fake runtime",
         Description = "",
         Version = version,
+        PackageSha512 = new() { [$"Fake.Package/{version}"] = _pinned },
         DownloadSizeMB = new() { [Rid] = 1 },
         NuGetPackages = new() { [Rid] = "Fake.Package" },
         NativeLibraries = new() { [Rid] = [Library] },
@@ -61,13 +65,16 @@ public sealed class RuntimeInstallTests : IDisposable
     }
 
     private RuntimeManager Serving(byte[]? package)
-        => new(_cache, new Stub(request =>
+    {
+        _pinned = Convert.ToBase64String(System.Security.Cryptography.SHA512.HashData(package ?? []));
+        return new(_cache, new Stub(request =>
         {
             _requests.Add(request.RequestUri!.ToString());
             return package is null
                 ? new HttpResponseMessage(HttpStatusCode.NotFound)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(package) };
         }));
+    }
 
     private sealed class Collect : IProgress<RuntimeDownloadProgress>
     {
@@ -122,6 +129,34 @@ public sealed class RuntimeInstallTests : IDisposable
         Assert.False(manager.IsInstalled(Runtime()));
         Assert.False(File.Exists(Path.Combine(RuntimeDir, "manifest.txt")));
         Assert.Empty(Directory.EnumerateFiles(Path.GetTempPath(), $"mloop-{_id}-*"));
+    }
+
+    [Fact]
+    public async Task APackageThatIsNotThePublishedOne_IsRefused_NamingBothHashes_AndNothingOfItIsKept()
+    {
+        var manager = Serving(Package(($"runtimes/{Rid}/native/{Library}", "changed on the way")));
+        var received = _pinned;
+        _pinned = Convert.ToBase64String(new byte[64]);
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.InstallAsync(Runtime()));
+
+        Assert.Contains(received, refused.Message, StringComparison.Ordinal);
+        Assert.Contains(_pinned, refused.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(RuntimeDir, Library)));
+        Assert.False(manager.IsInstalled(Runtime()));
+        Assert.Empty(Directory.EnumerateFiles(Path.GetTempPath(), $"mloop-{_id}-*"));
+    }
+
+    [Fact]
+    public async Task AVersionWithoutARecordedHash_IsRefusedBeforeTheDownload()
+    {
+        var manager = Serving(Package(($"runtimes/{Rid}/native/{Library}", "native")));
+        var runtime = Runtime();
+        runtime.PackageSha512.Clear();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.InstallAsync(runtime));
+
+        Assert.Empty(_requests);
     }
 
     [Fact]

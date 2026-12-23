@@ -2477,6 +2477,8 @@ mloop runtime install onnxruntime   # ONNX Runtime CPU — image-anomaly, `mloop
 mloop runtime remove tf
 ```
 
+The package downloaded is compared with the SHA-512 MLoop records for its version, and refused when it differs.
+
 A task whose runtime is missing stops before training with the `runtime install` line to run.
 
 ### `mloop encoder`
@@ -2655,6 +2657,9 @@ The update keeps the kind of installation you have:
 | `dotnet tool install --tool-path <folder> mloop` | nuget.org | runs `dotnet tool update --tool-path <folder> mloop` |
 | the single-file binary of a release | the GitHub releases | downloads this platform's binary and puts it in place of the running one |
 | a tool manifest (`dotnet tool install mloop`) | nuget.org | changes nothing and names the command to run beside the manifest |
+
+A downloaded binary is compared with the SHA-256 its release states before it replaces the running one. When they differ, or the release
+states none, nothing is replaced and the message names both values.
 
 It ends with a non-zero exit code when the version could not be asked for or the new one is not in place afterwards; a failed
 `dotnet tool update` passes its own exit code through.
