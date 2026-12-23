@@ -650,4 +650,15 @@ public sealed class TrialRunnerTests
     private static double Size(TrialResult trial) => trial.Parameters!
         .Where(p => p.Key is "NumberOfTrees" or "NumberOfLeaves")
         .Aggregate(1.0, (size, p) => size * double.Parse(p.Value, System.Globalization.CultureInfo.InvariantCulture));
+
+    [Fact]
+    public void ALightGbmTrialThatFindsNoSplit_SaysSo_AndOtherFailuresKeepTheirWords()
+    {
+        // The exception ML.NET throws on a tree without nodes; the native library does not run on every machine that tests this.
+        var noSplit = new InvalidOperationException("fit failed", new ArgumentNullException("items"));
+
+        Assert.StartsWith("no split was found", TrialRunner.WhyItFailed("LightGbmOva", noSplit), StringComparison.Ordinal);
+        Assert.Contains("'items'", TrialRunner.WhyItFailed("FastTree", noSplit), StringComparison.Ordinal);
+        Assert.Equal("other", TrialRunner.WhyItFailed("LightGbm", new InvalidOperationException("other")));
+    }
 }
