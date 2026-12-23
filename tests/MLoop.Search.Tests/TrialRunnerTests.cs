@@ -512,6 +512,34 @@ public sealed class TrialRunnerTests
         Assert.True(ex.AllTrainersRetired);
     }
 
+    /// <summary>
+    /// The first trial is let finish past the budget so that there is a model; once one has finished with an undefined metric, a later one
+    /// is stopped at the budget like any other. SDCA runs all its passes on a few rows on a line, which took minutes of a budget of seconds.
+    /// </summary>
+    [Fact]
+    public void WhenNoTrialsMetricIsDefined_ALongFitIsStoppedAtTheBudget()
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, roles) = Data(ml);
+        var finished = CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").Single();
+        var started = new List<MLContext>();
+        var endless = new TrainerCandidate("Endless", new SearchSpace([SearchDimension.Integer("N", 1, 10, defaultValue: 1)]), 1000,
+            (context, _, c, _) =>
+            {
+                started.Add(context);
+                return context.BinaryClassification.Trainers.UnendingSdcaLogisticRegression(c.Label, c.Features);
+            });
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var ex = Assert.Throws<SearchFailedException>(() => new TrialRunner(
+            Request(ml, TimeSpan.FromSeconds(3), candidates: [finished, endless]) with { Metric = new Auc("undefined") }).Run(data, roles));
+
+        Assert.NotEmpty(started);
+        Assert.All(ex.Trials, t => Assert.Equal(finished.Name, t.Trainer));   // the cut one is no result
+        Assert.False(ex.AllTrainersRetired);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"{clock.Elapsed}");
+    }
+
     [Fact]
     public void WhenEveryTrainerIsRetired_TheSearchEndsAtOnce_NotAtTheEndOfTheBudget()
     {

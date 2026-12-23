@@ -90,6 +90,49 @@ public sealed class PredictDuringPromotionApiTests : IClassFixture<TestWebApplic
         }
     }
 
+    /// <summary>Production that keeps being replaced under the read is no fault of the request or the server: the caller is told to ask again.</summary>
+    [Theory]
+    [InlineData("/predict?name=busy")]
+    [InlineData("/evaluate")]
+    public async Task Production_that_keeps_being_replaced_is_answered_with_ask_again(string path)
+    {
+        const string model = "busy";
+        var registry = _factory.Services.GetRequiredService<IModelRegistry>();
+        var store = _factory.Services.GetRequiredService<IExperimentStore>();
+        await SeedAsync(store, "exp-001", slope: 10f, model);
+        await registry.PromoteAsync(model, "exp-001", TestContext.Current.CancellationToken);
+        using var busy = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton(StoreWhoseSlotKeepsBeingReplaced.Over(store))));
+        using var client = busy.CreateClient();
+
+        var answer = path.StartsWith("/predict", StringComparison.Ordinal)
+            ? await client.PostAsJsonAsync(path, new[] { new { X = 5.0 } }, TestContext.Current.CancellationToken)
+            : await client.PostAsJsonAsync(path, new { testDataPath = "t.csv", name = model }, TestContext.Current.CancellationToken);
+        var body = await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(answer.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable, $"{answer.StatusCode} {body}");
+        Assert.Equal(TimeSpan.FromSeconds(1), answer.Headers.RetryAfter?.Delta);
+        Assert.Contains("replaced again and again", body, StringComparison.Ordinal);
+    }
+
+    /// <summary>The store, whose every record is refused as one of a slot replaced under each read.</summary>
+    public class StoreWhoseSlotKeepsBeingReplaced : System.Reflection.DispatchProxy
+    {
+        private IExperimentStore _store = null!;
+
+        public static IExperimentStore Over(IExperimentStore store)
+        {
+            var proxy = Create<IExperimentStore, StoreWhoseSlotKeepsBeingReplaced>();
+            ((StoreWhoseSlotKeepsBeingReplaced)(object)proxy)._store = store;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+            => method!.Name == nameof(IExperimentStore.LoadAsync)
+                ? Task.FromException<ExperimentData>(new ProductionKeepsBeingReplacedException("The production model is being replaced again and again."))
+                : method.Invoke(_store, args);
+    }
+
     /// <summary>The slot keeps the record of the experiment it serves: rows are answered when the experiment's own folder is gone.</summary>
     [Fact]
     public async Task Production_answers_without_its_experiments_folder_and_says_when_the_record_is_nowhere()

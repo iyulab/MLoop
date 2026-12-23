@@ -922,6 +922,9 @@ message above and exits non-zero, and `POST /predict` answers `409` with it. The
 model, so this catches damage and a model swapped without its pointer, not someone who rewrites both files — it is an integrity
 check, not a signature.
 
+A promotion replaces the slot while the server answers, and an answer is always of one model. When promotions follow one another so
+closely that no read of several seconds was of one, `POST /predict` and `POST /evaluate` answer `503` with `Retry-After`: ask again.
+
 To run the retraining loop from CI rather than from cron on the serving machine, [`docs/examples/pipeline`](examples/pipeline/README.md)
 has a GitHub Actions workflow that runs one `mloop retrain` turn and keeps its result in the repository, and the script that
 syncs the serving machine with it.

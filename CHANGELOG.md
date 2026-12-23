@@ -61,14 +61,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reads a complete yes/no column as a boolean and one with an empty cell as text, but without a label the saved schema recorded all of
   them as categories. With two or more complete ones, `mloop predict` then refused every file, the training file included ("Feature vector
   dimension mismatch"). The schema of a model without a label now records each column as training read it, as it does with a label.
-  **Train such a model again**: the schema saved with it does not say how the columns were read.
+  **Train such a model again**: the schema saved with it does not say how the columns were read. Training now warns, with the cause, when it
+  has to record the columns from their values alone; that was silent.
 - **Training clustering or anomaly detection warns of number columns with cells that are not numbers, and of numbers written for people**
   (`1,234`, `12%`), as training with a label does. Such cells load as missing values, and such a column is not in the model; nothing said so.
 - **A `POST /predict` answer names the experiment whose model gave it also when promotions follow one another closely.** Two reads still
   passed as made of one promotion when they were not: one that began and ended in the moment a promotion has no slot in place, and one made
   after waiting a few seconds in vain for a promotion to finish. Both are checked now; when production is replaced under every read for
-  several seconds, the request is refused instead of answered. `mloop predict` gives nothing in the first case, as when production changed.
+  several seconds, the request is refused with `503` and `Retry-After` instead of answered. `mloop predict` gives nothing in the first case, as when production changed.
   `MLoop.Core`: `ProductionSlot.State` and `ProductionSlot.Unchanged` in place of `ProductionSlot.Pointer`.
+- **`mloop train` keeps to its time on rows that leave the metric undefined.** With a handful of rows no trial may be scorable (R² of one row has
+  no value), and until one was, no trial was stopped at the time limit: on three rows lying on a line `--time 5` ran for over ten minutes.
+  Once a trial has finished without a score, later ones stop at the limit. The refusal says that the metric has no value on these rows, and no
+  longer advises more time.
 - **An exported ONNX manifest says how a text cell is read** (`textReading`). Training and `predict` read a text cell with each line break as one space
   and without the white space at its ends; the graph counts the characters it is given. A host that fed a value with a line break or a padded value got
   another probability than `predict`, and nothing said so. A host applies the rule to every `string` input before the graph, as

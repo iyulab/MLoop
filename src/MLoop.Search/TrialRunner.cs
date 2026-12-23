@@ -327,8 +327,10 @@ public sealed class TrialRunner
 
             // Past the first success, a trial that would eat the refit's time stops inside its fit
             // (FitCancellation): one fit can be most of a budget, so stopping between folds is not enough.
+            // A trial that finished with an undefined metric ends the first trial's grace too: the rows leave the metric undefined, the
+            // next is no likelier to be the one model the search owes, and an SDCA fit of a few rows on a line runs its 30,000 passes.
             using var budgetCut = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            if (best is not null)
+            if (best is not null || trials.Exists(t => t.Succeeded))
                 budgetCut.CancelAfter(TimeSpan.FromSeconds(Math.Max(deadline - clock.Elapsed.TotalSeconds, 0)));
 
             var started = clock.Elapsed;
@@ -394,7 +396,7 @@ public sealed class TrialRunner
             {
                 throw;
             }
-            catch (OperationCanceledException) when (best is not null)
+            catch (OperationCanceledException) when (best is not null || budgetCut.IsCancellationRequested)
             {
                 break;   // the budget's cut: the trial is dropped, the search ends with what it has
             }
@@ -402,7 +404,7 @@ public sealed class TrialRunner
             {
                 // A fit the budget's cut stopped can surface as an exception other than OperationCanceledException
                 // (a trainer that wraps or loses the cancellation); that is the cut, not a trainer that cannot fit.
-                if (best is not null && budgetCut.IsCancellationRequested)
+                if (budgetCut.IsCancellationRequested)
                     break;
 
                 var seconds = (clock.Elapsed - started).TotalSeconds;

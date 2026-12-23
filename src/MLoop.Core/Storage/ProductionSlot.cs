@@ -135,7 +135,7 @@ public static class ProductionSlot
     /// The lock is taken only after a replacement was seen: an ordinary load neither waits for a promotion nor holds one up. If the lock
     /// cannot be had within a few seconds it reads on without it, and takes only a read no replacement came into.
     /// </remarks>
-    /// <exception cref="IOException">The lock could not be had, and the slot was replaced under every read for as long again.</exception>
+    /// <exception cref="ProductionKeepsBeingReplacedException">The lock could not be had, and the slot was replaced under every read for as long again.</exception>
     public static T ReadWhole<T>(string file, Func<T> read) => ReadWhole(file, read, ReaderWait);
 
     internal static T ReadWhole<T>(string file, Func<T> read, TimeSpan readerWait)
@@ -189,7 +189,7 @@ public static class ProductionSlot
     /// <paramref name="read"/> can run several times and must leave nothing behind from an earlier one. It can run with the model's
     /// lock held, so it must not take that lock itself; a <see cref="ScoringModel"/> load inside it does not (it sees no replacement).
     /// </remarks>
-    /// <exception cref="IOException">The lock could not be had, and the slot was replaced under every read for as long again.</exception>
+    /// <exception cref="ProductionKeepsBeingReplacedException">The lock could not be had, and the slot was replaced under every read for as long again.</exception>
     public static Task<T> ReadWholeAsync<T>(string file, Func<Task<T>> read, CancellationToken cancellationToken = default)
         => ReadWholeAsync(file, read, ReaderWait, cancellationToken);
 
@@ -261,7 +261,7 @@ public static class ProductionSlot
         return slot is null || Path.GetFileName(slot) != ExperimentLayout.ProductionDirectory ? (null, null) : (slot, LockPathOf(slot));
     }
 
-    private static IOException KeepsBeingReplaced(string slot)
+    private static ProductionKeepsBeingReplacedException KeepsBeingReplaced(string slot)
         => new($"The production model in '{slot}' is being replaced again and again, so it could not be read as one model. Ask again in a moment.");
 
     // The slot last: it may have come into place while the two beside it were looked for.

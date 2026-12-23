@@ -326,6 +326,7 @@ public static class ExperimentEndpoints
         // Evaluate model endpoint (secured)
         app.MapPost("/evaluate", async Task<Results<Ok<EvaluateResponse>, Ok<EvaluateSkippedResponse>, NotFound<ErrorResponse>, BadRequest<ErrorResponse>, BadRequest<SchemaRefusalResponse>, ProblemHttpResult>> (
             [FromBody] EvaluateRequest request,
+            HttpResponse response,
             IExperimentStore experimentStore,
             IModelRegistry registry,
             ProjectRootPath projectRootPath,
@@ -495,6 +496,11 @@ public static class ExperimentEndpoints
                 // columns. `mloop evaluate` says the same and exits 1; a 500 told the caller the server was broken.
                 logger.LogInformation("Evaluation refused the test file after {ElapsedMs}ms: {Reason}", stopwatch.ElapsedMilliseconds, ex.Message);
                 return TypedResults.BadRequest(new ErrorResponse(ex.Message));
+            }
+            catch (MLoop.Core.Storage.ProductionKeepsBeingReplacedException ex)
+            {
+                logger.LogWarning(ex, "Evaluation refused: production is being replaced");
+                return ProductionBeingReplaced.Answer(response, ex);
             }
             catch (Exception ex)
             {
