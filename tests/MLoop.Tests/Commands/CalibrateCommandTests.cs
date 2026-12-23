@@ -163,6 +163,27 @@ public sealed class CalibrateCommandTests : IDisposable
         return csv.ToString();
     }
 
+    /// <summary>A cell that is not a number is read as missing; <c>evaluate</c> said so, and the other commands that score a labeled file did not.</summary>
+    [Fact]
+    public async Task EveryCommandThatScoresALabeledFile_SaysWhichCellsItReadsAsMissing()
+    {
+        await TrainAsync();
+        await File.WriteAllLinesAsync("datasets/typo.csv",
+            (await File.ReadAllLinesAsync("datasets/recheck.csv")).Select((line, i) => i == 7 ? "abc" + line[line.IndexOf(',')..] : line));
+
+        foreach (var command in (string[][])[
+            ["evaluate", "exp-001", "datasets/typo.csv"],
+            ["explain", "exp-001", "--data", "datasets/typo.csv", "--repeats", "1"],
+            ["calibrate", "exp-001", "--data", "datasets/typo.csv"],
+            ["threshold", "exp-001", "--precision", "0.6", "--data", "datasets/typo.csv"]])
+        {
+            var warnings = (await JsonAsync(command)).GetProperty("warnings");
+            Assert.True(warnings.ValueKind == JsonValueKind.Array
+                && warnings.EnumerateArray().Any(w => w.GetString()!.Contains("'x' was trained as Numeric", StringComparison.Ordinal) && w.GetString()!.Contains("'abc'", StringComparison.Ordinal)),
+                $"{command[0]}: {warnings}");
+        }
+    }
+
     /// <summary>
     /// A multiclass model is calibrated by temperature: evaluate reports the ECE it recorded, predict
     /// keeps its answers and its class names, and platt is refused for it.

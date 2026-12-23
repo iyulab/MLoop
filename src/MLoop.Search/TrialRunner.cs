@@ -409,7 +409,7 @@ public sealed class TrialRunner
 
                 var seconds = (clock.Elapsed - started).TotalSeconds;
                 Took(seconds);
-                var failed = new TrialResult { Trainer = schema.Candidate.Name, Parameters = parameters, RuntimeSeconds = seconds, Error = ex.GetBaseException().Message };
+                var failed = new TrialResult { Trainer = schema.Candidate.Name, Parameters = parameters, RuntimeSeconds = seconds, Error = WhyItFailed(schema.Candidate.Name, ex) };
                 trials.Add(failed);
                 tuners[schemaId].Update(trialId, point, double.MaxValue, schema.Candidate.CostFor(classes));
                 proposer.Update(schemaId, double.NaN, schema.Candidate.CostFor(classes));
@@ -559,6 +559,18 @@ public sealed class TrialRunner
     {
         var error = trial.Score.StandardError is { } errors && errors.TryGetValue(_request.Metric.Name, out var se) && double.IsFinite(se) ? se : 0;
         return RefitReproduces(trial.Value, learned, error, _request.Metric.HigherIsBetter, _request.Metric.AbsoluteSlack);
+    }
+
+    /// <summary>
+    /// What a failed trial says. LightGBM that finds no split - the part holds fewer rows than two leaves need - gives a tree with no
+    /// nodes, and ML.NET throws <c>Value cannot be null. (Parameter 'items')</c> on reading it, which names nothing the reader has.
+    /// </summary>
+    internal static string WhyItFailed(string trainer, Exception ex)
+    {
+        var cause = ex.GetBaseException();
+        return cause is ArgumentNullException { ParamName: "items" } && trainer.StartsWith("LightGbm", StringComparison.Ordinal)
+            ? "no split was found: a fold has too few rows for two leaves of MinimumExampleCountPerLeaf rows each"
+            : cause.Message;
     }
 
     internal static bool RefitReproduces(double validated, double? learned, double standardError, bool higherIsBetter, double absoluteSlack = 0)

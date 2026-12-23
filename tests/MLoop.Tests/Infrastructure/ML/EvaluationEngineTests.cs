@@ -417,6 +417,32 @@ public class EvaluationEngineTests : IDisposable
             Assert.True(Math.Abs(value - unseen[name]) < 1e-9, $"{name}: {value} for the ids the model saw, {unseen[name]} for ids it did not");
     }
 
+    [Theory]
+    [InlineData("every id", 0)]
+    [InlineData("one id", 5)]
+    public async Task EvaluateAsync_Ranking_RefusesRowsWhoseQueryItCannotRead(string which, int onlyRow)
+    {
+        // An id the model's number column cannot read is the missing key, and rows that share it were scored as one query: a file
+        // of such ids alone was a single list of all its rows, with an NDCG of 1.
+        var (modelPath, readable) = TrainSimpleRankingModel();
+        var path = Path.Combine(_testDir, $"ranking_{which.Replace(' ', '_')}.csv");
+        var lines = File.ReadAllLines(readable, new System.Text.UTF8Encoding(true));
+        File.WriteAllLines(path, lines.Select((l, i) => i == 0 || (onlyRow > 0 && i != onlyRow) ? l : $"q{l}"));
+
+        var schema = new MLoop.Core.Models.InputSchemaInfo
+        {
+            CapturedAt = DateTime.UnixEpoch,
+            Columns = [.. new[] { "QueryId", "Feature1", "Feature2", "Label" }.Select(name => new MLoop.Core.Models.ColumnSchema
+            {
+                Name = name, DataType = "Numeric", Purpose = name == "Label" ? "Label" : "Feature", ReadByName = name == "QueryId",
+            })],
+        };
+        var refusal = await Assert.ThrowsAsync<MLoop.Core.Data.UnusableColumnException>(
+            () => _engine.EvaluateAsync(modelPath, path, "Label", "ranking", trainedSchema: schema, groupColumn: "QueryId"));
+
+        Assert.StartsWith($"{(onlyRow > 0 ? 1 : lines.Length - 1)} of {lines.Length - 1} rows have no query id in 'QueryId'", refusal.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task EvaluateAsync_Recommendation_PreservesUserItemColumns_ReturnsMetrics()
     {
