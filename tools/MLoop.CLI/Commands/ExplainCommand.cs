@@ -145,6 +145,8 @@ public static class ExplainCommand
                 WarningConsole.Warn(Markup.Escape(weightWarning));
             if (await LabeledRows.NoteAsync(dataPath, experiment.Config.LabelColumn, experiment.Task) is { } unlabeled)
                 WarningConsole.Warn(Markup.Escape(unlabeled));
+            foreach (var unreadable in SchemaValidator.UnreadableCellNotes(dataPath, experiment.Config.InputSchema))
+                WarningConsole.Warn(Markup.Escape(unreadable));
 
             ModelExplanation.Explanation explanation = null!;
             if (jsonOutput)

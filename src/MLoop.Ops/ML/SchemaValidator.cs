@@ -292,6 +292,37 @@ public class SchemaValidator
     }
 
     /// <summary>
+    /// What a command that scores <paramref name="dataPath"/> without validating it first says about cells the model reads as missing,
+    /// since they are not of the type their column was trained as. Empty where the experiment recorded no schema, or the file is one the
+    /// scoring itself refuses.
+    /// </summary>
+    public static IReadOnlyList<string> UnreadableCellNotes(string dataPath, InputSchemaInfo? savedSchema)
+    {
+        if (savedSchema is null)
+            return [];
+
+        var (readPath, _) = EncodingDetector.ConvertToUtf8WithBom(dataPath);
+        string prepared;
+        try
+        {
+            prepared = MLoop.Core.Preprocessing.ScoringPrep.Apply(readPath, savedSchema, task: null);
+        }
+        catch (InvalidDataException)
+        {
+            return [];
+        }
+        try
+        {
+            return HeaderOf(prepared) is { } header ? ColumnsWhoseValuesNoLongerReadAsTheirTrainedType(savedSchema, header, prepared) : [];
+        }
+        finally
+        {
+            if (prepared != readPath)
+                MLoop.Core.Data.ScratchFiles.Release(prepared);
+        }
+    }
+
+    /// <summary>
     /// How many data rows the type check reads. Enough to catch a column that changed type without
     /// making validation proportional to file size — a mistyped column is a property of how the
     /// file was produced, so it shows up at the top or not at all.
