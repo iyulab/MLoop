@@ -115,6 +115,7 @@ public static class PrepRunCommand
             }
 
             // Validate prep steps
+            JoinedTable.Locate(modelDef.Prep, ctx.ProjectRoot);
             var validationErrors = ConfigValidator.ValidatePrepSteps(modelDef.Prep, modelDef.Label);
             if (validationErrors.Count > 0)
             {
@@ -294,6 +295,8 @@ public static class PrepRunCommand
             parts.Add($"values: [{string.Join(", ", step.Values)}] → {(string.IsNullOrEmpty(step.To) ? "missing" : step.To)}");
         if (step.Mapping is { Count: > 0 })
             parts.Add($"mapping: {step.Mapping.Count} entries");
+        if (!string.IsNullOrEmpty(step.File))
+            parts.Add($"file: {step.File}, on: {step.On}, aggregates: [{string.Join(", ", step.Aggregates ?? [])}]");
         if (!string.IsNullOrEmpty(step.Operator))
             parts.Add($"op: {step.Operator} {step.Value}");
         if (step.WindowSize > 0)

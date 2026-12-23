@@ -59,7 +59,9 @@ public static class PrepPlanEditor
     internal static bool SameTarget(PrepStep a, PrepStep b) =>
         string.Equals(Norm(a.Type), Norm(b.Type), StringComparison.Ordinal)
         && ColumnKey(a) == ColumnKey(b)
-        && (!IsReplacement(a) || (a.To ?? "") == (b.To ?? ""));
+        && (!IsReplacement(a) || (a.To ?? "") == (b.To ?? ""))
+        // A model may read several tables, or one by several keys: the table and the key are what a step is of.
+        && (a.File ?? "") == (b.File ?? "") && (a.On ?? "") == (b.On ?? "");
 
     private static bool IsReplacement(PrepStep step) => PrepStepRules.Canonical(step.Type) == "replace-values";
 

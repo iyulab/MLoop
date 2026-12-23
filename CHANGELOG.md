@@ -32,6 +32,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
   column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one;
   a column has a step for each text it writes, and a cell named anew is taken out of the step that had it.
+- **The prep step `join-aggregate` adds columns from another table of the project** - a customer's orders, a machine's readings - aggregated by a key:
+  `file`, `on` and `aggregates` (`amount:sum:total`). The table is read again wherever the model is used, `serve` included, so rows are sent with the key
+  alone; a table that is no longer the one training read is said, and one that is missing is refused.
+  `mloop prep plan --set join-aggregate --file datasets/orders.csv --on customer --aggregates amount:sum:total,amount:mean`.
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
 - **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has

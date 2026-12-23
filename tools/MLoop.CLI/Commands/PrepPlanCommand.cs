@@ -22,6 +22,9 @@ public static class PrepPlanCommand
         var columnsOption = new Option<string?>("--columns") { Description = "Comma-separated target columns" };
         var valuesOption = new Option<string?>("--values") { Description = "replace-values: comma-separated cells to replace (a number in any spelling: 99 is also 99.0)" };
         var toOption = new Option<string?>("--to") { Description = "replace-values: what they become (default: an empty cell, a missing value)" };
+        var fileOption = new Option<string?>("--file") { Description = "join-aggregate: the other table, by its path from the project's folder" };
+        var onOption = new Option<string?>("--on") { Description = "join-aggregate: the column both tables are matched by" };
+        var aggregatesOption = new Option<string?>("--aggregates") { Description = "join-aggregate: comma-separated columns to add, each column:function[:output] (e.g. amount:sum:total,amount:mean)" };
         var listOption = new Option<bool>("--list") { Description = "List current prep steps" };
         var nameOption = new Option<string>("--name", "-n") { Description = "Model name", DefaultValueFactory = _ => ConfigDefaults.DefaultModelName };
         var jsonOption = new Option<bool>("--json") { Description = "Output the resulting plan as structured JSON instead of a console table" };
@@ -32,6 +35,9 @@ public static class PrepPlanCommand
         cmd.Options.Add(columnsOption);
         cmd.Options.Add(valuesOption);
         cmd.Options.Add(toOption);
+        cmd.Options.Add(fileOption);
+        cmd.Options.Add(onOption);
+        cmd.Options.Add(aggregatesOption);
         cmd.Options.Add(listOption);
         cmd.Options.Add(nameOption);
         cmd.Options.Add(jsonOption);
@@ -42,6 +48,13 @@ public static class PrepPlanCommand
             parseResult.GetValue(columnsOption),
             parseResult.GetValue(valuesOption),
             parseResult.GetValue(toOption),
+            new PrepStep
+            {
+                Type = "join-aggregate",
+                File = parseResult.GetValue(fileOption),
+                On = parseResult.GetValue(onOption),
+                Aggregates = ParseColumns(parseResult.GetValue(aggregatesOption)),
+            },
             parseResult.GetValue(listOption),
             parseResult.GetValue(nameOption)!,
             parseResult.GetValue(jsonOption)));
@@ -55,7 +68,7 @@ public static class PrepPlanCommand
             WarningConsole.Warn(ConfigLoader.RewrittenWarning);
     }
 
-    private static async Task<int> ExecuteAsync(string? set, string? remove, string? columnsCsv, string? valuesCsv, string? to, bool list, string modelName, bool json)
+    private static async Task<int> ExecuteAsync(string? set, string? remove, string? columnsCsv, string? valuesCsv, string? to, PrepStep join, bool list, string modelName, bool json)
     {
         // In --json mode stdout must be pure JSON, so narration routes to stderr for the
         // duration — and the scope guarantees stdout still carries a document on an exit
@@ -89,7 +102,31 @@ public static class PrepPlanCommand
                     ErrorConsole.Error(Markup.Escape(PrepStepRules.UnknownType(type)));
                     return 1;
                 }
-                var step = new PrepStep { Type = type, Method = method, Columns = columns, Values = ParseColumns(valuesCsv), To = to };
+                var step = new PrepStep
+                {
+                    Type = type,
+                    Method = method,
+                    Columns = columns,
+                    Values = ParseColumns(valuesCsv),
+                    To = to,
+                    File = join.File,
+                    On = join.On,
+                    Aggregates = join.Aggregates,
+                };
+                var joins = PrepStepRules.Canonical(type) == "join-aggregate";
+                if (joins)
+                {
+                    if (PrepStepRules.Problems(step).Concat([PrepStepRules.LabelProblem(step, model.Label)]).OfType<string>().FirstOrDefault() is { } wrong)
+                    {
+                        ErrorConsole.Error(Markup.Escape(wrong), "mloop prep plan --set join-aggregate --file datasets/orders.csv --on customer --aggregates amount:sum:total,amount:mean");
+                        return 1;
+                    }
+                }
+                else if (join.File is not null || join.On is not null || join.Aggregates is not null)
+                {
+                    ErrorConsole.Error("--file, --on and --aggregates belong to --set join-aggregate.");
+                    return 1;
+                }
                 if (PrepStepRules.Canonical(type) == "replace-values")
                 {
                     if (PrepStepRules.Problems(step).Concat([PrepStepRules.LabelProblem(step, model.Label)]).OfType<string>().FirstOrDefault() is { } problem)

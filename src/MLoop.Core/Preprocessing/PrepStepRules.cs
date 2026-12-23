@@ -134,7 +134,7 @@ public static class PrepStepRules
     [
         "fill-missing", "normalize", "remove-columns", "rename-columns", "replace-values", "drop-duplicates",
         "extract-date", "parse-datetime", "filter-rows", "add-column", "parse-korean-time",
-        "parse-excel-date", "rolling", "resample", "sample", "explode", "split-list",
+        "parse-excel-date", "rolling", "resample", "sample", "explode", "split-list", "join-aggregate",
     ];
 
     /// <summary>
@@ -161,6 +161,10 @@ public static class PrepStepRules
     /// on the label would change the answers a model is measured against: an unknown answer is a row to leave out, not a value to change.
     /// </summary>
     public static string? LabelProblem(PrepStep step, string? label) =>
+        !string.IsNullOrEmpty(label) && Canonical(step.Type) == "join-aggregate"
+        && JoinedTable.Outputs(step).Append(step.On ?? "").Contains(label, StringComparer.OrdinalIgnoreCase)
+            ? $"'join-aggregate' cannot match rows by the label column '{label}' or write it: a row to predict has no label"
+            :
         !string.IsNullOrEmpty(label) && Canonical(step.Type) == "replace-values"
         && (step.Columns is { Count: > 0 } ? step.Columns : [step.Column ?? ""]).Contains(label, StringComparer.OrdinalIgnoreCase)
             ? $"'replace-values' does not change the label column '{label}': leave the rows whose answer is unknown out with 'filter-rows' (operator neq)"
@@ -252,6 +256,19 @@ public static class PrepStepRules
                     yield return "'resample' requires 'columns'";
                 if (!TryParseAggregation(step.Method ?? "mean", out _))
                     yield return $"'resample' method '{step.Method}' is not one of: {string.Join(", ", AggregationMethods)}";
+                break;
+
+            case "join-aggregate":
+                if (string.IsNullOrWhiteSpace(step.File))
+                    yield return "'join-aggregate' requires 'file', the other table, by its path from the project's folder";
+                if (string.IsNullOrWhiteSpace(step.On))
+                    yield return "'join-aggregate' requires 'on', the column both tables are matched by";
+                if (step.Aggregates is not { Count: > 0 })
+                    yield return "'join-aggregate' requires 'aggregates', the columns to add: [\"amount:sum:total\", \"amount:mean\"]";
+                else if (step.Aggregates.FirstOrDefault(a => JoinedTable.Parse(a) is null) is { } unread)
+                    yield return $"'join-aggregate' reads each of 'aggregates' as column:function[:output], and '{unread}' is not that. Functions: {string.Join(", ", AggregationMethods)}";
+                else if (JoinedTable.Outputs(step).Append(step.On ?? "").GroupBy(o => o, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                    yield return $"'join-aggregate' would add '{twice.Key}' twice, or over the column it matches by: name one anew, column:function:<name>";
                 break;
 
             case "sample":

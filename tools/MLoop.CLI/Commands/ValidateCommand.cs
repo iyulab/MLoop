@@ -120,6 +120,8 @@ public static class ValidateCommand
             ValidateFeatureSelection("features", config.Features, errors);
             foreach (var (path, selection) in (config.Models ?? []).Select(m => ($"models.{m.Key}.features", m.Value?.Features)).Prepend(("features", config.Features)))
                 ValidateListFiles(path, selection, ctx.ProjectRoot, errors);
+            foreach (var (name, model) in config.Models ?? [])
+                ValidateJoinedTables($"models.{name}.prep", model?.Prep, ctx.ProjectRoot, errors);
 
             // Validate models section
             if (config.Models == null || config.Models.Count == 0)
@@ -358,6 +360,16 @@ public static class ValidateCommand
         {
             if (entries?.Any(string.IsNullOrWhiteSpace) == true)
                 errors.Add(new ValidationError($"{prefix}.{key}", "An entry is a column's name, a pattern or @file; one is empty"));
+        }
+    }
+
+    private static void ValidateJoinedTables(string prefix, List<PrepStep>? steps, string projectRoot, List<ValidationError> errors)
+    {
+        JoinedTable.Locate(steps, projectRoot);
+        for (var i = 0; i < (steps?.Count ?? 0); i++)
+        {
+            if (JoinedTable.LocationProblem(steps![i]) is { } problem)
+                errors.Add(new ValidationError($"{prefix}[{i}].file", problem));
         }
     }
 

@@ -2697,7 +2697,8 @@ mloop prep run -i datasets/train.csv -o datasets/train_prep.csv   # --input (any
 
 Step types: `fill-missing` (mean · median · mode · constant · forward · backward), `normalize`, `scale`,
 `remove-columns`, `rename-columns`, `replace-values`, `drop-duplicates`, `extract-date`, `parse-datetime`, `filter-rows`,
-`add-column`, `parse-korean-time`, `parse-excel-date`, `rolling`, `resample`, `sample`, `explode`, `split-list`.
+`add-column`, `parse-korean-time`, `parse-excel-date`, `rolling`, `resample`, `sample`, `explode`, `split-list`,
+`join-aggregate`.
 
 `rolling` and `resample` aggregate with `method:` `mean` (default) · `min` · `max` · `sum` · `count` · `std` · `var` · `median` · `first` · `last` (`std` and `var` divide by the window's own row count, as the window is the population described; a `rolling` window not yet full holds the rows so far); `filter-rows` compares with `operator:` `gt` · `gte` · `lt` · `lte` (the value must be a number; a cell that is not one is dropped) or `eq` · `neq` · `contains` · `not-contains` (`contains` ignores case). `mloop validate` checks the method and the operator before anything runs.
 
@@ -2719,6 +2720,30 @@ prep:
     values: [N/A, unknown]
     to: none
 ```
+
+`join-aggregate` adds columns from another table of the project that has several rows for one row of the training table: a customer's orders, a
+machine's readings. Its rows are aggregated by the key `on`, a column both tables have under that name, and joined to the rows of the training table:
+
+```yaml
+prep:
+  - type: join-aggregate
+    file: datasets/orders.csv      # a path from the project's folder, in any table format
+    on: customer
+    aggregates:                    # column:function[:output]; without an output, amount_mean
+      - amount:sum:total
+      - amount:mean
+      - order_id:count:orders
+```
+
+```bash
+mloop prep plan --set join-aggregate --file datasets/orders.csv --on customer --aggregates amount:sum:total,amount:mean,order_id:count:orders
+```
+
+The functions are those of `rolling`. A row whose key the other table does not have gets missing values, and 0 for a `count`; keys are
+compared as they are written (`7` is not `7.0`), and training stops when no row finds its key. When the model is used the table is read again from
+the project, so new orders count and rows are given with the key alone; `predict`, `evaluate` and the server say when it is no longer the
+file training read, and refuse when it is not there. **Only what is known when a prediction is made belongs in the other table**: MLoop does not know
+when its rows were written, and an order placed after the customer left tells the model the answer in training and is not there in use.
 
 `explode` and `split-list` reshape list columns — a list per cell, the way a Parquet or JSON list is read. A file
 holding a group per row (a query with its documents' grades and feature vectors) becomes one row per document with

@@ -330,6 +330,9 @@ public class ExperimentStore : IExperimentStore
         if (config.InputSchema is { PrepSteps: null } schema)
             schema.DeclaredPrepSteps = await DeclaredPrepStepsAsync(resolvedName, schema, cancellationToken);
 
+        // The other table of a join-aggregate step is recorded by its path in the project.
+        MLoop.Core.Preprocessing.JoinedTable.Locate(config.InputSchema?.StepsForScoring, _projectRoot);
+
         // Reconstruct the training result (D5). SaveAsync persists a "result" block
         // (bestTrainer + trainingTimeSeconds), but LoadAsync previously dropped it, leaving
         // experiment.Result null — so promote re-wrote production/metadata.json and registry.json

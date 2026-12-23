@@ -39,6 +39,15 @@ public class DataPipelineExecutor
             var step = steps[i];
             _logger.Info($"  [{i + 1}/{steps.Count}] {step.Type}");
 
+            if (PrepStepRules.Canonical(step.Type) == "join-aggregate")
+            {
+                var before = pipeline;
+                pipeline = Apply(pipeline, step);
+                if (JoinedTable.NothingJoins(before, step) is { } apart)
+                    throw new InvalidOperationException($"'join-aggregate': {apart}");
+                learned?.Add(JoinedTable.Recorded(step));
+                continue;
+            }
             if (learned is not null)
                 foreach (var asLearned in ScoringPrep.Learned(pipeline, step))
                     learned.Add(asLearned);
@@ -73,6 +82,7 @@ public class DataPipelineExecutor
             "sample" => ApplySample(pipeline, step),
             "explode" => pipeline.Explode(ResolveColumns(step)),
             "split-list" => pipeline.SplitList(ResolveColumns(step)),
+            "join-aggregate" => JoinedTable.Join(pipeline, step),
             _ => throw new InvalidOperationException(PrepStepRules.UnknownType(step.Type))
         };
     }
