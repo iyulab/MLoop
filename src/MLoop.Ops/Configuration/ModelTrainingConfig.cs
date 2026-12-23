@@ -78,7 +78,7 @@ public static class ModelTrainingConfig
                 [.. definition.Panel!.Series!.Select(s => s.Trim())], definition.Panel.Time!.Trim(), definition.Label, definition.Horizon!.Value,
                 definition.Panel.Season ?? 7, [.. (definition.Panel.KnownAhead ?? []).Select(k => k.Trim())],
                 Enum.Parse<MLoop.Core.Forecasting.PanelLabelForm>(definition.Panel.LabelForm?.Trim() ?? "scaled", ignoreCase: true),
-                definition.Panel.LongSeason, definition.Panel.Refit != false);
+                definition.Panel.LongSeason, definition.Panel.Refit == true);
     }
 
     /// <summary>What a <c>panel-forecasting</c> model's definition lacks, or null.</summary>

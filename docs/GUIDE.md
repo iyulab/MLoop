@@ -1406,17 +1406,17 @@ season before the target, the last value, means over the last 4 and 13 seasons, 
 cells of the target date, with the series' name, level and size. `long_season` (unset: none) adds the values one and two longer seasons
 before the target: 364 for the year of daily data, a whole number of weeks so that a Monday is set against a Monday. Set it when the season of the year differs from series to
 series and compare it with the model without (`mloop evaluate <history.csv> --against`): 112 days ahead it lowered the error by a third on generated tables
-where it differs, and elsewhere changed it by -15 % to +12 %; training says when the table is long enough to try, `0` answers no ([benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md)). A history to forecast from then has to reach that far back. The label is learned against the series' level, the mean of its last season at the origin: `label_form: scaled`
+where it differs, and elsewhere changed it by -13 % to +14 %; training says when the table is long enough to try, `0` answers no ([benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md)). A history to forecast from then has to reach that far back, and so do rows before the period tested (or `refit: true`): a longer season the model would not learn from is refused. The label is learned against the series' level, the mean of its last season at the origin: `label_form: scaled`
 (unset) learns the value less the level over the series' size (the mean of its absolute values over the last 13 seasons), so a small series counts
 as much as a large one; `difference` learns the value less the level in the series' unit, `ratio` the value over the level (refused for a series whose
 level is 0 or less). The model's metrics are in the label's unit: with `scaled` an `mae` of 0.1 is a tenth of a series' size. One
 regression learns from every series at once, so a series learns from the others' seasons. The latest origins are held out, by their date, from the
-test split and the search alike, and a row whose target date falls in the period held out is trained on in neither part. Once the model is measured
-that way, its settings are fitted again on every row, the latest dates included, and that model is kept: with a horizon that is long against the table, the
-rows held out are a third or more of it, and the latest. The metrics and the width of the band stay those of the model that had not seen the period tested;
+test split and the search alike, and a row whose target date falls in the period held out is trained on in neither part. The model kept is the one
+measured that way, so its metrics are its own, and it has not learned the latest dates: with a horizon that is long against the table, the rows held out are a third or
+more of it. `refit: true` under `panel:` fits its settings again on every row once it is measured, the latest dates included, and keeps that model; on generated tables that
+changed the error by -6 % to +3 %, and by up to +17 % where the history was under five times the horizon ([benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md)). The metrics and the width of the band then stay those of the model that had not seen the period tested;
 `testPeriod.refitThrough` (in `train --json`, the experiment and its report) is the last date the kept one learned. The fit comes after the time budget. It is not made for
-a blend, nor when a fit on every row would take too much of the time budget, so that the model kept is one of a sample (a search on a sample alone does not prevent it), and a fit that does not reproduce the validated score is given up with a warning. `refit: false` under
-`panel:` keeps the model that was measured.
+a blend, nor when a fit on every row would take too much of the time budget, so that the model kept is one of a sample (a search on a sample alone does not prevent it), and a fit that does not reproduce the validated score is given up with a warning.
 
 `mloop predict history.csv` takes the series' values up to the day the forecast starts from — the last date any series has a value at — and the
 rows of the dates after it with their known-ahead cells and no value. It answers `series, date, forecast, lower, upper`, `horizon` steps for each series.

@@ -92,7 +92,7 @@ public sealed class PanelForecastingTests : IDisposable
     [Fact]
     public async Task AModelFittedAgainOnEveryRow_KeepsTheScoreItWasMeasuredAt_AndAnEvaluationOnDatesItLearnedSaysSo()
     {
-        Assert.True(ModelTrainingConfig.PanelOf(Definition())!.Refit);
+        Assert.False(ModelTrainingConfig.PanelOf(Definition())!.Refit);
         var (exit, output, error) = await CliRunner.RunAsync("init", "p", "--task", "regression");
         Assert.True(exit == 0, output);
         Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
@@ -101,7 +101,7 @@ public sealed class PanelForecastingTests : IDisposable
         var fileSystem = new FileSystemManager();
         var store = new ExperimentStore(fileSystem, new ProjectDiscovery(fileSystem));
         var forecasts = new List<string>();
-        foreach (var (id, refit) in new[] { ("exp-001", "\n      refit: false"), ("exp-002", "") })
+        foreach (var (id, refit) in new[] { ("exp-001", ""), ("exp-002", "\n      refit: true") })
         {
             await File.WriteAllTextAsync("mloop.yaml", Yaml.Replace("time: date", "time: date" + refit, StringComparison.Ordinal));
             (exit, output, error) = await CliRunner.RunAsync("train", "datasets/train.csv", "--no-promote");
@@ -238,6 +238,25 @@ public sealed class PanelForecastingTests : IDisposable
 
         Assert.Equal(1, exit);
         Assert.Contains("has 364 dates up to it", string.Join(' ', $"{output} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+    }
+
+    [Fact]
+    public async Task ALongerSeasonOnlyThePeriodTestedReaches_IsRefusedBeforeTraining_UnlessThatPeriodIsLearnedToo()
+    {
+        var (exit, output, _) = await CliRunner.RunAsync("init", "p", "--task", "regression");
+        Assert.True(exit == 0, output);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        await File.WriteAllTextAsync("datasets/train.csv", Shops(400));
+        await File.WriteAllTextAsync("mloop.yaml", Yaml.Replace("time: date", "time: date\n      long_season: 364", StringComparison.Ordinal));
+
+        (exit, output, var error) = await CliRunner.RunAsync("train", "datasets/train.csv");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("panel.refit: true", string.Join(' ', $"{output} {error}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+
+        await File.WriteAllTextAsync("mloop.yaml", Yaml.Replace("time: date", "time: date\n      long_season: 364\n      refit: true", StringComparison.Ordinal));
+        (exit, output, error) = await CliRunner.RunAsync("train", "datasets/train.csv", "--no-promote");
+        Assert.True(exit == 0, error + "\n---\n" + output);
     }
 
     [Fact]

@@ -41,28 +41,28 @@ Limits: generated tables of one shape each, three seeds, a season of 7 and a hor
 
 | horizon | days of history | table | without | with | change by seed |
 |---|---|---|---|---|---|
-| 28 | 1000 | yearly | 0.083 | 0.087 | +7%, +2% |
-| 28 | 1000 | yearly-phase | 0.113 | 0.110 | -14%, +12% |
-| 28 | 1000 | none | 0.081 | 0.081 | +0%, -0% |
-| 112 | 560 | yearly | 0.222 | 0.220 | -2%, -0% |
-| 112 | 560 | yearly-phase | 0.256 | 0.151 | -39%, -43% |
-| 112 | 730 | yearly | 0.117 | 0.108 | -15%, +1% |
-| 112 | 730 | yearly-phase | 0.181 | 0.118 | -38%, -31% |
-| 112 | 730 | none | 0.085 | 0.085 | -0%, -0% |
-| 112 | 730 | drift | 0.106 | 0.106 | -1%, +1% |
-| 112 | 1000 | yearly | 0.091 | 0.096 | +6%, +5% |
-| 112 | 1000 | yearly-phase | 0.180 | 0.114 | -38%, -35% |
-| 112 | 1000 | none | 0.085 | 0.085 | +0%, +0% |
+| 28 | 1000 | yearly | 0.083 | 0.088 | +8%, +3% |
+| 28 | 1000 | yearly-phase | 0.113 | 0.112 | -13%, +14% |
+| 28 | 1000 | none | 0.082 | 0.082 | -0%, +0% |
+| 28 | 1000 | drift | 0.087 | 0.086 | -1%, +0% |
+| 112 | 730 | yearly | 0.115 | 0.110 | -6%, -1% |
+| 112 | 730 | yearly-phase | 0.188 | 0.130 | -30%, -31% |
+| 112 | 730 | none | 0.084 | 0.084 | -0%, +0% |
+| 112 | 730 | drift | 0.106 | 0.105 | +0%, -1% |
+| 112 | 1000 | yearly | 0.092 | 0.097 | +6%, +5% |
+| 112 | 1000 | yearly-phase | 0.190 | 0.128 | -39%, -26% |
+| 112 | 1000 | none | 0.085 | 0.085 | +0%, -0% |
 | 112 | 1000 | drift | 0.104 | 0.105 | +1%, -0% |
 
-- 112 days ahead it lowered the error by 31 to 43 % in every cell where each series has its own phase. Where all series share the pattern the month of the target date already carries it, and the change ran from -15 % to +6 %. Without a season of the year it costs nothing.
-- 28 days ahead, each series with its own phase, one seed gained 14 % and the other lost 12 %.
+- 112 days ahead it lowered the error by 26 to 39 % in every cell where each series has its own phase. Where all series share the pattern the month of the target date already carries it, and the change ran from -6 % to +6 %. Without a season of the year it costs nothing.
+- 28 days ahead, each series with its own phase, one seed gained 13 % and the other lost 14 %.
+- From 560 days, 112 days ahead, only the period tested has a year before it: the model kept does not learn that period and the setting changed nothing, so it is refused there. With `refit: true`, which learns it, the error where each series has its own phase fell by 39 % and 43 %.
 - It is not read unless asked for, since what it is worth depends on the table; training says when the history is long enough to try it.
 - The mean of the last long season was measured as a third column and not kept: over six tables WAPE was 0.161 without it and 0.173 with it.
 
 ## Fitting again on every row (`refit`)
 
-`settings.py --setting refit` compares the model that was measured (`refit: false`) with the same settings fitted again on every row (`refit: true`, the default): two seeds, the rest as above. WAPE:
+`settings.py --setting refit` compares the model that was measured (`refit: false`, the default) with the same settings fitted again on every row (`refit: true`): two seeds, the rest as above. WAPE:
 
 | horizon | days of history | table | measured | fitted again | change by seed |
 |---|---|---|---|---|---|
@@ -80,7 +80,8 @@ Limits: generated tables of one shape each, three seeds, a season of 7 and a hor
 | 112 | 1000 | drift | 0.104 | 0.104 | +1%, -0% |
 
 - From 1000 days of history, each series with its own phase of the year gained 4 % and 6 %, and nothing lost more than 1 %.
-- It lost where 112 days were forecast from 500: 2 to 17 % on the tables with a season of the year. Set `refit: false` for such a table.
+- It lost where 112 days were forecast from 500: 2 to 17 % on the tables with a season of the year.
 - No rule on the length of the history separated the two: with fixed settings (scikit-learn, the same rows, six seeds) 28 and 56 days ahead, from histories as short, gained or lost less than 2 % on average, so none is built in.
+- It is off unless asked for: the gain is small and not certain, and the metrics reported are then those of the model kept.
 
 Limits: generated tables of one shape each, two seeds. A slow machine changes the result when the time budget forces the search onto a sample of the rows; the script gives it an hour.

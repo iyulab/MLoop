@@ -2,6 +2,7 @@ using System.Globalization;
 using CsvHelper;
 using MLoop.Core.Data;
 using MLoop.Core.Prediction;
+using MLoop.Search.Validation;
 
 namespace MLoop.Core.Forecasting;
 
@@ -101,7 +102,7 @@ public static class PanelRows
         /// <summary>The date <paramref name="steps"/> before the last one any series has a value at; null when none has one.</summary>
         public DateTime? BeforeLast(int steps) => LastStep is >= 0 and var last ? DateOf(last - steps) : null;
 
-        internal DateTime DateOf(int step) => Start + Unit * step;
+        public DateTime DateOf(int step) => Start + Unit * step;
     }
 
     /// <summary>Reads <paramref name="path"/> by the recipe. A row with no value of the label still carries its known-ahead cells.</summary>
@@ -315,6 +316,26 @@ public static class PanelRows
         return origins;
     }
 
+    /// <summary>
+    /// The latest origin the model kept learns a row of: the last one when it is fitted again on every row (<see cref="PanelRecipe.Refit"/>), else the
+    /// last before the period tested. What only later origins have, such as the values of a longer season back, the model does not learn from.
+    /// </summary>
+    /// <param name="recipe">The recipe.</param>
+    /// <param name="rowOrigins">The step of each row's origin.</param>
+    /// <param name="testFraction">The share of the rows, the latest, tested on.</param>
+    /// <returns>The step of that origin, or -1 when no origin has a row to learn.</returns>
+    public static int LastOriginLearned(PanelRecipe recipe, IReadOnlyList<int> rowOrigins, double testFraction)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        ArgumentNullException.ThrowIfNull(rowOrigins);
+        // Too few origins to split are refused where the rows are split.
+        if (recipe.Refit || testFraction <= 0 || rowOrigins.Distinct().Take(TimedSplit.FewestTimes).Count() < TimedSplit.FewestTimes)
+            return rowOrigins.DefaultIfEmpty(-1).Max();
+        var tested = TimedParts.Latest(rowOrigins, testFraction, earlier: TimedSplit.FewestTimes - 1);
+        var cut = rowOrigins.Where((_, i) => tested[i]).Min();
+        return rowOrigins.Where(origin => origin + 1 < cut).DefaultIfEmpty(-1).Max();    // its first step is known before the cut
+    }
+
     /// <summary>Writes the rows with <see cref="Columns"/> as the header.</summary>
     public static int Write(string path, PanelRecipe recipe, IEnumerable<string[]> rows)
     {
@@ -461,7 +482,7 @@ public static class PanelRows
     /// </summary>
     /// <param name="table">The table trained on.</param>
     /// <param name="recipe">The recipe.</param>
-    /// <param name="lastOrigin">The step of the latest origin trained or tested on.</param>
+    /// <param name="lastOrigin">The step of the latest origin learned (<see cref="LastOriginLearned"/>).</param>
     public static string? LongSeasonNotice(Panel table, PanelRecipe recipe, int lastOrigin)
     {
         ArgumentNullException.ThrowIfNull(table);

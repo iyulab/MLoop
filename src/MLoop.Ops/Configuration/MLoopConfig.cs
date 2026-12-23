@@ -229,7 +229,7 @@ public class PanelDefinition
     /// </summary>
     public int? LongSeason { get; set; }
 
-    /// <summary>Whether the model, once measured on the latest dates, is fitted again on all of them. Unset: yes; <c>false</c> keeps the model that was measured.</summary>
+    /// <summary>Whether the model, once measured on the latest dates, is fitted again on all of them. Unset: no, the model that was measured is kept, and its metrics are its own.</summary>
     public bool? Refit { get; set; }
 }
 

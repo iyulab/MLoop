@@ -661,12 +661,23 @@ public class TrainingEngine : ITrainingEngine
                 throw new InvalidOperationException($"No forecast origin of '{Path.GetFileName(originalDataFile)}' has {around} dates up to it (panel.long_season) and {panel.Horizon} after it (horizon): " +
                     "nothing could be learned from the longer season. Leave long_season out, or give a longer table.");
             var rowsPath = Path.Combine(input.StratifiedSplitDirectory, "rows.csv");
+            var stepOf = origins.ToDictionary(origin => MLoop.Core.Forecasting.PanelRows.Format(table.DateOf(origin)), StringComparer.Ordinal);
+            var originAt = MLoop.Core.Forecasting.PanelRows.Columns(panel).ToList().IndexOf(MLoop.Core.Forecasting.PanelRows.OriginColumn);
+            var rowOrigins = new List<int>();
             var rows = MLoop.Core.Forecasting.PanelRows.Write(rowsPath, panel,
-                MLoop.Core.Forecasting.PanelRows.Build(table, panel, origins, withLabel: true));
+                MLoop.Core.Forecasting.PanelRows.Build(table, panel, origins, withLabel: true).Select(row =>
+                {
+                    rowOrigins.Add(stepOf[row[originAt]]);
+                    return row;
+                }));
             if (rows == 0)
                 throw new InvalidOperationException($"No series of '{Path.GetFileName(originalDataFile)}' is long enough for a forecast {panel.Horizon} steps ahead with a season of {panel.Season}.");
+            var learned = MLoop.Core.Forecasting.PanelRows.LastOriginLearned(panel, rowOrigins, config.TestSplit);
+            if (panel.LongSeason is > 0 and var back && learned < back - 1)
+                throw new InvalidOperationException($"Only the period tested has {back} dates before it (panel.long_season) in '{Path.GetFileName(originalDataFile)}', and the model does not learn that period: " +
+                    "nothing would be learned from the longer season. Leave long_season out, give a longer table, or set panel.refit: true to fit the model again on every row once it is measured.");
             Notices.Narrate($"[Info] {table.Names.Count} series, {origins.Count} forecast origins a season apart, {rows:N0} rows of one origin and one step ahead (horizon {panel.Horizon}, {(panel.LongSeason is > 0 ? $"longer season {panel.LongSeason}, " : "")}labels as {panel.Form.ToString().ToLowerInvariant()}).");
-            if (MLoop.Core.Forecasting.PanelRows.LongSeasonNotice(table, panel, origins[^1]) is { } yearBack)
+            if (MLoop.Core.Forecasting.PanelRows.LongSeasonNotice(table, panel, learned) is { } yearBack)
                 Notices.Narrate($"[Info] {yearBack}");
             config = config with
             {

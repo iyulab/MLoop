@@ -340,4 +340,15 @@ public sealed class PanelRowsTests : IDisposable
             File.Delete(path);
         }
     }
+
+    [Theory]
+    [InlineData(false, 0.2, 49)]     // the latest 20 of 100 rows are tested on, from origin 56: the one before them is the last learned
+    [InlineData(true, 0.2, 63)]      // fitted again on every row
+    [InlineData(false, 0.0, 63)]     // nothing held out
+    public void TheLastOriginLearned_IsBeforeThePeriodTested_UnlessTheModelIsFittedAgain(bool refit, double testFraction, int expected)
+    {
+        var recipe = new PanelRecipe(["shop"], "date", "sales", Horizon: 7, Refit: refit);
+        int[] origins = [.. Enumerable.Range(0, 10).SelectMany(i => Enumerable.Repeat(i * 7, 10))];
+        Assert.Equal(expected, PanelRows.LastOriginLearned(recipe, origins, testFraction));
+    }
 }
