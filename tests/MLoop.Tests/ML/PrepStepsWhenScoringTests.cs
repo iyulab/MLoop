@@ -44,6 +44,50 @@ public sealed class PrepStepsWhenScoringTests : IDisposable
     }
 
     [Fact]
+    public async Task A_table_joined_in_training_is_joined_to_the_rows_that_are_scored()
+    {
+        Directory.SetCurrentDirectory(_tempDir);
+        Assert.Equal(0, (await CliRunner.RunAsync("init", "p", "--task", "regression")).ExitCode);
+        Directory.SetCurrentDirectory(Path.Combine(_tempDir, "p"));
+        var random = new Random(3);
+        var orders = Enumerable.Range(0, 60).SelectMany(c => Enumerable.Range(0, 1 + c % 4).Select(_ => (Customer: $"c{c}", Amount: random.Next(1, 100)))).ToList();
+        File.WriteAllLines("datasets/orders.csv", ["customer,amount", .. orders.Select(o => $"{o.Customer},{o.Amount}")]);
+        var totals = orders.GroupBy(o => o.Customer).ToDictionary(g => g.Key, g => g.Sum(o => o.Amount));
+        string[] Rows(int count) => ["customer,x,y", .. Enumerable.Range(0, count).Select(_ =>
+        {
+            var (customer, x) = ($"c{random.Next(60)}", random.Next(100));
+            return $"{customer},{x},{10 * totals[customer] + x}";
+        })];
+        File.WriteAllLines("datasets/train.csv", Rows(300));
+        File.WriteAllLines("datasets/held.csv", Rows(100));
+        File.WriteAllText("mloop.yaml", File.ReadAllText("mloop.yaml").Replace("label: Label", "label: y", StringComparison.Ordinal));
+
+        var refused = await CliRunner.RunAsync("prep", "plan", "--set", "join-aggregate", "--file", "datasets/orders.csv", "--on", "customer");
+        Assert.Equal(1, refused.ExitCode);
+        var plan = await CliRunner.RunAsync("prep", "plan", "--set", "join-aggregate", "--file", "datasets/orders.csv", "--on", "customer", "--aggregates", "amount:sum:total");
+        Assert.True(plan.ExitCode == 0, plan.Stdout + plan.Stderr);
+        var valid = await CliRunner.RunAsync("validate");
+        Assert.True(valid.ExitCode == 0, valid.Stdout + valid.Stderr);
+
+        var train = await CliRunner.RunAsync("train", "datasets/train.csv", "--label", "y", "--time", "15", "--max-trials", "6");
+        Assert.True(train.ExitCode == 0, train.Stdout + train.Stderr);
+        var score = (await JsonAsync("evaluate", "exp-001", "datasets/held.csv")).GetProperty("testMetrics").GetProperty("r_squared").GetDouble();
+        Assert.True(score > 0.9, $"r_squared {score}");
+        Assert.Contains("customer", (await JsonAsync("explain", "exp-001", "--data", "datasets/held.csv", "--repeats", "2"))
+            .GetProperty("features").EnumerateArray().Select(f => f.GetProperty("column").GetString()));
+
+        // The table is read as it is now, and that it is another one is said.
+        File.AppendAllText("datasets/orders.csv", "c1,1\n");
+        var predicted = await CliRunner.RunAsync("predict", "datasets/held.csv", "--experiment", "exp-001");
+        Assert.True(predicted.ExitCode == 0, predicted.Stdout + predicted.Stderr);
+        Assert.Contains("has changed since", (predicted.Stdout + predicted.Stderr).ReplaceLineEndings(" "), StringComparison.Ordinal);
+
+        File.Move("datasets/orders.csv", "datasets/elsewhere.csv");
+        Assert.NotEqual(0, (await CliRunner.RunAsync("evaluate", "exp-001", "datasets/held.csv")).ExitCode);
+        Assert.NotEqual(0, (await CliRunner.RunAsync("validate")).ExitCode);
+    }
+
+    [Fact]
     public async Task Every_command_that_scores_prepares_the_rows_as_training_did()
     {
         Directory.SetCurrentDirectory(_tempDir);

@@ -398,6 +398,7 @@ public static partial class PredictCommand
             DeclaredPrepSteps = config.Models.TryGetValue(resolvedModelName, out var modelDef) && modelDef.Prep is { Count: > 0 } prep
                 ? PrepRouter.ForScoring(prep, null) : null,
         };
+        JoinedTable.Locate(schema.DeclaredPrepSteps, projectDiscovery.FindRoot());
         try
         {
             var prepared = ScoringPrep.Apply(resolvedDataFile, schema, taskType);

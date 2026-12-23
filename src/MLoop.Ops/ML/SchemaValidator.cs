@@ -76,7 +76,9 @@ public class SchemaValidator
                 }
                 try
                 {
-                    return ValidateWithSavedSchema(savedSchema, preparedPath, shownAs ?? Path.GetFileName(inputDataPath));
+                    var checkedFile = ValidateWithSavedSchema(savedSchema, preparedPath, shownAs ?? Path.GetFileName(inputDataPath));
+                    checkedFile.Warnings.AddRange(MLoop.Core.Preprocessing.JoinedTable.Notes(savedSchema));
+                    return checkedFile;
                 }
                 finally
                 {

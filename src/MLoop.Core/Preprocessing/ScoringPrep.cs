@@ -78,12 +78,19 @@ public static class ScoringPrep
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in steps.SelectMany(Sources).Concat(schema.Columns.Select(c => c.Name)))
             names.TryAdd(CanonicalText.Nfc(name), name);
+        foreach (var note in JoinedTable.Notes(schema))
+            warnings.Add(note);
+        // A key is matched as it is written, and a file's text is composed when it is read.
+        var keys = steps.Where(s => PrepStepRules.Canonical(s.Type) == "join-aggregate").SelectMany(Sources).ToHashSet(StringComparer.Ordinal);
         var known = rows.Select(row =>
         {
             var byName = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (name, value) in row)
-                byName[names.TryGetValue(CanonicalText.Nfc(name.Trim()), out var spelled) ? spelled : name] =
-                    Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? "";
+            {
+                var column = names.TryGetValue(CanonicalText.Nfc(name.Trim()), out var spelled) ? spelled : name;
+                var text = Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? "";
+                byName[column] = keys.Contains(column) ? CanonicalText.Nfc(text) : text;
+            }
             return byName;
         }).ToList();
 
@@ -200,6 +207,9 @@ public static class ScoringPrep
                 return extract;
             case "parse-datetime" or "parse-korean-time" or "parse-excel-date":
                 return Here(step.Column) is { } column ? step.For([column]) : null;
+            case "join-aggregate":
+                // Rows that hold every column it adds were prepared; without the key the step says what it lacks.
+                return JoinedTable.Outputs(step).All(o => Here(o) is not null) ? null : step;
             case "resample" when Here(step.TimeColumn) is null:
                 return null;
             default:
@@ -223,6 +233,7 @@ public static class ScoringPrep
     {
         "rename-columns" => step.Mapping?.Keys ?? Enumerable.Empty<string>(),
         "add-column" => DataPipelineExecutor.ColumnsRead(step),
+        "join-aggregate" => string.IsNullOrEmpty(step.On) ? [] : [step.On],
         "resample" => step.TimeColumn is null ? ColumnsOf(step) : ColumnsOf(step).Append(step.TimeColumn),
         _ => ColumnsOf(step),
     };

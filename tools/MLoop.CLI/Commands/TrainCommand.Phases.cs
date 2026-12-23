@@ -467,6 +467,7 @@ public static partial class TrainCommand
             try
             {
                 var mlCtxForPrep = new MLContext(seed: 42);
+                JoinedTable.Locate(effectiveDefinition.Prep, projectRoot);
                 List<string> prepWarnings;
                 (resolvedDataFile, preFeaturizer, prepWarnings, preFeaturizerColumns, appliedPrepSteps) =
                     await ApplyPrepAsync(resolvedDataFile, effectiveDefinition.Prep, mlCtxForPrep, effectiveDefinition.Task, effectiveDefinition.Label);
