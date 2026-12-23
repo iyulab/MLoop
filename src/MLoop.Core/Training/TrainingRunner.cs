@@ -804,7 +804,8 @@ public partial class TrainingRunner
             KeepTopOutOfFold: UsesEnsemble(config) ? 2 * EnsembleSelection.DefaultMaxMembers : 0,
             // A multiclass part is measured as the run will serve it - tempered, by a temperature fitted once to the whole part.
             AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
-            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup);
+            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup,
+            TryAbsoluteErrorFit: IsRegression(config) && string.Equals(metric, "mae", StringComparison.OrdinalIgnoreCase));
 
         SearchResult search;
         try

@@ -124,7 +124,10 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               one on macro accuracy). Case and
 #                               separators do not matter (F1Score, f1-score and f1_score are one
 #                               name); an unknown name, or one the task cannot optimize, is
-#                               refused before training starts
+#                               refused before training starts. A regression optimized for `mae` also
+#                               tries its best trials fitted for the absolute error (the trainers
+#                               minimize the squared one): the trials with AbsoluteError=true, at most
+#                               five beyond --max-trials
 #   --test-split <0-1>          Test split fraction (default: 0.2)
 
 # Time budget:

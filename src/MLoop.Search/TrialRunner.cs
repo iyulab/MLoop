@@ -46,6 +46,10 @@ namespace MLoop.Search;
 /// (<see cref="GroupedParts"/>), so a trial is scored, and a calibration fitted, on groups its model has not seen. Never a feature: its role is
 /// <see cref="ColumnRole.Ignored"/>. Null: the folds are dealt by row.
 /// </param>
+/// <param name="TryAbsoluteErrorFit">
+/// Once the search has ended, also validate its best few settings fitted for the absolute error (<see cref="AbsoluteErrorFit"/>), on the
+/// same parts, and choose again among all the trials. For a regression ranked by the mean absolute error: the trainers minimize the squared one.
+/// </param>
 public sealed record SearchRequest(
     IReadOnlyList<TrainerCandidate> Candidates,
     IMetricPolicy Metric,
@@ -60,7 +64,8 @@ public sealed record SearchRequest(
     int KeepTopOutOfFold = 0,
     bool SampleLargeTables = true,
     Func<IDataView, IDataView>? AsServed = null,
-    string? Group = null);
+    string? Group = null,
+    bool TryAbsoluteErrorFit = false);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -303,10 +308,15 @@ public sealed class TrialRunner
                 retired.Add(schemaId);
         }
 
+        double RefitSeconds(Scored trial) => RefitReserve(trial.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1), scale);
+        double ReserveFor(Scored trial) => AbsoluteErrorTrials(scored) is { Count: > 0 } again
+            ? AbsoluteErrorCost * (RefitSeconds(trial) + again.Sum(t => t.Trial.RuntimeSeconds ?? 0))
+            : RefitSeconds(trial);
+
         for (var trialId = 0; ; trialId++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var reserve = best is null ? 0 : RefitReserve(Choose(scored, best).FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1), scale);
+            var reserve = best is null ? 0 : ReserveFor(Choose(scored, best));
             var deadline = _request.Budget.TotalSeconds - reserve;
             if (best is not null && clock.Elapsed.TotalSeconds >= deadline)
                 break;
@@ -324,6 +334,7 @@ public sealed class TrialRunner
             // The trial's pipeline, made in a given context — the trial's own, and again for the refit, whose
             // context must not be one a budget cut has stopped (FitCancellation marks the context, not the fit).
             IEstimator<ITransformer> PipelineIn(MLContext context) => PipelineFor(context, train.Schema, roles, withMissingValues, columns, schema.Candidate, point, plan.FoldOf.Count);
+            IEstimator<ITransformer> AbsoluteErrorPipelineIn(MLContext context) => PipelineFor(context, train.Schema, roles, withMissingValues, columns, schema.Candidate, point, plan.FoldOf.Count, absoluteError: true);
 
             // Past the first success, a trial that would eat the refit's time stops inside its fit
             // (FitCancellation): one fit can be most of a budget, so stopping between folds is not enough.
@@ -376,6 +387,7 @@ public sealed class TrialRunner
                     var entry = new Scored(trial, value, score, PipelineIn, seconds / plan.Folds, TrainerCandidate.ModelSize(point))
                     {
                         OutOfFold = outOfFold,
+                        AbsoluteErrorPipeline = AbsoluteErrorPipelineIn,
                     };
                     scored.Add(entry);
                     if (best is null || _request.Metric.IsBetter(value, best.Value))
@@ -430,6 +442,20 @@ public sealed class TrialRunner
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        // The best few settings are each tried once more, fitted for the absolute error, and the same rule chooses among all the trials.
+        foreach (var trial in AbsoluteErrorTrials(scored))
+        {
+            if (clock.Elapsed.TotalSeconds + AbsoluteErrorCost * (trial.Trial.RuntimeSeconds ?? 0) + AbsoluteErrorCost * RefitSeconds(trial) > RefitOverrun * _request.Budget.TotalSeconds)
+                continue;
+            var absolute = FittedForAbsoluteError(trial, searchTrain, plan, roles, clock, cancellationToken);
+            trials.Add(absolute.Trial);
+            _sink?.Completed(absolute.Trial, _request.Metric.Name);
+            if (double.IsNaN(absolute.Value))
+                continue;
+            scored.Add(absolute);
+            if (_request.Metric.IsBetter(absolute.Value, top.Value))
+                top = absolute;
+        }
         var winner = Choose(scored, top);
         // The model is fitted on all the rows unless the search ran on a sample and a refit on all of them would take more than
         // the share of the budget SearchSample allows — then on the sample, which is what the time bought.
@@ -528,6 +554,67 @@ public sealed class TrialRunner
             sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced);
     }
 
+    /// <summary>The parameter a trial fitted for the absolute error is recorded with, beside the settings it shares with the trial it was made from.</summary>
+    public const string AbsoluteErrorParameter = "AbsoluteError";
+
+    // How many of the best trials are fitted for the absolute error - their order by the squared error's fit is not their order by this one - the share of
+    // the budget that may take from the search, and what one costs: measured, fitting twice and scoring the rows between took 2 to 3 times one fit.
+    private const int AbsoluteErrorTries = 5;
+    private const double AbsoluteErrorShare = 0.25;
+    private const double AbsoluteErrorCost = 2.5;
+
+    // The trials to fit for the absolute error, best first: those that together fit the share of the budget. None when it is not asked for.
+    private List<Scored> AbsoluteErrorTrials(List<Scored> scored)
+    {
+        var chosen = new List<Scored>();
+        if (!_request.TryAbsoluteErrorFit)
+            return chosen;
+        var left = AbsoluteErrorShare * _request.Budget.TotalSeconds;
+        foreach (var trial in BestFirst(scored))
+        {
+            var cost = AbsoluteErrorCost * (trial.Trial.RuntimeSeconds ?? 0);
+            if (cost > left)
+                continue;
+            chosen.Add(trial);
+            left -= cost;
+            if (chosen.Count == AbsoluteErrorTries)
+                break;
+        }
+        return chosen;
+    }
+
+    // The trial's settings fitted for the absolute error and scored on the same parts. A fit that fails is a failed trial (its value NaN).
+    private Scored FittedForAbsoluteError(Scored trial, IDataView data, FoldPlan plan, ColumnRoles roles, SearchClock clock, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<KeyValuePair<string, string>> parameters = [.. trial.Trial.Parameters ?? [], new(AbsoluteErrorParameter, "true")];
+        var started = clock.Elapsed;
+        double Seconds() => (clock.Elapsed - started).TotalSeconds;
+        var pipeline = trial.AbsoluteErrorPipeline!;
+        OutOfFoldScores? outOfFold = null;
+        try
+        {
+            var context = new MLContext(_request.Settings.Seed);
+            var score = Validator.Validate(context, data, plan, pipeline(context), _request.Score, cancellationToken,
+                _request.KeepOutOfFold ? part => outOfFold = OutOfFoldScores.Read(part, roles.Label, _request.Weight, outOfFold, regression: _request.KeepTopOutOfFold > 0) : null, _request.AsServed);
+            var result = trial.Trial with
+            {
+                Parameters = parameters,
+                Metrics = score.Mean,
+                Folds = score.Folds,
+                StandardDeviation = score.StandardDeviation,
+                StandardError = score.StandardError,
+                FoldMetrics = score.IsHoldout ? null : score.FoldMetrics,
+                RuntimeSeconds = Seconds(),
+            };
+            return new Scored(result, _request.Metric.TryScore(result, out var value) ? value : double.NaN, score, pipeline, Seconds() / plan.Folds, trial.Size) { OutOfFold = outOfFold };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            var failed = new TrialResult { Trainer = trial.Trial.Trainer, Parameters = parameters, RuntimeSeconds = Seconds(), Error = WhyItFailed(trial.Trial.Trainer, ex) };
+            return new Scored(failed, double.NaN, trial.Score, pipeline, 0, trial.Size);
+        }
+    }
+
     // How many trials beyond the chosen one may be refit when a refit does not reproduce its validated score, and how far past the
     // budget the search may run to do it (the refits it reserved time for are the first; each further one needs the time of the last).
     private const int RefitAlternatives = 3;
@@ -590,12 +677,13 @@ public sealed class TrialRunner
 
     private IEstimator<ITransformer> PipelineFor(
         MLContext context, DataViewSchema schema, ColumnRoles roles, IReadOnlySet<string> withMissingValues, TrainerColumns columns,
-        TrainerCandidate candidate, SearchPoint point, int rows)
+        TrainerCandidate candidate, SearchPoint point, int rows, bool absoluteError = false)
     {
         var featurizer = Featurizer.Build(context, schema, roles, withMissingValues, columns.Features)
             ?? throw new InvalidOperationException("No column is a feature: every column is the label or ignored.");
         var featurized = _request.Preprocess is { } preprocess ? preprocess.Append(featurizer) : featurizer;
-        return featurized.Append(candidate.Build(context, TrainerCandidate.FittedToRows(point, rows), columns, _request.Settings));
+        IEstimator<ITransformer> Trainer(TrainerColumns read) => candidate.Build(context, TrainerCandidate.FittedToRows(point, rows), read, _request.Settings);
+        return featurized.Append(absoluteError ? new AbsoluteErrorFit(Trainer, columns) : Trainer(columns));
     }
 
     // The search's own first trial — the cheapest schema at its starting setting — on a stratified sample of SearchSample.ProbeSample rows,
@@ -646,6 +734,9 @@ public sealed class TrialRunner
     {
         /// <summary>The trial's answers on its validated parts, while it could still be kept (<see cref="DropDistantOutOfFold"/>).</summary>
         public OutOfFoldScores? OutOfFold { get; set; }
+
+        /// <summary>The same settings fitted for the absolute error (<see cref="AbsoluteErrorFit"/>); null on a trial that is that fit.</summary>
+        public Func<MLContext, IEstimator<ITransformer>>? AbsoluteErrorPipeline { get; init; }
     }
 
     // Out-of-fold answers are a few numbers per row per trial. Only a trial that Choose could keep needs them — the
