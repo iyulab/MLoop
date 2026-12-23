@@ -29,6 +29,8 @@ public static class PredictEndpoint
 {
     public static void MapPredict(this WebApplication app)
     {
+        var saidOfScripts = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
+
         // Prediction endpoint (secured)
         app.MapPost("/predict", async (
             HttpRequest request,
@@ -316,6 +318,11 @@ public static class PredictEndpoint
                     rows = ParseJsonInput(input);
                     loggedRows = rows;
                 }
+
+                // The server cannot tell prepared rows from raw ones, so it says it once a model, in its log, and not in every answer.
+                if (schema.PreprocessScripts is { Count: > 0 } scripts && saidOfScripts.TryAdd($"{modelName}/{answeringId}", 0))
+                    logger.LogWarning("'{ModelName}' ({ExperimentId}) was trained on values that preprocessing scripts changed ({Scripts}); the server does not "
+                        + "run them, so send rows with the values the scripts give", modelName, answeringId, string.Join(", ", scripts.Select(s => s.Name)));
 
                 // Run prediction through shared PredictionService
                 var labelColumn = expData?.Config?.LabelColumn;

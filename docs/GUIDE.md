@@ -2946,7 +2946,14 @@ Kept 2688 of 3000 rows
 Without `-o` the result stays in `.mloop/temp/preprocess/`. A script that does not compile, or has no public class
 implementing `IPreprocessingScript`, is reported with the compiler's errors and stops the command (exit code 1) — as it
 stops `mloop train`. The scripts run on the data before training only: `mloop predict`, `evaluate` and `serve` do not run
-them, so give those commands rows already in the shape the scripts produce.
+them, so give those commands rows already in the shape the scripts produce: `mloop preprocess new.csv -o new-prepared.csv`,
+then `mloop predict new-prepared.csv`.
+
+When the scripts changed values of the training file (a unit, a clip, a filled gap, a new column — not when they only left rows or
+columns out), the experiment records their names and SHA-256, and a command that scores a file with that model warns that the scripts are not
+run. A file `mloop preprocess` wrote is known by its contents and draws no warning, unless the scripts have changed since the
+training; `mloop serve` cannot tell and writes one line to its log per model. Training on such a file runs the scripts on it again, and is
+refused when that changes its values a second time.
 
 ## Extensibility
 

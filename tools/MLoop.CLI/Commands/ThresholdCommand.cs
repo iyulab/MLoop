@@ -142,8 +142,8 @@ public static class ThresholdCommand
                 WarningConsole.Warn(Markup.Escape(weightWarning));
             if (await LabeledRows.NoteAsync(dataPath, experiment.Config.LabelColumn, experiment.Task) is { } unlabeled)
                 WarningConsole.Warn(Markup.Escape(unlabeled));
-            foreach (var unreadable in SchemaValidator.UnreadableCellNotes(dataPath, experiment.Config.InputSchema))
-                WarningConsole.Warn(Markup.Escape(unreadable));
+            foreach (var note in SchemaValidator.ReadingNotes(dataPath, experiment.Config.InputSchema))
+                WarningConsole.Warn(Markup.Escape(note));
 
             var (ofPositive, className, classError) = ResolveClass(precisionOf, vocabulary);
             if (classError is not null)

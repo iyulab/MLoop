@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A model remembers that preprocessing scripts changed its training values, and scoring says so.** `mloop train` runs the scripts in
+  `.mloop/scripts/preprocess/`; `predict`, `evaluate`, `explain`, `threshold`, `calibrate` and `serve` do not. A script that added a column was noticed, as the
+  column was missing; one that converted a unit or clipped a value left a model that answered raw values without a word. The commands
+  now warn, naming the scripts, unless the file is what `mloop preprocess` wrote with the same ones; `serve` writes it to its log once a model. Training on
+  a file `mloop preprocess` wrote is refused when the scripts would change its values a second time.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and

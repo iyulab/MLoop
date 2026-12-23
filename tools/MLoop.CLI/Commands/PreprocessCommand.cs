@@ -171,8 +171,12 @@ public static class PreprocessCommand
             }
 
             File.Copy(outputPath, resolvedOutput, overwrite: true);
+            outputPath = resolvedOutput;
             ValueLine.Write("[green]✓[/] Copied to: ", Path.GetRelativePath(projectRoot, resolvedOutput));
         }
+
+        // Known by what it holds, so a command that scores it does not say its rows still need the scripts.
+        await PreparedFiles.RecordScriptsAsync(projectRoot, resolvedInputFile, outputPath);
 
         AnsiConsole.WriteLine();
 

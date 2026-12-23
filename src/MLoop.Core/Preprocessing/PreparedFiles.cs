@@ -6,8 +6,8 @@ using MLoop.Core.Storage;
 namespace MLoop.Core.Preprocessing;
 
 /// <summary>
-/// The files <c>mloop prep run</c> wrote with a scale in them, known by what they hold: a scaled value looks like any other, so a model that
-/// scales its columns itself would scale such a file once more and answer without a word.
+/// The files <c>mloop prep run</c> wrote with a scale in them, and those <c>mloop preprocess</c> wrote, known by what they hold: a scaled value looks like
+/// any other, so a model that scales its columns itself would scale such a file once more and answer without a word.
 /// </summary>
 /// <remarks>
 /// A file is refused rather than taken as already prepared. <c>prep run</c> scales by the numbers of the file it was given, which are the
@@ -21,7 +21,14 @@ public static class PreparedFiles
 
     private const string Lock = "prepared-files";
 
-    private sealed record Line(string Sha256, string Input, string Output, IReadOnlyList<string> Scaled, DateTimeOffset At);
+    private sealed record Line(string Sha256, string Input, string Output, IReadOnlyList<string> Scaled, DateTimeOffset At,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        IReadOnlyList<ScriptRecord>? Scripts = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        bool ChangedValues = false);
+
+    /// <summary>What <c>mloop preprocess</c> made a file with: the scripts as they were, the file it read, and whether they changed values of it.</summary>
+    public sealed record MadeByScripts(IReadOnlyList<ScriptRecord> Scripts, string Input, bool ChangedValues);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -33,10 +40,29 @@ public static class PreparedFiles
     {
         if (ScaledBy(steps) is not { Count: > 0 } scaled)
             return;
-        var line = new Line(Sha256Of(output), Shown(projectRoot, input), Shown(projectRoot, output), [.. scaled], DateTimeOffset.UtcNow);
-        await LineAppend.AppendAsync(projectRoot, Lock, [(Path.Combine(projectRoot, ".mloop", FileName), JsonSerializer.Serialize(line, Json) + "\n")],
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        await AppendAsync(projectRoot, new Line(Sha256Of(output), Shown(projectRoot, input), Shown(projectRoot, output), [.. scaled], DateTimeOffset.UtcNow),
+            cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Records that <paramref name="output"/> is what the project's scripts, as they are now, made of <paramref name="input"/>.</summary>
+    public static Task RecordScriptsAsync(string projectRoot, string input, string output, CancellationToken cancellationToken = default)
+        => AppendAsync(projectRoot, new Line(Sha256Of(output), Shown(projectRoot, input), Shown(projectRoot, output), [], DateTimeOffset.UtcNow,
+            PreprocessScripts.Of(projectRoot), PreprocessScripts.ChangedValues(input, output)), cancellationToken);
+
+    /// <summary>How <c>mloop preprocess</c> made <paramref name="file"/>; null when it is not a known output of it.</summary>
+    public static MadeByScripts? ScriptsBehind(string file)
+    {
+        if (RecordFor(file) is not { } record)
+            return null;
+        var sha256 = Sha256Of(file);
+        return Read(record).LastOrDefault(l => l.Sha256 == sha256 && l.Scripts is not null) is { } line
+            ? new MadeByScripts(line.Scripts!, line.Input, line.ChangedValues)
+            : null;
+    }
+
+    private static async Task AppendAsync(string projectRoot, Line line, CancellationToken cancellationToken)
+        => await LineAppend.AppendAsync(projectRoot, Lock, [(Path.Combine(projectRoot, ".mloop", FileName), JsonSerializer.Serialize(line, Json) + "\n")],
+            cancellationToken: cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Why a model of <paramref name="schema"/> cannot read <paramref name="file"/>: it would scale columns that <c>prep run</c> scaled already. Null when
@@ -53,7 +79,7 @@ public static class PreparedFiles
         if (scales.Count == 0 || RecordFor(file) is not { } record)
             return null;
         var sha256 = Sha256Of(file);
-        var known = Read(record).LastOrDefault(l => l.Sha256 == sha256);
+        var known = Read(record).LastOrDefault(l => l.Sha256 == sha256 && l.Scaled.Count > 0);
         var twice = known?.Scaled.Intersect(scales, StringComparer.OrdinalIgnoreCase).ToList();
         return twice is not { Count: > 0 }
             ? null

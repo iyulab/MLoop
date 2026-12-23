@@ -38,9 +38,10 @@ public static partial class TrainCommand
         IEstimator<ITransformer>? PreFeaturizer,
         List<string> PreFeaturizerColumns,
         List<PrepStep> AppliedPrepSteps,
+        List<ScriptRecord>? PreprocessScripts,
         int? ExitCode)
     {
-        public static PreparedData Exit(int code) => new("", null, [], null, [], [], code);
+        public static PreparedData Exit(int code) => new("", null, [], null, [], [], null, code);
     }
 
     /// <summary>Project, model name, configuration and the validated effective definition — null after an error was shown.</summary>
@@ -398,6 +399,7 @@ public static partial class TrainCommand
         IEstimator<ITransformer>? preFeaturizer = null;
         List<string> preFeaturizerColumns = new();
         List<PrepStep> appliedPrepSteps = new();
+        var madeByScripts = PreparedFiles.ScriptsBehind(resolvedDataFile);
 
         // A file with nothing in it is said to be empty before any reader gets to it: the conversion below reports its parser's state.
         if (TrainingInput.EmptyDataFileRefusal(resolvedDataFile, effectiveDefinition.Task) is { } emptyRefusal)
@@ -681,13 +683,28 @@ public static partial class TrainCommand
             projectRoot,
             new NoticeLogger());
 
+        // A file the scripts prepared beforehand holds changed values too, whether or not they run on it again.
+        List<ScriptRecord>? scriptsThatChangedValues = madeByScripts is { ChangedValues: true } ? [.. madeByScripts.Scripts] : null;
         if (preprocessingEngine.HasPreprocessingScripts())
         {
             AnsiConsole.WriteLine();
 
             try
             {
-                resolvedDataFile = await preprocessingEngine.ExecuteAsync(resolvedDataFile, effectiveDefinition.Label);
+                var beforeScripts = resolvedDataFile;
+                resolvedDataFile = await preprocessingEngine.ExecuteAsync(beforeScripts, effectiveDefinition.Label);
+                if (PreprocessScripts.ChangedValues(beforeScripts, resolvedDataFile))
+                {
+                    // A second run that changes nothing (a clip, a fill) is harmless; one that does has converted the values twice.
+                    if (madeByScripts is { ChangedValues: true })
+                    {
+                        ErrorConsole.Error(
+                            Markup.Escape("The data file is an output of `mloop preprocess`, and the project's scripts, which training runs, change its values once more."),
+                            Markup.Escape($"Train on the file it was made from ({madeByScripts.Input}): its rows go through the scripts once."));
+                        return PreparedData.Exit(1);
+                    }
+                    scriptsThatChangedValues = PreprocessScripts.Of(projectRoot);
+                }
                 AnsiConsole.WriteLine();
             }
             catch (InvalidOperationException ex)
@@ -750,7 +767,7 @@ public static partial class TrainCommand
         if (heldOut is not null && testDataFile is null && string.IsNullOrEmpty(effectiveDefinition.SplitGroup) && !preprocessingEngine.HasPreprocessingScripts())
             testDataFile = await HeldOutRows.ForTrainingAsync(heldOut, resolvedDataFile, appliedPrepSteps, effectiveDefinition.Label, effectiveDefinition.Weight, effectiveDefinition.Task);
 
-        return new PreparedData(resolvedDataFile, testDataFile, allDataFilesUsed, preFeaturizer, preFeaturizerColumns, appliedPrepSteps, null);
+        return new PreparedData(resolvedDataFile, testDataFile, allDataFilesUsed, preFeaturizer, preFeaturizerColumns, appliedPrepSteps, scriptsThatChangedValues, null);
     }
 
     /// <summary>Fits under the progress display and returns the result; null when training produced none.</summary>
