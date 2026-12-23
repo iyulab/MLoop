@@ -288,6 +288,20 @@ public sealed class UpdateNetworkTests : IDisposable
         Assert.DoesNotContain(_requests, r => r.Contains("/download/", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task GitHubsLimit_IsSaidAsThat(HttpStatusCode status)
+    {
+        Serve(_ => new HttpResponseMessage(status));
+
+        var check = await UpdateChecker.AskForLatestAsync(Binary);
+
+        Assert.Null(check.Info);
+        Assert.Contains("limits how often", check.Failure, StringComparison.Ordinal);
+        Assert.Contains("in an hour", check.Tip, StringComparison.Ordinal);
+    }
+
     private void ServePackage(string index) => Serve(request => request.RequestUri!.ToString() == RegistrationUrl ? Json(index) : new HttpResponseMessage(HttpStatusCode.NotFound));
 
     /// <summary>A tool folder that holds <paramref name="version"/>, as dotnet lays one out.</summary>

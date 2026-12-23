@@ -84,6 +84,10 @@ public static class UpdateChecker
         {
             Debug.WriteLine($"[MLoop] Update check failed: {ex.GetType().Name}: {ex.Message}");
             var status = (ex as HttpRequestException)?.StatusCode;
+            // GitHub answers an address that asks too often with one of these; every machine behind one address counts as one.
+            if (!fromNuGet && status is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests)
+                return new UpdateCheck(null, $"GitHub refused to list the versions (HTTP {(int)status}): it limits how often one network address may ask.",
+                    $"Run 'mloop update' again in an hour, or look at {source}.");
             return status is null && ex is not JsonException
                 ? new UpdateCheck(null, $"Could not reach {source} to ask for the latest version.", "Check the network connection or proxy, then run 'mloop update' again.")
                 : new UpdateCheck(null, $"{source} did not answer with its versions{(status is null ? "" : $" (HTTP {(int)status})")}.", "Run 'mloop update' again later.");
