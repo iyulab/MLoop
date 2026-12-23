@@ -1,5 +1,6 @@
 using System.Globalization;
 using MLoop.Core.Forecasting;
+using MLoop.Core.Prediction;
 
 namespace MLoop.Core.Tests.Forecasting;
 
@@ -109,14 +110,32 @@ public sealed class PanelRowsTests : IDisposable
         }
     }
 
+    // Until its first value other than zero a series has no size, and a label against it would be in the series' own unit among labels that are
+    // shares of a size: 1,000 beside 0.1. Such an origin is not learned from, and a forecast made there is the level, zero.
     [Fact]
-    public void Scaled_ASeriesOfZerosIsWrittenAndReadBack()
+    public void Scaled_ASeriesOfNothingButZerosSoFar_IsNotLearnedFrom_AndIsForecastAsZero()
     {
         var recipe = Recipe with { Form = PanelLabelForm.Scaled };
         var panel = PanelRows.Read(Table(value: (shop, d) => shop == "a" && d <= 30 ? "0" : "5"), recipe);
-        var row = PanelRows.Build(panel, recipe, [30], withLabel: true).Select(r => Named(recipe, r)).First(r => r["series"] == "a");
 
-        Assert.Equal((0, 1, 5), (D(row["level"]), D(row["scale"]), D(row["label"])));
+        Assert.DoesNotContain(PanelRows.Build(panel, recipe, [30], withLabel: true), r => Named(recipe, r)["series"] == "a");
+        Assert.Contains(PanelRows.Build(panel, recipe, [31], withLabel: true), r => Named(recipe, r)["series"] == "a");
+
+        var made = PanelRows.Build(panel, recipe, [30], withLabel: false).Where(r => Named(recipe, r)["series"] == "a").ToList();
+        Assert.All(PanelRows.Features(recipe).Skip(1).Take(7), f => Assert.Equal(0, D(Named(recipe, made[0])[f])));
+        Assert.Equal(0, PanelRows.ReadBack(recipe, made, [.. made.Select(_ => new PredictionRow { Score = 0.5 })])[0].Score);
+    }
+
+    // A series that stopped for its last 13 seasons, and is about to start again, keeps a share of the size it had.
+    [Fact]
+    public void Scaled_TheSizeIsNoSmallerThanAShareOfTheWholeHistoryUpToTheOrigin()
+    {
+        var recipe = Recipe with { Form = PanelLabelForm.Scaled };
+        var panel = PanelRows.Read(Table(days: 220, value: (_, d) => d < 100 || d > 200 ? "80" : "0"), recipe);
+        double Size(int origin) => D(Named(recipe, PanelRows.Build(panel, recipe, [origin], withLabel: false).First())["scale"]);
+
+        Assert.Equal(80, Size(99), 9);
+        Assert.Equal(0.25 * 80 * 100 / 200, Size(199), 9);        // the values after the origin are not read
     }
 
     [Fact]

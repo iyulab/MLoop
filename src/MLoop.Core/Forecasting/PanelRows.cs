@@ -224,9 +224,15 @@ public static class PanelRows
     public static IReadOnlyList<string> Columns(PanelRecipe recipe) =>
         [SeriesColumn, OriginColumn, TargetColumn, LevelColumn, .. recipe.Form == PanelLabelForm.Scaled ? new[] { ScaleColumn } : [], .. Features(recipe), LabelColumn];
 
+    // The size of a series is no smaller than this share of its mean absolute value over its whole history up to the origin. The last 13 seasons of
+    // a series that stopped are near zero, and the labels of its new start against that size were hundreds of times the others': in a public table of
+    // 370 series, 0.1 % of the origins held 39 % of the absolute labels.
+    private const double SmallestSize = 0.25;
+
     /// <summary>
     /// The rows for the origins given: for each series and origin, one row a step 1 to the horizon. A training row needs the value at its
-    /// target (<paramref name="withLabel"/>); a forecast row has an empty label. A series with no value in the season before an origin has no row then.
+    /// target (<paramref name="withLabel"/>); a forecast row has an empty label. A series with no value in the season before an origin has no row then,
+    /// and a scaled one with nothing but zeros up to the origin has no training row: it has no size to learn against, and is forecast as its level, zero.
     /// </summary>
     public static IEnumerable<string[]> Build(Panel panel, PanelRecipe recipe, IEnumerable<int> origins, bool withLabel)
     {
@@ -234,6 +240,7 @@ public static class PanelRows
         foreach (var (name, series) in panel.BySeries.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             double? At(int step) => series.TryGetValue(step, out var c) ? c.Value : null;
+            var sizes = recipe.Form == PanelLabelForm.Scaled ? SizesSoFar(series) : null;
             foreach (var origin in originList)
             {
                 var levelValues = Values(At, origin - recipe.Season + 1, origin);
@@ -246,8 +253,9 @@ public static class PanelRows
                 var shortValues = Values(At, origin - recipe.ShortSeasonsSteps() + 1, origin);
                 var longValues = Values(At, origin - recipe.History + 1, origin);
                 var spread = shortValues.Count > 1 ? Math.Sqrt(shortValues.Select(v => (v - shortValues.Average()) * (v - shortValues.Average())).Sum() / shortValues.Count) : (double?)null;
-                // A series of nothing but zeros has no size: its values are then written as they are.
-                var scale = recipe.Form == PanelLabelForm.Scaled && longValues.Average(Math.Abs) is > 0 and var size ? size : 1;
+                var scale = sizes is null ? 1 : Math.Max(longValues.Average(Math.Abs), SmallestSize * sizes(origin));
+                if (scale == 0 && withLabel)
+                    continue;
                 for (var step = 1; step <= recipe.Horizon; step++)
                 {
                     var target = origin + step;
@@ -268,19 +276,36 @@ public static class PanelRows
                         step.ToString(CultureInfo.InvariantCulture),
                         Relative(At(same)), Relative(At(same - recipe.Season)), Relative(At(same - 2 * recipe.Season)), Relative(At(origin)),
                         Relative(shortValues.Count == 0 ? null : shortValues.Average()), Relative(longValues.Count == 0 ? null : longValues.Average()),
-                        spread is { } s ? Number(recipe.Form == PanelLabelForm.Ratio ? s / level : s / scale) : "",
+                        spread is { } s ? Number(recipe.Form == PanelLabelForm.Ratio ? s / level : s / Divisor(scale)) : "",
                         .. recipe.LongSeason is > 0 and var years
                             ? new[] { Relative(At(Back(target, step, years))), Relative(At(Back(target, step, years) - years)) } : [],
                         ((int)date.DayOfWeek).ToString(CultureInfo.InvariantCulture), date.Month.ToString(CultureInfo.InvariantCulture), date.Day.ToString(CultureInfo.InvariantCulture),
                         .. known,
-                        label is { } y ? Number(Written(recipe.Form, y, level, scale)) : "",
+                        label is { } y ? Number(Written(recipe.Form, y, level, Divisor(scale))) : "",
                     ];
                 }
 
                 static int Back(int target, int step, int season) => target - season * (int)Math.Ceiling(step / (double)season);
-                string Relative(double? value) => value is { } v ? Number(Written(recipe.Form, v, level, scale)) : "";
+                string Relative(double? value) => value is { } v ? Number(Written(recipe.Form, v, level, Divisor(scale))) : "";
+                // Without a size every value so far is zero, and so is its distance from the level.
+                static double Divisor(double scale) => scale > 0 ? scale : 1;
             }
         }
+    }
+
+    // The mean absolute value of a series over everything up to a step.
+    private static Func<int, double> SizesSoFar(IReadOnlyDictionary<int, (double? Value, string[] Known)> series)
+    {
+        var steps = new List<int>();
+        var means = new List<double>();
+        var sum = 0.0;
+        foreach (var (step, cell) in series.Where(c => c.Value.Value is not null).OrderBy(c => c.Key))
+        {
+            sum += Math.Abs(cell.Value!.Value);
+            steps.Add(step);
+            means.Add(sum / steps.Count);
+        }
+        return origin => steps.BinarySearch(origin) is var at && at >= 0 ? means[at] : ~at > 0 ? means[~at - 1] : 0;
     }
 
     /// <summary>The value written by the form, against the level (and, scaled, the series' size).</summary>

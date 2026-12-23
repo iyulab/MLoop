@@ -671,7 +671,7 @@ public class TrainingEngine : ITrainingEngine
                     return row;
                 }));
             if (rows == 0)
-                throw new InvalidOperationException($"No series of '{Path.GetFileName(originalDataFile)}' is long enough for a forecast {panel.Horizon} steps ahead with a season of {panel.Season}.");
+                throw new InvalidOperationException($"No series of '{Path.GetFileName(originalDataFile)}' is long enough for a forecast {panel.Horizon} steps ahead with a season of {panel.Season}, or all of them are zero throughout.");
             var learned = MLoop.Core.Forecasting.PanelRows.LastOriginLearned(panel, rowOrigins, config.TestSplit);
             if (panel.LongSeason is > 0 and var back && learned < back - 1)
                 throw new InvalidOperationException($"Only the period tested has {back} dates before it (panel.long_season) in '{Path.GetFileName(originalDataFile)}', and the model does not learn that period: " +

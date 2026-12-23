@@ -12,7 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   table of many series is read into rows of one series, one forecast origin and one step ahead, built from nothing after the origin, whose label is
   learned against the series' level and size (`label_form: scaled`; `difference` and `ratio` are the others); one regression is trained on those rows, split by origin,
   and the model measured is the one kept (`refit: true` fits it again on every row once measured; `testPeriod.refitThrough` is then the last date learned, and an evaluation on dates up to it warns).
-  `long_season` is read only when asked for; training says when a daily table is long enough to try the year, and refuses it when only the period tested reaches that far back. The experiment records the recipe (`config.panel`),
+  `long_season` is read only when asked for; training says when a daily table is long enough to try the year, and refuses it when only the period tested reaches that far back. A series'
+  size is at least a quarter of its mean over its whole history, so that one starting again after a long stop does not outweigh the others; one with nothing but zeros so far is not
+  learned from and is forecast as zero. The experiment records the recipe (`config.panel`),
   and `mloop predict <history.csv>` builds the rows of the last date with a value and answers `series, date, forecast, lower, upper`; `--json` and
   `POST /predict`, whose rows are then the history, answer the same as `series`, `date`, `score` and its band. `mloop evaluate` and
   `POST /evaluate` score the last `horizon` dates of a history in the series' own unit (`mae`, `rmse`, `wape`, `mase`, `interval_coverage`), and `--against`
