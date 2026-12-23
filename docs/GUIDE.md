@@ -2741,7 +2741,7 @@ copy), the statistic is applied to the file before it (`⚠ leak (order)`) — d
 (`ℹ csv-stage`). `POST /train` refuses a model whose `prep:` it would have to skip.
 
 **When the model is used**, the same steps are applied to the rows it scores, by every command and by the server: give the data as it is before
-preparation, not the output of `prep run` — a prepared value looks like any other, and a `normalize` would scale it once more. The experiment records the steps it was trained after, so a later change of `mloop.yaml` does not
+preparation, not the output of `prep run` — a prepared value looks like any other, and a `normalize` would scale it once more. A file `prep run` wrote with a scale in it is refused, by training with those steps and by a model trained with them, naming the file it was made from; it is known by its bytes (`.mloop/prepared-files.jsonl`), so one saved again by another program is not. The experiment records the steps it was trained after, so a later change of `mloop.yaml` does not
 change how an earlier model reads its rows, and a fill by a statistic uses the value, a `normalize` the scale, it had in the training file. Steps that choose rows
 (`filter-rows`, `sample`, `drop-duplicates`) shape what is learned and are not applied here: every row asked about is answered. A row sent to
 `POST /predict` is prepared on its own, so a step that reads the other rows of a file (`rolling`, `resample`, `explode`) is left out there, with a warning in the answer; so is the `normalize` of a model trained before its scale was recorded.

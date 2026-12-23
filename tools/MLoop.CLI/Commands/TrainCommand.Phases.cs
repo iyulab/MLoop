@@ -430,6 +430,13 @@ public static partial class TrainCommand
             return PreparedData.Exit(1);
         }
 
+        // Before any copy is made of it: the file is known by its bytes.
+        if (effectiveDefinition.Prep is { Count: > 0 } declared && PreparedFiles.Refusal(resolvedDataFile, declared) is { } scaledAlready)
+        {
+            ErrorConsole.Error(Markup.Escape(scaledAlready));
+            return PreparedData.Exit(1);
+        }
+
         // Flatten multi-line quoted fields early so all downstream line-by-line processing is safe
         try
         {

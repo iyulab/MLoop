@@ -15,8 +15,8 @@ namespace MLoop.Core.Preprocessing;
 /// Two differences from training. A step that only chooses rows (<c>filter-rows</c>, <c>sample</c>, <c>drop-duplicates</c>) is not
 /// applied: it decided what to learn from, and every row that is asked about is answered. And a step whose source columns the rows do not
 /// have, or whose new columns they have already, is passed over, so rows that were already prepared are read as they are - but for a
-/// step that changes a column in place: a prepared value looks like any other, and <c>normalize</c> scales it once more. A column the model needs and
-/// does not find is reported by the checks that follow.
+/// step that changes a column in place: a prepared value looks like any other, so an output of <c>prep run</c> that was scaled is known by its
+/// bytes and refused (<see cref="PreparedFiles"/>). A column the model needs and does not find is reported by the checks that follow.
 /// </remarks>
 public static class ScoringPrep
 {
@@ -27,9 +27,11 @@ public static class ScoringPrep
     /// <paramref name="csvPath"/> with the training steps of <paramref name="schema"/> applied: a temporary copy, or the same path when there is
     /// nothing to apply. A column in <paramref name="keepColumns"/> (a weight, a slice) is not removed.
     /// </summary>
-    /// <exception cref="InvalidDataException">A step cannot be applied to these rows.</exception>
+    /// <exception cref="InvalidDataException">A step cannot be applied to these rows, or the file was scaled already.</exception>
     public static string Apply(string csvPath, InputSchemaInfo? schema, string? task, IReadOnlyCollection<string>? keepColumns = null)
     {
+        if (PreparedFiles.Refusal(csvPath, schema) is { } scaledAlready)
+            throw new InvalidDataException(scaledAlready);
         if (ToApply(schema) is not { Count: > 0 } steps)
             return csvPath;
 

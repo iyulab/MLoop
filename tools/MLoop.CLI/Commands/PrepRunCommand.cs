@@ -216,6 +216,8 @@ public static class PrepRunCommand
                     await executor.ExecuteAsync(pipelineInput, modelDef.Prep, resolvedOutput);
                 });
 
+            await PreparedFiles.RecordAsync(ctx.ProjectRoot, resolvedInput, resolvedOutput, modelDef.Prep);
+
             // Show result summary
             var rowsBefore = await TableRows.CountAsync(pipelineInput);
             var rowsAfter = await TableRows.CountAsync(resolvedOutput);

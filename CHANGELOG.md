@@ -102,6 +102,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop train` keeps the declared order when a later `prep:` step reads a column that `normalize`, `scale` or `fill-missing: mean` changed.** Those steps moved
   inside training, after every step of the file: a mean fill followed by a filter on the column lost the rows it was to fill, a copy took the unscaled values, and a
   rename stopped the run. Such a step is now applied to the file where it stands, with a warning that the evaluation keeps a leak; `validate` and `prep plan` say so too.
+- **An output of `mloop prep run` is not scaled twice.** Given to `mloop train` with the same `normalize` step, or to a model trained with it, its values were scaled
+  once more and nothing said so. Such a file is now refused, and the file to give instead is named. `prep run` notes what it wrote in `.mloop/prepared-files.jsonl`.
 - `export onnx` reads the model's inputs from the copy training prepared as it is; it applied the `prep:` steps to that copy once more.
 - Rows that were already prepared keep the columns `extract-date`, `rolling` and `rename-columns` made in them when they are scored. The steps were applied again, so a window
   was worked out anew over the rows of that file.
