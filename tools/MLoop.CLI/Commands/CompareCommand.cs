@@ -267,6 +267,9 @@ public static class CompareCommand
 
             // What each model was validated at on its training rows, beside the held-out numbers below: a difference between two
             // experiments that is smaller than these spreads is not one a held-out split can tell from the split.
+            if (experimentsToCompare.Any(e => e.Result?.Refit?.Rows is not null))
+                AddComparisonRow(table, "Saved model", experimentsToCompare,
+                    e => e.Result?.Refit?.Rows is { } rows ? $"refit on all {rows:N0} rows" : "the measured one");
             if (experimentsToCompare.Any(e => e.Result?.Validated is not null))
                 AddComparisonRow(table, "Validated", experimentsToCompare,
                     e => e.Result?.Validated is { } v ? Markup.Escape(ValidatedCell(v)) : "[grey]-[/]");
@@ -518,7 +521,8 @@ public static class CompareCommand
                     isProduction = productionByModel.TryGetValue(e.ModelName, out var prodExpId)
                         && prodExpId == e.ExperimentId,
                     metrics = e.Metrics ?? [],
-                    validated = e.Result?.Validated
+                    validated = e.Result?.Validated,
+                    refit = e.Result?.Refit
                 })
                 .ToList()
         };

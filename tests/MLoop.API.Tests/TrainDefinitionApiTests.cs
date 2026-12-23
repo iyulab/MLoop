@@ -197,6 +197,32 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
         experiment.Config.Ensemble.Should().BeTrue("the request asked for a blend, as --ensemble does");
     }
 
+    [Fact]
+    public async Task AFinalFitOnATaskWithNoTrainerSearch_IsRefusedBeforeAJobExists()
+    {
+        var response = await _client.PostAsJsonAsync("/train", new { dataFile = WriteData(), labelColumn = "y", task = "clustering", name = "refc", refitFull = true });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("a final fit on all rows is made for");
+    }
+
+    [Fact]
+    public async Task AJobAskedForAFinalFitOnEveryRow_SaysHowManyRowsTheSavedModelLearned()
+    {
+        var response = await _client.PostAsJsonAsync("/train",
+            new { dataFile = WriteData(), labelColumn = "y", task = "binary-classification", name = "refb", timeLimitSeconds = 60, maxTrials = 3, refitFull = true });
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
+
+        var job = await JobWait.UntilCompletedAsync(_client, jobId);
+
+        job.GetProperty("refitFull").GetBoolean().Should().BeTrue();
+        var rows = job.GetProperty("refit").GetProperty("rows").GetInt64();
+        rows.Should().BeGreaterThan(0);
+        var experiment = JsonDocument.Parse(await _client.GetStringAsync("/experiments/exp-001?name=refb")).RootElement;
+        experiment.GetProperty("refit").GetProperty("rows").GetInt64().Should().Be(rows);
+    }
+
     /// <summary>
     /// A job with no time limit — none in the request, none in mloop.yaml — estimates its budget from the data, as <c>mloop train</c>
     /// does and as <c>GET /status</c> reports ("auto"). It spent the fixed default of 300 seconds: a 300-row table the CLI trained in

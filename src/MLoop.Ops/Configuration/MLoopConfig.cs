@@ -139,6 +139,13 @@ public class ModelDefinition
     public bool? Ensemble { get; set; }
 
     /// <summary>
+    /// Once the model is measured on the held-out rows, fit the same trainer and settings again on every row and save that model
+    /// (<c>mloop train --refit-full</c>). The metrics stay those of the model fitted without the held-out rows, and the experiment says so.
+    /// Binary classification, multiclass classification and regression.
+    /// </summary>
+    public bool? RefitFull { get; set; }
+
+    /// <summary>
     /// Group column name for ranking task.
     /// Groups rows into query contexts for learning-to-rank.
     /// </summary>

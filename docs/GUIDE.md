@@ -173,6 +173,8 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               works (binary, multiclass, regression). Same as `portable: true`
 #   --ensemble                  Answer with a weighted blend of the search's best trials when it
 #                               scores better out of fold (binary, regression). Same as `ensemble: true`
+#   --refit-full                Save a model fitted again on every row once it is measured (binary,
+#                               multiclass, regression). Same as `refit_full: true`
 #   --allow-unread-text         Train a text task on text its model cannot read (more than half of a
 #                               column above Latin-1, such as Korean) — refused without it
 #   --input-contract <name>     Your name for how the rows were prepared (your preprocessing's
@@ -306,6 +308,23 @@ members answered in about 11 ms against 2.3 ms for the single model; scoring a 2
 request (absent: `mloop.yaml` decides; refused with 400 for another task or with `portable`). The experiment records
 `ensemble: true` in `config.json` and, under `result.ensemble` in `metadata.json`, the members, their
 weights and the out-of-fold score of the blend and of the best trial.
+
+**A final fit on every row** (`--refit-full`, or `refit_full: true` under the model in `mloop.yaml`; binary classification,
+multiclass classification and regression). Training holds a share of the rows out to measure the model, so the saved model has
+not learned from them. With this option the run measures the model as always, and then fits the same trainer, settings and
+featurization once more on all the rows — a file given with `--held-out` included — and saves that model. What it changes and what it does not:
+
+- **The metrics are of the model fitted without the held-out rows, not of the saved one.** No row is left that the saved model has not
+  seen, so its own score cannot be measured. `mloop train`, `report.md`, `mloop list` and `mloop compare` say so beside the metrics,
+  and `result.refit.rows` in `metadata.json` (`refitRows` in `mloop list --json`) has the rows the saved model was fitted on.
+- The probability calibration, a regression's prediction intervals and the quality gate come from the measured model too; metric
+  scripts and post-train hooks are given that one.
+- It takes one more fit, after the time limit. When that fit fails, or scores on the rows it learned far below what the search
+  validated, the measured model is saved with a warning and `result.refit.skippedBecause` says why.
+- With `--balance`, the held-out rows are added as they are, not balanced.
+
+Use it when rows are few and the ones held out are worth learning from; to compare a saved model with another on new rows, use
+`mloop evaluate --against` on a file neither was trained on. `POST /train` takes `"refitFull": true`.
 
 **Input contract** (`--input-contract <name>`; `POST /train` takes `"inputContract"`). A model answers rows prepared
 another way — a text column normalized differently, a token replaced by a placeholder — without an error, and answers

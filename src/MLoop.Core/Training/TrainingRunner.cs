@@ -275,6 +275,8 @@ public partial class TrainingRunner
         if (!string.IsNullOrEmpty(config.WeightColumn)) preserveColumns.Add(config.WeightColumn);
         if (!string.IsNullOrEmpty(config.SplitGroup) && !RowWeights.Supports(config.Task))
             throw new InvalidOperationException($"Splitting by the groups of '{config.SplitGroup}' applies to binary-classification, multiclass-classification and regression, not '{config.Task}'.");
+        if (config.RefitFull && !SupportsFullRefit(config.Task))
+            throw new InvalidOperationException($"A final fit on all rows applies to binary-classification, multiclass-classification and regression, not '{config.Task}'.");
         // A column declared `ignore` is kept out of the features by its role, and a role names a column of the
         // loaded view. A numeric one is inside the merged Features vector — no column of its name — so the
         // model read it, while the saved schema (which marks it Exclude) had evaluate and predict drop it
@@ -724,19 +726,20 @@ public partial class TrainingRunner
     /// (a part that could not be read), a trainer with no probability is calibrated on the training rows instead,
     /// with a warning, rather than on the rows the run reports on.
     /// </summary>
-    private (ITransformer Model, Dictionary<string, double> Metrics, ITransformer? ResidualModel, ProbabilityCalibration? Calibration) FinishBinary(
+    private Finished FinishBinary(
         ITransformer model, IDataView trainSet, IDataView testSet, IDataView predictions, OutOfFoldScores? outOfFold, TrainingConfig config)
     {
         if (predictions.Schema.GetColumnOrNull("Probability") is null)
         {
-            model = outOfFold is null
-                ? EnsureCalibratedModel(_mlContext, model, model.Transform(trainSet), config.LabelColumn, hasProbability: false)
-                : model.Append(_mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: "Label", scoreColumnName: "Score")
+            ITransformer calibrator = outOfFold is null
+                ? _mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: config.LabelColumn, scoreColumnName: "Score").Fit(model.Transform(trainSet))
+                : _mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: "Label", scoreColumnName: "Score")
                     .Fit(_mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, outOfFold.Count)
-                        .Select(i => new OutOfFoldScore { Label = outOfFold.Label[i], Score = outOfFold.Score[i] }))));
+                        .Select(i => new OutOfFoldScore { Label = outOfFold.Label[i], Score = outOfFold.Score[i] })));
+            model = model.Append(calibrator);
             if (outOfFold is null)
                 _logger.Warning("No out-of-fold answers were kept for the chosen trial; its probability calibrator was fitted on the training rows, which the model has seen — its probabilities are likelier to be over-confident than a calibrator fitted out of fold.");
-            return (model, ScoreBinaryWithCalibrationError(ScoredOnce(model.Transform(testSet)), config.LabelColumn), null, null);
+            return new Finished(model, ScoreBinaryWithCalibrationError(ScoredOnce(model.Transform(testSet)), config.LabelColumn), Calibrator: calibrator);
         }
 
         var calibration = outOfFold?.Probability is { } probability
@@ -745,7 +748,7 @@ public partial class TrainingRunner
                 "platt", OutOfFoldSource, string.IsNullOrEmpty(config.WeightColumn) ? null : config.WeightColumn, DateTimeOffset.UtcNow)
             : null;
         if (calibration is null)
-            return (model, ScoreBinaryWithCalibrationError(ScoredOnce(predictions), config.LabelColumn), null, null);
+            return new Finished(model, ScoreBinaryWithCalibrationError(ScoredOnce(predictions), config.LabelColumn));
 
         var calibrated = ScoredOnce(calibration.Apply(_mlContext, model).Transform(testSet));
         var metrics = ScoreBinaryWithCalibrationError(calibrated, config.LabelColumn);
@@ -753,8 +756,18 @@ public partial class TrainingRunner
         // its own 0.5, so the metrics that depend on the answer are counted from the answers it gives.
         if (BinaryCounts.Metrics(calibrated, config.LabelColumn) is { } answered)
             BinaryCounts.ReplaceAnswerMetrics(metrics, answered);
-        return (model, metrics, null, calibration);
+        return new Finished(model, metrics, Calibration: calibration);
     }
+
+    /// <summary>What a search's model is saved and reported as.</summary>
+    /// <param name="Model">The measured model.</param>
+    /// <param name="Metrics">Its metrics on the held-out rows.</param>
+    /// <param name="ResidualModel">A regression's σ-model.</param>
+    /// <param name="Calibration">The calibration saved beside the model.</param>
+    /// <param name="Calibrator">The calibrator that is the last step of <paramref name="Model"/> itself — of a trainer that gives no probability.</param>
+    private sealed record Finished(
+        ITransformer Model, Dictionary<string, double> Metrics, ITransformer? ResidualModel = null,
+        ProbabilityCalibration? Calibration = null, ITransformer? Calibrator = null);
 
     private sealed class OutOfFoldScore
     {
@@ -777,13 +790,14 @@ public partial class TrainingRunner
         Func<IDataView, string, Dictionary<string, double>> score,
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken,
-        Func<ITransformer, IDataView, OutOfFoldScores?, (ITransformer Model, Dictionary<string, double> Metrics, ITransformer? ResidualModel, ProbabilityCalibration? Calibration)>? finish = null)
+        Func<ITransformer, IDataView, OutOfFoldScores?, Finished>? finish = null)
     {
         // The run's own clock — what a blend asks about the time left. The search keeps its own; this one is injectable so that the
         // blend's two time branches (members that do not fit, a fit that runs over) can be tested without waiting for them.
         var started = _time.GetTimestamp();
         TimeSpan Elapsed() => _time.GetElapsedTime(started);
         var roles = BuildColumnRoles(trainSet, config.LabelColumn, InfoOnce, config.ColumnOverrides, config.CategoryColumns);
+        var (rawTrain, rawRoles) = (trainSet, roles);
         ITransformer? portableText = null;
         if (config.Portable)
             (roles, portableText, trainSet, _) = PortableTextFeaturizer.FitAndApply(_mlContext, roles, trainSet, null);
@@ -847,9 +861,16 @@ public partial class TrainingRunner
             : null;
         var bestModel = PortableTextFeaturizer.Prepend(portableText, ensemble?.Model ?? search.Model);
         var predictions = bestModel.Transform(testSet);
-        var (model, metrics, residualModel, calibration) = finish is null
-            ? (bestModel, score(predictions, config.LabelColumn), null, null)
+        var (model, metrics, residualModel, calibration, calibrator) = finish is null
+            ? new Finished(bestModel, score(predictions, config.LabelColumn))
             : finish(bestModel, predictions, ensemble?.Plan?.Blended ?? search.OutOfFold);
+
+        // Measured first, then fitted again on every row: nothing after this reads the held-out rows to judge the run.
+        (ITransformer? Model, FullRefit Outcome)? refit = config.RefitFull
+            ? FitOnAllRows(search, ensemble?.Plan, rawTrain, testSet, config, rawRoles, cancellationToken)
+            : null;
+        // A calibrator that is part of the model answers for the refitted one too, as the calibration beside it does.
+        var served = refit?.Model is { } again ? (calibrator is null ? again : again.Append(calibrator)) : null;
 
         return new TrainedModel
         {
@@ -866,6 +887,8 @@ public partial class TrainingRunner
             Metrics = metrics,
             ResidualModel = residualModel,
             Calibration = calibration,
+            RefittedModel = served,
+            Refit = refit?.Outcome,
             Ensemble = ensemble?.Outcome,
             RowCount = RowsIn(trainSet),
             TestRows = RowsIn(testSet),
@@ -880,6 +903,56 @@ public partial class TrainingRunner
     public static bool SupportsEnsemble(string? task)
         => string.Equals(task?.Trim(), "binary-classification", StringComparison.OrdinalIgnoreCase)
            || string.Equals(task?.Trim(), "regression", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether a run of <paramref name="task"/> can fit its model again on every row once it is measured
+    /// (<see cref="TrainingConfig.RefitFull"/>): the tasks with a trainer search, whose kept trial can be fitted again as it was.
+    /// </summary>
+    public static bool SupportsFullRefit(string? task)
+        => Models.TaskTypes.Canonical(task) is "binary-classification" or "multiclass-classification" or "regression";
+
+    /// <summary>
+    /// The kept trial — or the blend — fitted again on the training and the held-out rows, for the saved model
+    /// (<see cref="TrainingConfig.RefitFull"/>). When that fit fails, or does not reproduce the validated score on the rows it learned, the
+    /// measured model is saved and the record says why: the metrics are then exactly its own.
+    /// </summary>
+    private (ITransformer? Model, FullRefit Outcome) FitOnAllRows(
+        SearchResult search, EnsemblePlan? blend, IDataView rawTrain, IDataView rawTest, TrainingConfig config, ColumnRoles roles, CancellationToken cancellationToken)
+    {
+        (ITransformer?, FullRefit) Measured(string why)
+        {
+            _logger.Warning($"The fit on all rows was given up: {why}. The saved model is the one the metrics were measured on.");
+            return (null, new FullRefit { SkippedBecause = why });
+        }
+
+        try
+        {
+            IDataView all = new AppendedRows(rawTrain, rawTest);
+            var rows = RowsIn(all);
+            _logger.Info($"Fitting the model again on all {rows:N0} rows, the held-out ones included...");
+            ITransformer? portableText = null;
+            if (config.Portable)
+                (_, portableText, all, _) = PortableTextFeaturizer.FitAndApply(_mlContext, roles, all, null);
+            ITransformer model;
+            if (blend is not null)
+            {
+                model = EnsembleChain.Fit(_mlContext, [.. blend.Members.Select((trial, i) => new EnsembleMember(trial.Pipeline, blend.Counts[i]))],
+                    all, IsBinary(config) ? EnsembleKind.Binary : EnsembleKind.Regression);
+            }
+            else
+            {
+                var fitted = search.FitOn!(all, cancellationToken);
+                if (!fitted.Reproduced)
+                    return Measured($"it scored {fitted.Learned:0.####} on the rows it learned, too far below the score the search validated");
+                model = fitted.Model;
+            }
+            return (PortableTextFeaturizer.Prepend(portableText, model), new FullRefit { Rows = rows });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return Measured($"the fit failed ({ex.GetBaseException().Message})");
+        }
+    }
 
     // A blend is made for the two tasks it was measured on; another task ignores the request.
     /// <summary>
@@ -1507,7 +1580,7 @@ public partial class TrainingRunner
     /// scales every class's log-probability alike, so each row's answer and order of classes stay: accuracy does not
     /// move, the log loss and the ECE do.
     /// </summary>
-    private (ITransformer Model, Dictionary<string, double> Metrics, ITransformer? ResidualModel, ProbabilityCalibration? Calibration) FinishMulticlass(
+    private Finished FinishMulticlass(
         ITransformer model, IDataView testSet, IDataView predictions, OutOfFoldScores? outOfFold, TrainingConfig config)
     {
         var calibration = outOfFold is { IsMulticlass: true, Count: > 0 }
@@ -1516,8 +1589,8 @@ public partial class TrainingRunner
                 OutOfFoldSource, string.IsNullOrEmpty(config.WeightColumn) ? null : config.WeightColumn, DateTimeOffset.UtcNow)
             : null;
         return calibration is null
-            ? (model, ScoreMulticlass(ScoredOnce(predictions), config.LabelColumn), null, null)
-            : (model, ScoreMulticlass(ScoredOnce(calibration.Apply(_mlContext, model).Transform(testSet)), config.LabelColumn), null, calibration);
+            ? new Finished(model, ScoreMulticlass(ScoredOnce(predictions), config.LabelColumn))
+            : new Finished(model, ScoreMulticlass(ScoredOnce(calibration.Apply(_mlContext, model).Transform(testSet)), config.LabelColumn), Calibration: calibration);
     }
 
     private Task<TrainedModel> RunRegressionAsync(
@@ -1532,7 +1605,7 @@ public partial class TrainingRunner
             (model, predictions, _) =>
             {
                 var (metrics, residualModel) = FinishRegression(predictions, config.LabelColumn, config.SplitGroup);
-                return (model, metrics, residualModel, null);
+                return new Finished(model, metrics, residualModel);
             });
     /// <summary>
     /// A regression model's test results: its metrics on the test predictions, the prediction-interval
@@ -2852,7 +2925,20 @@ public record TrainedModel
     /// </summary>
     public string BestTrainer => Trainer.Display;
 
+    /// <summary>The model <see cref="Metrics"/> were measured on — the one that is saved, unless <see cref="RefittedModel"/> is.</summary>
     public required ITransformer Model { get; init; }
+
+    /// <summary>
+    /// <see cref="Model"/>'s trainer, settings and featurization fitted again on every row, the held-out ones included
+    /// (<see cref="TrainingConfig.RefitFull"/>) — what is saved and served when it is there. It has seen the held-out rows, so
+    /// <see cref="Metrics"/> are not its own and scoring it on <see cref="EvaluationData"/> means nothing. Null when a run did not ask for it, or
+    /// it could not be fitted (<see cref="Refit"/> says why).
+    /// </summary>
+    public ITransformer? RefittedModel { get; init; }
+
+    /// <summary>What a run asked for a fit on every row came to; null where it was not asked for.</summary>
+    public FullRefit? Refit { get; init; }
+
     public required Dictionary<string, double> Metrics { get; init; }
 
     /// <summary>

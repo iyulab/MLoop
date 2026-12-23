@@ -98,6 +98,10 @@ public sealed record RetainedTrial(
 /// True when the refit of the trial the search chose scored far below its validated score on the rows it learned, so
 /// <paramref name="Best"/> is the trial whose refit stands in (<see cref="FallbackReason"/> says which and why).
 /// </param>
+/// <param name="FitOn">
+/// Fits <paramref name="Best"/>'s pipeline — its trainer, its settings, its featurization — on other rows of the same columns, the way
+/// the search refit it, and says whether the fit reproduced the validated score on them. Throws what the trainer throws.
+/// </param>
 public sealed record SearchResult(
     IReadOnlyList<TrialResult> Trials,
     TrialResult Best,
@@ -109,7 +113,14 @@ public sealed record SearchResult(
     OutOfFoldScores? OutOfFold = null,
     IReadOnlyList<RetainedTrial>? Retained = null,
     SamplingOutcome? Sampling = null,
-    bool RefitNotReproduced = false);
+    bool RefitNotReproduced = false,
+    Func<IDataView, CancellationToken, FittedAgain>? FitOn = null);
+
+/// <summary>The kept trial fitted on other rows (<see cref="SearchResult.FitOn"/>).</summary>
+/// <param name="Model">The fitted pipeline.</param>
+/// <param name="Learned">Its score on the rows it was fitted on; <see langword="null"/> when it has none.</param>
+/// <param name="Reproduced">Whether that score is close enough to the trial's validated one — the test the search puts its own refit to.</param>
+public sealed record FittedAgain(ITransformer Model, double? Learned, bool Reproduced);
 
 /// <summary>What probing a large table decided (<see cref="SearchSample"/>).</summary>
 /// <param name="Rows">Rows of the training partition.</param>
@@ -441,12 +452,7 @@ public sealed class TrialRunner
         // The refit fits in a context of its own: the winner's trial context may carry the budget's cut, set as
         // the trial finished — measured on a CI runner, the refit then died with OperationCanceledException.
         // The caller's cancellation stops the refit too; the budget does not — the refit was reserved for.
-        ITransformer Refit(Scored trial)
-        {
-            var refitContext = new MLContext(settings.Seed);
-            using var stopRefit = FitCancellation.Register(refitContext, cancellationToken);
-            return trial.Pipeline(refitContext).Fit(refitData);
-        }
+        ITransformer Refit(Scored trial) => FitWhole(trial, refitData, cancellationToken);
 
         // A trial's score is earned on the rows its folds trained on, and the model is the same pipeline fitted on more of
         // them. That the two agree is an assumption, and a solver whose result moves with the row count breaks it (a linear
@@ -525,7 +531,23 @@ public sealed class TrialRunner
                 .Select(e => new RetainedTrial(e.Trial, e.OutOfFold!, e.Pipeline, e.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1) * scale))]
             : null;
         return new SearchResult(trials, used.Trial, used.Score, model, fallback, plan, top.Trial, used.OutOfFold, retained,
-            sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced);
+            sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced,
+            (rows, stop) =>
+            {
+                var again = KeepsRowsInMemory(FoldPlan.LabelKeys(rows, roles.Label).Length, rows.Schema.Count, textColumns)
+                    ? RowCache.Of(new MLContext(settings.Seed), rows) : rows;
+                var fitted = FitWhole(used, again, stop);
+                var learned = ScoreOn(fitted, again);
+                return new FittedAgain(fitted, learned, Reproduces(used, learned));
+            });
+    }
+
+    // One fit of a trial's pipeline, in a context of its own.
+    private ITransformer FitWhole(Scored trial, IDataView rows, CancellationToken cancellationToken)
+    {
+        var context = new MLContext(_request.Settings.Seed);
+        using var stop = FitCancellation.Register(context, cancellationToken);
+        return trial.Pipeline(context).Fit(rows);
     }
 
     // How many trials beyond the chosen one may be refit when a refit does not reproduce its validated score, and how far past the

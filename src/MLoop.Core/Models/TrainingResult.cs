@@ -38,6 +38,9 @@ public class TrainingResult
     /// </summary>
     public ValidatedScore? Validated { get; init; }
 
+    /// <summary>What a run asked for a final fit on every row (<see cref="TrainingConfig.RefitFull"/>) came to; null where it was not asked for.</summary>
+    public FullRefit? Refit { get; init; }
+
     /// <summary>
     /// Which post-train hook refused this model, and why — <c>null</c> when none did. The model is
     /// saved, but a refused model is not promoted automatically (<c>mloop train</c>, <c>POST /train</c>).

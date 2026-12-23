@@ -10,6 +10,7 @@ namespace MLoop.Ops.FileSystem;
 /// <param name="QualityGate"><c>null</c> when the fixed quality gate passes; otherwise why a promotion is refused without force. The project's own <c>gate:</c> policy is judged at promotion — it costs an evaluation — and is not part of the listing.</param>
 /// <param name="QualityWarning"><c>null</c> unless the gate passes a model whose predicted labels are still not usable.</param>
 /// <param name="InputContract">The input contract the experiment was trained under (<c>--input-contract</c>); <c>null</c> when none.</param>
+/// <param name="RefitRows">The rows the saved model was fitted on when it was fitted again on every one (<c>--refit-full</c>) — the metrics are then of the model fitted without the held-out rows, not of the saved one; <c>null</c> otherwise.</param>
 public sealed record ExperimentListRow(
     string ModelName,
     string ExperimentId,
@@ -24,7 +25,8 @@ public sealed record ExperimentListRow(
     string? QualityGate,
     string? QualityWarning,
     bool IsProduction,
-    string? InputContract = null);
+    string? InputContract = null,
+    long? RefitRows = null);
 
 /// <summary>
 /// The rows of <c>mloop list --json</c> and <c>GET /experiments</c> — one construction, so the two
@@ -68,7 +70,8 @@ public static class ExperimentListing
                 detail is null ? null : ModelRegistry.QualityGateRefusal(detail, detail.Config?.Metric),
                 detail is null ? null : ModelRegistry.QualityGateWarning(detail),
                 production.TryGetValue(expModelName, out var productionId) && e.ExperimentId == productionId,
-                detail?.Config?.InputContract));
+                detail?.Config?.InputContract,
+                detail?.Result?.Refit?.Rows));
         }
         return (rows, production);
     }

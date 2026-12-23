@@ -265,6 +265,8 @@ internal static class TrainPresenter
         AnsiConsole.Write(metricsTable);
         if (result.Validated is { } validated)
             AnsiConsole.MarkupLineInterpolated($"[grey]{ValidatedLine(validated, result.TestRows)}[/]");
+        if (result.Refit is { } refit)
+            AnsiConsole.MarkupLineInterpolated($"[grey]{refit.Note()}[/]");
         if (!string.IsNullOrEmpty(weightColumn))
             AnsiConsole.MarkupLineInterpolated($"[grey]Each test row counts by its {weightColumn}.[/]");
         AnsiConsole.WriteLine();

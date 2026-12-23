@@ -303,6 +303,8 @@ public static class ListCommand
                 var note = TrainerDisplay.Footnote($"[{exp.ExperimentId}]", exp.Trainer);
                 if (note != null)
                     experimentNotes.Add(note);
+                if (exp.RefitRows is { } refitRows)
+                    experimentNotes.Add($"[{exp.ExperimentId}] fitted again on all {refitRows:N0} rows; the metric is of the model fitted without the held-out ones");
 
                 var trainer = !string.IsNullOrEmpty(exp.BestTrainer)
                     ? $"[cyan]{Markup.Escape(exp.Trainer is not null

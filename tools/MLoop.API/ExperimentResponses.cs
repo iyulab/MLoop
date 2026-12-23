@@ -38,7 +38,8 @@ public sealed record ExperimentDetailResponse(
     ExperimentConfigView Config,
     ExperimentResultView? Result,
     Dictionary<string, double>? Metrics,
-    MLoop.Core.Models.ValidatedScore? Validated = null);
+    MLoop.Core.Models.ValidatedScore? Validated = null,
+    MLoop.Core.Models.FullRefit? Refit = null);
 
 /// <summary>What an experiment was trained with.</summary>
 public sealed record ExperimentConfigView(

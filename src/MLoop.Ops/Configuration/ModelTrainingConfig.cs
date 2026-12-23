@@ -60,6 +60,7 @@ public static class ModelTrainingConfig
             SplitGroup = string.IsNullOrWhiteSpace(definition.SplitGroup) ? null : definition.SplitGroup.Trim(),
             Portable = definition.Portable == true,
             Ensemble = definition.Ensemble == true,
+            RefitFull = definition.RefitFull == true,
         };
 
     /// <summary>
@@ -77,6 +78,15 @@ public static class ModelTrainingConfig
             ? "ensemble: a blend of several models cannot be exported to ONNX, which a portable model promises; use one of --ensemble and --portable."
             : null;
     }
+
+    /// <summary>
+    /// Why <paramref name="definition"/> cannot end in a fit on every row, or <c>null</c>. Only a trainer search has a chosen trial to fit
+    /// again; a setting that silently did nothing would leave a model that has not seen the rows the user wants it to have seen.
+    /// </summary>
+    public static string? RefitFullConflict(ModelDefinition definition)
+        => definition.RefitFull == true && !MLoop.Core.Training.TrainingRunner.SupportsFullRefit(definition.Task)
+            ? $"refit_full: a final fit on all rows is made for binary-classification, multiclass-classification or regression, not '{definition.Task}'."
+            : null;
 
     /// <summary>
     /// Why <paramref name="definition"/> cannot be trained portable, or <c>null</c>. A setting that

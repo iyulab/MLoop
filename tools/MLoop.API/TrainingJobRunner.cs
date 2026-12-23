@@ -129,7 +129,7 @@ public class TrainingJobRunner : BackgroundService
                 scope.ServiceProvider.GetRequiredService<ConfigLoader>(),
                 new TrainingDefinition.Request(
                     ModelName: job.ModelName, Task: job.Task, Label: job.LabelColumn, TimeLimitSeconds: job.TimeLimitSeconds, Metric: job.Metric,
-                    TestSplit: job.TestSplit, Weight: job.Weight, MaxTrials: job.MaxTrials, Epochs: job.Epochs, Ensemble: job.Ensemble, Portable: job.Portable, SplitGroup: job.SplitGroup),
+                    TestSplit: job.TestSplit, Weight: job.Weight, MaxTrials: job.MaxTrials, Epochs: job.Epochs, Ensemble: job.Ensemble, Portable: job.Portable, SplitGroup: job.SplitGroup, RefitFull: job.RefitFull),
                 cancelToken);
             if (definition is null)
                 throw new InvalidOperationException(refusal);
@@ -226,7 +226,7 @@ public class TrainingJobRunner : BackgroundService
             var diagnostics = new MLoop.Core.Diagnostics.PerformanceDiagnostics().Analyze(
                 config.Task, result.Metrics, rowCount: (int)Math.Min(result.RowCount, int.MaxValue));
             _jobStore.SetResult(job.JobId, result.ExperimentId, result.Metrics, result.BestTrainer,
-                [.. warnings.Warnings.Concat(diagnostics.Warnings).Distinct(StringComparer.Ordinal)], result.Validated);
+                [.. warnings.Warnings.Concat(diagnostics.Warnings).Distinct(StringComparer.Ordinal)], result.Validated, result.Refit);
 
             // The last point a cancellation stops the job: past it the job decides its promotion and finishes. A promotion
             // is not interrupted half way — it runs on the server's token, not the job's.

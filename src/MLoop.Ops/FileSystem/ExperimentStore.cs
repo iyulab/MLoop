@@ -405,6 +405,9 @@ public class ExperimentStore : IExperimentStore
             Trainer = trainer,
             TrainingTimeSeconds = trainingTime,
             Ensemble = ensemble,
+            Refit = resultElement.TryGetProperty("refit", out var rf) && rf.ValueKind == JsonValueKind.Object
+                ? rf.Deserialize<MLoop.Core.Models.FullRefit>(TrialJsonOptions)
+                : null,
             Validated = resultElement.TryGetProperty("validated", out var vs) && vs.ValueKind == JsonValueKind.Object
                 ? vs.Deserialize<ValidatedScore>(TrialJsonOptions)
                 : null,
@@ -709,7 +712,8 @@ public class ExperimentStore : IExperimentStore
             MetricName = best?.Name ?? experiment.Config.Metric,
             TrainingTimeSeconds = experiment.Result?.TrainingTimeSeconds,
             WeightColumn = experiment.Config.WeightColumn,
-            SplitGroup = experiment.Config.SplitGroup
+            SplitGroup = experiment.Config.SplitGroup,
+            RefitRows = experiment.Result?.Refit?.Rows
         };
     }
 

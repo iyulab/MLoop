@@ -205,6 +205,10 @@ public class ExperimentConfig
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Ensemble { get; init; }
 
+    // Asked to save a model fitted again on every row (TrainingConfig.RefitFull). Absent when false; what the run came to is in Result.Refit.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RefitFull { get; init; }
+
     // The seed and threads MLoop's own trainer search ran with — enough to repeat it. Absent when
     // AutoML searched, or the task runs no search.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -249,6 +253,13 @@ public class ExperimentResult
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MLoop.Core.Models.EnsembleOutcome? Ensemble { get; init; }
+
+    /// <summary>
+    /// What a run asked for a final fit on every row (<c>refit_full</c>) came to: the rows the saved model was fitted on, or why the measured
+    /// model was saved. The metrics are never the refitted model's. Absent where it was not asked for.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MLoop.Core.Models.FullRefit? Refit { get; init; }
 }
 
 /// <summary>
@@ -322,6 +333,13 @@ public class ExperimentSummary
     /// model has not seen and one on more rows of the groups it has are not one scale either.
     /// </summary>
     public string? SplitGroup { get; set; }
+
+    /// <summary>
+    /// The rows the saved model was fitted on when it was fitted again on every one (<see cref="MLoop.Core.Models.FullRefit.Rows"/>): the
+    /// metric beside it is then of the model fitted without the held-out rows. Null for every other experiment.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? RefitRows { get; set; }
 }
 
 /// <summary>

@@ -276,6 +276,8 @@ public static class ValidateCommand
         var taskName = model.Task?.Trim() ?? "";
         if (MLoop.Ops.Configuration.ModelTrainingConfig.EnsembleConflict(model) is { } ensembleProblem)
             errors.Add(new ValidationError($"{prefix}.ensemble", ensembleProblem));
+        if (MLoop.Ops.Configuration.ModelTrainingConfig.RefitFullConflict(model) is { } refitProblem)
+            errors.Add(new ValidationError($"{prefix}.refit_full", refitProblem));
         if (MLoop.Ops.Configuration.ModelTrainingConfig.AnomalyThresholdConflict(model) is { } thresholdProblem)
             errors.Add(new ValidationError($"{prefix}.anomaly_threshold", thresholdProblem));
         if (MLoop.Ops.Configuration.ModelTrainingConfig.ContaminationConflict(model) is { } contaminationProblem)

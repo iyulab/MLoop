@@ -22,6 +22,7 @@ $.experiments[].metrics.recall: number
 $.experiments[].modelName: string
 $.experiments[].qualityGate: null
 $.experiments[].qualityWarning: null
+$.experiments[].refitRows: null
 $.experiments[].status: string
 $.experiments[].timestamp: string
 $.experiments[].trainingTimeSeconds: number
@@ -738,6 +739,7 @@ $.experiments[].metrics.negative_recall: number
 $.experiments[].metrics.precision: number
 $.experiments[].metrics.recall: number
 $.experiments[].model: string
+$.experiments[].refit: null
 $.experiments[].splitGroup: null
 $.experiments[].status: string
 $.experiments[].task: string

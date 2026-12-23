@@ -290,6 +290,14 @@ public record TrainingConfig
     public bool Ensemble { get; init; }
 
     /// <summary>
+    /// Once the run is measured, fit the chosen trainer and settings again on every row, the held-out ones included, and save that model.
+    /// The metrics stay the held-out rows' score of the model fitted without them, and so do the calibration, the prediction intervals and
+    /// what a promotion is judged by. Off by default: the metrics are then those of the saved model itself. It costs one more fit after
+    /// the time budget. Binary classification, multiclass classification and regression — another task is refused.
+    /// </summary>
+    public bool RefitFull { get; init; }
+
+    /// <summary>
     /// How many epochs a deep-learning fit runs; <see langword="null"/> for the module's default (10). A fit
     /// that trains by epochs takes no time budget, so this is the one dial on its cost. A task that does not
     /// count epochs (<c>TrainingRunner.EpochsUnused</c>) has nothing for it to set.

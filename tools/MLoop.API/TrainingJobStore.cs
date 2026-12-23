@@ -58,6 +58,7 @@ public class TrainingJobStore
             Epochs = request.Epochs,
             Ensemble = request.Ensemble,
             Portable = request.Portable,
+            RefitFull = request.RefitFull,
             InputContract = MLoop.Core.Models.InputContract.Normalize(request.InputContract),
             AllowUnreadText = request.AllowUnreadText,
             Metric = request.Metric,
@@ -198,7 +199,7 @@ public class TrainingJobStore
     }
 
     public void SetResult(string jobId, string experimentId, Dictionary<string, double>? metrics, string? bestTrainer,
-        IReadOnlyList<string>? warnings = null, MLoop.Core.Models.ValidatedScore? validated = null)
+        IReadOnlyList<string>? warnings = null, MLoop.Core.Models.ValidatedScore? validated = null, MLoop.Core.Models.FullRefit? refit = null)
     {
         if (_jobs.TryGetValue(jobId, out var job))
         {
@@ -207,6 +208,7 @@ public class TrainingJobStore
                 job.ExperimentId = experimentId;
                 job.Metrics = metrics;
                 job.Validated = validated;
+                job.Refit = refit;
                 job.BestTrainer = bestTrainer;
                 job.Warnings = warnings ?? [];
                 Save(job);
@@ -287,6 +289,7 @@ public class TrainingJob
     public int? Epochs { get; set; }
     public bool Ensemble { get; set; }
     public bool Portable { get; set; }
+    public bool RefitFull { get; set; }
     /// <summary>The caller's input contract, kept with the experiment (<see cref="MLoop.Core.Models.InputContract"/>); null when none.</summary>
     public string? InputContract { get; set; }
     public bool AllowUnreadText { get; set; }
@@ -316,6 +319,8 @@ public class TrainingJob
     public Dictionary<string, double>? Metrics { get; set; }
     /// <summary>What the search validated the model's score at on the training rows, with its standard error — as <c>mloop train</c> prints it.</summary>
     public MLoop.Core.Models.ValidatedScore? Validated { get; set; }
+    /// <summary>What a job asked for a final fit on every row came to; the metrics are never the refitted model's.</summary>
+    public MLoop.Core.Models.FullRefit? Refit { get; set; }
     public string? BestTrainer { get; set; }
     /// <summary>Whether the experiment went to production; <c>null</c> until the job completes.</summary>
     public bool? Promoted { get; set; }
@@ -370,6 +375,11 @@ public class TrainingJob
 /// The column that says which lot, machine or person a row belongs to, as <c>mloop train --split-group</c>: its values are held out whole, so
 /// the reported metrics are for ones the model has not seen. Absent leaves it to mloop.yaml.
 /// </param>
+/// <param name="RefitFull">
+/// <c>true</c> saves a model of the same trainer and settings fitted again on every row once it is measured, as <c>mloop train --refit-full</c>
+/// (binary and multiclass classification, regression). The job's <c>metrics</c> are of the model fitted without the held-out rows; <c>refit</c>
+/// says how many rows the saved one was fitted on. Absent or <c>false</c> leaves it to mloop.yaml's <c>refit_full:</c>.
+/// </param>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public record TrainingJobRequest(
     string? DataFile,
@@ -390,7 +400,8 @@ public record TrainingJobRequest(
     bool Portable = false,
     bool AllowUnreadText = false,
     string? InputContract = null,
-    string? SplitGroup = null)
+    string? SplitGroup = null,
+    bool RefitFull = false)
 {
     /// <summary>The model the job trains into — a method, not a property: a property would be a field of the request body
     /// (the schema listed <c>modelName</c> as an input the binder then ignored): the name through the model-name gate - it becomes a directory, and a name with
