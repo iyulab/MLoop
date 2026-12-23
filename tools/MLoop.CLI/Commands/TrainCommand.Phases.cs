@@ -127,7 +127,7 @@ public static partial class TrainCommand
              ?? ModelTrainingConfig.ContaminationConflict(effectiveDefinition)
              ?? TrainingInput.BalanceConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.WeightConflict(effectiveDefinition, balance)
-             ?? ModelTrainingConfig.SplitGroupConflict(effectiveDefinition)) is { } weightError)
+             ?? ModelTrainingConfig.SplitGroupConflict(effectiveDefinition) ?? ModelTrainingConfig.EventConflict(effectiveDefinition)) is { } weightError)
         {
             ErrorConsole.Error(Markup.Escape(weightError));
             return null;
@@ -507,6 +507,12 @@ public static partial class TrainCommand
         if (TrainingInput.WeightColumnRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } weightRefusal)
         {
             ShowRefusal(weightRefusal);
+            return PreparedData.Exit(1);
+        }
+
+        if (TrainingInput.EventColumnsRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } eventRefusal)
+        {
+            ShowRefusal(eventRefusal);
             return PreparedData.Exit(1);
         }
 

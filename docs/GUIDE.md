@@ -274,6 +274,25 @@ pointed out when one column alone predicts the label: the warning then names `--
 
 `POST /train` takes `"splitGroup"` for the same, and a job and an experiment report it as `splitGroup`.
 
+**Rows still being watched** (`event:` under the model in `mloop.yaml`): a table about how long something takes - until a customer
+leaves, a machine fails, a buyer returns - holds rows to which it has not happened yet. Their time is the time so far. Declare the two columns:
+
+```yaml
+models:
+  default:
+    task: regression
+    label: months
+    event:
+      column: churned     # whether it has happened
+      time: months        # how long the row was watched: until it happened, or until now
+```
+
+Neither column is then a feature: beside the other as the label, each says something of the answer that is not known when a prediction is made.
+Training warns that MLoop learns every row as if it had been watched to its end - predicted times are too short, and a predicted chance too low - and changes
+neither the labels nor the score. MLoop has no survival task. A binary label with a stated time (`left within 6 months`), made from the rows
+watched at least that long or whose event came earlier, is a question it can be asked, though leaving out the rows watched for less makes
+the event look more frequent than it is.
+
 It does not order rows by time: when the next rows will come from a drifting process, test on the latest
 ones with `mloop evaluate`.
 

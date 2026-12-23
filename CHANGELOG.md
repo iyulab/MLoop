@@ -32,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
   column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one;
   a column has a step for each text it writes, and a cell named anew is taken out of the step that had it.
+- **`event:` in `mloop.yaml` declares that some rows were still being watched** - customers who have not left, machines that have not failed: `column` says whether
+  it has happened, `time` how long the row was watched. Neither is a feature any longer, and training on such a table warns that it takes the time so
+  far for the time it took. Labels and scores do not change.
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
 - **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has

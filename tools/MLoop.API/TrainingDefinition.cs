@@ -84,6 +84,8 @@ public static class TrainingDefinition
             return (null, maxTrialsError);
         if (ModelTrainingConfig.WeightConflict(definition) is { } weightError)
             return (null, weightError);
+        if (ModelTrainingConfig.EventConflict(definition) is { } eventError)
+            return (null, eventError);
         if (ModelTrainingConfig.SplitGroupConflict(definition) is { } splitGroupError)
             return (null, splitGroupError);
         if (ModelTrainingConfig.PortableConflict(definition) is { } portableError)

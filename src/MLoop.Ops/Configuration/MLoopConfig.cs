@@ -113,6 +113,13 @@ public class ModelDefinition
     public string? SplitGroup { get; set; }
 
     /// <summary>
+    /// The columns of a table that records whether something has happened to each row yet (<c>column</c>) and how long the row was watched
+    /// (<c>time</c>). Never used as features; training on either as the label warns. Supported for binary-classification,
+    /// multiclass-classification and regression.
+    /// </summary>
+    public MLoop.Core.Models.EventDeclaration? Event { get; set; }
+
+    /// <summary>
     /// The image encoder a model reads its pictures through (an installed encoder's id): an <c>image-anomaly</c> model embeds its
     /// images with it (unset: the only image encoder installed), and an <c>image-classification</c> model given one is a linear
     /// head on its vectors instead of a TensorFlow transfer-learning model (unset: TensorFlow).

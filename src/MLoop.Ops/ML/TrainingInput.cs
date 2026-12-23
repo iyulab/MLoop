@@ -132,6 +132,18 @@ public static class TrainingInput
         return null;
     }
 
+    /// <summary>Why <paramref name="dataFile"/> is not a table with the columns the definition's <c>event:</c> names, or <c>null</c>.</summary>
+    public static Refusal? EventColumnsRefusal(string dataFile, ModelDefinition definition, string? reportedAs = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (definition.Event is not { } declared || HeaderColumns(dataFile) is not { } columns)
+            return null;
+        return declared.ColumnsBeside(null).Except(columns, StringComparer.Ordinal).ToList() is { Count: > 0 } missing
+            ? new Refusal($"The column(s) {string.Join(", ", missing.Select(m => $"'{m}'"))} of `event:` are not in {Path.GetFileName(reportedAs ?? dataFile)}. Available columns: {string.Join(", ", columns)}.",
+                "Correct `event:` in mloop.yaml: `column` says whether it has happened, `time` how long the row was watched.")
+            : null;
+    }
+
     /// <summary>
     /// Why the rows of <paramref name="dataFile"/> cannot be split by the group column the definition names, or <c>null</c>: the file has no such
     /// column, or too few groups (<see cref="GroupedSplit.Refusal"/>). Said before the run, where it would be a failed experiment.
@@ -671,6 +683,8 @@ public static class TrainingInput
             throw new InvalidOperationException($"{keyRefusal.Message} {keyRefusal.Hint}");
         if (WeightColumnRefusal(file, definition, reportedAs: dataFile) is { } weightRefusal)
             throw new InvalidOperationException(weightRefusal.Message);
+        if (EventColumnsRefusal(file, definition, reportedAs: dataFile) is { } eventRefusal)
+            throw new InvalidOperationException(eventRefusal.Message);
         if (SplitGroupRefusal(file, definition, reportedAs: dataFile) is { } groupRefusal)
             throw new InvalidOperationException(groupRefusal.Hint is null ? groupRefusal.Message : $"{groupRefusal.Message} {groupRefusal.Hint}");
 
