@@ -4,26 +4,21 @@ using Microsoft.ML.Data;
 namespace MLoop.Search.Validation;
 
 /// <summary>
-/// The source data with one more column, <see cref="ColumnName"/>: 1 for the rows of the validated
-/// part, 0 for the rest — what <c>FilterRowsByColumn</c> splits a fold on. The value comes from the
-/// row's position, which is why the view never shuffles and gives one cursor.
+/// The source data with one more number column, whose value comes from the row's position — which is why the view never
+/// shuffles and gives one cursor.
 /// </summary>
-internal sealed class HoldoutView : IDataView
+internal class PositionValueView : IDataView
 {
-    public const string ColumnName = "__MLoopHoldout";
-
     private readonly IDataView _source;
-    private readonly IReadOnlyList<int> _foldOf;
-    private readonly int _part;
+    private readonly Func<int, float> _valueAt;
 
-    public HoldoutView(IDataView source, IReadOnlyList<int> foldOf, int part)
+    public PositionValueView(IDataView source, string columnName, Func<int, float> valueAt)
     {
         _source = source;
-        _foldOf = foldOf;
-        _part = part;
+        _valueAt = valueAt;
         var builder = new DataViewSchema.Builder();
         builder.AddColumns(source.Schema);
-        builder.AddColumn(ColumnName, NumberDataViewType.Single);
+        builder.AddColumn(columnName, NumberDataViewType.Single);
         Schema = builder.ToSchema();
     }
 
@@ -43,20 +38,20 @@ internal sealed class HoldoutView : IDataView
     public DataViewRowCursor[] GetRowCursorSet(IEnumerable<DataViewSchema.Column> columnsNeeded, int n, Random? rand = null)
         => [GetRowCursor(columnsNeeded, rand)];
 
-    private sealed class Cursor(HoldoutView view, DataViewRowCursor source, bool holdoutActive) : DataViewRowCursor
+    private sealed class Cursor(PositionValueView view, DataViewRowCursor source, bool valueActive) : DataViewRowCursor
     {
         public override DataViewSchema Schema => view.Schema;
         public override long Position => source.Position;
         public override long Batch => source.Batch;
 
         public override bool IsColumnActive(DataViewSchema.Column column)
-            => column.Index == view._source.Schema.Count ? holdoutActive : source.IsColumnActive(view._source.Schema[column.Index]);
+            => column.Index == view._source.Schema.Count ? valueActive : source.IsColumnActive(view._source.Schema[column.Index]);
 
         public override ValueGetter<TValue> GetGetter<TValue>(DataViewSchema.Column column)
         {
             if (column.Index != view._source.Schema.Count)
                 return source.GetGetter<TValue>(view._source.Schema[column.Index]);
-            ValueGetter<float> getter = (ref float value) => value = view._foldOf[checked((int)source.Position)] == view._part ? 1f : 0f;
+            ValueGetter<float> getter = (ref float value) => value = view._valueAt(checked((int)source.Position));
             return (ValueGetter<TValue>)(Delegate)getter;
         }
 
@@ -71,4 +66,14 @@ internal sealed class HoldoutView : IDataView
             base.Dispose(disposing);
         }
     }
+}
+
+/// <summary>
+/// The source data with one more column, <see cref="ColumnName"/>: 1 for the rows of the validated
+/// part, 0 for the rest — what <c>FilterRowsByColumn</c> splits a fold on.
+/// </summary>
+internal sealed class HoldoutView(IDataView source, IReadOnlyList<int> foldOf, int part)
+    : PositionValueView(source, ColumnName, row => foldOf[row] == part ? 1f : 0f)
+{
+    public const string ColumnName = "__MLoopHoldout";
 }
