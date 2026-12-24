@@ -95,6 +95,10 @@ public static class RollbackTarget
 /// folder goes into git, and a person's name must be given, not picked up.
 /// </param>
 /// <param name="Via">The way in — <see cref="PromotionVia"/>; <c>null</c> in older records.</param>
+/// <param name="Comparison">
+/// What an automatic promotion compared the newcomer with production by, in a sentence — the same rows, or each model's recorded score.
+/// <c>null</c> for a first model, for a change a person made, and in older records.
+/// </param>
 public record PromotionRecord(
     string ModelName,
     string ExperimentId,
@@ -107,7 +111,8 @@ public record PromotionRecord(
     string? Metric = null,
     double? MetricValue = null,
     string? By = null,
-    string? Via = null);
+    string? Via = null,
+    string? Comparison = null);
 
 /// <summary>Who changed the production slot and through which door (<see cref="PromotionRecord.By"/> · <see cref="PromotionRecord.Via"/>).</summary>
 /// <param name="Via">One of <see cref="PromotionVia"/>.</param>
@@ -149,7 +154,8 @@ public static class PromotionHistoryView
             r.Metric,
             r.MetricValue,
             r.By,
-            r.Via))];
+            r.Via,
+            r.Comparison))];
 }
 
 /// <summary>One change of the production slot as a client reads it (see <see cref="PromotionHistoryView"/>); a null field is not written.</summary>
@@ -163,7 +169,8 @@ public sealed record PromotionRow(
     string? Metric,
     double? MetricValue,
     string? By,
-    string? Via);
+    string? Via,
+    string? Comparison);
 
 /// <summary>The values of <see cref="PromotionRecord.Gate"/>.</summary>
 public static class PromotionGate

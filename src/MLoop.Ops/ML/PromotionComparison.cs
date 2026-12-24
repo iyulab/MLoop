@@ -31,8 +31,8 @@ public sealed record RowsComparison(string CandidateId, string BaselineId, Paire
 /// <remarks>
 /// The rows, in this order: production's answers whose feedback recorded a weight, then the project's declared <c>data.test</c>. Feedback
 /// comes first because a test file declared before the data moved holds the old world, and a candidate that learned the new one loses on
-/// it. Feedback without a recorded weight is never used: a labeled sample that favours some answers leans toward the candidate. Rows the
-/// candidate was trained on are left out — a retraining set is made of this very feedback. Fewer than <see cref="MinimumRows"/> effective
+/// it. Then the rows both runs held out, when they are the same ones (<see cref="JudgeHeldOut"/>). Feedback without a recorded weight is
+/// never used: a labeled sample that favours some answers leans toward the candidate. Rows the candidate was trained on are left out — a retraining set is made of this very feedback. Fewer than <see cref="MinimumRows"/> effective
 /// rows is no comparison.
 /// </remarks>
 public static class PromotionComparison
@@ -75,16 +75,7 @@ public static class PromotionComparison
                     Path.Combine(store.GetExperimentPath(modelName, candidateId), ExperimentLayout.ModelFileName), candidate,
                     baseline, r.Path, r.Weight, cancellationToken);
                 if (comparison.Paired is { } p)
-                {
-                    measured = string.Create(CultureInfo.InvariantCulture,
-                        $"on the same {p.Rows} rows ({r.Source}): {p.Measure} {p.Candidate:0.0000} vs {p.Baseline:0.0000}, difference {p.Difference:+0.0000;-0.0000} (95% interval {p.Low:+0.0000;-0.0000} to {p.High:+0.0000;-0.0000})");
-                    return p.Verdict switch
-                    {
-                        PairedVerdict.CandidateBetter => new(true, $"it is clearly better than production ({productionId}) {measured}"),
-                        PairedVerdict.BaselineBetter => new(false, $"production ({productionId}) is better {measured}"),
-                        _ => new(false, $"it is not clearly better than production ({productionId}) {measured}"),
-                    };
-                }
+                    return Verdict(p, productionId, r.Source);
                 measured = comparison.NotPaired ?? "the models' answers could not be paired";
             }
             // Asked at the end of a training run whose model is already saved: whatever goes wrong here is a reason, not the run's failure.
@@ -99,6 +90,42 @@ public static class PromotionComparison
         {
             try { Directory.Delete(directory, recursive: true); } catch (IOException) { /* temp files; the OS reclaims them */ }
         }
+    }
+
+    private static PromotionComparisonResult Verdict(PairedResult p, string productionId, string source)
+    {
+        var measured = string.Create(CultureInfo.InvariantCulture,
+            $"on the same {p.Rows} rows ({source}): {p.Measure} {p.Candidate:0.0000} vs {p.Baseline:0.0000}, difference {p.Difference:+0.0000;-0.0000} (95% interval {p.Low:+0.0000;-0.0000} to {p.High:+0.0000;-0.0000})");
+        return p.Verdict switch
+        {
+            PairedVerdict.CandidateBetter => new(true, $"it is clearly better than production ({productionId}) {measured}"),
+            PairedVerdict.BaselineBetter => new(false, $"production ({productionId}) is better {measured}"),
+            _ => new(false, $"it is not clearly better than production ({productionId}) {measured}"),
+        };
+    }
+
+    /// <summary>
+    /// The comparison on the rows both runs held out, when they are the same — the same data split the same way — as each run recorded its
+    /// model's losses on them (<see cref="HeldOutLosses"/>); <c>null</c> when they are not, or are too few. Neither model was trained on them.
+    /// </summary>
+    /// <param name="candidateFolder">The candidate's experiment folder.</param>
+    /// <param name="productionFolder">The production slot, whose record is read; an older slot's losses are in its experiment.</param>
+    /// <param name="productionExperimentFolder">The experiment production came from.</param>
+    /// <param name="productionId">Its id, to name it.</param>
+    public static PromotionComparisonResult? JudgeHeldOut(
+        string candidateFolder, string productionFolder, string productionExperimentFolder, string productionId)
+    {
+        if (string.Equals(Path.GetFullPath(candidateFolder), Path.GetFullPath(productionExperimentFolder), StringComparison.Ordinal))
+            return null;
+        // What production answers now is the slot's to say (a threshold chosen since), whichever folder the losses are read from.
+        var serving = Path.Combine(productionFolder, ExperimentLayout.ModelFileName);
+        if (HeldOutLosses.Of(candidateFolder, Path.Combine(candidateFolder, ExperimentLayout.ModelFileName)) is not { } candidate
+            || (HeldOutLosses.Of(Path.Combine(productionFolder, ExperimentLayout.ProductionRecordDirectory), serving)
+                ?? HeldOutLosses.Of(productionExperimentFolder, serving)) is not { } production
+            || candidate.EffectiveRows() < MinimumRows
+            || HeldOutLosses.Compare(candidate, production) is not { } paired || paired.Rows < MinimumRows)
+            return null;
+        return Verdict(paired, productionId, "the rows both held out");
     }
 
     /// <summary>

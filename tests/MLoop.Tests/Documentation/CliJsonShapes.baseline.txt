@@ -797,6 +797,7 @@ $.promotions: array
 $.promotions[]: object
 $.promotions[].action: string
 $.promotions[].by: null
+$.promotions[].comparison: null
 $.promotions[].experimentId: string
 $.promotions[].gate: string
 $.promotions[].gateDetail: null

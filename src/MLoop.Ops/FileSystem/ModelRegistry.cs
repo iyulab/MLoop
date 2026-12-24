@@ -47,13 +47,23 @@ public class ModelRegistry : IModelRegistry
         => PromoteAsync(modelName, experimentId, MLoop.Ops.Interfaces.PromotionActions.Promote, null, null, cancellationToken);
 
     /// <inheritdoc />
-    public async Task PromoteAsync(
+    public Task PromoteAsync(
         string modelName,
         string experimentId,
         string action,
         string? gatePolicyRefusal = null,
         MLoop.Ops.Interfaces.PromotionOrigin? origin = null,
         CancellationToken cancellationToken = default)
+        => PromoteAsync(modelName, experimentId, action, gatePolicyRefusal, origin, null, cancellationToken);
+
+    private async Task PromoteAsync(
+        string modelName,
+        string experimentId,
+        string action,
+        string? gatePolicyRefusal,
+        MLoop.Ops.Interfaces.PromotionOrigin? origin,
+        string? comparison,
+        CancellationToken cancellationToken)
     {
         var resolvedName = ResolveModelName(modelName);
         // One change of the slot at a time, across processes: the previous experiment is read, the files replaced and the
@@ -91,7 +101,7 @@ public class ModelRegistry : IModelRegistry
         // change that was stopped before its entry was written is still known to the slot this one replaces: it is written first.
         var history = new MLoop.Ops.Services.FilePromotionManager(_projectRoot);
         await history.SettleAsync(resolvedName, cancellationToken);
-        var record = HistoryRecord(resolvedName, experiment, previous, action, gatePolicyRefusal, origin);
+        var record = HistoryRecord(resolvedName, experiment, previous, action, gatePolicyRefusal, origin) with { Comparison = comparison };
 
         // The new slot is written whole beside the one in place and swapped in at the end (ProductionSlot): a promotion stopped
         // while it writes - Ctrl-C, a killed process - leaves production as it was, never this model under the previous pointer.
@@ -141,7 +151,7 @@ public class ModelRegistry : IModelRegistry
             // file's columns it reads, and one trained with some left out was given them all when its experiment was gone.
             var recordPath = _fileSystem.CombinePath(targetPath, ExperimentLayout.ProductionRecordDirectory);
             await _fileSystem.CreateDirectoryAsync(recordPath, cancellationToken);
-            foreach (var file in ExperimentLayout.RecordFileNames)
+            foreach (var file in ExperimentLayout.RecordFileNames.Append(ExperimentLayout.HeldOutLossesFileName))
             {
                 var sourceRecordPath = _fileSystem.CombinePath(experimentPath, file);
                 if (_fileSystem.FileExists(sourceRecordPath))
@@ -325,7 +335,7 @@ public class ModelRegistry : IModelRegistry
         if (QualityGateRefusal(experiment, primaryMetric) is { } gateRefusal)
             return new PromotionDecision(false, $"the quality gate refuses it: {gateRefusal}");
 
-        var (beats, reason, sameRows) = await AgainstProductionAsync(resolvedName, experiment, primaryMetric, cancellationToken);
+        var (beats, reason, sameRows, recordedScores) = await AgainstProductionAsync(resolvedName, experiment, primaryMetric, cancellationToken);
         if (!beats)
             return new PromotionDecision(false, reason, sameRows);
 
@@ -333,7 +343,7 @@ public class ModelRegistry : IModelRegistry
         // production comparison already holds back does not need.
         return await GatePolicyRefusalAsync(resolvedName, experimentId, cancellationToken) is { } policyRefusal
             ? new PromotionDecision(false, $"the gate policy refuses it: {policyRefusal}", sameRows, policyRefusal)
-            : new PromotionDecision(true, null, sameRows);
+            : new PromotionDecision(true, null, sameRows, RecordedScores: recordedScores);
     }
 
     /// <inheritdoc />
@@ -384,20 +394,20 @@ public class ModelRegistry : IModelRegistry
 
     /// <summary>
     /// The candidate, past the fixed gate, against the model in production: whether it may replace it, why not, and the comparison on
-    /// the same rows when that is what decided.
+    /// the same rows when that is what decided — or what the recorded scores said when they let it through.
     /// </summary>
-    private async Task<(bool Beats, string? KeptReason, string? SameRows)> AgainstProductionAsync(
+    private async Task<(bool Beats, string? KeptReason, string? SameRows, string? RecordedScores)> AgainstProductionAsync(
         string resolvedName, ExperimentData experiment, string primaryMetric, CancellationToken cancellationToken)
     {
         var production = await this.GetProductionOrNoneAsync(resolvedName, cancellationToken);
         if (production?.Metrics == null)
-            return (true, null, null); // No production model yet (or it has no metrics), promote first model
+            return (true, null, null, null); // No production model yet (or it has no metrics), promote first model
 
         // The project asked for the candidate to be set against production on its own evaluation set,
         // row by row (gate.better_than_production). That comparison — made by the gate policy — is the one it
         // chose, and replaces both of those below.
         if (await PairedGateJudgesProductionAsync(resolvedName, cancellationToken))
-            return (true, null, null);
+            return (true, null, null, null);
 
         // Both models on the same rows, when the project has any. The recorded scores are each model's score on the
         // held-out part of the data it was trained on: once the data has moved they describe different
@@ -405,12 +415,18 @@ public class ModelRegistry : IModelRegistry
         var config = await new Configuration.ConfigLoader(_fileSystem, _projectDiscovery).LoadUserConfigAsync(cancellationToken);
         if (await PromotionComparison.JudgeAsync(_projectRoot, resolvedName, experiment.ExperimentId, experiment, production.ExperimentId,
                 config, _experimentStore, this, cancellationToken) is { } sameRows)
-            return (sameRows.CandidateBetter, sameRows.CandidateBetter ? null : sameRows.Sentence, sameRows.Sentence);
+            return Judged(sameRows);
 
         // Metrics weighted by different columns (or one weighted, one not) describe different
         // distributions; "better" between them is not a judgement either. An explicit promote decides.
         if (await IncomparableWithProductionAsync(resolvedName, experiment, production, cancellationToken) is { } incomparable)
-            return (false, $"its metrics cannot be compared with production's: {incomparable}", null);
+            return (false, $"its metrics cannot be compared with production's: {incomparable}", null, null);
+
+        // The same data split the same way: both runs held out the same rows and wrote down how their model did on each. Their two scores
+        // differ by chance as well as by skill, and the paired rows tell the two apart where the numbers alone cannot.
+        if (PromotionComparison.JudgeHeldOut(_experimentStore.GetExperimentPath(resolvedName, experiment.ExperimentId), GetProductionPath(resolvedName),
+                _experimentStore.GetExperimentPath(resolvedName, production.ExperimentId), production.ExperimentId) is { } heldOut)
+            return Judged(heldOut);
 
         // No metric to judge by means no judgement was made: neither the quality gate above nor a
         // comparison can run. Replacing a production model on that basis is a decision nobody took
@@ -419,21 +435,27 @@ public class ModelRegistry : IModelRegistry
         // that, promotion without a metric is left to an explicit `mloop promote`.
         var metricKey = MetricPolicy.ResolveCanonicalMetricKey(primaryMetric, experiment.Task, experiment.Metrics!.Keys);
         if (metricKey == null)
-            return (false, "there is no metric to judge it against production by — promote it explicitly", null);
+            return (false, "there is no metric to judge it against production by — promote it explicitly", null, null);
 
         // Production predates this metric (an older experiment): the new model passed the gate on
         // it, and there is nothing to compare against, so it goes in.
         if (!experiment.Metrics.TryGetValue(metricKey, out var candidate) || !production.Metrics.TryGetValue(metricKey, out var current))
-            return (true, null, null);
+            return (true, null, null, null);
 
         // For most metrics (accuracy, r_squared, auc, f1), higher is better; for error metrics (mae, rmse, mse), lower is.
         // The resolved canonical key, so the direction matches the value actually compared.
         if (MetricPolicy.IsErrorMetric(metricKey) ? candidate < current : candidate > current)
-            return (true, null, null);
+            return (true, null, null, string.Create(CultureInfo.InvariantCulture,
+                $"its recorded {metricKey} is better than production's ({production.ExperimentId}): {candidate:0.####} vs {current:0.####}") +
+                " — each is its own model's held-out score and the two were not compared row by row, so the difference may be chance; a declared test" +
+                " file (data.test) makes such a comparison decide");
         return (false, string.Create(CultureInfo.InvariantCulture,
                 $"it does not beat production ({production.ExperimentId}) on {metricKey}: {candidate:0.####} vs {current:0.####}") +
             $" — each is its own model's held-out score; `mloop evaluate {experiment.ExperimentId} <data> --against production` compares the two on the same rows," +
-            " and a declared test file (data.test) or a gate (gate.data with gate.better_than_production) makes such a comparison decide", null);
+            " and a declared test file (data.test) or a gate (gate.data with gate.better_than_production) makes such a comparison decide", null, null);
+
+        static (bool, string?, string?, string?) Judged(PromotionComparisonResult by)
+            => (by.CandidateBetter, by.CandidateBetter ? null : by.Sentence, by.Sentence, null);
     }
 
     /// <summary>
@@ -612,7 +634,7 @@ public class ModelRegistry : IModelRegistry
     {
         var decision = await DecideAsync(modelName, experimentId, primaryMetric, cancellationToken);
         if (decision.Promote)
-            await PromoteAsync(modelName, experimentId, MLoop.Ops.Interfaces.PromotionActions.AutoPromote, null, origin, cancellationToken);
+            await PromoteAsync(modelName, experimentId, MLoop.Ops.Interfaces.PromotionActions.AutoPromote, null, origin, decision.Comparison, cancellationToken);
         return decision;
     }
 

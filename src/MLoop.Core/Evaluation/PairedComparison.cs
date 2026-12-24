@@ -141,6 +141,100 @@ public static class PairedComparison
         return new PairedResult(measure, rows.Count, c, b, c - b, low, high, verdict);
     }
 
+    /// <summary>Whether <see cref="CompareRanking"/> can judge by <paramref name="metric"/> — a metric of how a binary model orders the rows.</summary>
+    public static bool IsRanking(string? metric) => metric is "auc" or "auprc";
+
+    /// <summary>
+    /// Compares two binary models by how they order the same rows: 1 − <paramref name="metric"/> of each (a loss, as every measure here), with the
+    /// interval of the difference over the same kind of row resamples as <see cref="Compare"/>. Where one class is rare the models answer
+    /// almost every row alike, and the error rate says nothing of a model that ranks the rare rows far higher.
+    /// </summary>
+    /// <param name="metric"><c>auc</c> or <c>auprc</c> (average precision).</param>
+    /// <param name="positive">Whether each row is positive.</param>
+    /// <param name="candidate">The candidate's score of each row; a row either model left without one is out of both.</param>
+    /// <param name="baseline">The baseline's.</param>
+    /// <param name="weights">What each row counts for.</param>
+    public static PairedResult CompareRanking(
+        string metric, IReadOnlyList<bool> positive, IReadOnlyList<float> candidate, IReadOnlyList<float> baseline, IReadOnlyList<double>? weights = null)
+    {
+        if (!IsRanking(metric))
+            throw new ArgumentException($"'{metric}' is not a metric of the rows' order.", nameof(metric));
+        if (candidate.Count != positive.Count || baseline.Count != positive.Count || (weights is not null && weights.Count != positive.Count))
+            throw new ArgumentException("Both models' scores, the labels (and the weights) must be over the same rows.");
+
+        var measure = $"1 - {metric}";
+        int[] rows = [.. Enumerable.Range(0, positive.Count).Where(i =>
+            float.IsFinite(candidate[i]) && float.IsFinite(baseline[i]) && (weights is null || (weights[i] > 0 && double.IsFinite(weights[i]))))];
+        var c = new Ranked(rows, positive, candidate);
+        var b = new Ranked(rows, positive, baseline);
+        var weight = Array.ConvertAll(rows, i => weights?[i] ?? 1.0);
+        var (cl, bl) = (1 - c.Score(metric, weight), 1 - b.Score(metric, weight));
+        if (!double.IsFinite(cl) || !double.IsFinite(bl))   // one class only
+            return new PairedResult(measure, 0, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, PairedVerdict.Indistinguishable);
+
+        // Each resample is how often each row was drawn; the rows were sorted once.
+        var differences = new List<double>(Resamples);
+        var random = new Random(20261021);
+        var drawn = new double[rows.Length];
+        for (var k = 0; k < Resamples; k++)
+        {
+            Array.Clear(drawn);
+            for (var j = 0; j < rows.Length; j++)
+            {
+                var row = random.Next(rows.Length);
+                drawn[row] += weight[row];
+            }
+            if (b.Score(metric, drawn) - c.Score(metric, drawn) is var difference && double.IsFinite(difference))
+                differences.Add(difference);
+        }
+        differences.Sort();
+        var low = differences[(int)Math.Floor(0.025 * (differences.Count - 1))];
+        var high = differences[(int)Math.Ceiling(0.975 * (differences.Count - 1))];
+        var verdict = high < 0 ? PairedVerdict.CandidateBetter
+            : low > 0 ? PairedVerdict.BaselineBetter
+            : PairedVerdict.Indistinguishable;
+        return new PairedResult(measure, rows.Length, cl, bl, cl - bl, low, high, verdict);
+    }
+
+    // Rows in one model's order, highest score first; rows of one score are one step.
+    private sealed class Ranked
+    {
+        private readonly int[] _order;
+        private readonly bool[] _positive;
+        private readonly bool[] _endsStep;
+
+        public Ranked(int[] rows, IReadOnlyList<bool> positive, IReadOnlyList<float> scores)
+        {
+            var keys = Array.ConvertAll(rows, i => -scores[i]);
+            _order = [.. Enumerable.Range(0, rows.Length)];
+            Array.Sort(keys, _order);
+            _positive = Array.ConvertAll(_order, p => positive[rows[p]]);
+            _endsStep = [.. Enumerable.Range(0, keys.Length).Select(i => i == keys.Length - 1 || keys[i] != keys[i + 1])];
+        }
+
+        // NaN when the drawn rows are of one class.
+        public double Score(string metric, double[] weight)
+        {
+            double positives = 0, negatives = 0, stepPositives = 0, stepNegatives = 0, area = 0, precision = 0;
+            for (var i = 0; i < _order.Length; i++)
+            {
+                if (_positive[i])
+                    stepPositives += weight[_order[i]];
+                else
+                    stepNegatives += weight[_order[i]];
+                if (!_endsStep[i])
+                    continue;
+                area += stepNegatives * (positives + 0.5 * stepPositives);
+                positives += stepPositives;
+                negatives += stepNegatives;
+                if (stepPositives > 0)
+                    precision += stepPositives * positives / (positives + negatives);
+                (stepPositives, stepNegatives) = (0, 0);
+            }
+            return !(positives > 0) || !(negatives > 0) ? double.NaN : metric == "auc" ? area / (positives * negatives) : precision / positives;
+        }
+    }
+
     private static double[]? BinaryMisses(IDataView scored, string labelColumn)
     {
         var label = scored.Schema.GetColumnOrNull(labelColumn);

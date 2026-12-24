@@ -440,8 +440,12 @@ my-ml-project/
 ```bash
 # Train multiple experiments
 mloop train datasets/train.csv --label price --time 60   # exp-001
-mloop train datasets/train.csv --label price --time 120  # exp-002 (better)
-mloop train datasets/train.csv --label price --time 180  # exp-003 (best!)
+mloop train datasets/train.csv --label price --time 120  # exp-002 (clearly better on the same held-out rows: promoted)
+mloop train datasets/train.csv --label price --time 180  # exp-003 (clearly better again: promoted)
+
+# A file of labeled rows kept out of training judges every new model, also when the training data changes (mloop.yaml):
+#   data:
+#     test: datasets/test.csv
 
 # Review experiments
 mloop list

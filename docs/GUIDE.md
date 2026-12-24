@@ -846,11 +846,22 @@ The rows are the first of these that has at least 30 effective rows:
    `--from-file`). Feedback without a weight is not used here: nothing says how those answers were chosen for review, and a sample
    that favours wrong answers favours the new model. Record a weight of 1 when every answer had the same chance of being reviewed.
 2. **The test file `mloop.yaml` declares as `data.test`**, when it has the model's label.
+3. **The rows both models held out**, when they are the same ones: the same training data, split the same way. Each run records how its model
+   did on every held-out row (`held-out-losses.json` beside the model — right or wrong, or the squared error, and for a binary model chosen by
+   `auc` or `auprc` its probability and the row's class; no other value of the data). Such models are compared by that metric. So
+   training again on one file with more time replaces production only when the new model is clearly better, not when it happened to get one
+   more row right. Other columns, trainers or time do not matter; other data, another `test_split`, `split_group` or weight column, or a
+   threshold or calibration chosen since, mean the rows or the answers are no longer the same.
 
 Rows the new model was trained on are left out, recognised by their input values — a retraining set made with `mloop sample create`
 holds this very feedback, so it is the answers labeled since that judge. When the new model's training file can no longer be
-read, or neither source has enough rows, the recorded scores decide. They also decide for forecasting and for tasks `mloop evaluate --against`
-cannot pair. Rows that exist but cannot be scored keep production in place.
+read, or no source has enough rows, the recorded scores decide, and the run says that the difference may be chance. They also decide for forecasting and for tasks `mloop evaluate --against`
+cannot pair. Rows that exist but cannot be scored keep production in place. What an automatic promotion was decided by is kept in
+`mloop promote --history` (`comparison` in `--json` and `GET /promotions`).
+
+On feedback and on `data.test` the comparison counts wrong answers (squared errors for a number). Where one class is rare, two models can
+answer almost every row alike and still rank the rows differently: a gain in `auc` alone does not show there. The run prints both
+scores; `mloop promote <exp>` puts the new model in when that gain is what you want.
 
 #### A project's own gate policy
 

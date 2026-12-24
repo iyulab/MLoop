@@ -902,7 +902,7 @@ public static partial class TrainCommand
         // in its messages and looks it up in result.Metrics. An unresolved sentinel made
         // every TryGetValue miss, so the staging *reason* silently vanished instead of
         // being shown.
-        TrainPresenter.DisplayPromotionResult(promoted, displayMetricKey ?? primaryMetric, result, production, minThreshold, majorityClassRatio, gateRefusal, incomparable, decision.PolicyRefusal, decision.SameRows);
+        TrainPresenter.DisplayPromotionResult(promoted, displayMetricKey ?? primaryMetric, result, production, minThreshold, majorityClassRatio, gateRefusal, incomparable, decision.PolicyRefusal, decision.SameRows, decision.RecordedScores);
 
         events?.Promotion(result.ExperimentId, promoted, decision.KeptReason);
 

@@ -238,6 +238,8 @@ public class TrainingEngine : ITrainingEngine
                 await _metricEngine.AddToAsync(trained.Metrics, _mlContext, trained.ScoringModel(_mlContext).Transform(evaluationData),
                     config.Task, config.LabelColumn, modelName, experimentId, trained.EvaluationFile, trained.OutOfFold);
 
+            await SaveHeldOutLossesAsync(experimentPath, trained, config, input.DataFileHash, cancellationToken);
+
             // Execute PostTrain hooks
             string? hookRefusal = null;
             if (_hookEngine != null && _hookEngine.HasHooks(HookType.PostTrain))
@@ -888,6 +890,28 @@ public class TrainingEngine : ITrainingEngine
         input.Config = config;
         input.DataFilePath = dataFilePath;
         input.Schema = inputSchema;
+    }
+
+    /// <summary>
+    /// How the model did on each held-out row, for the promotion to pair with production's (<see cref="HeldOutLosses"/>). The model is
+    /// trained and saved: without this file the recorded scores are compared, so what goes wrong here is said and training goes on.
+    /// </summary>
+    private async Task SaveHeldOutLossesAsync(
+        string experimentPath, TrainedModel trained, TrainingConfig config, string? dataFileHash, CancellationToken cancellationToken)
+    {
+        if (trained.EvaluationData is not { } heldOut || trained.EvaluationFile is null
+            || MLoop.Core.Evaluation.PairedComparison.MeasureOf(config.Task) is null || TrainingRunner.IsTimeSeriesTask(config.Task))
+            return;
+        try
+        {
+            (await HeldOutLosses.OfAsync(trained.ScoringModel(_mlContext).Transform(heldOut), config.Task, config.LabelColumn, config.WeightColumn,
+                trained.EvaluationFile, dataFileHash, trained.Calibration is not null,
+                MetricPolicy.ResolveCanonicalMetricKey(config.CanonicalMetric, config.Task, trained.Metrics.Keys), cancellationToken))?.Write(experimentPath);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            Notices.Warn($"Could not write {ExperimentLayout.HeldOutLossesFileName}: {ex.Message} — the automatic promotion compares this model with production by the recorded scores.");
+        }
     }
 
     /// <summary>The data a run trains on as <see cref="PrepareInputAsync"/> leaves it, with the temporary files it made.</summary>

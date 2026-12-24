@@ -57,6 +57,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Training again on the same file replaces production only when the new model is clearly better.** With no weighted feedback and no `data.test`, the recorded
+  scores decided, so a retrained model could go in for one held-out row more. Each run now records how its model did on every held-out
+  row (`held-out-losses.json`), and when both models held out the same rows the promotion pairs them — by `auc` or `auprc` when the binary models
+  were chosen by it, else by wrong answers or squared errors; a smaller gain stays in staging, with the numbers. Where the rows differ the recorded scores still decide, and the run says the difference may be chance.
+  `promote --history` keeps what decided (`comparison`, new in `--json` and `GET /promotions`).
 - Requires DataLens 0.28 and FilePrepper 0.18.
 - **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
   table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
