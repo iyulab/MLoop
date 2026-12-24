@@ -109,6 +109,8 @@ public class PrepStepRulesTests : IDisposable
     [InlineData("gt", "abc", true)]
     [InlineData(">=", "", true)]
     [InlineData("gt", "10", false)]
+    [InlineData("gte", "2026-08-01", false)]
+    [InlineData("gte", "08/01/2026", true)]
     [InlineData("eq", "abc", false)]
     [InlineData("contains", "abc", false)]
     public void A_number_operator_needs_a_number_for_a_value(string op, string value, bool refused)
@@ -135,7 +137,24 @@ public class PrepStepRulesTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new DataPipelineExecutor(new TestLogger())
             .ExecuteAsync(input, [new PrepStep { Type = "filter-rows", Column = "x", Operator = "gt", Value = "abc" }], Path.Combine(_dir, "o.csv")));
 
-        Assert.Contains("filter-rows operator 'gt' compares numbers, but value 'abc' is not a number", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("filter-rows operator 'gt' compares numbers or dates, but value 'abc' is neither", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("gte", "2026-08-01", "b,c,d")]
+    [InlineData("gt", "2026/8/1", "c,d")]
+    [InlineData("<", "2026-08-01", "a")]
+    [InlineData("lte", "2026-08-01 09:30", "a,b")]
+    public async Task A_filter_by_a_date_keeps_the_rows_on_its_side_of_it(string op, string value, string kept)
+    {
+        var input = Path.Combine(_dir, "d.csv");
+        // A cell that is no date is on neither side, as a cell that is no number is.
+        await File.WriteAllTextAsync(input, "x,made\na,2026-07-31\nb,2026-08-01\nc,2026-08-01 10:00:00\nd,2026-11-02\ne,\nf,soon\n");
+
+        var output = await new DataPipelineExecutor(new TestLogger())
+            .ExecuteAsync(input, [new PrepStep { Type = "filter-rows", Column = "made", Operator = op, Value = value }], Path.Combine(_dir, "o.csv"));
+
+        Assert.Equal(kept, string.Join(',', (await File.ReadAllLinesAsync(output)).Skip(1).Select(l => l.Split(',')[0])));
     }
 
     [Fact]

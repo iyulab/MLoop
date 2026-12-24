@@ -58,6 +58,7 @@ public static class ModelTrainingConfig
             AppliedPrepSteps = appliedPrepSteps,
             WeightColumn = string.IsNullOrWhiteSpace(definition.Weight) ? null : definition.Weight.Trim(),
             SplitGroup = string.IsNullOrWhiteSpace(definition.SplitGroup) ? null : definition.SplitGroup.Trim(),
+            PresentRule = string.IsNullOrWhiteSpace(definition.PresentRule) ? null : definition.PresentRule.Trim(),
             Event = definition.Event,
             Portable = definition.Portable == true,
             Ensemble = definition.Ensemble == true,
@@ -230,6 +231,16 @@ public static class ModelTrainingConfig
                 && !string.Equals(c.Value.Type, "ignore", StringComparison.OrdinalIgnoreCase)) is { Key: not null } feature)
             return $"event: '{feature.Key}' is also declared as a {feature.Value.Type} column in mloop.yaml; it says something of the answer and is never a feature.";
         return null;
+    }
+
+    /// <summary>Why the present rule in <paramref name="definition"/> cannot be scored beside its model, or <c>null</c>.</summary>
+    public static string? PresentRuleConflict(ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        return string.IsNullOrWhiteSpace(definition.PresentRule)
+               || MLoop.Core.Evaluation.PresentRule.TryParse(definition.PresentRule, definition.Task, out _, out var problem)
+            ? null
+            : $"present rule: {problem}.";
     }
 
     /// <summary>

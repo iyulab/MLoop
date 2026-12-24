@@ -142,6 +142,9 @@ public record TrainingConfig
     /// </summary>
     public string? SplitGroup { get; init; }
 
+    /// <summary>The way the answer is decided today (<see cref="Evaluation.PresentRule"/>), scored beside the model on the held-out rows; null when none is declared.</summary>
+    public string? PresentRule { get; init; }
+
     /// <summary>The columns that say whether an event has happened and how long each row was watched; null when none are declared. Never features.</summary>
     public EventDeclaration? Event { get; init; }
 

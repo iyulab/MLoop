@@ -408,6 +408,9 @@ public class ExperimentStore : IExperimentStore
             Trainer = trainer,
             TrainingTimeSeconds = trainingTime,
             Ensemble = ensemble,
+            PresentRule = resultElement.TryGetProperty("presentRule", out var rule) && rule.ValueKind == JsonValueKind.Object
+                ? rule.Deserialize<MLoop.Core.Evaluation.PresentRuleComparison>(TrialJsonOptions)
+                : null,
             Validated = resultElement.TryGetProperty("validated", out var vs) && vs.ValueKind == JsonValueKind.Object
                 ? vs.Deserialize<ValidatedScore>(TrialJsonOptions)
                 : null,

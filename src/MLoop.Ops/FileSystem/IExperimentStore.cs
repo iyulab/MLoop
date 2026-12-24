@@ -244,6 +244,13 @@ public class ExperimentResult
     public MLoop.Core.Models.ValidatedScore? Validated { get; init; }
 
     /// <summary>
+    /// The model against the declared way the answer is decided today (<c>present_rule</c>), on the held-out rows. The quality gate reads it: absent where no
+    /// rule was declared.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MLoop.Core.Evaluation.PresentRuleComparison? PresentRule { get; init; }
+
+    /// <summary>
     /// What a run asked for a blend (<c>ensemble</c>) came to: the blend's members and weights and its out-of-fold score against the
     /// best single trial's, or why the single best model stands. Absent where a blend was not asked for.
     /// </summary>

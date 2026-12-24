@@ -38,6 +38,9 @@ public class TrainingResult
     /// </summary>
     public ValidatedScore? Validated { get; init; }
 
+    /// <summary>The model against the declared way the answer is decided today, on the held-out rows; null when none is declared.</summary>
+    public Evaluation.PresentRuleComparison? PresentRule { get; init; }
+
     /// <summary>
     /// Which post-train hook refused this model, and why — <c>null</c> when none did. The model is
     /// saved, but a refused model is not promoted automatically (<c>mloop train</c>, <c>POST /train</c>).

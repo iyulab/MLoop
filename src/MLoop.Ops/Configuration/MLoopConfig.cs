@@ -113,6 +113,13 @@ public class ModelDefinition
     public string? SplitGroup { get; set; }
 
     /// <summary>
+    /// The way the answer is decided today, as a rule (<see cref="MLoop.Core.Evaluation.PresentRule"/>): <c>ng if pressure / temperature > 0.27</c>, or for a
+    /// regression the expression that gives the number. Training scores it on the rows it holds out and a model that is not clearly better there is not
+    /// promoted. Supported for binary-classification and regression.
+    /// </summary>
+    public string? PresentRule { get; set; }
+
+    /// <summary>
     /// The columns of a table that records whether something has happened to each row yet (<c>column</c>) and how long the row was watched
     /// (<c>time</c>). Never used as features; training on either as the label warns. Supported for binary-classification,
     /// multiclass-classification and regression.

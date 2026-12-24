@@ -549,8 +549,8 @@ public class ModelRegistry : IModelRegistry
                 $"it calls {flagged:P0} of the held-out rows anomalous (its threshold leaves only a small share of the training rows above it, so most of the data it was not fitted on reads as strange to it)");
         }
 
-        return null;
-
+        // A project that says how the answer is decided today wants a model only where it is clearly better.
+        return experiment.Result?.PresentRule?.Refusal();
     }
 
     /// <summary>

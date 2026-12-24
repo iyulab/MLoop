@@ -1,4 +1,5 @@
 using MLoop.Core.Data;
+using MLoop.Core.Evaluation;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Runtime;
@@ -142,6 +143,30 @@ public static class TrainingInput
             ? new Refusal($"The column(s) {string.Join(", ", missing.Select(m => $"'{m}'"))} of `event:` are not in {Path.GetFileName(reportedAs ?? dataFile)}. Available columns: {string.Join(", ", columns)}.",
                 "Correct `event:` in mloop.yaml: `column` says whether it has happened, `time` how long the row was watched.")
             : null;
+    }
+
+    /// <summary>
+    /// Why the present rule the definition declares cannot be computed on <paramref name="dataFile"/>, or <c>null</c>: it names a column the file does not have, or
+    /// gives an answer no row holds. Said before the run, which would otherwise end with a model nothing was compared with.
+    /// </summary>
+    public static Refusal? PresentRuleRefusal(string dataFile, ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (string.IsNullOrWhiteSpace(definition.PresentRule) || HeaderColumns(dataFile) is not { } columns
+            || !PresentRule.TryParse(definition.PresentRule, definition.Task, out var rule, out _))
+            return null;
+        if (rule.Problem([.. columns]) is { } problem)
+            return new Refusal($"{char.ToUpperInvariant(problem[0])}{problem[1..]}", $"Write the rule with the file's column names: {PresentRule.Form}.");
+        var label = columns.ToList().IndexOf(definition.Label);
+        if (rule.Says is not { } says || label < 0)
+            return null;
+        var classes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var record in TableRows.ReadRecords(dataFile))
+            if (label < record.Length && record[label].Trim() is { Length: > 0 } value && classes.Add(value) && PresentRule.SameClass(value, says))
+                return null;
+        return classes.Count == 0 ? null
+            : new Refusal($"The present rule '{rule.Text}' gives '{says}', and no row's {definition.Label} is that. Its answers: {string.Join(", ", classes.Take(5))}.",
+                $"Name one of them: {PresentRule.Form}.");
     }
 
     /// <summary>
@@ -687,6 +712,8 @@ public static class TrainingInput
             throw new InvalidOperationException(eventRefusal.Message);
         if (SplitGroupRefusal(file, definition, reportedAs: dataFile) is { } groupRefusal)
             throw new InvalidOperationException(groupRefusal.Hint is null ? groupRefusal.Message : $"{groupRefusal.Message} {groupRefusal.Hint}");
+        if (PresentRuleRefusal(file, definition) is { } ruleRefusal)
+            throw new InvalidOperationException(ruleRefusal.Message);
 
         if (maxRows is > 0)
             file = await TrainingSample.ApplySamplingIfNeededAsync(

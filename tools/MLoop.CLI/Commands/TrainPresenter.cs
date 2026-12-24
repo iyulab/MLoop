@@ -267,6 +267,8 @@ internal static class TrainPresenter
             AnsiConsole.MarkupLineInterpolated($"[grey]{ValidatedLine(validated, result.TestRows)}[/]");
         if (!string.IsNullOrEmpty(weightColumn))
             AnsiConsole.MarkupLineInterpolated($"[grey]Each test row counts by its {weightColumn}.[/]");
+        if (result.PresentRule is { } presentRule)
+            AnsiConsole.MarkupLineInterpolated($"{presentRule.Describe()}.");
         AnsiConsole.WriteLine();
 
         ValueLine.Write("[grey]Model saved to:[/] ", WhereItLandedInTheProject(result.ModelPath));

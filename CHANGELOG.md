@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`mloop train --present-rule "ng if pressure / temperature > 0.27"`** (`present_rule:` in `mloop.yaml`) scores the way an answer is decided today beside the model, on
+  the rows held out of its training, and compares the two row by row. A model that is not clearly better does not pass the quality gate. For a regression the rule is the
+  expression that gives the number. The `result` event of `--json` has the comparison as `presentRule`; `POST /train` reads the declaration from `mloop.yaml`.
+- **`filter-rows` compares dates**: `operator: gte` with `value: "2026-08-01"` keeps the rows from that day on. A date is written year first; before, only a number was taken.
 - **A metric script reads the columns of the rows it scores: `ctx.Column("region")`.** Any column of the file, whether the model reads it or not, as text
   and in the order of `Predictions` - in training and in `evaluate` - so a script can measure a segment by itself, or weigh an error by
   an amount in the row.

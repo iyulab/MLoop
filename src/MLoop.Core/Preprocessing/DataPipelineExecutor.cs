@@ -172,12 +172,20 @@ public class DataPipelineExecutor
         var value = step.Value
             ?? throw new InvalidOperationException("filter-rows step requires 'value' parameter");
 
-        // A number operator compares with a number; the value is read once, and a value that is not one says so by step.
+        // A number operator compares with a number, or with a date when the value is one; the value is read once, and one that is neither says so by step.
         double threshold = 0;
+        if (PrepStepRules.IsNumericFilterOperator(op) && PrepStepRules.TryReadDate(value, out var date))
+            return pipeline.FilterRows(row => PrepStepRules.TryReadDate(row.GetValueOrDefault(column), out var cell) && op.ToLowerInvariant() switch
+            {
+                "gt" or ">" => cell > date,
+                "gte" or ">=" => cell >= date,
+                "lt" or "<" => cell < date,
+                _ => cell <= date,
+            });
         if (PrepStepRules.IsNumericFilterOperator(op)
             && !double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out threshold))
         {
-            throw new InvalidOperationException($"filter-rows operator '{op}' compares numbers, but value '{value}' is not a number");
+            throw new InvalidOperationException($"filter-rows operator '{op}' compares numbers or dates, but value '{value}' is neither");
         }
 
         static bool Cell(Dictionary<string, string> row, string column, out double cell) =>

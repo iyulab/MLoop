@@ -169,6 +169,9 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #   --split-group <column>      Column that names what a row belongs to (a lot, a patient, a machine):
 #                               its rows are trained on together or tested on together (binary,
 #                               multiclass, regression); never a feature. Same as `split_group:`
+#   --present-rule <rule>       How the answer is decided today, e.g. "ng if pressure / temperature > 0.27":
+#                               scored beside the model on the held-out rows, and a model that is not
+#                               clearly better is not promoted (binary, regression). Same as `present_rule:`
 #   --portable                  Train only with steps ONNX can express, so `mloop export onnx`
 #                               works (binary, multiclass, regression). Same as `portable: true`
 #   --ensemble                  Answer with a weighted blend of the search's best trials when it
@@ -273,6 +276,21 @@ values to train, choose and test on. A column that names a thing and that the an
 pointed out when one column alone predicts the label: the warning then names `--split-group`.
 
 `POST /train` takes `"splitGroup"` for the same, and a job and an experiment report it as `splitGroup`.
+
+**Beside the way it is decided today** (`--present-rule "<rule>"`, or `present_rule: <rule>` under the model in `mloop.yaml`): where
+people already decide by a limit or a formula, that is what a model has to beat, and its own score does not say whether it does. Write the rule down:
+
+```yaml
+    present_rule: ng if pressure / temperature > 0.27                 # the answer it gives, and when; the other answer elsewhere
+    # present_rule: ng if pressure > 70 and machine == M3 or drip > 9    comparisons joined by and / or (and binds tighter)
+    # present_rule: 1.8 * width + 4                                      a regression: the expression that gives the number
+```
+
+Training answers the held-out rows with both and compares them row by row, as `mloop evaluate --against` compares two models: `presentRule` in the `result` event of `--json`,
+a line under the metrics and in `report.md`. A model that is not clearly better there does not pass the quality gate — it stays in staging, `mloop promote` refuses it, `--force`
+overrides. A rule that cannot be compared holds the model back too. The rows compared are the ones neither saw: the rule is not fitted, and the model was trained on the
+others. The measure is the error rate (squared error for a regression) at the point the model answers yes, so where a miss costs far more than a false alarm, weigh the two
+yourself. It applies to binary classification and regression; a name in the rule that is no column, or an answer no row has, is refused before the run.
 
 **Rows still being watched** (`event:` under the model in `mloop.yaml`): a table about how long something takes - until a customer
 leaves, a machine fails, a buyer returns - holds rows to which it has not happened yet. Their time is the time so far. Declare the two columns:
@@ -2730,7 +2748,7 @@ Step types: `fill-missing` (mean · median · mode · constant · forward · bac
 `add-column`, `parse-korean-time`, `parse-excel-date`, `rolling`, `resample`, `sample`, `explode`, `split-list`,
 `join-aggregate`.
 
-`rolling` and `resample` aggregate with `method:` `mean` (default) · `min` · `max` · `sum` · `count` · `std` · `var` · `median` · `first` · `last` (`std` and `var` divide by the window's own row count, as the window is the population described; a `rolling` window not yet full holds the rows so far); `filter-rows` compares with `operator:` `gt` · `gte` · `lt` · `lte` (the value must be a number; a cell that is not one is dropped) or `eq` · `neq` · `contains` · `not-contains` (`contains` ignores case). `mloop validate` checks the method and the operator before anything runs.
+`rolling` and `resample` aggregate with `method:` `mean` (default) · `min` · `max` · `sum` · `count` · `std` · `var` · `median` · `first` · `last` (`std` and `var` divide by the window's own row count, as the window is the population described; a `rolling` window not yet full holds the rows so far); `filter-rows` compares with `operator:` `gt` · `gte` · `lt` · `lte` (the value must be a number or a date written year first, `2026-08-01`; a cell that is not one is dropped) or `eq` · `neq` · `contains` · `not-contains` (`contains` ignores case). `mloop validate` checks the method and the operator before anything runs.
 
 `replace-values` replaces whole cells of `columns`. Surveys and registers often write "unknown" as a number (`99` in a
 column of grades 1 to 4), which a model reads as the largest grade; replaced by nothing, the cell is missing. With `to` it unifies

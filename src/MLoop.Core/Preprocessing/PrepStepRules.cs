@@ -129,6 +129,17 @@ public static class PrepStepRules
     /// <summary>Whether <paramref name="op"/> compares numbers (<c>gt</c> <c>gte</c> <c>lt</c> <c>lte</c> and their symbols), so its value must be one.</summary>
     public static bool IsNumericFilterOperator(string? op) => op is not null && NumericFilterOperators.Contains(op.Trim());
 
+    // Year first: a date written another way (03/04/2026) is one day to one reader and another to the next.
+    private static readonly string[] DateForms =
+    [
+        "yyyy-M-d", "yyyy/M/d", "yyyy.M.d", "yyyy-M-d H:m", "yyyy/M/d H:m", "yyyy.M.d H:m", "yyyy-M-d H:m:s", "yyyy/M/d H:m:s", "yyyy.M.d H:m:s",
+        "yyyy-M-d'T'H:m", "yyyy-M-d'T'H:m:s", "yyyy-M-d H:m:s.FFFFFFF", "yyyy-M-d'T'H:m:s.FFFFFFF",
+    ];
+
+    /// <summary>Reads a date or a time of a day as <c>filter-rows</c> compares them: written year first, without a zone.</summary>
+    public static bool TryReadDate(string? text, out DateTime date) =>
+        DateTime.TryParseExact(text?.Trim(), DateForms, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out date);
+
     /// <summary>The step types, by their canonical names.</summary>
     public static IReadOnlyList<string> CanonicalNames { get; } =
     [
@@ -227,8 +238,9 @@ public static class PrepStepRules
                 if (!string.IsNullOrEmpty(step.Operator) && !IsFilterOperator(step.Operator))
                     yield return $"'filter-rows' operator '{step.Operator}' is not one of: gt, gte, lt, lte, eq, neq, contains, not-contains (or > >= < <= == !=)";
                 else if (IsNumericFilterOperator(step.Operator) && !string.IsNullOrEmpty(step.Value)
-                    && !double.TryParse(step.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))
-                    yield return $"'filter-rows' operator '{step.Operator}' compares numbers, but value '{step.Value}' is not a number";
+                    && !double.TryParse(step.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)
+                    && !TryReadDate(step.Value, out _))
+                    yield return $"'filter-rows' operator '{step.Operator}' compares numbers or dates, but value '{step.Value}' is neither (a date is written year first, 2026-08-01)";
                 break;
 
             case "add-column":

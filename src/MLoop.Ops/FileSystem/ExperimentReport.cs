@@ -214,6 +214,11 @@ internal static class ExperimentReport
             sb.AppendLine($"The test rows are of values of `{experiment.Config.SplitGroup}` the model was not trained on.");
             sb.AppendLine();
         }
+        if (experiment.Result?.PresentRule is { } presentRule)
+        {
+            sb.AppendLine($"{presentRule.Describe()}.");
+            sb.AppendLine();
+        }
         sb.AppendLine("| Metric | Value |");
         sb.AppendLine("|---|---|");
         // By name, unlike the table `train` prints: the page is committed, and a row that keeps its place from one experiment to the next is what a diff reads.

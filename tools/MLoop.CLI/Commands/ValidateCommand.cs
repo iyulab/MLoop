@@ -284,6 +284,8 @@ public static class ValidateCommand
             errors.Add(new ValidationError($"{prefix}.contamination", contaminationProblem));
         if (MLoop.Ops.Configuration.ModelTrainingConfig.SplitGroupConflict(model) is { } splitGroupProblem)
             errors.Add(new ValidationError($"{prefix}.split_group", splitGroupProblem));
+        if (MLoop.Ops.Configuration.ModelTrainingConfig.PresentRuleConflict(model) is { } presentRuleProblem)
+            errors.Add(new ValidationError($"{prefix}.present_rule", presentRuleProblem));
 
         if (MLoop.Ops.Configuration.ModelTrainingConfig.EventConflict(model) is { } eventProblem)
             errors.Add(new ValidationError($"{prefix}.event", eventProblem));
