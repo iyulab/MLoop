@@ -125,6 +125,10 @@ public sealed class TrialRunnerTests
         var negatives = Enumerable.Range(0, outOfFold.Count).Where(i => !outOfFold.Label[i]).Select(i => outOfFold.Score[i]).ToArray();
         var pooled = positives.Sum(p => negatives.Count(n => n < p) + 0.5 * negatives.Count(n => n == p)) / ((double)positives.Length * negatives.Length);
         Assert.InRange(pooled, result.Best.Metrics!["auc"] - 0.05, result.Best.Metrics!["auc"] + 0.05);
+        // Each answer names the partition's row it is of: every row once, and the label there is the label kept.
+        var labels = data.GetColumn<bool>("Label").ToArray();
+        Assert.Equal(Enumerable.Range(0, 240), result.OutOfFoldRows!.Order());
+        Assert.Equal(result.OutOfFoldRows!.Select(r => labels[r]), outOfFold.Label);
         // Both candidates give a probability.
         Assert.Equal(240, outOfFold.Probability!.Count);
     }
@@ -151,21 +155,16 @@ public sealed class TrialRunnerTests
     }
 
     [Fact]
-    public void OutOfFoldAnswers_AreNotKept_UnlessAsked_OrForARegression()
+    public void OutOfFoldAnswers_AreNotKept_UnlessAsked()
     {
         var ml = new MLContext(seed: 1);
         var (data, roles) = Data(ml);
-        Assert.Null(new TrialRunner(Request(ml, TimeSpan.FromMinutes(5), maxTrials: 2)).Run(data, roles).OutOfFold);
+        var binary = new TrialRunner(Request(ml, TimeSpan.FromMinutes(5), maxTrials: 2)).Run(data, roles);
+        Assert.Null(binary.OutOfFold);
+        Assert.Null(binary.OutOfFoldRows);
 
-        // A regression on the same rows: a Single label carries no class answer.
-        var x = ml.Transforms.CopyColumns("Y", "X").Fit(data).Transform(data);
-        var regression = new SearchRequest(
-            CandidateCatalog.Regression(name => name == "FastTree"),
-            new Auc("rmse", HigherIsBetter: false),
-            scored => new Dictionary<string, double> { ["rmse"] = ml.Regression.Evaluate(scored, "Y").RootMeanSquaredError },
-            TimeSpan.FromMinutes(5), new SearchSettings(Seed: 3), Stratify: false, MaxTrials: 2, KeepOutOfFold: true);
-        var regressionRoles = new ColumnRoles("Y", [new("Z", ColumnRole.Numeric), new("Colour", ColumnRole.Categorical)]);
-        Assert.Null(new TrialRunner(regression).Run(x, regressionRoles).OutOfFold);
+        var (values, valueRoles, request) = RegressionSearch(ml, maxTrials: 2, keepTop: 0);
+        Assert.Null(new TrialRunner(request with { KeepOutOfFold = false }).Run(values, valueRoles).OutOfFold);
     }
 
     // The ensemble's first step: the best few trials keep their answers, a regression's included, and come back with the pipelines
@@ -204,19 +203,22 @@ public sealed class TrialRunnerTests
         var rmse = retained.Select(r => r.Trial.Metrics!["rmse"]).ToArray();
         Assert.Equal(rmse.OrderBy(v => v), rmse);
         Assert.Equal(result.TopScoring.Metrics!["rmse"], rmse[0]);
-        // The winner's own answers are among them, and a regression's are read when the best few were asked for.
+        // The winner's own answers are among them.
         Assert.True(result.OutOfFold!.IsRegression);
     }
 
     [Fact]
-    public void ARegression_KeepsNoAnswers_WhenOnlyTheWinnersAreAsked_AsBefore()
+    public void ARegression_KeepsTheWinnersAnswers_AndNoOthers_WhenOnlyThoseAreAsked()
     {
         var ml = new MLContext(seed: 1);
         var (data, roles, request) = RegressionSearch(ml, maxTrials: 2, keepTop: 0);
 
         var result = new TrialRunner(request).Run(data, roles);
 
-        Assert.Null(result.OutOfFold);
+        var targets = data.GetColumn<float>("Y").ToArray();
+        Assert.True(result.OutOfFold!.IsRegression);
+        Assert.Equal(Enumerable.Range(0, 240), result.OutOfFoldRows!.Order());
+        Assert.Equal(result.OutOfFoldRows!.Select(r => targets[r]), result.OutOfFold.Target);
         Assert.Null(result.Retained);
     }
 

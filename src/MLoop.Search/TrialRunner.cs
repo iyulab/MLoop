@@ -22,7 +22,7 @@ namespace MLoop.Search;
 /// columns in place: a column keeps its name and its type.
 /// </param>
 /// <param name="KeepOutOfFold">
-/// Keep a classifier's answers on its validated parts (<see cref="OutOfFoldScores"/>), so the kept trial's can be
+/// Keep a classifier's or a regression's answers on its validated parts (<see cref="OutOfFoldScores"/>), so the kept trial's can be
 /// returned (<see cref="SearchResult.OutOfFold"/>) — what a calibration of the refit model is fitted on. Costs one more
 /// pass over each validated part; trials whose score falls well outside the top's standard error drop theirs.
 /// </param>
@@ -33,7 +33,7 @@ namespace MLoop.Search;
 /// <param name="KeepTopOutOfFold">
 /// Also keep the answers of the best this-many trials, whatever their distance from the top, and return them with the
 /// pipelines that made them (<see cref="SearchResult.Retained"/>) — what an ensemble of the best trials is chosen and weighted
-/// on. A regression's answers are read too. Needs <see cref="KeepOutOfFold"/>. Costs memory in proportion to the rows and
+/// on. Needs <see cref="KeepOutOfFold"/>. Costs memory in proportion to the rows and
 /// this number, and nothing when 0 (the default), which keeps only what a calibration of the kept trial needs.
 /// </param>
 /// <param name="AsServed">
@@ -87,8 +87,7 @@ public sealed record RetainedTrial(
 /// <param name="TopScoring">The trial with the highest score — <see cref="Best"/> itself unless a smaller model scored within its standard error.</param>
 /// <param name="OutOfFold">
 /// <see cref="Best"/>'s answers on its validated parts, when the request kept them (<see cref="SearchRequest.KeepOutOfFold"/>)
-/// and the pipeline is a classifier (or a regression, when <see cref="SearchRequest.KeepTopOutOfFold"/> asked for those too);
-/// <see langword="null"/> otherwise.
+/// and the pipeline is a classifier or a regression; <see langword="null"/> otherwise.
 /// </param>
 /// <param name="Retained">
 /// The best <see cref="SearchRequest.KeepTopOutOfFold"/> trials with their answers, best first; <see langword="null"/> when none were asked for.
@@ -109,7 +108,14 @@ public sealed record SearchResult(
     OutOfFoldScores? OutOfFold = null,
     IReadOnlyList<RetainedTrial>? Retained = null,
     SamplingOutcome? Sampling = null,
-    bool RefitNotReproduced = false);
+    bool RefitNotReproduced = false)
+{
+    /// <summary>
+    /// The row of the training partition each of <see cref="OutOfFold"/>'s rows is, by position; null without them. The same for every
+    /// trial's answers (<see cref="Retained"/>): one plan validates them all.
+    /// </summary>
+    public IReadOnlyList<int>? OutOfFoldRows { get; init; }
+}
 
 /// <summary>What probing a large table decided (<see cref="SearchSample"/>).</summary>
 /// <param name="Rows">Rows of the training partition.</param>
@@ -264,6 +270,7 @@ public sealed class TrialRunner
         var searchKeys = (IReadOnlyList<string>)keys;
         var searchGroups = groups;
         SamplingOutcome? sampling = null;
+        int[]? sampledRows = null;   // the partition's row at each place of the sample
         if (_request.SampleLargeTables && keys.Length >= SearchSample.ProbeRows)
         {
             var probe = ProbeSeconds(train, roles, keys, groups, schemas, classes, withMissingValues, columns, trainInMemory, clock, cancellationToken);
@@ -279,6 +286,7 @@ public sealed class TrialRunner
                 searchTrain = SearchSample.Rows(new MLContext(settings.Seed), train, keep,
                     cache: trainInMemory ? searchRows * SearchSample.CopyBelow <= keys.Length : KeepsRowsInMemory(searchRows, train.Schema.Count, textColumns));
                 searchKeys = [.. keys.Where((_, i) => keep[i])];
+                sampledRows = [.. Enumerable.Range(0, keys.Length).Where(i => keep[i])];
                 searchGroups = searchGroups?.Where((_, i) => keep[i]).ToArray();
             }
             sampling = new SamplingOutcome(keys.Length, searchRows, keys.Length, probeSeconds ?? 0);
@@ -343,7 +351,7 @@ public sealed class TrialRunner
             var readable = _request.KeepOutOfFold;
             void Keep(IDataView part)
             {
-                if (readable && OutOfFoldScores.Read(part, roles.Label, _request.Weight, outOfFold, regression: _request.KeepTopOutOfFold > 0) is { } rows)
+                if (readable && OutOfFoldScores.Read(part, roles.Label, _request.Weight, outOfFold, regression: true) is { } rows)
                     outOfFold = rows;
                 else
                     (readable, outOfFold) = (false, null);
@@ -525,7 +533,16 @@ public sealed class TrialRunner
                 .Select(e => new RetainedTrial(e.Trial, e.OutOfFold!, e.Pipeline, e.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1) * scale))]
             : null;
         return new SearchResult(trials, used.Trial, used.Score, model, fallback, plan, top.Trial, used.OutOfFold, retained,
-            sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced);
+            sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced)
+        {
+            OutOfFoldRows = used.OutOfFold is { } answers ? RowsOf(answers) : null,
+        };
+
+        IReadOnlyList<int> RowsOf(OutOfFoldScores answers)
+        {
+            var validated = plan.ValidatedRows();
+            return [.. answers.Position.Select(p => sampledRows is null ? validated[p] : sampledRows[validated[p]])];
+        }
     }
 
     // How many trials beyond the chosen one may be refit when a refit does not reproduce its validated score, and how far past the

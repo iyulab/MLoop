@@ -22,6 +22,8 @@ public sealed class OutOfFoldScores
     private readonly List<int> _class = [];
     private readonly List<float> _target = [];
     private readonly List<float> _weight = [];
+    private readonly List<int> _position = [];
+    private int _read;
 
     private OutOfFoldScores(bool multiclass, bool hasProbability, bool regression = false)
     {
@@ -56,6 +58,12 @@ public sealed class OutOfFoldScores
 
     /// <summary>Each row's weight — 1 when the search is unweighted.</summary>
     public IReadOnlyList<float> Weight => _weight;
+
+    /// <summary>
+    /// The place of each row among the validated rows as they were read, part after part (<see cref="FoldPlan.ValidatedRows"/>
+    /// names the row at each place). A row left out for a missing label keeps its place, so the places may have gaps.
+    /// </summary>
+    public IReadOnlyList<int> Position => _position;
 
     /// <summary>How many rows.</summary>
     public int Count => _weight.Count;
@@ -135,6 +143,7 @@ public sealed class OutOfFoldScores
             throw new ArgumentException("The blend must answer every row once.", nameof(answer));
         var rows = new OutOfFoldScores(multiclass: false, hasProbability: !reference.IsRegression, regression: reference.IsRegression);
         rows._weight.AddRange(reference._weight);
+        rows._position.AddRange(reference._position);
         if (reference.IsRegression)
         {
             rows._target.AddRange(reference._target);
@@ -175,6 +184,7 @@ public sealed class OutOfFoldScores
             }
             getWeight?.Invoke(ref rowWeight);
             rows._weight.Add(rowWeight);
+            rows._position.Add(rows._read++);
         }
     }
 
@@ -194,12 +204,14 @@ public sealed class OutOfFoldScores
         {
             getLabel(ref key);
             getWeight?.Invoke(ref rowWeight);
+            var position = rows._read++;
             if (key == 0)
                 continue;   // a missing label
             getScore(ref scores);
             rows._classProbabilities.Add(scores.DenseValues().ToArray());
             rows._class.Add((int)key - 1);
             rows._weight.Add(rowWeight);
+            rows._position.Add(position);
         }
     }
 
@@ -217,12 +229,14 @@ public sealed class OutOfFoldScores
         {
             getLabel(ref target);
             getWeight?.Invoke(ref rowWeight);
+            var position = rows._read++;
             if (float.IsNaN(target))
                 continue;   // a missing label
             getScore(ref score);
             rows._target.Add(target);
             rows._score.Add(score);
             rows._weight.Add(rowWeight);
+            rows._position.Add(position);
         }
     }
 }

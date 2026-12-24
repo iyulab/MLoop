@@ -245,12 +245,18 @@ public sealed class SearchSampleTests
         // Every fit takes 400 ms, so the probe's three folds take 1.2 s — over the cut of 1.5 × a tenth of a 4 s budget (0.6 s).
         var logistic = CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").Single();
         var slow = logistic with { Build = (context, point, columns, settings) => new SlowFit(logistic.Build(context, point, columns, settings), TimeSpan.FromMilliseconds(400)) };
-        var request = Request(ml, TimeSpan.FromSeconds(4), sample: true) with { Candidates = [slow] };
+        var request = Request(ml, TimeSpan.FromSeconds(4), sample: true) with { Candidates = [slow], KeepOutOfFold = true };
 
         var result = new TrialRunner(request).Run(data, roles);
 
         var sampling = Assert.IsType<SamplingOutcome>(result.Sampling);
         Assert.Equal(SearchSample.ProbeSample, sampling.SearchRows);
         Assert.True(sampling.ProbeSeconds >= SearchSample.ProbeCutShare * SearchSample.FirstTrialShare * 4);   // a lower bound: holds on any machine
+
+        // The kept answers name rows of the whole table, not places in the sample: the label at each is the label kept.
+        var labels = data.GetColumn<bool>("Label").ToArray();
+        Assert.Equal(result.Folds.ValidatedRows().Count, result.OutOfFoldRows!.Distinct().Count());
+        Assert.Contains(result.OutOfFoldRows!, row => row >= sampling.SearchRows);
+        Assert.Equal(result.OutOfFoldRows!.Select(r => labels[r]), result.OutOfFold!.Label);
     }
 }
