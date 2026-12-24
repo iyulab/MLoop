@@ -114,7 +114,8 @@ public static class ExperimentEndpoints
                         ? new ExperimentResultView(experiment.Result.BestTrainer, experiment.Result.TrainingTimeSeconds)
                         : null,
                     experiment.Metrics,
-                    experiment.Result?.Validated));
+                    experiment.Result?.Validated,
+                    experiment.Result?.PresentRule));
             }
             catch (Exception ex)
             {

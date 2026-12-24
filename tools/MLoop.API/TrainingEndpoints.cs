@@ -50,7 +50,7 @@ public static class TrainingEndpoints
             var (trainDefinition, definitionError) = await TrainingDefinition.ResolveAsync(configLoader,
                 new TrainingDefinition.Request(
                     ModelName: request.ResolveModelName(), Task: request.Task, Label: request.LabelColumn, TimeLimitSeconds: request.TimeLimitSeconds, Metric: request.Metric,
-                    TestSplit: request.TestSplit, Weight: request.Weight, MaxTrials: request.MaxTrials, Epochs: request.Epochs, Ensemble: request.Ensemble, Portable: request.Portable, SplitGroup: request.SplitGroup));
+                    TestSplit: request.TestSplit, Weight: request.Weight, MaxTrials: request.MaxTrials, Epochs: request.Epochs, Ensemble: request.Ensemble, Portable: request.Portable, SplitGroup: request.SplitGroup, PresentRule: request.PresentRule));
             if (definitionError != null)
                 return TypedResults.BadRequest(new ErrorResponse(definitionError));
             if (TrainingInput.BalanceConflict(trainDefinition!, request.Balance) is { } balanceError)
@@ -234,6 +234,7 @@ public static class TrainingEndpoints
                 job.ExperimentId,
                 job.Metrics,
                 job.Validated,
+                job.RuleComparison,
                 job.BestTrainer,
                 job.Promoted,
                 ProjectRelativeText.In(job.KeptInStagingReason, projectRoot),

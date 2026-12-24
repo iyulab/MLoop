@@ -291,6 +291,7 @@ a line under the metrics and in `report.md`. A model that is not clearly better 
 overrides. A rule that cannot be compared holds the model back too. The rows compared are the ones neither saw: the rule is not fitted, and the model was trained on the
 others. The measure is the error rate (squared error for a regression) at the point the model answers yes, so where a miss costs far more than a false alarm, weigh the two
 yourself. It applies to binary classification and regression; a name in the rule that is no column, or an answer no row has, is refused before the run.
+`POST /train` takes `"presentRule"` for the same, and `GET /jobs/{id}` and `GET /experiments/{id}` answer with the comparison as `presentRule`.
 
 **Rows still being watched** (`event:` under the model in `mloop.yaml`): a table about how long something takes - until a customer
 leaves, a machine fails, a buyer returns - holds rows to which it has not happened yet. Their time is the time so far. Declare the two columns:

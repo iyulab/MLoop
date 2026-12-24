@@ -65,6 +65,7 @@ public class TrainingJobStore
             MaxRows = request.MaxRows,
             Weight = request.Weight,
             SplitGroup = request.SplitGroup,
+            PresentRule = request.PresentRule,
             Balance = request.Balance,
             Promote = request.Promote,
             RequestedBy = requestedBy,
@@ -198,7 +199,8 @@ public class TrainingJobStore
     }
 
     public void SetResult(string jobId, string experimentId, Dictionary<string, double>? metrics, string? bestTrainer,
-        IReadOnlyList<string>? warnings = null, MLoop.Core.Models.ValidatedScore? validated = null)
+        IReadOnlyList<string>? warnings = null, MLoop.Core.Models.ValidatedScore? validated = null,
+        MLoop.Core.Evaluation.PresentRuleComparison? ruleComparison = null)
     {
         if (_jobs.TryGetValue(jobId, out var job))
         {
@@ -207,6 +209,7 @@ public class TrainingJobStore
                 job.ExperimentId = experimentId;
                 job.Metrics = metrics;
                 job.Validated = validated;
+                job.RuleComparison = ruleComparison;
                 job.BestTrainer = bestTrainer;
                 job.Warnings = warnings ?? [];
                 Save(job);
@@ -295,6 +298,8 @@ public class TrainingJob
     public int? MaxRows { get; set; }
     public string? Weight { get; set; }
     public string? SplitGroup { get; set; }
+    /// <summary>The rule the request asked to score beside the model; <see cref="RuleComparison"/> is what came of it.</summary>
+    public string? PresentRule { get; set; }
     public string? Balance { get; set; }
     /// <summary>Whether the job may promote its experiment; <c>false</c> is <c>--no-promote</c>.</summary>
     public bool Promote { get; init; } = true;
@@ -316,6 +321,8 @@ public class TrainingJob
     public Dictionary<string, double>? Metrics { get; set; }
     /// <summary>What the search validated the model's score at on the training rows, with its standard error — as <c>mloop train</c> prints it.</summary>
     public MLoop.Core.Models.ValidatedScore? Validated { get; set; }
+    /// <summary>The model against the rule in use today, on the held-out rows; <c>null</c> when none was declared.</summary>
+    public MLoop.Core.Evaluation.PresentRuleComparison? RuleComparison { get; set; }
     public string? BestTrainer { get; set; }
     /// <summary>Whether the experiment went to production; <c>null</c> until the job completes.</summary>
     public bool? Promoted { get; set; }
@@ -370,6 +377,11 @@ public class TrainingJob
 /// The column that says which lot, machine or person a row belongs to, as <c>mloop train --split-group</c>: its values are held out whole, so
 /// the reported metrics are for ones the model has not seen. Absent leaves it to mloop.yaml.
 /// </param>
+/// <param name="PresentRule">
+/// The rule the answer is decided by today, as <c>mloop train --present-rule</c> (<c>ng if pressure / temperature > 0.27</c>; a regression: the expression
+/// that gives the number): scored beside the model on the held-out rows, and a model that is not clearly better is not promoted. The job and the
+/// experiment answer with the comparison as <c>presentRule</c>. Absent leaves it to mloop.yaml.
+/// </param>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public record TrainingJobRequest(
     string? DataFile,
@@ -390,7 +402,8 @@ public record TrainingJobRequest(
     bool Portable = false,
     bool AllowUnreadText = false,
     string? InputContract = null,
-    string? SplitGroup = null)
+    string? SplitGroup = null,
+    string? PresentRule = null)
 {
     /// <summary>The model the job trains into — a method, not a property: a property would be a field of the request body
     /// (the schema listed <c>modelName</c> as an input the binder then ignored): the name through the model-name gate - it becomes a directory, and a name with

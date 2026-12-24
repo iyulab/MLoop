@@ -26,6 +26,7 @@ public static class TrainingDefinition
     /// <param name="Ensemble"><c>true</c> asks for a blend (<c>--ensemble</c>); false leaves it to mloop.yaml.</param>
     /// <param name="Portable"><c>true</c> asks for ONNX-expressible steps only (<c>--portable</c>); false leaves it to mloop.yaml.</param>
     /// <param name="SplitGroup">The column whose values are held out whole (<c>--split-group</c>); null leaves it to mloop.yaml.</param>
+    /// <param name="PresentRule">The rule the answer is decided by today (<c>--present-rule</c>); null leaves it to mloop.yaml.</param>
     public sealed record Request(
         string ModelName,
         string? Task,
@@ -38,13 +39,14 @@ public static class TrainingDefinition
         int? Epochs = null,
         bool Ensemble = false,
         bool Portable = false,
-        string? SplitGroup = null);
+        string? SplitGroup = null,
+        string? PresentRule = null);
 
     /// <summary>The definition, or why the request cannot be trained as asked.</summary>
     public static async Task<(ModelDefinition? Definition, string? Error)> ResolveAsync(
         ConfigLoader configLoader, Request request, CancellationToken cancellationToken = default)
     {
-        var (modelName, task, label, timeLimitSeconds, metric, testSplit, weight, maxTrials, epochs, ensemble, portable, splitGroup) = request;
+        var (modelName, task, label, timeLimitSeconds, metric, testSplit, weight, maxTrials, epochs, ensemble, portable, splitGroup, presentRule) = request;
         var config = await configLoader.LoadUserConfigAsync(cancellationToken);
         ModelDefinition definition;
         try
@@ -74,6 +76,8 @@ public static class TrainingDefinition
             definition.Weight = weight.Trim();
         if (!string.IsNullOrWhiteSpace(splitGroup))
             definition.SplitGroup = splitGroup.Trim();
+        if (!string.IsNullOrWhiteSpace(presentRule))
+            definition.PresentRule = presentRule.Trim();
         // The request's ensemble in --ensemble's place: it asks for a blend; leaving it out leaves the choice to mloop.yaml.
         if (ensemble)
             definition.Ensemble = true;
@@ -88,6 +92,8 @@ public static class TrainingDefinition
             return (null, eventError);
         if (ModelTrainingConfig.SplitGroupConflict(definition) is { } splitGroupError)
             return (null, splitGroupError);
+        if (ModelTrainingConfig.PresentRuleConflict(definition) is { } presentRuleError)
+            return (null, presentRuleError);
         if (ModelTrainingConfig.PortableConflict(definition) is { } portableError)
             return (null, portableError);
         if (ModelTrainingConfig.EnsembleConflict(definition) is { } ensembleError)
