@@ -132,6 +132,19 @@ public partial class TrainingRunner
     /// </summary>
     private IDataView ScoredOnce(IDataView scored) => RowCache.WhenItFits(_mlContext, scored, RowsIn(scored));
 
+    /// <summary>
+    /// Scored rows as <see cref="ScoredOnce(IDataView)"/> gives them, and beside them their label and score alone, for the steps that read nothing else. Where the
+    /// rows as a whole do not fit in memory those two numbers a row do, so such a step does not score the rows again.
+    /// </summary>
+    private (IDataView Rows, IDataView Answers) ScoredOnce(IDataView scored, string labelColumn)
+    {
+        var count = RowsIn(scored);
+        var rows = RowCache.WhenItFits(_mlContext, scored, count);
+        if (!ReferenceEquals(rows, scored) || scored.Schema.GetColumnOrNull(labelColumn) is null || scored.Schema.GetColumnOrNull("Score") is null)
+            return (rows, rows);
+        return (rows, RowCache.WhenItFits(_mlContext, _mlContext.Transforms.SelectColumns(labelColumn, "Score").Fit(scored).Transform(scored), count));
+    }
+
     public static bool IsClassification(string? task) =>
         Models.TaskTypes.Canonical(task)
             is "binary-classification"
@@ -1396,9 +1409,8 @@ public partial class TrainingRunner
 
         // Normalized nonconformity α = |resid| / σ(x) on C2 (σ from the aux model, unseen residuals).
         var c2Scored = auxModel.Transform(c2);
-        var sigmaRaw = ReadColumn(ml, c2Scored, "Score");   // aux SDCA output column
-        var c2Residuals = ReadColumn(ml, c2Scored, "Target");
-        if (sigmaRaw.Count == 0 || sigmaRaw.Count != c2Residuals.Count)
+        var (sigmaRaw, c2Residuals) = ReadColumns(c2Scored, "Score", "Target");   // the σ-model's output and what it stands beside
+        if (sigmaRaw.Count == 0)
             return null;
 
         var alphas = new List<double>(sigmaRaw.Count);
@@ -1478,6 +1490,26 @@ public partial class TrainingRunner
         return values;
     }
 
+    /// <summary>Two Single-typed columns in one pass over the rows: a second pass would score them again.</summary>
+    private static (List<double> First, List<double> Second) ReadColumns(IDataView view, string first, string second)
+    {
+        var (a, b) = (new List<double>(), new List<double>());
+        if (view.Schema.GetColumnOrNull(first) is not { } firstColumn || view.Schema.GetColumnOrNull(second) is not { } secondColumn)
+            return (a, b);
+        using var cursor = view.GetRowCursor([firstColumn, secondColumn]);
+        var getFirst = cursor.GetGetter<float>(firstColumn);
+        var getSecond = cursor.GetGetter<float>(secondColumn);
+        float x = 0, y = 0;
+        while (cursor.MoveNext())
+        {
+            getFirst(ref x);
+            getSecond(ref y);
+            a.Add(x);
+            b.Add(y);
+        }
+        return (a, b);
+    }
+
     private static long GetRowCount(MLContext ml, IDataView view)
     {
         long count = view.GetRowCount() ?? -1;
@@ -1540,12 +1572,13 @@ public partial class TrainingRunner
     /// </summary>
     private (Dictionary<string, double> Metrics, ITransformer? ResidualModel) FinishRegression(IDataView predictions, string labelColumn, string? splitGroup)
     {
-        predictions = ScoredOnce(predictions);   // read by the metrics, the interval widths and the σ-model's every step
-        var metricsDict = ScoreRegression(predictions, labelColumn);
+        // The metrics and the interval widths read the label and the score; the σ-model's steps read the features too.
+        (predictions, var answers) = ScoredOnce(predictions, labelColumn);
+        var metricsDict = ScoreRegression(answers, labelColumn);
 
         // A test partition too small to score (none, or one row): the evaluator still answers, with zeros or an r² of 1e7.
-        var holdout = RegressionHoldout.Count(predictions, labelColumn);
-        var allNonFinite = AllScoresNonFinite(predictions);   // says it in its own words below
+        var holdout = RegressionHoldout.Count(answers, labelColumn);
+        var allNonFinite = AllScoresNonFinite(answers);   // says it in its own words below
         if (RegressionHoldout.MarkUndefined(metricsDict, holdout) is { } undefined && !allNonFinite)
             _logger.Warning(undefined);
 
@@ -1567,7 +1600,7 @@ public partial class TrainingRunner
             // ② regression wave: derive split-conformal prediction-interval half-widths from the same
             // held-out test predictions used for metrics, so predict/serve can surface an uncertainty
             // band [Score ± q] (the regression analogue of the confidence signal binary/multiclass expose).
-            foreach (var interval in ComputeConformalIntervals(predictions, labelColumn))
+            foreach (var interval in ComputeConformalIntervals(answers, labelColumn))
                 metricsDict[interval.Key] = interval.Value;
 
             // ② regression wave (heteroscedastic): fit the per-row σ(x) band on top of the constant-width

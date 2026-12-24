@@ -48,6 +48,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Training starts sooner on a long table.** The checks before the search each read the whole file, made a string of every cell, and the one that decides which columns are
   left out wrote the table again for every kind of column it dropped. They now look at the cells where they stand in the line, decide the columns in one file, and count the
   values of text columns only: on 400,000 rows and 37 columns the checks took 16 s instead of 62, with the same answers.
+- **A regression's test rows are scored fewer times after the search.** When they do not fit in memory, its metrics and interval widths each scored them again; the label
+  and the score alone are now kept, which fit.
 - Requires DataLens 0.28 and FilePrepper 0.18.
 - **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
   table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
