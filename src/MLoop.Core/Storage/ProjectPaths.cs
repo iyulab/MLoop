@@ -16,6 +16,26 @@ public static class ProjectPaths
     public static string Resolve(string path, string? projectRoot) =>
         Path.GetFullPath(path, Path.GetFullPath(projectRoot ?? Directory.GetCurrentDirectory()));
 
+    /// <summary>
+    /// <paramref name="path"/> as a record kept in the project names it: from the project's root, with forward slashes, when it lies in the
+    /// project — so the record still names the file after the project is cloned or moved, on another system too — and as it is
+    /// otherwise. <see cref="Resolve"/> reads both.
+    /// </summary>
+    public static string AsRecorded(string path, string projectRoot)
+    {
+        if (path.Length == 0 || !Path.IsPathRooted(path))
+            return path;
+        var (from, to) = (Path.GetFullPath(projectRoot), Path.GetFullPath(path));
+        if (!IsWithin(to, from))
+        {
+            // The same place under another spelling: a directory on the way is a link (macOS: /var is /private/var).
+            if (!IsWithinReal(to, from))
+                return path;
+            (from, to) = (RealPath(from), RealPath(to));
+        }
+        return Path.GetRelativePath(from, to).Replace(Path.DirectorySeparatorChar, '/');
+    }
+
     /// <summary>Whether two full paths name the same place, by the file system's own case rule.</summary>
     public static bool IsSame(string left, string right) =>
         Path.GetRelativePath(Path.GetFullPath(left), Path.GetFullPath(right)) == ".";

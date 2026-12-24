@@ -57,6 +57,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **An experiment names its training data from the project's root.** `dataFile` and `sourceDataFile` of `config.json` and `metadata.json` (and of `GET /experiments/{id}`) held
+  full paths, so in a project that was cloned or moved - a CI checkout - the rows a model was trained on could not be found: automatic promotion did not compare a candidate with
+  production on labeled rows, and `mloop export onnx` asked for `--data`. A file in the project is now written as `datasets/train.csv`; one outside it keeps its full path.
+  Experiments recorded before keep what they have.
 - **`mloop evaluate` of a ranking file refuses rows whose query it cannot read.** A model trained on numeric query ids read `1,001` or `q7` as no id
   at all, and rows without an id were scored as one query - a whole file of them as a single list, whose NDCG was 1 for any model. The message says
   how many rows and which column. (`POST /evaluate` answers 400.)

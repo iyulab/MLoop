@@ -136,8 +136,10 @@ public class ExperimentData
 /// <summary>
 /// Experiment configuration
 /// </summary>
-public class ExperimentConfig
+public record ExperimentConfig
 {
+    /// <summary>The file training read. Saved from the project's root when it lies in the project (<c>ProjectPaths.AsRecorded</c>), so read it
+    /// through <c>ProjectPaths.Resolve</c>; experiments of earlier versions hold a full path.</summary>
     public required string DataFile { get; init; }
 
     /// <summary>

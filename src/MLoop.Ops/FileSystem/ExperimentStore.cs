@@ -91,6 +91,12 @@ public class ExperimentStore : IExperimentStore
 
         await _fileSystem.CreateDirectoryAsync(experimentPath, cancellationToken);
 
+        var recorded = experiment.Config with
+        {
+            DataFile = ProjectPaths.AsRecorded(experiment.Config.DataFile, _projectRoot),
+            SourceDataFile = experiment.Config.SourceDataFile is { } source ? ProjectPaths.AsRecorded(source, _projectRoot) : null,
+        };
+
         // Save metadata
         var metadataPath = _fileSystem.CombinePath(experimentPath, MetadataFileName);
         await _fileSystem.WriteJsonAsync(metadataPath, new
@@ -102,10 +108,10 @@ public class ExperimentStore : IExperimentStore
             experiment.Task,
             Data = new
             {
-                experiment.Config.DataFile,
-                experiment.Config.LabelColumn
+                recorded.DataFile,
+                recorded.LabelColumn
             },
-            experiment.Config,
+            Config = recorded,
             experiment.Result,
             experiment.Warnings,
             Versions = new
@@ -126,7 +132,7 @@ public class ExperimentStore : IExperimentStore
 
         // Save config
         var configPath = _fileSystem.CombinePath(experimentPath, ConfigFileName);
-        await _fileSystem.WriteJsonAsync(configPath, experiment.Config, cancellationToken);
+        await _fileSystem.WriteJsonAsync(configPath, recorded, cancellationToken);
 
         // Save the trial history — what was tried and how it scored. Every trial the run reported
         // has a record here, including the tasks that fit one pipeline: a one-row leaderboard is a

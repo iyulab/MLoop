@@ -179,6 +179,33 @@ public class PromotionComparisonTests : IDisposable
         Assert.Null((await registry.DecideAsync("default", "exp-002", "r_squared")).SameRows);
     }
 
+    /// <summary>A checkout in CI or a copy on another machine holds the same files under another folder.</summary>
+    [Fact]
+    public async Task InAProjectThatWasMoved_TheRowsTheCandidateTrainedOnAreStillFound()
+    {
+        await SeedAsync("exp-001", Old, recorded: 0.99, seed: 1);
+        await SeedAsync("exp-002", New, recorded: 0.80, seed: 2, named: Path.Combine(_root, "train-exp-001.csv"));
+        await WithProductionAsync("exp-001");
+        await AnswerAsync("exp-001", New, rows: 60, weight: 2, seed: 3);
+        var moved = _root + "-moved";
+        Directory.SetCurrentDirectory(_before);
+        Directory.Move(_root, moved);
+        try
+        {
+            Directory.SetCurrentDirectory(moved);
+            var fileSystem = new FileSystemManager();
+            var discovery = new ProjectDiscovery(fileSystem);
+            var registry = new ModelRegistry(fileSystem, discovery, new ExperimentStore(fileSystem, discovery));
+
+            Assert.NotNull((await registry.DecideAsync("default", "exp-002", "r_squared")).SameRows);
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(_before);
+            Directory.Move(moved, _root);
+        }
+    }
+
     private void Configure(string? test)
         => File.WriteAllText(Path.Combine(_root, "mloop.yaml"),
             (test is null ? "" : $"data:\n  test: {test}\n") + "project: p\nmodels:\n  default:\n    task: regression\n    label: y\n");
