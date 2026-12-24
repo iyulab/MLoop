@@ -84,22 +84,7 @@ public static class SingleColumnLabelCheck
 
     private static IReadOnlyList<SingleColumnFinding> FindCore(string path, string label, bool regression, IEnumerable<string>? skip)
     {
-        string[]? header = null;
-        var rows = new List<string[]>();
-        var rng = new Random(20261119);
-        int seen = 0, cap = MaxRows;
-        foreach (var record in TableRows.ReadRecords(path, int.MaxValue, includeHeader: true))
-        {
-            if (header is null) { header = record; cap = RowCap(header.Length); continue; }
-            if (record.Length < header.Length) continue;
-            seen++;
-            if (rows.Count < cap) rows.Add(record);
-            else
-            {
-                int j = rng.Next(seen);
-                if (j < cap) rows[j] = record;
-            }
-        }
+        var (header, rows) = TableRows.Sample(path, names => RowCap(names.Length), seed: 20261119);
         if (header is null) return [];
 
         int labelIndex = Array.FindIndex(header, h => h.Trim().Equals(label, StringComparison.OrdinalIgnoreCase));
@@ -139,8 +124,6 @@ public static class SingleColumnLabelCheck
             var raw = usable.Select(r => r[c].Trim()).ToArray();
             var (levels, numeric) = LevelsOf(raw);
             if (levels.Max() < 1) continue;
-            var distinct = raw.Distinct(StringComparer.Ordinal).Count();
-            var namesGroups = levels.Max() + 1 == distinct && distinct >= 10 && distinct * 2 <= raw.Length;
 
             if (regression)
             {
@@ -148,16 +131,23 @@ public static class SingleColumnLabelCheck
                 if (numeric is not null)
                     r2 = Math.Max(r2, SquaredRankCorrelation(numeric, target!));
                 if (r2 >= RegressionThreshold)
-                    findings.Add(new SingleColumnFinding(name, r2, 0, r2, true, namesGroups));
+                    findings.Add(new SingleColumnFinding(name, r2, 0, r2, true, NamesGroups(raw, levels)));
             }
             else
             {
                 var (accuracy, baseline, lambda) = LeaveOneOutReduction(levels, classes!);
                 if (lambda >= ClassificationThreshold)
-                    findings.Add(new SingleColumnFinding(name, accuracy, baseline, lambda, false, namesGroups));
+                    findings.Add(new SingleColumnFinding(name, accuracy, baseline, lambda, false, NamesGroups(raw, levels)));
             }
         }
         return [.. findings.OrderByDescending(f => f.Reduction)];
+    }
+
+    /// <summary>Whether each distinct value is a level of its own that several rows share - a name of a group of rows.</summary>
+    private static bool NamesGroups(string[] raw, int[] levels)
+    {
+        var distinct = raw.Distinct(StringComparer.Ordinal).Count();
+        return levels.Max() + 1 == distinct && distinct >= 10 && distinct * 2 <= raw.Length;
     }
 
     /// <summary>
@@ -186,8 +176,9 @@ public static class SingleColumnLabelCheck
         bool numeric = nonEmpty > 0 && numbers >= 0.8 * nonEmpty;
         if (numeric)
         {
-            var sorted = parsed.Where(v => !double.IsNaN(v)).OrderBy(v => v).ToArray();
-            if (sorted.Distinct().Count() > MaxLevelsAsIs)
+            var sorted = Array.FindAll(parsed, v => !double.IsNaN(v));
+            Array.Sort(sorted);
+            if (sorted.Where((v, i) => i == 0 || v != sorted[i - 1]).Take(MaxLevelsAsIs + 1).Count() > MaxLevelsAsIs)
             {
                 var cuts = Enumerable.Range(1, Bins - 1)
                     .Select(k => sorted[(int)((long)k * sorted.Length / Bins)])
@@ -317,7 +308,8 @@ public static class SingleColumnLabelCheck
     /// <summary>Average ranks (equal values share the mean of the ranks they span).</summary>
     private static double[] Ranks(double[] values)
     {
-        var order = Enumerable.Range(0, values.Length).OrderBy(i => values[i]).ToArray();
+        var order = Enumerable.Range(0, values.Length).ToArray();
+        Array.Sort((double[])values.Clone(), order);
         var ranks = new double[values.Length];
         for (int i = 0; i < order.Length;)
         {

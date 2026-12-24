@@ -12,9 +12,9 @@ public static class StructuredValue
     /// True when <paramref name="value"/> parses as a JSON array or object. Text that merely starts
     /// with a bracket (<c>[draft] notes</c>) is not.
     /// </summary>
-    public static bool Is(string value)
+    public static bool Is(ReadOnlySpan<char> value)
     {
-        var trimmed = value.AsSpan().Trim();
+        var trimmed = value.Trim();
         if (trimmed.Length < 2) return false;
         var (open, close) = (trimmed[0], trimmed[^1]);
         if (!(open == '[' && close == ']') && !(open == '{' && close == '}'))
@@ -22,7 +22,7 @@ public static class StructuredValue
 
         try
         {
-            using var document = JsonDocument.Parse(value);
+            using var document = JsonDocument.Parse(value.ToString());
             return document.RootElement.ValueKind is JsonValueKind.Array or JsonValueKind.Object;
         }
         catch (JsonException)

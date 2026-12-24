@@ -46,10 +46,10 @@ public sealed class NonNumericCells
     }
 
     /// <summary>Whether the loader reads <paramref name="cell"/> as a number or as a missing value.</summary>
-    public static bool ReadsAsNumber(string cell)
+    public static bool ReadsAsNumber(ReadOnlySpan<char> cell)
     {
         var trimmed = cell.Trim();
-        return trimmed.Length == 0
+        return trimmed.Length == 0 || Training.NumericLabelCheck.IsPlainNumber(trimmed)
             || trimmed is "?" || trimmed.Equals("NA", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("NaN", StringComparison.OrdinalIgnoreCase)
             || double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
     }
@@ -61,17 +61,33 @@ public sealed class NonNumericCells
         _rows++;
         for (var i = 0; i < Math.Min(fields.Count, _counts.Length); i++)
         {
-            if (!_asked[i])
-                continue;
-            if (!string.IsNullOrWhiteSpace(fields[i]))
-                _nonEmpty[i]++;
-            if (ReadsAsNumber(fields[i]))
-                continue;
-            if (_counts[i]++ == 0)
-            {
-                _firstLines[i] = line;
-                _examples[i] = fields[i].Trim();
-            }
+            if (_asked[i])
+                Count(i, fields[i], line);
+        }
+    }
+
+    /// <summary>Counts the asked cells of one row, read where they stand in the line.</summary>
+    public void Add(Prediction.CsvCells cells, long line)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+        _rows++;
+        for (var i = 0; i < Math.Min(cells.Count, _counts.Length); i++)
+        {
+            if (_asked[i])
+                Count(i, cells[i], line);
+        }
+    }
+
+    private void Count(int column, ReadOnlySpan<char> cell, long line)
+    {
+        if (!cell.IsWhiteSpace())
+            _nonEmpty[column]++;
+        if (ReadsAsNumber(cell))
+            return;
+        if (_counts[column]++ == 0)
+        {
+            _firstLines[column] = line;
+            _examples[column] = cell.Trim().ToString();
         }
     }
 

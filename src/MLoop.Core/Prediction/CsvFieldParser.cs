@@ -7,55 +7,32 @@ namespace MLoop.Core.Prediction;
 public static class CsvFieldParser
 {
     /// <summary>
-    /// Parses a CSV line respecting RFC 4180 quoted fields. A quote opens a quoted field only where a field starts (white space in
-    /// front of it is skipped); a quote anywhere else in a field is part of its text, as CsvHelper and ML.NET's TextLoader read it.
-    /// Toggling on every quote took <c>12" pipe,11,1</c> for one quoted field - the rest of the line - and every reader built on
-    /// this lost the columns after it.
+    /// The values of a CSV line, split and unquoted as <see cref="CsvCells"/> reads it (RFC 4180, a quote inside an unquoted field being text).
+    /// A pass over many lines that does not need every value as a string uses <see cref="CsvCells"/> itself.
     /// </summary>
-    public static string[] ParseFields(string line) => Parse(line, UnquoteField);
+    public static string[] ParseFields(string line)
+    {
+        var cells = Cells(line);
+        var fields = new string[cells.Count];
+        for (var i = 0; i < fields.Length; i++)
+            fields[i] = cells[i].ToString();
+        return fields;
+    }
 
     /// <summary>The fields of <paramref name="line"/> as <see cref="ParseFields"/> splits them, each with the white space outside its quotes.</summary>
-    internal static string[] ParseRawFields(string line) => Parse(line, field => field.Trim() is ['"', .., '"'] ? UnquoteField(field) : field);
-
-    private static string[] Parse(string line, Func<string, string> read)
+    internal static string[] ParseRawFields(string line)
     {
-        var fields = new List<string>();
-        bool inQuotes = false;
-        bool atFieldStart = true;
-        int fieldStart = 0;
-
-        for (int i = 0; i < line.Length; i++)
-        {
-            char c = line[i];
-            if (inQuotes)
-            {
-                if (c != '"')
-                    continue;
-                if (i + 1 < line.Length && line[i + 1] == '"')
-                    i++; // an escaped quote
-                else
-                    inQuotes = false;
-            }
-            else if (c == '"' && atFieldStart)
-            {
-                inQuotes = true;
-                atFieldStart = false;
-            }
-            else if (c == ',')
-            {
-                fields.Add(read(line[fieldStart..i]));
-                fieldStart = i + 1;
-                atFieldStart = true;
-            }
-            else if (!char.IsWhiteSpace(c))
-            {
-                atFieldStart = false;
-            }
-        }
-
-        fields.Add(read(line[fieldStart..]));
-        return fields.ToArray();
+        var cells = Cells(line);
+        var fields = new string[cells.Count];
+        for (var i = 0; i < fields.Length; i++)
+            fields[i] = (cells.Raw(i).Trim() is ['"', .., '"'] ? cells[i] : cells.Raw(i)).ToString();
+        return fields;
     }
+
+    [ThreadStatic]
+    private static CsvCells? _cells;
+
+    private static CsvCells Cells(string line) => (_cells ??= new CsvCells()).Read(line);
 
     /// <summary>
     /// Formats fields into a RFC 4180 compliant CSV line.
@@ -84,16 +61,6 @@ public static class CsvFieldParser
             || (field.Length > 0 && (char.IsWhiteSpace(field[0]) || char.IsWhiteSpace(field[^1]))))
         {
             return "\"" + field.Replace("\"", "\"\"") + "\"";
-        }
-        return field;
-    }
-
-    private static string UnquoteField(string field)
-    {
-        field = field.Trim();
-        if (field.Length >= 2 && field[0] == '"' && field[^1] == '"')
-        {
-            field = field[1..^1].Replace("\"\"", "\"");
         }
         return field;
     }

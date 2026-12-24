@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using MLoop.Core.Contracts;
@@ -1639,25 +1640,23 @@ public class TrainingEngine : ITrainingEngine
         // rather than a plain set: the label's class distribution is what tells the promotion gate
         // how strong a "predict the majority class every time" model would be, and this pass already
         // visits every row, so measuring it costs no extra IO.
-        var valueCounts = catColumns.ToDictionary(kv => kv.Key, _ => new Dictionary<string, int>());
+        var valueCounts = catColumns.ToDictionary(kv => kv.Key, _ => new Dictionary<string, int>(StringComparer.Ordinal));
 
         using var reader = new StreamReader(dataFile, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         reader.ReadLine(); // skip header
 
         string? line;
+        var cells = new CsvCells();
         while ((line = reader.ReadLine()) != null)
         {
-            var fields = CsvFieldParser.ParseFields(line);
-            foreach (var (colIndex, _) in catColumns)
+            cells.Read(line);
+            foreach (var (colIndex, counts) in valueCounts)
             {
-                if (colIndex < fields.Length)
+                if (colIndex < cells.Count)
                 {
-                    var value = fields[colIndex].Trim();
-                    if (!string.IsNullOrEmpty(value))
-                    {
-                        var counts = valueCounts[colIndex];
-                        counts[value] = counts.GetValueOrDefault(value) + 1;
-                    }
+                    var value = cells[colIndex].Trim();
+                    if (!value.IsEmpty)
+                        CollectionsMarshal.GetValueRefOrAddDefault(counts.GetAlternateLookup<ReadOnlySpan<char>>(), value, out _)++;
                 }
             }
         }
@@ -1707,11 +1706,12 @@ public class TrainingEngine : ITrainingEngine
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         using var reader = new StreamReader(dataFile, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         reader.ReadLine(); // header
+        var cells = new CsvCells();
         while (reader.ReadLine() is { } line)
         {
-            var fields = CsvFieldParser.ParseFields(line);
-            if (labelIndex < fields.Length && fields[labelIndex].Trim() is { Length: > 0 } value)
-                counts[value] = counts.GetValueOrDefault(value) + 1;
+            cells.Read(line);
+            if (labelIndex < cells.Count && cells[labelIndex].Trim() is { Length: > 0 } value)
+                CollectionsMarshal.GetValueRefOrAddDefault(counts.GetAlternateLookup<ReadOnlySpan<char>>(), value, out _)++;
         }
 
         // Classes written as numbers are counted here, as classes written as words are in CollectCompleteCategoricalValues: the

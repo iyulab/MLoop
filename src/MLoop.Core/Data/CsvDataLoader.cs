@@ -938,80 +938,36 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
         string? labelColumn,
         Action<string>? log = null,
         IEnumerable<string>? protectedColumns = null)
+        => WithoutColumns(filePath, "mloop_nodt_", log,
+            headers => DateTimeColumns(filePath, headers, Judged(headers, labelColumn, protectedColumns)), DateTimeRemoved);
+
+    private static string DateTimeRemoved(string name) =>
+        $"[Info] DateTime column '{name}' excluded from features (use FilePrepper to extract date features if needed)";
+
+    /// <summary>The <paramref name="judged"/> columns whose name and first values are dates.</summary>
+    private static List<int> DateTimeColumns(string filePath, string[] headers, bool[] judged)
     {
-        var keep = ProtectedSet(labelColumn, protectedColumns);
-        var write = log ?? NoLog;
-        try
+        const int sampleRows = 10;
+        var values = headers.Select(_ => new List<string>()).ToArray();
+        using var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        reader.ReadLine(); // skip header
+        string? line;
+        var cells = new Prediction.CsvCells();
+        for (var count = 0; count < sampleRows && (line = reader.ReadLine()) != null; count++)
         {
-            string? headerLine;
-            string[] headers;
-            using (var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+            cells.Read(line);
+            for (int i = 0; i < headers.Length && i < cells.Count; i++)
             {
-                headerLine = reader.ReadLine();
-                if (headerLine == null) return filePath;
-                headers = ParseCsvLine(headerLine);
+                if (judged[i] && !cells[i].IsWhiteSpace())
+                    values[i].Add(cells[i].ToString());
             }
-
-            if (headers.Length <= 1) return filePath;
-
-            // Sample values to detect DateTime columns
-            const int sampleRows = 10;
-            var columnValues = new Dictionary<string, List<string>>();
-            foreach (var h in headers)
-                columnValues[h] = new List<string>();
-
-            using (var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-            {
-                reader.ReadLine(); // skip header
-                int count = 0;
-                string? line;
-                while ((line = reader.ReadLine()) != null && count < sampleRows)
-                {
-                    count++;
-                    var fields = ParseCsvLine(line);
-                    for (int i = 0; i < headers.Length && i < fields.Length; i++)
-                    {
-                        if (!string.IsNullOrWhiteSpace(fields[i]))
-                            columnValues[headers[i]].Add(fields[i]);
-                    }
-                }
-            }
-
-            // Detect DateTime columns
-            var dateTimeIndices = new HashSet<int>();
-            for (int i = 0; i < headers.Length; i++)
-            {
-                // Never the label or a column claimed for a role
-                if (keep.Contains(headers[i].Trim()))
-                    continue;
-
-                columnValues.TryGetValue(headers[i], out var values);
-                if (DateTimeDetector.IsDateTimeColumn(headers[i], values))
-                {
-                    dateTimeIndices.Add(i);
-                }
-            }
-
-            if (dateTimeIndices.Count == 0) return filePath;
-
-            // Create new CSV without DateTime columns
-            var tempPath = ScratchFiles.New("mloop_nodt_", Path.GetExtension(filePath));
-            var keepIndices = Enumerable.Range(0, headers.Length).Except(dateTimeIndices).ToArray();
-
-            WriteColumns(filePath, tempPath, keepIndices);
-
-            foreach (var idx in dateTimeIndices)
-            {
-                write($"[Info] DateTime column '{headers[idx]}' excluded from features (use FilePrepper to extract date features if needed)");
-            }
-
-            return tempPath;
         }
-        catch
-        {
-            return filePath; // Non-critical, continue with original
-        }
+
+        return Where(judged, i => DateTimeDetector.IsDateTimeColumn(headers[i], values[i]));
     }
+
+    /// <summary>The share of empty cells from which a column is sparse.</summary>
+    private const double SparseThreshold = 0.90;
 
     /// <summary>
     /// Pre-InferColumns step: removes columns with >threshold missing values from the CSV file.
@@ -1023,85 +979,36 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     public static string RemoveSparseColumns(
         string filePath,
         string? labelColumn,
-        double threshold = 0.90,
+        double threshold = SparseThreshold,
         Action<string>? log = null,
         IEnumerable<string>? protectedColumns = null)
+        => WithoutColumns(filePath, "mloop_nosparse_", log,
+            headers => SparseColumns(filePath, headers, Judged(headers, labelColumn, protectedColumns), threshold), name => SparseRemoved(name, threshold));
+
+    private static string SparseRemoved(string name, double threshold) =>
+        CoreMessage.Warning($"Sparse column '{name}' excluded (>{threshold:P0} missing values)");
+
+    /// <summary>The <paramref name="judged"/> columns with at least <paramref name="threshold"/> of their cells empty, over every row.</summary>
+    private static List<int> SparseColumns(string filePath, string[] headers, bool[] judged, double threshold)
     {
-        var write = log ?? NoLog;
-        var keep = ProtectedSet(labelColumn, protectedColumns);
-        try
+        var missingCounts = new int[headers.Length];
+        int totalRows = 0;
+        using var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        reader.ReadLine(); // skip header
+        string? line;
+        var cells = new Prediction.CsvCells();
+        while (judged.Contains(true) && (line = reader.ReadLine()) != null)
         {
-
-            string? headerLine;
-            string[] headers;
-            using (var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-            {
-                headerLine = reader.ReadLine();
-                if (headerLine == null) return filePath;
-                headers = ParseCsvLine(headerLine);
-            }
-
-            if (headers.Length <= 1) return filePath;
-
-            // Count missing values per column
-            var missingCounts = new int[headers.Length];
-            int totalRows = 0;
-
-            using (var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-            {
-                reader.ReadLine(); // skip header
-                string? line;
-                while ((line = reader.ReadLine()) != null)
-                {
-                    totalRows++;
-                    var fields = ParseCsvLine(line);
-                    for (int i = 0; i < headers.Length; i++)
-                    {
-                        if (i >= fields.Length || string.IsNullOrWhiteSpace(fields[i]))
-                        {
-                            missingCounts[i]++;
-                        }
-                    }
-                }
-            }
-
-            if (totalRows == 0) return filePath;
-
-            // Identify sparse columns (skip label column)
-            var sparseIndices = new HashSet<int>();
+            totalRows++;
+            cells.Read(line);
             for (int i = 0; i < headers.Length; i++)
             {
-                double missingRate = (double)missingCounts[i] / totalRows;
-                if (missingRate >= threshold)
-                {
-                    // Never the label or a column claimed for a role
-                    if (keep.Contains(headers[i].Trim()))
-                        continue;
-
-                    sparseIndices.Add(i);
-                }
+                if (judged[i] && (i >= cells.Count || cells[i].IsWhiteSpace()))
+                    missingCounts[i]++;
             }
-
-            if (sparseIndices.Count == 0) return filePath;
-
-            // Create new CSV without sparse columns
-            var tempPath = ScratchFiles.New("mloop_nosparse_", Path.GetExtension(filePath));
-            var keepIndices = Enumerable.Range(0, headers.Length).Except(sparseIndices).ToArray();
-
-            WriteColumns(filePath, tempPath, keepIndices);
-
-            var removedNames = sparseIndices.Select(i => headers[i]);
-            foreach (var name in removedNames)
-            {
-                write(CoreMessage.Warning($"Sparse column '{name}' excluded (>{threshold:P0} missing values)"));
-            }
-
-            return tempPath;
         }
-        catch
-        {
-            return filePath; // Non-critical, continue with original
-        }
+
+        return totalRows == 0 ? [] : Where(judged, i => (double)missingCounts[i] / totalRows >= threshold);
     }
 
     /// <summary>
@@ -1117,101 +1024,50 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     /// </summary>
     public static string RemoveConstantColumns(
         string filePath, string? labelColumn, Action<string>? log = null, IEnumerable<string>? protectedColumns = null)
+        => WithoutColumns(filePath, "mloop_noconst_", log,
+            headers => ConstantColumns(filePath, headers, Judged(headers, labelColumn, protectedColumns), headers.Length), ConstantRemoved);
+
+    private static string ConstantRemoved(string name) => CoreMessage.Warning($"Constant column '{name}' excluded (all values identical)");
+
+    /// <summary>The <paramref name="judged"/> columns that hold one value in every row of a table of <paramref name="width"/> columns.</summary>
+    private static List<int> ConstantColumns(string filePath, string[] headers, bool[] judged, int width)
     {
-        // Two values, or one value and an empty cell: the column is not constant, and no later row can make it so.
-        static bool Varies(HashSet<string> values, bool hasGap) => values.Count >= 2 || (values.Count == 1 && hasGap);
-
-        var write = log ?? NoLog;
-        var keep = ProtectedSet(labelColumn, protectedColumns);
-        try
+        // The value seen so far; a column is out as soon as it shows another one, or an empty cell beside it.
+        var only = new string?[headers.Length];
+        var hasGap = new bool[headers.Length];
+        var constant = (bool[])judged.Clone();
+        using var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        reader.ReadLine(); // skip header
+        string? line;
+        var cells = new Prediction.CsvCells();
+        while (constant.Contains(true) && (line = reader.ReadLine()) != null)
         {
+            // A blank line of a table is not a row, so it is not a row of empty cells either.
+            if (!TableRows.IsRow(line, width))
+                continue;
 
-            string? headerLine;
-            string[] headers;
-            using (var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-            {
-                headerLine = reader.ReadLine();
-                if (headerLine == null) return filePath;
-                headers = ParseCsvLine(headerLine);
-            }
-
-            if (headers.Length <= 1) return filePath;
-
-            // Track unique values per column — two are enough to rule a column out, and an empty cell beside a value is one
-            var uniqueValues = new HashSet<string>[headers.Length];
-            var hasGap = new bool[headers.Length];
-            for (int i = 0; i < headers.Length; i++)
-                uniqueValues[i] = new HashSet<string>();
-
-            int totalRows = 0;
-            int varying = 0;
-
-            using (var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-            {
-                reader.ReadLine(); // skip header
-                string? line;
-                while (varying < headers.Length && (line = reader.ReadLine()) != null)
-                {
-                    // A blank line of a table is not a row, so it is not a row of empty cells either.
-                    if (!TableRows.IsRow(line, headers.Length))
-                        continue;
-
-                    totalRows++;
-                    var fields = ParseCsvLine(line);
-                    for (int i = 0; i < headers.Length; i++)
-                    {
-                        if (Varies(uniqueValues[i], hasGap[i]))
-                            continue;
-
-                        // A row that ends before this column leaves its cell empty.
-                        var value = i < fields.Length ? fields[i].Trim() : string.Empty;
-                        if (string.IsNullOrEmpty(value))
-                            hasGap[i] = true;
-                        else
-                            uniqueValues[i].Add(value);
-
-                        if (Varies(uniqueValues[i], hasGap[i]))
-                            varying++;
-                    }
-                }
-            }
-
-            if (totalRows == 0) return filePath;
-
-            // Identify constant columns (the same value in every row; skip label & missing-only columns)
-            var constantIndices = new HashSet<int>();
+            cells.Read(line);
             for (int i = 0; i < headers.Length; i++)
             {
-                if (uniqueValues[i].Count == 1 && !hasGap[i])
-                {
-                    // Never the label or a column claimed for a role
-                    if (keep.Contains(headers[i].Trim()))
-                        continue;
+                if (!constant[i])
+                    continue;
 
-                    constantIndices.Add(i);
-                }
+                // A row that ends before this column leaves its cell empty.
+                var value = i < cells.Count ? cells[i].Trim() : default;
+                if (value.IsEmpty)
+                    hasGap[i] = true;
+                else if (only[i] is null)
+                    only[i] = value.ToString();
+                else if (!value.SequenceEqual(only[i]))
+                    constant[i] = false;
+
+                if (hasGap[i] && only[i] is not null)
+                    constant[i] = false;
             }
-
-            if (constantIndices.Count == 0) return filePath;
-
-            // Create new CSV without constant columns
-            var tempPath = ScratchFiles.New("mloop_noconst_", Path.GetExtension(filePath));
-            var keepIndices = Enumerable.Range(0, headers.Length).Except(constantIndices).ToArray();
-
-            WriteColumns(filePath, tempPath, keepIndices);
-
-            var removedNames = constantIndices.Select(i => headers[i]);
-            foreach (var name in removedNames)
-            {
-                write(CoreMessage.Warning($"Constant column '{name}' excluded (all values identical)"));
-            }
-
-            return tempPath;
         }
-        catch
-        {
-            return filePath; // Non-critical, continue with original
-        }
+
+        // A column with no value at all is the sparse rule's.
+        return Where(constant, i => only[i] is not null);
     }
 
     /// <summary>
@@ -1227,55 +1083,36 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     /// <returns>A temp copy without the structured columns, or <paramref name="filePath"/> when there are none.</returns>
     public static string RemoveStructuredColumns(
         string filePath, string? labelColumn, IEnumerable<string>? protectedColumns = null, Action<string>? log = null)
+        => WithoutColumns(filePath, "mloop_nostruct_", log,
+            headers => StructuredColumns(filePath, headers, Judged(headers, labelColumn, protectedColumns)), StructuredRemoved, fewestColumns: 1);
+
+    private static string StructuredRemoved(string name) =>
+        CoreMessage.Warning($"Column '{name}' holds a list or record in every row and is not read as a feature — unpack it into rows or columns first");
+
+    /// <summary>The <paramref name="judged"/> columns whose every non-empty value is a JSON list or object.</summary>
+    private static List<int> StructuredColumns(string filePath, string[] headers, bool[] judged)
     {
-        var write = log ?? NoLog;
-        try
+        // Candidate until a value disqualifies it; it qualifies only if it carried some value.
+        var candidate = (bool[])judged.Clone();
+        var sawValue = new bool[headers.Length];
+        using var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        reader.ReadLine(); // skip header
+        string? line;
+        var cells = new Prediction.CsvCells();
+        while (candidate.Contains(true) && (line = reader.ReadLine()) != null)
         {
-            string[] headers;
-            using (var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+            cells.Read(line);
+            for (int i = 0; i < headers.Length; i++)
             {
-                var headerLine = reader.ReadLine();
-                if (headerLine == null) return filePath;
-                headers = ParseCsvLine(headerLine);
+                if (!candidate[i]) continue;
+                var value = i < cells.Count ? cells[i] : default;
+                if (value.IsWhiteSpace()) continue;
+                if (StructuredValue.Is(value)) sawValue[i] = true;
+                else candidate[i] = false;
             }
-
-            var protectedSet = new HashSet<string>(protectedColumns ?? [], StringComparer.OrdinalIgnoreCase);
-            if (!string.IsNullOrEmpty(labelColumn)) protectedSet.Add(labelColumn);
-
-            // Candidate until a value disqualifies it; it qualifies only if it carried some value.
-            var candidate = headers.Select(h => !protectedSet.Contains(h.Trim())).ToArray();
-            var sawValue = new bool[headers.Length];
-
-            using (var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-            {
-                reader.ReadLine(); // skip header
-                string? line;
-                while ((line = reader.ReadLine()) != null && candidate.Any(c => c))
-                {
-                    var fields = ParseCsvLine(line);
-                    for (int i = 0; i < headers.Length; i++)
-                    {
-                        if (!candidate[i]) continue;
-                        var value = i < fields.Length ? fields[i] : string.Empty;
-                        if (string.IsNullOrWhiteSpace(value)) continue;
-                        if (StructuredValue.Is(value)) sawValue[i] = true;
-                        else candidate[i] = false;
-                    }
-                }
-            }
-
-            var structured = Enumerable.Range(0, headers.Length).Where(i => candidate[i] && sawValue[i]).ToList();
-            if (structured.Count == 0) return filePath;
-
-            var tempPath = WriteWithoutColumns(filePath, structured, "mloop_nostruct_");
-            foreach (var idx in structured)
-                write(CoreMessage.Warning($"Column '{headers[idx]}' holds a list or record in every row and is not read as a feature — unpack it into rows or columns first"));
-            return tempPath;
         }
-        catch
-        {
-            return filePath; // Non-critical, continue with original
-        }
+
+        return Where(candidate, i => sawValue[i]);
     }
 
     /// <summary>
@@ -1315,94 +1152,93 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     /// </remarks>
     public static string RemoveIdentifierColumns(
         string filePath, string? labelColumn, IEnumerable<string>? protectedColumns = null, Action<string>? log = null)
+        => WithoutColumns(filePath, "mloop_noid_", log,
+            headers => IdentifierColumns(filePath, headers, Judged(headers, labelColumn, protectedColumns)), IdentifierRemoved);
+
+    private static string IdentifierRemoved(string name) => CoreMessage.Warning($"Identifier column '{name}' excluded (distinct in every row)");
+
+    /// <summary>The <paramref name="judged"/> text columns in which every row has a value of its own, without white space.</summary>
+    private static List<int> IdentifierColumns(string filePath, string[] headers, bool[] judged)
     {
-        var write = log ?? NoLog;
-        try
+        var candidate = (bool[])judged.Clone();
+        var distinct = headers.Select(_ => new HashSet<string>(StringComparer.Ordinal)).ToArray();
+        int totalRows = 0;
+        using var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        reader.ReadLine(); // skip header
+        string? line;
+        var cells = new Prediction.CsvCells();
+        // Once every column is out of the running, no later row brings one back.
+        while (candidate.Contains(true) && (line = reader.ReadLine()) != null)
         {
-            string[] headers;
-            using (var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-            {
-                var headerLine = reader.ReadLine();
-                if (headerLine == null) return filePath;
-                headers = ParseCsvLine(headerLine);
-            }
-
-            if (headers.Length <= 1) return filePath;
-
-            var protectedSet = new HashSet<string>(protectedColumns ?? [], StringComparer.OrdinalIgnoreCase);
-            if (!string.IsNullOrEmpty(labelColumn)) protectedSet.Add(labelColumn);
-
-            // A null entry means the column is out of the running — protected, or disqualified by a
-            // value it carried. A live entry accumulates the distinct values seen so far.
-            var distinct = new HashSet<string>?[headers.Length];
+            totalRows++;
+            cells.Read(line);
             for (int i = 0; i < headers.Length; i++)
             {
-                distinct[i] = protectedSet.Contains(headers[i].Trim()) ? null : new HashSet<string>(StringComparer.Ordinal);
-            }
+                if (!candidate[i]) continue;
 
-            int totalRows = 0;
-            using (var reader = new StreamReader(filePath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-            {
-                reader.ReadLine(); // skip header
-                string? line;
-                while ((line = reader.ReadLine()) != null)
+                var value = i < cells.Count ? cells[i].Trim() : default;
+                if (value.IsEmpty
+                    || HasWhiteSpace(value)
+                    || double.TryParse(value, System.Globalization.NumberStyles.Float,
+                                       System.Globalization.CultureInfo.InvariantCulture, out _)
+                    || !distinct[i].GetAlternateLookup<ReadOnlySpan<char>>().Add(value))
                 {
-                    totalRows++;
-                    var fields = ParseCsvLine(line);
-                    for (int i = 0; i < headers.Length; i++)
-                    {
-                        var seen = distinct[i];
-                        if (seen is null) continue;
-
-                        var value = i < fields.Length ? fields[i].Trim() : string.Empty;
-                        if (value.Length == 0
-                            || value.Any(char.IsWhiteSpace)
-                            || double.TryParse(value, System.Globalization.NumberStyles.Float,
-                                               System.Globalization.CultureInfo.InvariantCulture, out _)
-                            || !seen.Add(value))
-                        {
-                            distinct[i] = null;
-                        }
-                    }
+                    candidate[i] = false;
+                    distinct[i].Clear();
                 }
             }
+        }
 
-            if (totalRows < IdentifierDetectionMinimumRows) return filePath;
+        return totalRows < IdentifierDetectionMinimumRows ? [] : Where(candidate, _ => true);
+    }
 
-            var identifierIndices = Enumerable.Range(0, headers.Length)
-                .Where(i => distinct[i] is { } seen && seen.Count == totalRows)
-                .ToList();
+    private static bool HasWhiteSpace(ReadOnlySpan<char> value)
+    {
+        foreach (var c in value)
+        {
+            if (char.IsWhiteSpace(c))
+                return true;
+        }
+        return false;
+    }
 
-            if (identifierIndices.Count == 0) return filePath;
+    /// <summary>Which columns a rule may judge: all but the label and those the run claimed for a role.</summary>
+    private static bool[] Judged(string[] headers, string? labelColumn, IEnumerable<string>? protectedColumns)
+    {
+        var keep = ProtectedSet(labelColumn, protectedColumns);
+        return [.. headers.Select(name => !keep.Contains(name.Trim()))];
+    }
 
-            var tempPath = WriteWithoutColumns(filePath, identifierIndices, "mloop_noid_");
+    private static List<int> Where(bool[] columns, Func<int, bool> holds) =>
+        [.. Enumerable.Range(0, columns.Length).Where(i => columns[i] && holds(i))];
 
-            foreach (var idx in identifierIndices)
-            {
-                write(CoreMessage.Warning($"Identifier column '{headers[idx]}' excluded (distinct in every row)"));
-            }
+    /// <summary>
+    /// <paramref name="filePath"/> without the columns <paramref name="find"/> names, as a fresh UTF-8 BOM temp file; the same path when
+    /// there are none, when the table has fewer than <paramref name="fewestColumns"/> columns, or when it cannot be read (non-critical: the
+    /// load that follows says so).
+    /// </summary>
+    private static string WithoutColumns(
+        string filePath, string tempPrefix, Action<string>? log, Func<string[], List<int>> find, Func<string, string> removed, int fewestColumns = 2)
+    {
+        try
+        {
+            var headers = ReadCsvHeaders(filePath);
+            if (headers.Length < fewestColumns)
+                return filePath;
+            var drop = find(headers);
+            if (drop.Count == 0)
+                return filePath;
 
+            var tempPath = ScratchFiles.New(tempPrefix, Path.GetExtension(filePath));
+            WriteColumns(filePath, tempPath, Enumerable.Range(0, headers.Length).Except(drop).ToArray());
+            foreach (var index in drop)
+                (log ?? NoLog)(removed(headers[index]));
             return tempPath;
         }
         catch
         {
-            return filePath; // Non-critical, continue with original
+            return filePath;
         }
-    }
-
-    /// <summary>
-    /// Writes <paramref name="filePath"/> to a fresh UTF-8 BOM temp file with the given column
-    /// indices dropped from every line, and returns that temp path.
-    /// </summary>
-    private static string WriteWithoutColumns(string filePath, IReadOnlyCollection<int> dropIndices, string tempPrefix)
-    {
-        var tempPath = ScratchFiles.New(tempPrefix, Path.GetExtension(filePath));
-        var headerCount = ParseCsvLine(File.ReadLines(filePath, System.Text.Encoding.UTF8).First()).Length;
-        var keepIndices = Enumerable.Range(0, headerCount).Except(dropIndices).ToArray();
-
-        WriteColumns(filePath, tempPath, keepIndices);
-
-        return tempPath;
     }
 
     /// <summary>
@@ -1749,9 +1585,9 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     /// <see cref="RemoveExcludedColumns"/>.
     /// </para>
     /// <para>
-    /// Implemented by running the real removal chain and diffing headers rather than by
-    /// re-deriving the rules: a second implementation of "what counts as constant" is exactly the
-    /// drift this method exists to remove.
+    /// Asks the same rules the removal chain asks, each over the columns the ones before it left, without writing the table
+    /// again for every column that goes: a second implementation of "what counts as constant" is exactly the
+    /// drift this method exists to remove, and on a long table the copies were most of the time it took.
     /// </para>
     /// </remarks>
     /// <param name="filePath">The full training file — the deciding slice.</param>
@@ -1766,45 +1602,43 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     public static IReadOnlyList<ExcludedColumn> DetermineExcludedColumns(
         string filePath, string? labelColumn, Action<string>? log = null, IEnumerable<string>? protectedColumns = null)
     {
-        var temps = new List<string>();
         try
         {
-            var beforeStructured = ReadCsvHeaders(filePath);
-
-            var afterStructuredPath = Track(RemoveStructuredColumns(filePath, labelColumn, protectedColumns, log));
-            var beforeDateTime = ReadCsvHeaders(afterStructuredPath);
-
-            var afterDateTimePath = Track(RemoveDateTimeColumns(afterStructuredPath, labelColumn, log, protectedColumns));
-            var afterDateTime = ReadCsvHeaders(afterDateTimePath);
-
-            var afterSparsePath = Track(RemoveSparseColumns(afterDateTimePath, labelColumn, log: log, protectedColumns: protectedColumns));
-            var afterSparse = ReadCsvHeaders(afterSparsePath);
-
-            var afterConstantPath = Track(RemoveConstantColumns(afterSparsePath, labelColumn, log, protectedColumns));
-            var afterConstant = ReadCsvHeaders(afterConstantPath);
-
-            var afterIdentifierPath = Track(RemoveIdentifierColumns(afterConstantPath, labelColumn, protectedColumns, log));
-            var afterIdentifier = ReadCsvHeaders(afterIdentifierPath);
-
+            var headers = ReadCsvHeaders(filePath);
+            var judged = Judged(headers, labelColumn, protectedColumns);
+            var left = Enumerable.Range(0, headers.Length).ToList();
             var excluded = new List<ExcludedColumn>();
-            excluded.AddRange(Dropped(beforeStructured, beforeDateTime, SchemaDataTypes.ExcludedStructured));
-            excluded.AddRange(Dropped(beforeDateTime, afterDateTime, SchemaDataTypes.ExcludedDateTime));
-            excluded.AddRange(Dropped(afterDateTime, afterSparse, SchemaDataTypes.ExcludedSparse));
-            excluded.AddRange(Dropped(afterSparse, afterConstant, SchemaDataTypes.ExcludedConstant));
-            excluded.AddRange(Dropped(afterConstant, afterIdentifier, SchemaDataTypes.ExcludedIdentifier));
+
+            Apply(() => StructuredColumns(filePath, headers, judged), SchemaDataTypes.ExcludedStructured, StructuredRemoved, fewestColumns: 1);
+            Apply(() => DateTimeColumns(filePath, headers, judged), SchemaDataTypes.ExcludedDateTime, DateTimeRemoved);
+            Apply(() => SparseColumns(filePath, headers, judged, SparseThreshold), SchemaDataTypes.ExcludedSparse, name => SparseRemoved(name, SparseThreshold));
+            Apply(() => ConstantColumns(filePath, headers, judged, left.Count), SchemaDataTypes.ExcludedConstant, ConstantRemoved);
+            Apply(() => IdentifierColumns(filePath, headers, judged), SchemaDataTypes.ExcludedIdentifier, IdentifierRemoved);
             return excluded;
 
-            string Track(string path)
+            // One rule over the columns the rules before it left.
+            void Apply(Func<List<int>> find, string reason, Func<string, string> removed, int fewestColumns = 2)
             {
-                if (path != filePath && !temps.Contains(path)) temps.Add(path);
-                return path;
-            }
-
-            static IEnumerable<ExcludedColumn> Dropped(string[] before, string[] after, string reason)
-            {
-                var kept = new HashSet<string>(after, StringComparer.Ordinal);
-                return before.Where(name => !kept.Contains(name))
-                             .Select(name => new ExcludedColumn(name, reason));
+                if (left.Count < fewestColumns)
+                    return;
+                List<int> drop;
+                try
+                {
+                    drop = find();
+                }
+                catch
+                {
+                    return; // as the rule does over a file of its own: what cannot be read is not decided here
+                }
+                foreach (var index in drop)
+                {
+                    judged[index] = false;
+                    left.Remove(index);
+                    (log ?? NoLog)(removed(headers[index]));
+                }
+                // A name another column still carries is still in the table.
+                var kept = left.Select(i => headers[i]).ToHashSet(StringComparer.Ordinal);
+                excluded.AddRange(drop.Select(i => headers[i]).Where(name => !kept.Contains(name)).Select(name => new ExcludedColumn(name, reason)));
             }
         }
         catch
@@ -1812,11 +1646,6 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
             // Non-critical: an unreadable file simply means "nothing decided here" — LoadData's own
             // guarded passes will surface the real failure.
             return Array.Empty<ExcludedColumn>();
-        }
-        finally
-        {
-            foreach (var temp in temps)
-                ScratchFiles.Release(temp);
         }
     }
 
@@ -2037,6 +1866,10 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     /// </summary>
     private static void AdvanceQuoteState(string line, char delimiter, ref bool inQuote, ref bool fieldStart, bool firstLine)
     {
+        // Without a quote the line opens no field and closes none.
+        if (!line.Contains('"'))
+            return;
+
         for (var i = 0; i < line.Length; i++)
         {
             var c = line[i];

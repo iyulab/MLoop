@@ -169,20 +169,41 @@ public static partial class NumericLabelCheck
             return null;
 
         var census = new Census();
+        var cells = new Core.Prediction.CsvCells();
         while (reader.ReadLine() is { } line)
         {
             if (!TableRows.IsRow(line, names.Length))
                 continue;
-            var fields = Core.Prediction.CsvFieldParser.ParseFields(line);
-            if (index < fields.Length)
-                census.Add(fields[index]);
+            cells.Read(line);
+            if (index < cells.Count)
+                census.Add(cells[index]);
         }
         return census.Refusal(labelColumn, task);
     }
 
+    /// <summary>
+    /// Whether <paramref name="value"/> is digits with at most a sign in front and one point - a number without working out which. Most
+    /// cells of a table are, and a check over every one of them need not parse it; anything else is for the parser to say.
+    /// </summary>
+    internal static bool IsPlainNumber(ReadOnlySpan<char> value)
+    {
+        if (value is ['-' or '+', ..])
+            value = value[1..];
+        var (digits, points) = (0, 0);
+        foreach (var c in value)
+        {
+            if (char.IsAsciiDigit(c))
+                digits++;
+            else if (c != '.' || ++points > 1)
+                return false;
+        }
+        return digits > 0;
+    }
+
     /// <summary>The loader's reading of a cell as a float, or as a missing number (<c>ColumnLayoutValues</c>: ?, NA, N/A, NaN in any case).</summary>
     public static bool ReadsAsNumberOrMissing(ReadOnlySpan<char> value) =>
-        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+        IsPlainNumber(value)
+        || double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _)
         || value is "?"
         || value.Equals("NA", StringComparison.OrdinalIgnoreCase)
         || value.Equals("N/A", StringComparison.OrdinalIgnoreCase)

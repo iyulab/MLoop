@@ -26,6 +26,9 @@ public class DataQualityValidator
     public DataQualityResult ValidateTrainingData(string dataFile, string labelColumn, string? taskType = null,
         IEnumerable<string>? declaredColumns = null)
     {
+        // One record a line, once for every check below.
+        dataFile = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
+
         // Without a label (clustering, anomaly detection) there is none to validate; what the feature columns hold is asked all the same.
         if (string.IsNullOrEmpty(labelColumn))
         {
@@ -71,8 +74,7 @@ public class DataQualityValidator
     {
         try
         {
-            var readable = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
-            using var reader = new StreamReader(readable, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            using var reader = new StreamReader(dataFile, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             if (reader.ReadLine() is not { } header)
                 return;
 
@@ -120,9 +122,8 @@ public class DataQualityValidator
         try
         {
             var declared = new HashSet<string>(declaredColumns ?? [], StringComparer.OrdinalIgnoreCase);
-            var readable = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
-            var layout = ColumnLayoutInference.Infer(_mlContext, readable, string.IsNullOrEmpty(labelColumn) ? null : labelColumn);
-            using var reader = new StreamReader(readable, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var layout = ColumnLayoutInference.Infer(_mlContext, dataFile, string.IsNullOrEmpty(labelColumn) ? null : labelColumn);
+            using var reader = new StreamReader(dataFile, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             if (reader.ReadLine() is not { } header)
                 return;
 
@@ -134,12 +135,13 @@ public class DataQualityValidator
                 return;
 
             var census = new NonNumericCells(asked);
+            var cells = new CsvCells();
             long line = 1;
             while (reader.ReadLine() is { } text)
             {
                 line++;
                 if (TableRows.IsRow(text, names.Length))
-                    census.Add(CsvFieldParser.ParseFields(text), line);
+                    census.Add(cells.Read(text), line);
             }
 
             for (var i = 0; i < names.Length; i++)
@@ -164,9 +166,6 @@ public class DataQualityValidator
     /// </summary>
     private DataQualityResult ValidateLabelColumn(string dataFile, string labelColumn, string? taskType = null)
     {
-        // Flatten multiline quoted fields before line-by-line processing
-        dataFile = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
-
         var result = new DataQualityResult { IsValid = true };
 
         try
@@ -195,11 +194,10 @@ public class DataQualityValidator
                 return result;
             }
 
-            // Read all data lines with UTF-8 encoding
-            var allLines = File.ReadAllLines(dataFile, System.Text.Encoding.UTF8);
-            var dataLines = allLines.Skip(1).Where(line => TableRows.IsRow(line, columnNames.Length)).ToArray(); // Skip header and blank lines
+            // The rows, without the header and blank lines. Read from the file each time they are asked for, never all held at once.
+            var dataLines = File.ReadLines(dataFile, System.Text.Encoding.UTF8).Skip(1).Where(line => TableRows.IsRow(line, columnNames.Length));
 
-            if (dataLines.Length == 0)
+            if (!dataLines.Any())
             {
                 result.IsValid = false;
                 result.ErrorMessage = "No data rows found";
@@ -231,12 +229,13 @@ public class DataQualityValidator
             // What the loader cannot read as a number or as a missing one (N/A, NA, NaN, ? are the latter) — counted over every row.
             var census = new NumericLabelCheck.Census();
 
+            var cells = new CsvCells();
             foreach (var line in dataLines)
             {
-                var values = CsvFieldParser.ParseFields(line);
-                if (labelColumnIndex < values.Length)
+                cells.Read(line);
+                if (labelColumnIndex < cells.Count)
                 {
-                    var rawValue = values[labelColumnIndex].Trim();
+                    var rawValue = cells[labelColumnIndex].Trim().ToString();
                     census.Add(rawValue);
                     if (double.TryParse(rawValue, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var numericValue))
                     {
@@ -255,7 +254,7 @@ public class DataQualityValidator
             // A list in every row is many labels packed into one cell — a file with one row per group
             // (a query and its documents' grades). It is neither text to classify nor a number, and
             // saying "use classification" sent the reader to count each list as a class.
-            if (textLabelValues.Count > 0 && textLabelValues.All(StructuredValue.Is))
+            if (textLabelValues.Count > 0 && textLabelValues.All(value => StructuredValue.Is(value)))
             {
                 result.IsValid = false;
                 result.ErrorMessage =
@@ -645,7 +644,7 @@ public class DataQualityValidator
     /// <summary>
     /// Finds columns that have variation (not constant)
     /// </summary>
-    private static List<string> FindColumnsWithVariation(string dataFile, string[] columnNames, string[] dataLines)
+    private static List<string> FindColumnsWithVariation(string dataFile, string[] columnNames, IEnumerable<string> dataLines)
     {
         var columnsWithVariation = new List<(string Name, int UniqueCount, double Min, double Max)>();
 
@@ -703,8 +702,7 @@ public class DataQualityValidator
 
             var columnCount = CsvFieldParser.ParseFields(firstLine).Length;
             var featureCount = columnCount - 1; // Exclude label column
-            var allLines = File.ReadAllLines(dataFile, System.Text.Encoding.UTF8);
-            var sampleCount = allLines.Skip(1).Count(line => TableRows.IsRow(line, columnCount)); // Exclude header and blank lines
+            var sampleCount = File.ReadLines(dataFile, System.Text.Encoding.UTF8).Skip(1).Count(line => TableRows.IsRow(line, columnCount)); // Exclude header and blank lines
 
             if (sampleCount <= 0)
             {
