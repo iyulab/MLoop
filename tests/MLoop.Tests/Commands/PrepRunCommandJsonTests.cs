@@ -63,6 +63,45 @@ public class PrepRunCommandJsonTests : IDisposable
         Assert.Contains(errors, e => e.GetString()!.Contains("nope"));
     }
 
+    /// <summary>"No steps, exit 0" would read as "nothing to do to that file".</summary>
+    [Fact]
+    public async Task PrepRun_Json_ANamedFileThatIsNotThere_IsSaid_ThoughThereAreNoSteps()
+    {
+        WriteYaml("""
+            project: test
+            models:
+              default:
+                task: regression
+                label: b
+            """);
+
+        var (exitCode, stdout, _) = await CliRunner.RunAsync("prep", "run", "--input", "none.csv", "--json");
+
+        Assert.Equal(1, exitCode);
+        using var doc = System.Text.Json.JsonDocument.Parse(stdout);
+        Assert.Contains("none.csv", Assert.Single(doc.RootElement.GetProperty("errors").EnumerateArray()).GetString()!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PrepRun_Json_ANamedFile_IsReadFromTheProjectsRoot()
+    {
+        WriteYaml("""
+            project: test
+            models:
+              default:
+                task: regression
+                label: b
+                prep:
+                  - type: drop-duplicates
+            """);
+        WriteTrainCsv();
+        Directory.SetCurrentDirectory(Path.Combine(_testProjectRoot, "datasets"));
+
+        var (exitCode, _, stderr) = await CliRunner.RunAsync("prep", "run", "--input", "datasets/train.csv", "--dry-run", "--json");
+
+        Assert.True(exitCode == 0, stderr);
+    }
+
     [Fact]
     public async Task PrepRun_Json_NoPrepSteps_ReportsEmptySteps()
     {

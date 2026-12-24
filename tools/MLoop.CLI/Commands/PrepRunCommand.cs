@@ -98,8 +98,18 @@ public static class PrepRunCommand
                 return 1;
             }
 
-            // Check prep steps
-            if (modelDef.Prep == null || modelDef.Prep.Count == 0)
+            var steps = modelDef.Prep ?? [];
+
+            // Resolve input path
+            var resolvedInput = ProjectPaths.Resolve(
+                !string.IsNullOrEmpty(inputPath) ? inputPath
+                    : !string.IsNullOrEmpty(config.Data?.Train) ? config.Data.Train
+                    : Path.Combine(ProjectLayout.DatasetsDirectory, ProjectLayout.TrainFileName),
+                ctx.ProjectRoot);
+            var namedAndMissing = !string.IsNullOrEmpty(inputPath) && !TabularDataFile.Exists(resolvedInput);
+
+            // Check prep steps. A file the caller named that is not there is said first: "no steps" would pass for "nothing to do to it".
+            if (!namedAndMissing && steps.Count == 0)
             {
                 AnsiConsole.MarkupLine($"[yellow]No prep steps defined for model '{resolvedModelName}'.[/]");
                 AnsiConsole.MarkupLine("[grey]Add a 'prep' section to your mloop.yaml model definition.[/]");
@@ -115,7 +125,7 @@ public static class PrepRunCommand
             }
 
             // Validate prep steps
-            var validationErrors = ConfigValidator.ValidatePrepSteps(modelDef.Prep, modelDef.Label);
+            var validationErrors = ConfigValidator.ValidatePrepSteps(steps, modelDef.Label);
             if (validationErrors.Count > 0)
             {
                 // Same display-boundary rule as the validate report: a validation message carries
@@ -124,30 +134,15 @@ public static class PrepRunCommand
                 var err = ErrorConsole.Out;
                 foreach (var error in validationErrors)
                     err.MarkupLine($"  [red]✗[/] {Markup.Escape(error)}");
-                EmitJson(resolvedModelName, dryRun, null, null, modelDef.Prep, validationErrors, null, null, jsonOutput);
+                EmitJson(resolvedModelName, dryRun, null, null, steps, validationErrors, null, null, jsonOutput);
                 return 1;
-            }
-
-            // Resolve input path
-            var resolvedInput = inputPath;
-            if (string.IsNullOrEmpty(resolvedInput))
-            {
-                // Try data.train from config
-                if (!string.IsNullOrEmpty(config.Data?.Train))
-                {
-                    resolvedInput = ctx.FileSystem.CombinePath(ctx.ProjectRoot, config.Data.Train);
-                }
-                else
-                {
-                    resolvedInput = ctx.FileSystem.CombinePath(ctx.ProjectRoot, ProjectLayout.DatasetsDirectory, ProjectLayout.TrainFileName);
-                }
             }
 
             if (!TabularDataFile.Exists(resolvedInput))
             {
                 ErrorConsole.Error($"Input file not found: {resolvedInput}",
                     "Use --input to specify the data file path.");
-                EmitJson(resolvedModelName, dryRun, resolvedInput, null, modelDef.Prep,
+                EmitJson(resolvedModelName, dryRun, resolvedInput, null, steps,
                     [$"Input file not found: {resolvedInput}"], null, null, jsonOutput);
                 return 1;
             }
@@ -165,9 +160,9 @@ public static class PrepRunCommand
             stepsTable.AddColumn(new TableColumn("[bold]Type[/]"));
             stepsTable.AddColumn(new TableColumn("[bold]Details[/]"));
 
-            for (int i = 0; i < modelDef.Prep.Count; i++)
+            for (int i = 0; i < steps.Count; i++)
             {
-                var step = modelDef.Prep[i];
+                var step = steps[i];
                 var details = GetStepDetails(step);
                 stepsTable.AddRow($"{i + 1}", $"[cyan]{step.Type}[/]", details);
             }
@@ -181,7 +176,7 @@ public static class PrepRunCommand
             {
                 AnsiConsole.MarkupLine("[yellow]Dry run mode — no changes made.[/]");
                 AnsiConsole.WriteLine();
-                EmitJson(resolvedModelName, dryRun, resolvedInput, null, modelDef.Prep, null, null, null, jsonOutput);
+                EmitJson(resolvedModelName, dryRun, resolvedInput, null, steps, null, null, null, jsonOutput);
                 return 0;
             }
 
@@ -213,7 +208,7 @@ public static class PrepRunCommand
                 .Spinner(Spinner.Known.Dots)
                 .StartAsync("Running preprocessing pipeline...", async ctx =>
                 {
-                    await executor.ExecuteAsync(pipelineInput, modelDef.Prep, resolvedOutput);
+                    await executor.ExecuteAsync(pipelineInput, steps, resolvedOutput);
                 });
 
             // Show result summary
@@ -225,7 +220,7 @@ public static class PrepRunCommand
             AnsiConsole.MarkupLineInterpolated($"[grey]  Output: {resolvedOutput}[/]");
             AnsiConsole.WriteLine();
 
-            EmitJson(resolvedModelName, dryRun, resolvedInput, resolvedOutput, modelDef.Prep, null,
+            EmitJson(resolvedModelName, dryRun, resolvedInput, resolvedOutput, steps, null,
                 rowsBefore, rowsAfter, jsonOutput);
             return 0;
         }
