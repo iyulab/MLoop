@@ -58,6 +58,14 @@ public class MetricContext
     public Func<string, IReadOnlyList<string>>? ColumnReader { get; init; }
 
     /// <summary>
+    /// The kept model's answers on training rows it was not fitted on, from the search's validation — many more rows than were held
+    /// out, for a metric that needs them. Every training row once on a table the search validates in folds, and the rows of its one
+    /// validation part on a large one. Null where there are none: in <c>evaluate</c>, which scores a finished model, and for a model
+    /// no search chose.
+    /// </summary>
+    public OutOfFoldAnswers? OutOfFold { get; init; }
+
+    /// <summary>
     /// The model's task as the project names it: <c>binary-classification</c>, <c>multiclass-classification</c>
     /// or <c>regression</c> — the tasks metric scripts are computed for.
     /// </summary>

@@ -1,6 +1,7 @@
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using MLoop.Core.Models;
+using MLoop.Search.Validation;
 
 namespace MLoop.Core.Metrics;
 
@@ -42,6 +43,44 @@ public static class CustomMetricInputs
             "regression" => Regression(scored, labelColumn),
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// The arrays of a search's out-of-fold answers, as the model that is served would give them: <paramref name="calibration"/> applied,
+    /// and each answer the one that model draws from its score.
+    /// </summary>
+    /// <param name="answers">The kept trial's answers (or a blend's).</param>
+    /// <param name="rows">The training row each is of, by position.</param>
+    /// <param name="partition">How many rows the training partition has.</param>
+    /// <param name="calibration">The calibration saved with the model, or null.</param>
+    /// <param name="probability">Binary: the probability of each row where the model's trainer gives none and a calibrator inside the model does.</param>
+    internal static Inputs OutOfFold(
+        OutOfFoldScores answers, IReadOnlyList<int> rows, int partition, ProbabilityCalibration? calibration, IReadOnlyList<float>? probability)
+    {
+        if (answers.IsRegression)
+        {
+            float[] values = [.. answers.Score];
+            return new Inputs(values, answers.Target.ToArray(), values, null) { Rows = rows, Scanned = partition };
+        }
+        if (answers.IsMulticlass)
+        {
+            var scores = answers.ClassProbabilities.Select(p => calibration is null ? p : calibration.Temper(p)).ToArray();
+            return new Inputs(Array.ConvertAll(scores, Top), answers.Class.ToArray(), scores, null) { Rows = rows, Scanned = partition };
+        }
+        var given = probability ?? answers.Probability;
+        var served = calibration is null ? given?.ToArray() : given!.Select(p => (float)calibration.Map(p)).ToArray();
+        // A calibrated model answers from its probability (ProbabilityCalibration.Apply); one without answers from its raw score.
+        bool[] predictions = calibration is null ? [.. answers.Score.Select(s => s > 0)] : Array.ConvertAll(served!, p => p >= 0.5f);
+        return new Inputs(predictions, answers.Label.ToArray(), served, null) { Rows = rows, Scanned = partition };
+    }
+
+    private static int Top(float[] values)
+    {
+        var top = 0;
+        for (var c = 1; c < values.Length; c++)
+            if (values[c] > values[top])
+                top = c;
+        return top;
     }
 
     private static Inputs? Binary(IDataView scored, string labelColumn)
@@ -120,11 +159,7 @@ public static class CustomMetricInputs
                 continue;
             getScore(ref scores);
             var values = scores.DenseValues().ToArray();
-            var top = 0;
-            for (var c = 1; c < values.Length; c++)
-                if (values[c] > values[top])
-                    top = c;
-            predictions.Add(top);
+            predictions.Add(Top(values));
             labels.Add((int)k - 1);
             probabilities.Add(values);
             rows.Add(scanned - 1);

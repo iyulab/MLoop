@@ -285,6 +285,12 @@ public record TrainingConfig
     public int? MaxTrials { get; init; }
 
     /// <summary>
+    /// Return the search's out-of-fold answers with the model (<c>TrainedModel.OutOfFold</c>). Set by the training engine when the
+    /// project has metric scripts, which may read them; a regression's are not kept otherwise.
+    /// </summary>
+    public bool KeepOutOfFold { get; init; }
+
+    /// <summary>
     /// Answer with a weighted blend of the search's best few trials instead of its single best (<see cref="MLoop.Core.Training.EnsembleChain"/>),
     /// when the blend scores better out of fold; the single model stands when it does not. Off by default: a blend is several
     /// models, so fitting, loading and scoring cost a multiple of one, and it cannot be exported to ONNX. Binary

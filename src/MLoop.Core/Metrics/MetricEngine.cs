@@ -47,6 +47,7 @@ public class MetricEngine
     /// <param name="modelName">The model, for the scripts to name.</param>
     /// <param name="experimentId">The experiment, for the scripts to name.</param>
     /// <param name="file">The file <paramref name="scored"/> was read from; without it a script cannot read a column.</param>
+    /// <param name="outOfFold">The search's out-of-fold answers and the file of those rows, where a search kept them.</param>
     /// <returns>The names added.</returns>
     public async Task<IReadOnlyList<string>> AddToAsync(
         Dictionary<string, double> metrics,
@@ -56,7 +57,8 @@ public class MetricEngine
         string labelColumn,
         string? modelName = null,
         string? experimentId = null,
-        ScoredFile? file = null)
+        ScoredFile? file = null,
+        OutOfFoldRows? outOfFold = null)
     {
         if (!HasMetrics())
             return [];
@@ -74,6 +76,13 @@ public class MetricEngine
             Scores = inputs.Scores,
             ClassNames = inputs.ClassNames,
             ColumnReader = file?.For(inputs, labelColumn),
+            OutOfFold = outOfFold is null ? null : new OutOfFoldAnswers
+            {
+                Predictions = outOfFold.Answers.Predictions,
+                Labels = outOfFold.Answers.Labels,
+                Scores = outOfFold.Answers.Scores,
+                ColumnReader = outOfFold.File?.For(outOfFold.Answers, labelColumn),
+            },
             TaskType = task,
             ModelName = modelName,
             ExperimentId = experimentId,

@@ -3103,6 +3103,14 @@ scripts (training says so). A result whose name the run already reports (`accura
 not finite is not recorded, with a warning; a script that fails to compile or throws is reported and skipped —
 training goes on.
 
+`ctx.OutOfFold` has the kept model's answers on the *training* rows, each given by a model that was fitted without that
+row: many more rows than were held out, for a metric that needs them (a rare segment, a cost curve). They are other
+rows, so it has its own `Predictions`, `Labels`, `Scores` and `Column(name)`, in the shapes above. It covers every
+training row on a table validated in folds, and the rows of the one validation part on a table of 15,000 training rows
+or more. `Scores` carry the calibration the model serves, which was fitted on these same rows — measure a calibration
+error on the held-out ones. It is `null` in `mloop evaluate`, which scores a finished model; a script made only of it
+can return `double.NaN` there, and nothing is recorded.
+
 ### Validation
 
 Training warns about a hook or metric script that does not compile and goes on without it; a preprocessing script that

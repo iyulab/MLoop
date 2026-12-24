@@ -122,3 +122,8 @@ public sealed record ScoredFile(Func<string> Path, Func<IReadOnlyList<long>>? Ro
     private static InvalidOperationException NotTheSameRows()
         => new("The file's rows do not line up with the scored rows, so a column cannot be read for them.");
 }
+
+/// <summary>A search's answers on training rows it did not fit, for a metric script (<c>MetricContext.OutOfFold</c>).</summary>
+/// <param name="Answers">The answers, their labels and which rows of the training partition they are.</param>
+/// <param name="File">The file the training partition was read from.</param>
+public sealed record OutOfFoldRows(CustomMetricInputs.Inputs Answers, ScoredFile? File = null);

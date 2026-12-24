@@ -49,6 +49,47 @@ public class MetricScriptColumnSeamTests : IDisposable
                     return Task.FromResult(new MetricResult { Name = Name, Value = other + twice + broken + (tag.Count == ctx.Labels.Length ? 0 : 1000) });
                 }
             }
+            // The training rows' own labels and columns; none of them is a held-out row, and evaluate has no such answers.
+            public class OutOfFold : IMLoopMetric
+            {
+                public string Name => "out_of_fold_wrong";
+                public string Description => "";
+                public Task<MetricResult> CalculateAsync(MetricContext ctx)
+                {
+                    if (ctx.OutOfFold == null)
+                        return Task.FromResult(new MetricResult { Name = Name, Value = -1 });
+                    var fold = ctx.OutOfFold;
+                    var tag = fold.Column("tag");
+                    var code = fold.Column("code");
+                    var wrong = code.Count - code.Distinct().Count() + code.Intersect(ctx.Column("code")).Count();
+                    wrong += Math.Abs(code.Count + ctx.Labels.Length - 400) + Math.Abs(fold.Predictions.Length - code.Count);
+                    double error = 0;
+                    for (var i = 0; i < tag.Count; i++)
+                    {
+                        var said = tag[i].Substring(1);
+                        var label = fold.Labels.GetValue(i);
+                        var answer = fold.Predictions.GetValue(i);
+                        if (label is bool b)
+                        {
+                            if (said != (b ? "yes" : "no")) wrong++;
+                            if (((float[])fold.Scores)[i] >= 0.5f != (bool)answer) wrong++;
+                            error += (bool)answer == b ? 0 : 1;
+                        }
+                        else if (label is int k)
+                        {
+                            if (said != ctx.ClassNames[k]) wrong++;
+                            if (Math.Abs(((float[][])fold.Scores)[i].Sum() - 1) > 1e-3) wrong++;
+                            error += (int)answer == k ? 0 : 1;
+                        }
+                        else
+                        {
+                            if (Math.Abs(float.Parse(said, CultureInfo.InvariantCulture) - (float)label) > 1e-4) wrong++;
+                            error += Math.Abs((float)answer - (float)label);
+                        }
+                    }
+                    return Task.FromResult(new MetricResult { Name = Name, Value = wrong + (error / tag.Count < 0.35 ? 0 : 5000) });
+                }
+            }
             public class Rows : IMLoopMetric
             {
                 public string Name => "column_rows";
@@ -127,6 +168,7 @@ public class MetricScriptColumnSeamTests : IDisposable
         }, null, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.Metrics["other_rows"]);
+        Assert.Equal(0, result.Metrics["out_of_fold_wrong"]);
         Assert.InRange(result.Metrics["column_rows"], 40, 130);
         Assert.False(result.Metrics.ContainsKey("absent"));
         Assert.Contains(log.Warnings, w => w.Contains("no column 'region'") && w.Contains("a, b, code, tag, note, label"));
@@ -136,6 +178,7 @@ public class MetricScriptColumnSeamTests : IDisposable
             TestContext.Current.CancellationToken, experiment.Config.InputSchema, metricScripts: new MetricEngine(_root, log));
 
         Assert.Equal(0, evaluated.Metrics["other_rows"]);
+        Assert.Equal(-1, evaluated.Metrics["out_of_fold_wrong"]);
         Assert.Equal(400, evaluated.Metrics["column_rows"]);
     }
 }

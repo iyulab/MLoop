@@ -105,6 +105,9 @@ public class TrainingEngine : ITrainingEngine
 
             await PrepareInputAsync(input, cancellationToken);
             config = input.Config;
+            // A metric script may read the search's out-of-fold answers; a project without one keeps none.
+            if (_metricEngine?.HasMetrics() == true)
+                config = config with { KeepOutOfFold = true };
             var dataFilePath = input.DataFilePath;
             var inputSchema = input.Schema;
 
@@ -233,7 +236,7 @@ public class TrainingEngine : ITrainingEngine
             // them, and seen by the post-train hooks below.
             if (_metricEngine != null && trained.EvaluationData is { } evaluationData)
                 await _metricEngine.AddToAsync(trained.Metrics, _mlContext, trained.ScoringModel(_mlContext).Transform(evaluationData),
-                    config.Task, config.LabelColumn, modelName, experimentId, trained.EvaluationFile);
+                    config.Task, config.LabelColumn, modelName, experimentId, trained.EvaluationFile, trained.OutOfFold);
 
             // Execute PostTrain hooks
             string? hookRefusal = null;

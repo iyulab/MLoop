@@ -454,6 +454,12 @@ public partial class TrainingRunner
             EvaluationFile = result.EvaluationData is not null || DataLoaderFactory.IsDirectoryBased(config.Task) ? null
                 : string.IsNullOrEmpty(config.TestDataFile) ? new Metrics.ScoredFile(() => config.DataFile, () => Metrics.ScoredFile.IdsOf(heldOut))
                 : new Metrics.ScoredFile(() => config.TestDataFile),
+            OutOfFold = result.OutOfFold is null ? null : result.OutOfFold with
+            {
+                File = string.IsNullOrEmpty(config.TestDataFile)
+                    ? new Metrics.ScoredFile(() => config.DataFile, () => Metrics.ScoredFile.IdsOf(schemaSource))
+                    : new Metrics.ScoredFile(() => config.DataFile),
+            },
         };
     }
 
@@ -733,19 +739,26 @@ public partial class TrainingRunner
     /// (a part that could not be read), a trainer with no probability is calibrated on the training rows instead,
     /// with a warning, rather than on the rows the run reports on.
     /// </summary>
-    private (ITransformer Model, Dictionary<string, double> Metrics, ITransformer? ResidualModel, ProbabilityCalibration? Calibration) FinishBinary(
+    private Finished FinishBinary(
         ITransformer model, IDataView trainSet, IDataView testSet, IDataView predictions, OutOfFoldScores? outOfFold, TrainingConfig config)
     {
         if (predictions.Schema.GetColumnOrNull("Probability") is null)
         {
-            model = outOfFold is null
-                ? EnsureCalibratedModel(_mlContext, model, model.Transform(trainSet), config.LabelColumn, hasProbability: false)
-                : model.Append(_mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: "Label", scoreColumnName: "Score")
-                    .Fit(_mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, outOfFold.Count)
-                        .Select(i => new OutOfFoldScore { Label = outOfFold.Label[i], Score = outOfFold.Score[i] }))));
-            if (outOfFold is null)
+            IReadOnlyList<float>? probabilities = null;
+            if (outOfFold is not null)
+            {
+                var rows = _mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, outOfFold.Count)
+                    .Select(i => new OutOfFoldScore { Label = outOfFold.Label[i], Score = outOfFold.Score[i] }));
+                var calibrator = _mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: "Label", scoreColumnName: "Score").Fit(rows);
+                model = model.Append(calibrator);
+                probabilities = [.. calibrator.Transform(rows).GetColumn<float>("Probability")];
+            }
+            else
+            {
+                model = EnsureCalibratedModel(_mlContext, model, model.Transform(trainSet), config.LabelColumn, hasProbability: false);
                 _logger.Warning("No out-of-fold answers were kept for the chosen trial; its probability calibrator was fitted on the training rows, which the model has seen — its probabilities are likelier to be over-confident than a calibrator fitted out of fold.");
-            return (model, ScoreBinaryWithCalibrationError(ScoredOnce(model.Transform(testSet)), config.LabelColumn), null, null);
+            }
+            return new Finished(model, ScoreBinaryWithCalibrationError(ScoredOnce(model.Transform(testSet)), config.LabelColumn), OutOfFoldProbability: probabilities);
         }
 
         var calibration = outOfFold?.Probability is { } probability
@@ -754,7 +767,7 @@ public partial class TrainingRunner
                 "platt", OutOfFoldSource, string.IsNullOrEmpty(config.WeightColumn) ? null : config.WeightColumn, DateTimeOffset.UtcNow)
             : null;
         if (calibration is null)
-            return (model, ScoreBinaryWithCalibrationError(ScoredOnce(predictions), config.LabelColumn), null, null);
+            return new Finished(model, ScoreBinaryWithCalibrationError(ScoredOnce(predictions), config.LabelColumn));
 
         var calibrated = ScoredOnce(calibration.Apply(_mlContext, model).Transform(testSet));
         var metrics = ScoreBinaryWithCalibrationError(calibrated, config.LabelColumn);
@@ -762,8 +775,20 @@ public partial class TrainingRunner
         // its own 0.5, so the metrics that depend on the answer are counted from the answers it gives.
         if (BinaryCounts.Metrics(calibrated, config.LabelColumn) is { } answered)
             BinaryCounts.ReplaceAnswerMetrics(metrics, answered);
-        return (model, metrics, null, calibration);
+        return new Finished(model, metrics, Calibration: calibration);
     }
+
+    /// <summary>What a run saves of the refit model, and its test results.</summary>
+    /// <param name="Model">The model.</param>
+    /// <param name="Metrics">The metrics of the test partition.</param>
+    /// <param name="ResidualModel">A regression's σ-model.</param>
+    /// <param name="Calibration">The probability calibration saved beside the model.</param>
+    /// <param name="OutOfFoldProbability">
+    /// The probabilities of the out-of-fold rows where the trainer gives none: those of the calibrator that is part of <paramref name="Model"/>.
+    /// </param>
+    private sealed record Finished(
+        ITransformer Model, Dictionary<string, double> Metrics, ITransformer? ResidualModel = null, ProbabilityCalibration? Calibration = null,
+        IReadOnlyList<float>? OutOfFoldProbability = null);
 
     private sealed class OutOfFoldScore
     {
@@ -786,7 +811,7 @@ public partial class TrainingRunner
         Func<IDataView, string, Dictionary<string, double>> score,
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken,
-        Func<ITransformer, IDataView, OutOfFoldScores?, (ITransformer Model, Dictionary<string, double> Metrics, ITransformer? ResidualModel, ProbabilityCalibration? Calibration)>? finish = null)
+        Func<ITransformer, IDataView, OutOfFoldScores?, Finished>? finish = null)
     {
         // The run's own clock — what a blend asks about the time left. The search keeps its own; this one is injectable so that the
         // blend's two time branches (members that do not fit, a fit that runs over) can be tested without waiting for them.
@@ -809,7 +834,7 @@ public partial class TrainingRunner
             Stratify: !IsRegression(config),
             MaxTrials: config.MaxTrials,
             Preprocess: config.PreFeaturizer,
-            KeepOutOfFold: IsBinary(config) || IsMulticlass(config) || UsesEnsemble(config),
+            KeepOutOfFold: IsBinary(config) || IsMulticlass(config) || UsesEnsemble(config) || (config.KeepOutOfFold && IsRegression(config)),
             KeepTopOutOfFold: UsesEnsemble(config) ? 2 * EnsembleSelection.DefaultMaxMembers : 0,
             // A multiclass part is measured as the run will serve it - tempered, by a temperature fitted once to the whole part.
             AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
@@ -856,9 +881,9 @@ public partial class TrainingRunner
             : null;
         var bestModel = PortableTextFeaturizer.Prepend(portableText, ensemble?.Model ?? search.Model);
         var predictions = bestModel.Transform(testSet);
-        var (model, metrics, residualModel, calibration) = finish is null
-            ? (bestModel, score(predictions, config.LabelColumn), null, null)
-            : finish(bestModel, predictions, ensemble?.Plan?.Blended ?? search.OutOfFold);
+        var outOfFold = ensemble?.Plan?.Blended ?? search.OutOfFold;
+        var finished = finish is null ? new Finished(bestModel, score(predictions, config.LabelColumn)) : finish(bestModel, predictions, outOfFold);
+        var trainRows = RowsIn(trainSet);
 
         return new TrainedModel
         {
@@ -871,12 +896,16 @@ public partial class TrainingRunner
                     FallbackKind = search.FallbackReason is null ? TrainerFallbackKind.None
                         : search.RefitNotReproduced ? TrainerFallbackKind.RefitNotReproduced : TrainerFallbackKind.RefitFailed,
                 },
-            Model = model,
-            Metrics = metrics,
-            ResidualModel = residualModel,
-            Calibration = calibration,
+            Model = finished.Model,
+            Metrics = finished.Metrics,
+            ResidualModel = finished.ResidualModel,
+            Calibration = finished.Calibration,
             Ensemble = ensemble?.Outcome,
-            RowCount = RowsIn(trainSet),
+            OutOfFold = config.KeepOutOfFold && outOfFold is not null && search.OutOfFoldRows is { } validated
+                ? new Metrics.OutOfFoldRows(Metrics.CustomMetricInputs.OutOfFold(
+                    outOfFold, validated, (int)trainRows, finished.Calibration, finished.OutOfFoldProbability))
+                : null,
+            RowCount = trainRows,
             TestRows = RowsIn(testSet),
             Trials = records,
             RankingMetric = metric,
@@ -1516,7 +1545,7 @@ public partial class TrainingRunner
     /// scales every class's log-probability alike, so each row's answer and order of classes stay: accuracy does not
     /// move, the log loss and the ECE do.
     /// </summary>
-    private (ITransformer Model, Dictionary<string, double> Metrics, ITransformer? ResidualModel, ProbabilityCalibration? Calibration) FinishMulticlass(
+    private Finished FinishMulticlass(
         ITransformer model, IDataView testSet, IDataView predictions, OutOfFoldScores? outOfFold, TrainingConfig config)
     {
         var calibration = outOfFold is { IsMulticlass: true, Count: > 0 }
@@ -1525,8 +1554,8 @@ public partial class TrainingRunner
                 OutOfFoldSource, string.IsNullOrEmpty(config.WeightColumn) ? null : config.WeightColumn, DateTimeOffset.UtcNow)
             : null;
         return calibration is null
-            ? (model, ScoreMulticlass(ScoredOnce(predictions), config.LabelColumn), null, null)
-            : (model, ScoreMulticlass(ScoredOnce(calibration.Apply(_mlContext, model).Transform(testSet)), config.LabelColumn), null, calibration);
+            ? new Finished(model, ScoreMulticlass(ScoredOnce(predictions), config.LabelColumn))
+            : new Finished(model, ScoreMulticlass(ScoredOnce(calibration.Apply(_mlContext, model).Transform(testSet)), config.LabelColumn), Calibration: calibration);
     }
 
     private Task<TrainedModel> RunRegressionAsync(
@@ -1541,7 +1570,7 @@ public partial class TrainingRunner
             (model, predictions, _) =>
             {
                 var (metrics, residualModel) = FinishRegression(predictions, config.LabelColumn, config.SplitGroup);
-                return (model, metrics, residualModel, null);
+                return new Finished(model, metrics, residualModel);
             });
     /// <summary>
     /// A regression model's test results: its metrics on the test predictions, the prediction-interval
@@ -2977,6 +3006,12 @@ public record TrainedModel
 
     /// <summary>The file <see cref="EvaluationData"/> was read from, for a metric script that reads one of its columns. Null where the rows are not a table's.</summary>
     public Metrics.ScoredFile? EvaluationFile { get; init; }
+
+    /// <summary>
+    /// The search's answers on training rows it did not fit, as the saved model would give them — for a metric script that reads them.
+    /// Null unless <see cref="TrainingConfig.KeepOutOfFold"/> asked for them and a search chose the model.
+    /// </summary>
+    public Metrics.OutOfFoldRows? OutOfFold { get; init; }
 
     /// <summary>
     /// The kept trial's score on <see cref="RankingMetric"/> over its validation folds (or holdout) — what the search
