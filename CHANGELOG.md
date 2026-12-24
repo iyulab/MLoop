@@ -57,6 +57,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A merge of several training files is written to `.mloop/merged/<model>.csv`**, not to `datasets/merged_train.csv`: `train --data a.csv b.csv`, `--auto-merge` and a turn of
+  `mloop retrain` left a file in the user's data folder that every checkout showed as a change, and two models trained at once wrote the same one.
 - **An experiment names its training data from the project's root.** `dataFile` and `sourceDataFile` of `config.json` and `metadata.json` (and of `GET /experiments/{id}`) held
   full paths, so in a project that was cloned or moved - a CI checkout - the rows a model was trained on could not be found: automatic promotion did not compare a candidate with
   production on labeled rows, and `mloop export onnx` asked for `--data`. A file in the project is now written as `datasets/train.csv`; one outside it keeps its full path.

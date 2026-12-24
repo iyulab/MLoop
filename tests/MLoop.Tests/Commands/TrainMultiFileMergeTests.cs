@@ -50,9 +50,10 @@ public class TrainMultiFileMergeTests : IDisposable
         Assert.True(exit == 0, output);
         Assert.Contains("Merged 5 rows from 2 files", output);
         Assert.Contains("a.json: 2 rows", output);
-        var merged = await File.ReadAllLinesAsync("datasets/merged_train.csv");
+        var merged = await File.ReadAllLinesAsync(".mloop/merged/default.csv");
         Assert.Equal(["x", "y"], merged[0].TrimStart('﻿').Split(','));
         Assert.Equal(6, merged.Length);
+        Assert.Equal(["a.json", "b.json"], Directory.GetFiles("datasets").Select(Path.GetFileName).Order());   // the user's folder holds what the user put there
     }
 
     [Fact]

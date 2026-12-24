@@ -397,7 +397,7 @@ public static partial class TrainCommand
             var mergedSources = new List<string>();
             var resolvedDataFile = await ResolveDataFileAsync(
                 effectiveDefinition, dataFile, dataPaths, autoMerge, autoTime, noAutoTime, time, records,
-                projectRoot, userConfig, fileSystem, datasetDiscovery, mergedSources);
+                projectRoot, userConfig, fileSystem, datasetDiscovery, mergedSources, resolvedModelName);
             if (resolvedDataFile is null)
                 return 1;
 

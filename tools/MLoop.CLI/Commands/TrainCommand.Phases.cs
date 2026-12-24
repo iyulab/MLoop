@@ -192,7 +192,7 @@ public static partial class TrainCommand
     private static async Task<string?> ResolveDataFileAsync(
         ModelDefinition effectiveDefinition, string? dataFile, string[]? dataPaths, bool autoMerge,
         bool autoTime, bool noAutoTime, int? time, string? records, string projectRoot,
-        MLoopConfig userConfig, FileSystemManager fileSystem, DatasetDiscovery datasetDiscovery, List<string> mergedSources)
+        MLoopConfig userConfig, FileSystemManager fileSystem, DatasetDiscovery datasetDiscovery, List<string> mergedSources, string modelName)
     {
         // Resolve data file path
         string? resolvedDataFile;
@@ -273,15 +273,10 @@ public static partial class TrainCommand
                     ValueLine.Write("    [grey]• [/]", Path.GetFileName(file));
                 }
 
-                // Merge to temp file in datasets directory
-                var datasetsPath = datasetDiscovery.GetDatasetsPath(projectRoot);
-                if (!Directory.Exists(datasetsPath))
-                {
-                    Directory.CreateDirectory(datasetsPath);
-                }
-
+                var mergedPath = CsvMerger.MergedPath(projectRoot, modelName);
+                Directory.CreateDirectory(Path.GetDirectoryName(mergedPath)!);
                 var merge = await TrainingDataFiles.MergeAsync(
-                    resolvedPaths, effectiveDefinition.Weight, effectiveDefinition.SplitGroup, Path.Combine(datasetsPath, CsvMerger.MergedFileName), records);
+                    resolvedPaths, effectiveDefinition.Weight, effectiveDefinition.SplitGroup, mergedPath, records);
                 if (merge.Path is null)
                 {
                     ErrorConsole.Error(Markup.Escape(merge.Error!), Markup.Escape(merge.Guidance!));
@@ -322,12 +317,13 @@ public static partial class TrainCommand
                     }
 
                     // Merge to a file of its own — train.csv is the project's training file, not an output
-                    var mergedPath = Path.Combine(datasetsPath, CsvMerger.MergedFileName);
+                    var mergedPath = CsvMerger.MergedPath(projectRoot, modelName);
+                    Directory.CreateDirectory(Path.GetDirectoryName(mergedPath)!);
                     var mergeResult = await csvMerger.MergeAsync(primaryGroup.FilePaths, mergedPath);
 
                     if (mergeResult.Success)
                     {
-                        AnsiConsole.MarkupLine($"[green]✓[/] Merged [cyan]{mergeResult.TotalRows}[/] rows into [cyan]{CsvMerger.MergedFileName}[/]");
+                        AnsiConsole.MarkupLine($"[green]✓[/] Merged [cyan]{mergeResult.TotalRows}[/] rows into [cyan]{Markup.Escape(Path.GetRelativePath(projectRoot, mergedPath).Replace('\\', '/'))}[/]");
                         if (File.Exists(Path.Combine(datasetsPath, "train.csv")))
                             AnsiConsole.MarkupLine("[grey]  datasets/train.csv is not part of the merge and was left as it is — to train on it too, list the files with --data.[/]");
                         foreach (var (fileName, rowCount) in mergeResult.RowsPerFile)
