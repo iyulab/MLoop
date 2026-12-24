@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the rows held out of its training, and compares the two row by row. A model that is not clearly better does not pass the quality gate. For a regression the rule is the
   expression that gives the number. The `result` event of `--json` has the comparison as `presentRule`; `POST /train` takes the rule as `"presentRule"`,
   and `GET /jobs/{id}` and `GET /experiments/{id}` answer with the comparison under the same name.
+- **`mloop prep plan --set` declares every step type**: `--operator`, `--value`, `--format`, `--expression`, `--map`, `--window`, `--time-column` and `--count` give what a
+  `filter-rows`, `parse-datetime`, `add-column`, `rename-columns`, `rolling`, `resample` or `sample` step needs. Each step in `--json` has its options as `details`.
 - **`filter-rows` compares dates**: `operator: gte` with `value: "2026-08-01"` keeps the rows from that day on. A date is written year first; before, only a number was taken.
 - **A metric script reads the columns of the rows it scores: `ctx.Column("region")`.** Any column of the file, whether the model reads it or not, as text
   and in the order of `Predictions` - in training and in `evaluate` - so a script can measure a segment by itself, or weigh an error by
@@ -79,6 +81,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`mloop prep plan --set` refuses a step that cannot run.** `--set filter-rows --columns month` was written without its operator and value and answered as a success;
+  the next `mloop train` failed. `drop-duplicates --columns` looked at whole rows, not at those columns.
 - **`mloop evaluate` of a ranking file refuses rows whose query it cannot read.** A model trained on numeric query ids read `1,001` or `q7` as no id
   at all, and rows without an id were scored as one query - a whole file of them as a single list, whose NDCG was 1 for any model. The message says
   how many rows and which column. (`POST /evaluate` answers 400.)

@@ -822,6 +822,7 @@ $.prep[]: object
 $.prep[].category: string
 $.prep[].columns: array
 $.prep[].columns[]: string
+$.prep[].details: string
 $.prep[].foldSafe: boolean
 $.prep[].index: number
 $.prep[].leakageWarning: null

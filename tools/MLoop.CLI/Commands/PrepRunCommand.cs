@@ -279,7 +279,12 @@ public static class PrepRunCommand
     }
 
     /// <summary>The step's details as Spectre markup — user data escaped, ready for a table cell; do not escape it again.</summary>
-    internal static string GetStepDetails(PrepStep step)
+    internal static string GetStepDetails(PrepStep step) =>
+        // User data (column names etc.) may hold raw "[...]", which Spectre would read as a style tag; the sentinel for "nothing" is markup.
+        PlainStepDetails(step) is { Length: > 0 } details ? Markup.Escape(details) : "[grey]-[/]";
+
+    /// <summary>The options a step was given, as plain text; empty when it has none.</summary>
+    internal static string PlainStepDetails(PrepStep step)
     {
         var parts = new List<string>();
 
@@ -294,11 +299,17 @@ public static class PrepRunCommand
         if (step.Values is { Count: > 0 })
             parts.Add($"values: [{string.Join(", ", step.Values)}] → {(string.IsNullOrEmpty(step.To) ? "missing" : step.To)}");
         if (step.Mapping is { Count: > 0 })
-            parts.Add($"mapping: {step.Mapping.Count} entries");
+            parts.Add($"mapping: {string.Join(", ", step.Mapping.Select(m => $"{m.Key} → {m.Value}"))}");
         if (!string.IsNullOrEmpty(step.File))
             parts.Add($"file: {step.File}, on: {step.On}, aggregates: [{string.Join(", ", step.Aggregates ?? [])}]");
         if (!string.IsNullOrEmpty(step.Operator))
             parts.Add($"op: {step.Operator} {step.Value}");
+        else if (!string.IsNullOrEmpty(step.Value))
+            parts.Add($"value: {step.Value}");
+        if (!string.IsNullOrEmpty(step.Expression))
+            parts.Add($"expression: {step.Expression}");
+        if (step.KeyColumns is { Count: > 0 })
+            parts.Add($"key columns: [{string.Join(", ", step.KeyColumns)}]");
         if (step.WindowSize > 0)
             parts.Add($"window: {step.WindowSize}");
         if (!string.IsNullOrEmpty(step.Window))
@@ -312,10 +323,6 @@ public static class PrepRunCommand
         if (step.Seed != 42 && step.Count > 0) // Only show non-default seed for sample steps
             parts.Add($"seed: {step.Seed}");
 
-        // The joined parts are plain user data (column names etc.) and may contain raw "[...]"
-        // (e.g. "columns: [pH, Temp]") that Spectre would otherwise parse as a style tag when
-        // rendered — escape only this branch. The empty-case sentinel below is deliberately
-        // literal Spectre markup, not user data, so it stays un-escaped.
-        return parts.Count > 0 ? Markup.Escape(string.Join(", ", parts)) : "[grey]-[/]";
+        return string.Join(", ", parts);
     }
 }

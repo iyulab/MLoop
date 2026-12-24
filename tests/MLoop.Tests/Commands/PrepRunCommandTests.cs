@@ -63,7 +63,7 @@ public class PrepRunCommandTests
     }
 
     [Fact]
-    public void GetStepDetails_WithMapping_ShowsEntryCount()
+    public void GetStepDetails_WithMapping_ShowsBothNames()
     {
         var step = new PrepStep
         {
@@ -77,7 +77,7 @@ public class PrepRunCommandTests
 
         var result = PrepRunCommand.GetStepDetails(step);
 
-        Assert.Contains("mapping: 2 entries", result);
+        Assert.Contains("mapping: old1 → new1, old2 → new2", result);
     }
 
     [Fact]

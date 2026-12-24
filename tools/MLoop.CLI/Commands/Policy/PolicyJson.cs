@@ -10,6 +10,7 @@ public sealed record PrepStepView(
     string Type,
     string? Method,
     IReadOnlyList<string>? Columns,
+    string Details,
     string Category,
     bool FoldSafe,
     string? LeakageWarning);
@@ -82,7 +83,7 @@ public static class PolicyJson
                 _ => null
             };
             views.Add(new PrepStepView(
-                i + 1, step.Type, step.Method, step.Columns, CategoryName(category), foldSafe, warning));
+                i + 1, step.Type, step.Method, step.Columns ?? step.KeyColumns ?? (string.IsNullOrEmpty(step.Column) ? null : [step.Column]), PrepRunCommand.PlainStepDetails(step), CategoryName(category), foldSafe, warning));
         }
         return views;
     }

@@ -60,6 +60,8 @@ public static class PrepPlanEditor
         string.Equals(Norm(a.Type), Norm(b.Type), StringComparison.Ordinal)
         && ColumnKey(a) == ColumnKey(b)
         && (!IsReplacement(a) || (a.To ?? "") == (b.To ?? ""))
+        // A column may be held from both sides (gte and lt): each comparison is a step of its own, set again to correct its value.
+        && string.Equals(a.Operator ?? "", b.Operator ?? "", StringComparison.OrdinalIgnoreCase)
         // A model may read several tables, or one by several keys: the table and the key are what a step is of.
         && (a.File ?? "") == (b.File ?? "") && (a.On ?? "") == (b.On ?? "");
 

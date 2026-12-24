@@ -2738,6 +2738,7 @@ comments stay as written — and `prep run` applies it to a file so you can look
 mloop prep plan --set normalize:z-score --columns age,income   # add or replace a step
 mloop prep plan --set fill-missing:mean --columns income
 mloop prep plan --set replace-values --columns grade --values 98,99   # codes for "unknown" become missing
+mloop prep plan --set filter-rows --columns work_day --operator gte --value 2026-08-01   # only the rows from that day on
 mloop prep plan --remove normalize                             # remove steps of a type
 mloop prep plan --list                                         # the plan, with each step's leakage class
 mloop prep run --dry-run                                       # the steps that would run
@@ -2756,7 +2757,10 @@ column of grades 1 to 4), which a model reads as the largest grade; replaced by 
 spellings. A number in `values` stands for every spelling of it: `99` also finds `99.0`, as a program that keeps whole numbers with gaps as
 decimals writes it. Text is compared as the file writes it, case included, and so is a number with a leading zero (`007` is a code, not 7).
 The label column is refused: leave rows with an unknown answer out with `filter-rows`.
-`prep plan --set` keeps one step of a type for the same columns, and of `replace-values` one for each `--to`: setting `98` to missing and then `x` to `other`
+The options of `prep plan --set` are those of the step: `--operator` and `--value` (`filter-rows`), `--value` (`fill-missing:constant`, `add-column`), `--expression`
+(`add-column`), `--format` (`parse-datetime`, `parse-excel-date`), `--map old:new` (`rename-columns`), `--window` (`rolling`, `resample`), `--time-column` (`resample`),
+`--count` (`sample`). A step that lacks what it needs, or an option its type does not read, is refused and nothing is written.
+`prep plan --set` keeps one step of a type for the same columns (of `filter-rows` one for each operator, so a column can be held from both sides), and of `replace-values` one for each `--to`: setting `98` to missing and then `x` to `other`
 leaves both. A cell has one replacement, so a value given again with another `--to` leaves the step it was in.
 
 ```yaml
