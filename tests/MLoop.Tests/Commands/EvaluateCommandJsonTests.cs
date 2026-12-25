@@ -420,6 +420,13 @@ public class EvaluateCommandJsonTests : IDisposable
         var warning = Assert.Single(await WarningsAsync("evaluate", "exp-002", "more.csv", "--against", "exp-001"),
             w => w.Contains("not trained on", StringComparison.Ordinal));
         Assert.StartsWith("exp-001: 12 row(s)", warning, StringComparison.Ordinal);
+
+        // Row by row it is wrong about each of them: learning a class is an improvement the comparison shows.
+        var (_, stdout, _) = await CliRunner.RunAsync("evaluate", "exp-002", "more.csv", "--against", "exp-001", "--json");
+        var paired = System.Text.Json.JsonDocument.Parse(stdout).RootElement.GetProperty("comparison").GetProperty("paired");
+        Assert.Equal(48, paired.GetProperty("rows").GetInt32());
+        Assert.Equal(0.25, paired.GetProperty("baseline").GetDouble(), 6);
+        Assert.Equal("CandidateBetter", paired.GetProperty("verdict").GetString());
     }
 
     [Fact]

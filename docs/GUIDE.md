@@ -845,7 +845,7 @@ models:
     task: multiclass-classification
     label: risk
     gate:
-      data: datasets/recheck.csv        # labeled rows the rules are judged on
+      data: datasets/recheck.csv        # labeled rows the rules are judged on (for pictures, a folder of class subfolders)
       weight: inv_pi                    # optional; defaults as `evaluate --weight` does
       better_than_production: true      # refused unless clearly better than production on these rows
       limits:                           # classifiers: of the rows labeled `actual`,
@@ -1612,7 +1612,7 @@ defined there and is shown as `-`. More than 50 values is refused. `--json` adds
 
 `--against <experiment|production>` scores a second model on the same rows, with the same weights,
 and compares the two. Its metrics go beside the candidate's, and — for a classifier, of pictures too, or a regressor —
-the two are paired row by row: each row's loss (a wrong class counts 1, or the squared error) under
+the two are paired row by row: each row's loss (a wrong class counts 1 — so does any answer about a class the model was never trained on — or the squared error) under
 both models, the weighted mean of each, their difference (candidate − baseline, so negative favors
 the candidate) and a 95% paired bootstrap interval for it. Two models' metrics on one sample say how
 good each is there; the interval says whether the gap between them is more than which rows happened

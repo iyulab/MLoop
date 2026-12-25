@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Two image classifiers are compared picture by picture.** `mloop evaluate <folder> --against <experiment|production>` and `POST /evaluate` with
+  `against` pair the two models' answers on one folder, with the 95% interval of the difference, where they gave the metrics alone. The gate rule
+  `better_than_production` judges a picture model on a folder of labeled pictures, where it refused every one. What each model answers for a single
+  picture is `POST /predict?experiment=`. A training run does not compare picture models by itself: it cannot tell a folder's pictures from the ones
+  it was trained on.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
@@ -57,6 +62,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A paired comparison counts a row of a class a multiclass model was never trained on as one it gets wrong.** Such rows were left out for both
+  models, so a candidate that had learned a new class gained nothing by it against the model that cannot answer it, in `evaluate --against`, the
+  gate and promotion alike.
 - **`mloop evaluate` says when rows are of a class the model was never trained on.** The metrics and the confusion counts of a multiclass or picture
   model leave such rows out, so a model that knows three classes was measured at an accuracy of 1 on a file a quarter of which was a fourth one,
   with nothing said. A warning now gives the count and the names, in `--json` and `POST /evaluate` as `warnings`, and for the model named by
