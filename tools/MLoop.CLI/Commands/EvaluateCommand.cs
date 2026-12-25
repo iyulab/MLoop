@@ -272,6 +272,7 @@ public static partial class EvaluateCommand
             Dictionary<string, double>? testMetrics = null;
             ConfusionCounts? confusion = null;
             MetricBootstrapResult? uncertainty = null;
+            string? untaught = null;
 
             await AnsiConsole.Status()
                 .Spinner(Spinner.Known.Dots)
@@ -293,12 +294,16 @@ public static partial class EvaluateCommand
                         new MLoop.Core.Metrics.MetricEngine(projectRoot, new NoticeLogger()),
                         withInterval: true);
                     (testMetrics, confusion, uncertainty) = (evaluation.Metrics, evaluation.Confusion, evaluation.Uncertainty);
+                    untaught = evaluation.UntaughtClassNote;
 
                     ctx.Status("[green]Evaluation complete![/]");
                 });
 
             var (overfitting, trainingMetrics) = ShowEvaluation(
                 experimentData!, testMetrics!, confusion, uncertainty, weightColumn, resolvedModelName, resolvedExperimentId);
+
+            if (untaught is not null)
+                WarningConsole.Warn(Markup.Escape(untaught));
 
             IReadOnlyList<EvaluationSlices.Slice>? slices = null;
             if (!string.IsNullOrWhiteSpace(sliceBy))
@@ -324,6 +329,8 @@ public static partial class EvaluateCommand
                     baseline, resolvedTestDataFile, weightColumn);
                 var production = await modelRegistry.GetProductionAsync(resolvedModelName);
                 var isProduction = string.Equals(production?.ExperimentId, resolvedExperimentId, StringComparison.Ordinal);
+                if (comparison.Warning is { } ofTheBaseline)
+                    WarningConsole.Warn(Markup.Escape(ofTheBaseline));
                 ShowComparison(comparison, testMetrics!, resolvedExperimentId, resolvedModelName, isProduction);
             }
 

@@ -463,10 +463,14 @@ public static class ExperimentEndpoints
                     new MLoop.Core.Metrics.MetricEngine(projectRootPath.Value, new MLoop.Ops.NoticeLogger()),
                     withInterval: true);
                 var (metrics, confusion) = evaluation;
+                if (evaluation.UntaughtClassNote is { } untaught)
+                    warnings.Add(untaught);
 
                 var comparison = baseline is null
                     ? null
                     : await ModelComparison.CompareAsync(evaluationEngine, experimentId, modelPath, experiment, baseline, resolvedTestPath, weightColumn, ct);
+                if (comparison?.Warning is { } ofTheBaseline)
+                    warnings.Add(ofTheBaseline);
 
                 var sliceBy = string.IsNullOrWhiteSpace(request.SliceBy) ? null : request.SliceBy.Trim();
                 var slices = sliceBy is null

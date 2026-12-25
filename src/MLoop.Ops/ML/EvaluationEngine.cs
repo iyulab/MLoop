@@ -30,6 +30,9 @@ public class EvaluationEngine
         /// and the task has rows to resample; <c>null</c> otherwise.
         /// </summary>
         public MetricBootstrapResult? Uncertainty { get; init; }
+
+        /// <summary>What the metrics leave out because the model was never taught it (<see cref="UntaughtClasses"/>), or <c>null</c>.</summary>
+        public string? UntaughtClassNote { get; init; }
     }
 
     /// <summary>
@@ -80,10 +83,12 @@ public class EvaluationEngine
 
                     // Read twice — metrics, then how the answers fell — so the answers are kept rather than the images scored
                     // again; only the answer columns, not every picture's bytes.
+                    var untaught = UntaughtClasses.Count(dirData, "Label", dirScored, "Label");
                     var answers = new[] { "Label", "Score", "PredictedLabel" }.Where(c => dirScored.Schema.GetColumnOrNull(c) is not null).ToArray();
                     dirScored = MLoop.Search.RowCache.Of(_mlContext, _mlContext.Transforms.SelectColumns(answers).Fit(dirScored).Transform(dirScored));
                     return new Evaluation(MetricSanitizer.SanitizeAndReturn(EvaluateMulticlassClassification(dirScored, "Label")),
-                        ConfusionCounts.Of(dirScored, taskType, labelColumn));
+                        ConfusionCounts.Of(dirScored, taskType, labelColumn))
+                    { UntaughtClassNote = UntaughtClasses.Note(untaught) };
                 }
 
                 // ranking/recommendation models reference the group/user/item columns
@@ -227,7 +232,13 @@ public class EvaluationEngine
                 // direction-aware worst before it is returned/persisted (mirrors the training
                 // path in TrainingRunner.RunAsync). System.Text.Json cannot serialize non-finite.
                 var uncertainty = withInterval ? IntervalsOf(predictions, taskType, labelColumn, weightColumn, metrics) : null;
-                return new Evaluation(MetricSanitizer.SanitizeAndReturn(metrics), confusion) { Uncertainty = uncertainty };
+                return new Evaluation(MetricSanitizer.SanitizeAndReturn(metrics), confusion)
+                {
+                    Uncertainty = uncertainty,
+                    UntaughtClassNote = classifier
+                        ? UntaughtClasses.Note(UntaughtClasses.Count(testData, labelColumn, predictions, ConfusionCounts.ScoredLabelColumn(taskType, labelColumn)))
+                        : null,
+                };
             }
             finally
             {
