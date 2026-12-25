@@ -305,6 +305,7 @@ public class TrainingEngine : ITrainingEngine
                 {
                     DataFile = originalDataFile, // Store original path, not converted temp file
                     SourceDataFile = config.SourceDataFile == originalDataFile ? null : config.SourceDataFile,
+                    SourceDataFileHash = input.SourceDataFileHash,
                     DataFileHash = input.DataFileHash,
                     LabelColumn = config.LabelColumn,
                     TimeLimitSeconds = grantedSeconds.Value,
@@ -383,6 +384,7 @@ public class TrainingEngine : ITrainingEngine
                 {
                     DataFile = originalDataFile, // Store original path, not converted temp file
                     SourceDataFile = config.SourceDataFile == originalDataFile ? null : config.SourceDataFile,
+                    SourceDataFileHash = input.SourceDataFileHash,
                     DataFileHash = input.DataFileHash,
                     LabelColumn = config.LabelColumn,
                     TimeLimitSeconds = grantedSeconds.Value,
@@ -669,6 +671,8 @@ public class TrainingEngine : ITrainingEngine
         else
         {
             input.DataFileHash = await DataFingerprint.ComputeAsync(originalDataFile, cancellationToken);
+            if (config.SourceDataFile is { } source && source != originalDataFile && File.Exists(source))
+                input.SourceDataFileHash = await DataFingerprint.ComputeAsync(source, cancellationToken);
 
             // Handle encoding detection/conversion for non-UTF8 files (e.g., CP949/EUC-KR)
             // This ensures Korean and other non-ASCII text is read correctly throughout training
@@ -950,6 +954,9 @@ public class TrainingEngine : ITrainingEngine
         /// Null for directory-based tasks, whose input is not one file.
         /// </summary>
         public string? DataFileHash { get; set; }
+
+        /// <summary>The fingerprint of the file the data was prepared from, when that is another file (<c>TrainingConfig.SourceDataFile</c>).</summary>
+        public string? SourceDataFileHash { get; set; }
 
         public string? TempEncodingFile { get; set; }
         public string? StratifiedSplitDirectory { get; set; }

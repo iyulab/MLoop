@@ -148,6 +148,13 @@ public class ExperimentConfig
     public string? SourceDataFile { get; init; }
 
     /// <summary>
+    /// The fingerprint of <see cref="SourceDataFile"/>'s content, as <see cref="DataFileHash"/> is of the prepared file's. Absent when the
+    /// two are one file, and on experiments recorded before the field existed.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceDataFileHash { get; init; }
+
+    /// <summary>
     /// The SHA-256 of <see cref="DataFile"/>'s content as the user had it
     /// (<c>sha256:&lt;hex&gt;</c>, see <c>MLoop.Core.Data.DataFingerprint</c>), so the experiment
     /// can say which data it saw rather than only where it looked. Null on experiments recorded

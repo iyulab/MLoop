@@ -81,6 +81,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`mloop evaluate` warns when the file is the one the training data was prepared from.** After a `prep:` step or a merge of several files, the model was trained on
+  a prepared copy, and evaluating on the original file gave no "trained on this file" warning: the overstated metrics read as a measurement on unseen rows.
+  `POST /evaluate` answers with the same warning. Experiments recorded before this version do not have the original file's fingerprint and are not warned about.
+- **A prep step without a `type` is refused with how to write one.** `- filter-rows:` in place of `- type: filter-rows` made `validate`, `train` and `prep plan` end with
+  "Object reference not set to an instance of an object".
 - **`mloop prep plan --set` refuses a step that cannot run.** `--set filter-rows --columns month` was written without its operator and value and answered as a success;
   the next `mloop train` failed. `drop-duplicates --columns` looked at whole rows, not at those columns.
 - **`mloop evaluate` of a ranking file refuses rows whose query it cannot read.** A model trained on numeric query ids read `1,001` or `q7` as no id

@@ -46,7 +46,7 @@ public static class ModelComparison
 
     /// <summary>
     /// The warning owed when <paramref name="testDataFile"/> is the very file <paramref name="experiment"/>
-    /// was trained on — the same bytes (<see cref="DataFingerprint"/>), whatever its name: most of its rows
+    /// was trained on, or the one its training data was prepared from — the same bytes (<see cref="DataFingerprint"/>), whatever its name: most of its rows
     /// were in the training partition, so the test metrics are not a measurement on unseen data. Taken over
     /// the file as the caller gave it, before any conversion, as training took it. <c>null</c> when the
     /// files differ or the experiment recorded no fingerprint.
@@ -54,10 +54,14 @@ public static class ModelComparison
     public static async Task<string?> TrainingDataWarningAsync(ExperimentData experiment, string testDataFile, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(experiment);
-        var trainedOn = experiment.Config.DataFileHash;
-        if (!DataFingerprint.IsFingerprint(trainedOn) || !File.Exists(testDataFile))
+        var (trainedOn, source) = (experiment.Config.DataFileHash, experiment.Config.SourceDataFileHash);
+        if (!(DataFingerprint.IsFingerprint(trainedOn) || DataFingerprint.IsFingerprint(source)) || !File.Exists(testDataFile))
             return null;
-        return await DataFingerprint.ComputeAsync(testDataFile, cancellationToken) == trainedOn
+        var given = await DataFingerprint.ComputeAsync(testDataFile, cancellationToken);
+        if (given == source)
+            return "This is the file the model's training data was prepared from, so it holds the rows the model was trained on: " +
+                   "the test metrics overstate how it does on rows it has not seen. Evaluate on data held out from training.";
+        return given == trainedOn
             ? "This is the file the model was trained on (the same content as its training data), so most of these " +
               "rows were in its training partition: the test metrics overstate how it does on rows it has not seen. " +
               "Evaluate on data held out from training."
