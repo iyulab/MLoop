@@ -108,7 +108,8 @@ internal static class ExperimentReport
         }
         Row(sb, "Test split", Percent(config.TestSplit));
         var seconds = $"{config.TimeLimitSeconds.ToString(CultureInfo.InvariantCulture)} s";
-        Row(sb, "Time limit", config.AutoTime == true ? $"auto — {seconds} granted" : seconds);
+        Row(sb, "Time limit", MLoop.Core.Training.TrainingRunner.TimeBudgetUnused(experiment.Task) is { } unused ? $"not used — {unused}"
+            : config.AutoTime == true ? $"auto — {seconds} granted" : seconds);
         Row(sb, "Optimized for", IsUnjudged(experiment)
             ? "nothing - without labels there is no score to judge a model by, so the one model is fitted once"
             : OptimizedFor(config.Metric, experiment.RankingMetric, experiment.Task));
