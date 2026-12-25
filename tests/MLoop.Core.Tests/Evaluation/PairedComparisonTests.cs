@@ -122,6 +122,7 @@ public class PairedComparisonTests
     [InlineData("binary-classification", PairedComparison.ErrorRate)]
     [InlineData("multiclass-classification", PairedComparison.ErrorRate)]
     [InlineData("text-classification", PairedComparison.ErrorRate)]
+    [InlineData("image-classification", PairedComparison.ErrorRate)]
     [InlineData("regression", PairedComparison.SquaredError)]
     [InlineData("forecasting", PairedComparison.SquaredError)]
     [InlineData("recommendation", PairedComparison.SquaredError)]

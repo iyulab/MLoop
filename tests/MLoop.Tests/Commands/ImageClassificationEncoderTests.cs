@@ -176,6 +176,74 @@ public sealed class ImageClassificationEncoderTests : IDisposable
         Assert.Equal((double)right / pictures.Count, metrics.GetProperty("micro_accuracy").GetDouble(), 6);
     }
 
+    /// <summary>Trains a second model on pictures of which every class folder but one holds the wrong colour, kept in staging as exp-002.</summary>
+    private static async Task TrainWorseAsync()
+    {
+        foreach (var (colour, c) in Classes.Select((colour, c) => (colour, c)))
+            for (var i = 0; i < 12; i++)
+                WriteImage(Path.Combine("datasets", "mislabeled", colour, $"{colour}{i:00}.png"), Classes[c == 0 ? 0 : 3 - c], 2000 + c * 1000 + i);
+        var (exit, output, error) = await CliRunner.RunAsync("train", "datasets/mislabeled", "--task", "image-classification", "--encoder", "tiny", "--no-promote");
+        Assert.True(exit == 0, output + Environment.NewLine + error);
+    }
+
+    [Fact]
+    public async Task Two_models_are_compared_picture_by_picture_on_one_folder()
+    {
+        var modelPath = await TrainAsync();
+        await TrainWorseAsync();
+        WriteFolder("fresh", perClass: 15, seed: 700);
+        var pictures = Directory.GetFiles("fresh", "*.png", SearchOption.AllDirectories);
+        double WrongShare(string model)
+        {
+            var answers = ByHand(model, pictures);
+            return pictures.Count(p => answers[Path.GetFullPath(p)].Label != Path.GetFileName(Path.GetDirectoryName(p))) / (double)pictures.Length;
+        }
+
+        var paired = (await JsonAsync("evaluate", "exp-002", "fresh", "--against", "exp-001")).GetProperty("comparison").GetProperty("paired");
+
+        Assert.Equal("error_rate", paired.GetProperty("measure").GetString());
+        Assert.Equal(pictures.Length, paired.GetProperty("rows").GetInt32());
+        Assert.Equal(WrongShare(modelPath.Replace("exp-001", "exp-002", StringComparison.Ordinal)), paired.GetProperty("candidate").GetDouble(), 9);
+        Assert.Equal(WrongShare(modelPath), paired.GetProperty("baseline").GetDouble(), 9);
+        Assert.Equal("BaselineBetter", paired.GetProperty("verdict").GetString());
+    }
+
+    [Fact]
+    public async Task A_picture_of_a_class_a_model_was_never_taught_is_one_it_gets_wrong()
+    {
+        await TrainAsync();
+        WriteFolder(Path.Combine("datasets", "two"), perClass: 12, seed: 1);
+        Directory.Delete(Path.Combine("datasets", "two", "red"), recursive: true);
+        var (exit, output, error) = await CliRunner.RunAsync("train", "datasets/two", "--task", "image-classification", "--encoder", "tiny", "--no-promote");
+        Assert.True(exit == 0, output + Environment.NewLine + error);
+        WriteFolder("fresh", perClass: 15, seed: 700);
+
+        var paired = (await JsonAsync("evaluate", "exp-001", "fresh", "--against", "exp-002")).GetProperty("comparison").GetProperty("paired");
+
+        Assert.Equal(45, paired.GetProperty("rows").GetInt32());
+        Assert.True(paired.GetProperty("baseline").GetDouble() >= 15 / 45.0, "the fifteen red pictures count against the model without a red class");
+        Assert.Equal("CandidateBetter", paired.GetProperty("verdict").GetString());
+    }
+
+    [Fact]
+    public async Task A_gate_that_asks_for_better_than_production_judges_pictures()
+    {
+        await TrainAsync();
+        await TrainWorseAsync();
+        WriteFolder("fresh", perClass: 15, seed: 700);
+        var yaml = File.ReadAllText("mloop.yaml");
+        var task = yaml.IndexOf("task: image-classification", StringComparison.Ordinal);
+        var indent = new string(' ', task - yaml.LastIndexOf('\n', task) - 1);
+        File.WriteAllText("mloop.yaml", yaml.Insert(yaml.IndexOf('\n', task) + 1,
+            $"{indent}gate:\n{indent}  data: fresh\n{indent}  better_than_production: true\n"));
+
+        var (exit, output, error) = await CliRunner.RunAsync("promote", "exp-002");
+
+        Assert.NotEqual(0, exit);
+        Assert.DoesNotContain("cannot be compared", output + error, StringComparison.Ordinal);
+        Assert.Contains("error_rate", output + error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task An_encoder_under_the_model_in_mloop_yaml_trains_the_same_way()
     {

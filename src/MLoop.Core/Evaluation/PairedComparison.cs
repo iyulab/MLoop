@@ -67,7 +67,7 @@ public static class PairedComparison
     public static string? MeasureOf(string? task)
         => Models.TaskTypes.Canonical(task) switch
         {
-            "binary-classification" or "multiclass-classification" or "text-classification" => ErrorRate,
+            "binary-classification" or "multiclass-classification" or "text-classification" or "image-classification" => ErrorRate,
             "regression" or "forecasting" or "recommendation" => SquaredError,
             _ => null,
         };
@@ -84,7 +84,10 @@ public static class PairedComparison
         {
             ErrorRate when Models.TaskTypes.Canonical(task) == "binary-classification" => BinaryMisses(scored, labelColumn),
             ErrorRate when Models.TaskTypes.Canonical(task) == "text-classification" => NamedClassMisses(scored, labelColumn),
-            ErrorRate => MulticlassMisses(scored, labelColumn),
+            // A picture's class is its folder's name, so one the model has no key for is a class it was never taught — every answer it gives is wrong.
+            ErrorRate when Models.TaskTypes.Canonical(task) == "image-classification"
+                => MulticlassMisses(scored, ConfusionCounts.ScoredLabelColumn(task, labelColumn), withoutKey: 1),
+            ErrorRate => MulticlassMisses(scored, labelColumn, withoutKey: double.NaN),
             SquaredError when Models.TaskTypes.Canonical(task) == "forecasting" => ForecastSquaredErrors(scored, labelColumn),
             SquaredError => SquaredErrors(scored, labelColumn),
             _ => null,
@@ -165,7 +168,8 @@ public static class PairedComparison
         return [.. losses];
     }
 
-    private static double[]? MulticlassMisses(IDataView scored, string labelColumn)
+    // withoutKey: the loss of a row whose label is no class of the model.
+    private static double[]? MulticlassMisses(IDataView scored, string labelColumn, double withoutKey)
     {
         var label = scored.Schema.GetColumnOrNull(labelColumn);
         var score = scored.Schema.GetColumnOrNull("Score");
@@ -184,7 +188,7 @@ public static class PairedComparison
             getScore(ref scores);
             if (key == 0)
             {
-                losses.Add(double.NaN);
+                losses.Add(withoutKey);
                 continue;
             }
             var values = scores.DenseValues().ToArray();

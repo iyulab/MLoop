@@ -830,8 +830,8 @@ The rows are the first of these that has at least 30 effective rows:
 
 Rows the new model was trained on are left out, recognised by their input values — a retraining set made with `mloop sample create`
 holds this very feedback, so it is the answers labeled since that judge. When the new model's training file can no longer be
-read, or neither source has enough rows, the recorded scores decide. They also decide for forecasting and for tasks `mloop evaluate --against`
-cannot pair. Rows that exist but cannot be scored keep production in place.
+read, or neither source has enough rows, the recorded scores decide. They also decide for forecasting, for image classification
+(the pictures of a folder cannot be told from the ones a model was trained on) and for tasks `mloop evaluate --against` cannot pair. Rows that exist but cannot be scored keep production in place.
 
 #### A project's own gate policy
 
@@ -1611,7 +1611,7 @@ defined there and is shown as `-`. More than 50 values is refused. `--json` adds
 `slices` (`value`, `rows`, `metrics`, `error`, `small`).
 
 `--against <experiment|production>` scores a second model on the same rows, with the same weights,
-and compares the two. Its metrics go beside the candidate's, and — for a classifier or a regressor —
+and compares the two. Its metrics go beside the candidate's, and — for a classifier, of pictures too, or a regressor —
 the two are paired row by row: each row's loss (a wrong class counts 1, or the squared error) under
 both models, the weighted mean of each, their difference (candidate − baseline, so negative favors
 the candidate) and a 95% paired bootstrap interval for it. Two models' metrics on one sample say how
