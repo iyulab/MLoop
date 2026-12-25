@@ -19,7 +19,8 @@ public class PrepStep
     /// Step type: fill-missing, normalize, remove-columns, rename-columns,
     /// replace-values, drop-duplicates, extract-date, parse-datetime, filter-rows, scale, join-aggregate
     /// </summary>
-    public required string Type { get; set; }
+    /// <remarks>Empty, never null, when a configuration declares a step without one: a reader leaves an absent key unset.</remarks>
+    public required string Type { get; set => field = value ?? ""; } = "";
 
     /// <summary>
     /// Target columns (for multi-column operations like fill-missing, normalize)

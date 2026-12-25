@@ -163,9 +163,11 @@ public static class PrepStepRules
         return CanonicalNames.Contains(name) ? name : null;
     }
 
-    /// <summary>The message for a step whose type is not one of <see cref="CanonicalNames"/>.</summary>
-    public static string UnknownType(string type) =>
-        $"Unknown prep step type '{type}'. Valid types: {string.Join(", ", CanonicalNames)}";
+    /// <summary>The message for a step whose type is absent or not one of <see cref="CanonicalNames"/>.</summary>
+    public static string UnknownType(string type) => string.IsNullOrWhiteSpace(type)
+        ? "Step type is required: write a prep step as '- type: filter-rows' with its options as keys beside 'type'. " +
+          $"Valid types: {string.Join(", ", CanonicalNames)}"
+        : $"Unknown prep step type '{type}'. Valid types: {string.Join(", ", CanonicalNames)}";
 
     /// <summary>
     /// Why <paramref name="step"/> cannot be declared for a model that learns <paramref name="label"/>, or <c>null</c>. <c>replace-values</c>

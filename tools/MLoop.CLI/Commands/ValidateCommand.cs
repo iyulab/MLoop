@@ -588,12 +588,6 @@ public static class ValidateCommand
             var stepPrefix = $"{prefix}[{i}]";
 
             // Validate step type
-            if (string.IsNullOrWhiteSpace(step.Type))
-            {
-                errors.Add(new ValidationError(stepPrefix, "Step type is required"));
-                continue;
-            }
-
             if (PrepStepRules.Canonical(step.Type) is null)
             {
                 errors.Add(new ValidationError($"{stepPrefix}.type", PrepStepRules.UnknownType(step.Type)));

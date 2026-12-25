@@ -29,12 +29,6 @@ public static class ConfigValidator
             var step = steps[i];
             var prefix = $"prep[{i}]";
 
-            if (string.IsNullOrWhiteSpace(step.Type))
-            {
-                errors.Add($"{prefix}: Step type is required");
-                continue;
-            }
-
             if (PrepStepRules.Canonical(step.Type) is null)
             {
                 errors.Add($"{prefix}: {PrepStepRules.UnknownType(step.Type)}");
