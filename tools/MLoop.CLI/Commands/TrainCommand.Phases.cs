@@ -777,7 +777,7 @@ public static partial class TrainCommand
                             lastAutoTimeEvent = p;
                         progressTracker.EnterPhase(p);
                         progressTask.Description =
-                            TrainingProgressTracker.PhaseDescription(p, resolvedModelName) ?? progressTask.Description;
+                            progressTracker.PhaseDescription(p, resolvedModelName) ?? progressTask.Description;
                         if (TrainingProgressTracker.FitPercent(p) is { } fitPercent)
                             progressTask.Value = fitPercent;
                         return;

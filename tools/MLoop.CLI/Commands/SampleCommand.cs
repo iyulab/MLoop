@@ -263,9 +263,10 @@ public static class SampleCommand
                         outputPath,
                         columns);
 
-                    OutputCreateResult(result);
                     created = result;
                 });
+            // After the status line, which is written when it closes where the console cannot redraw it.
+            OutputCreateResult(created!);
 
             // The sample is half of a retraining set: the other half is the file the model was trained on. `mloop train`
             // alone reads only that file again and reports the same model, so the line that reads both is said here.

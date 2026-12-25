@@ -57,6 +57,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The time left that training a text or image model shows is worked out from the epochs, not from what came before them. The download of pretrained
+  weights on a first run counted as part of the first epoch, so 12 minutes were announced as an hour and a quarter. The estimate now starts with the second one.
 - **`mloop list` says how many experiments it leaves out.** Without `--all` it lists the completed ones; when a training had failed or was stopped it said
   "No experiments found", or counted "Failed: 0" beside the others.
 - Training no longer puts a warning sign on a result it does not grade - the answer overlap of question answering, a detector's mAP, the scores of an
