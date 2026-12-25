@@ -63,6 +63,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `bestMetric` and the `value` of a `compare` ranking are `null`. `evaluate` and `POST /evaluate` name the metrics left out under `warnings`. The files under `models/` are unchanged.
 - On Linux and macOS the server no longer outlives a `mloop serve` that was killed outright (`kill -9`, the out-of-memory killer): it kept running, holding its port and its
   project, so the next `mloop serve` was refused. It now stops within seconds. A server started with `--detach` runs on, as before.
+- `mloop update` of the standalone binary says when GitHub has stopped answering this network address for the hour, and when it will again. It said
+  "did not answer with its versions (HTTP 403)" and to try again later.
 - `promote --json` has `warnings`: what `--force` went past, and what the gate said of its evaluation data, were on stderr only.
 - The report of a run whose task fits without a trainer search no longer states a time limit that nothing used.
 - `runtime list` says that text and image encoders use ONNX Runtime, not the export check alone.
