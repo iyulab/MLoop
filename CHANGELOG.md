@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Breaking for readers
+
+- **`POST /evaluate` answers `400`, and `mloop evaluate --json` an `error` with exit code 1, for a ranking file with rows whose query id cannot be
+  read** by a model trained on numeric ids (`1,001`, `q7`). They were scored as one query. Send the ids as the plain numbers the training file has.
+- **`POST /predict` can answer `503` with `Retry-After`** when production is replaced under every read for several seconds. It answered, and could name
+  another experiment than the one whose model gave the scores. Send the request again after that many seconds.
+- **`mloop analyze importance --json`: `data.method` can be `spearman`**, for features that nearly determine one another and a numeric label. A
+  `ranking[].score` is then the size of a correlation, not a fall of the model's fit; read `method` before comparing scores of two tables.
+
 ### Added
 
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
