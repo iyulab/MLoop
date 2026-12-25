@@ -320,6 +320,108 @@ public class EvaluateCommandJsonTests : IDisposable
         Assert.True(paired.GetProperty("low").GetDouble() > 0);
     }
 
+    /// <summary>A multiclass experiment on X1, X2 whose classes are the corners <paramref name="classes"/> names, written as its file writes them.</summary>
+    private async Task CreateClassifierAsync(string experimentId, string[] classes)
+    {
+        var trainCsvPath = Path.Combine(_testProjectRoot, $"train-{experimentId}.csv");
+        WriteCorners(trainCsvPath, classes, seed: 1);
+        var ml = new MLContext(seed: 1);
+        var data = ml.Data.CreateTextLoader(ColumnLayoutInference.Infer(ml, trainCsvPath, LabelColumn).Options).Load(trainCsvPath);
+        var model = ml.Transforms.Conversion.MapValueToKey(LabelColumn)
+            .Append(ml.MulticlassClassification.Trainers.SingleThreadSdcaMaximumEntropy(LabelColumn, "Features"))
+            .Append(ml.Transforms.Conversion.MapKeyToValue("PredictedLabel"))
+            .Fit(data);
+        var modelPath = Path.Combine(_experimentStore.GetExperimentPath("default", experimentId), ExperimentLayout.ModelFileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(modelPath)!);
+        ml.Model.Save(model, null, modelPath);
+        await _experimentStore.SaveAsync("default", new ExperimentData
+        {
+            ModelName = "default",
+            ExperimentId = experimentId,
+            Timestamp = DateTime.UtcNow,
+            Status = "Completed",
+            Task = "multiclass-classification",
+            Config = new ExperimentConfig
+            {
+                DataFile = trainCsvPath,
+                DataFileHash = await DataFingerprint.ComputeAsync(trainCsvPath),
+                LabelColumn = LabelColumn,
+                TimeLimitSeconds = 10,
+                Metric = "macro_accuracy",
+                TestSplit = 0.2,
+                InputSchema = new InputSchemaInfo
+                {
+                    CapturedAt = DateTime.UtcNow,
+                    Columns =
+                    [
+                        new ColumnSchema { Name = "X1", DataType = SchemaDataTypes.Numeric, Purpose = "Feature" },
+                        new ColumnSchema { Name = "X2", DataType = SchemaDataTypes.Numeric, Purpose = "Feature" },
+                        new ColumnSchema { Name = LabelColumn, DataType = char.IsDigit(classes[0][0]) ? SchemaDataTypes.Numeric : SchemaDataTypes.Categorical, Purpose = "Label" },
+                    ],
+                },
+            },
+            Metrics = new Dictionary<string, double> { ["macro_accuracy"] = 0.95 },
+        }, CancellationToken.None);
+    }
+
+    /// <summary>Twelve rows round one corner of a square for each class; an empty class is a row nobody labeled.</summary>
+    private static void WriteCorners(string path, string[] classes, int seed)
+    {
+        var random = new Random(seed);
+        File.WriteAllLines(path, classes.SelectMany((name, c) => Enumerable.Range(0, 12).Select(_ => string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"{(c % 2 * 10) + random.NextDouble():F4},{(c / 2 * 10) + random.NextDouble():F4},{name}")))
+            .Prepend($"X1,X2,{LabelColumn}"));
+    }
+
+    private static async Task<List<string>> WarningsAsync(params string[] args)
+    {
+        var (exitCode, stdout, stderr) = await CliRunner.RunAsync([.. args, "--json"]);
+        Assert.True(exitCode == 0, stdout + stderr);
+        var warnings = System.Text.Json.JsonDocument.Parse(stdout).RootElement.GetProperty("warnings");
+        return warnings.ValueKind == System.Text.Json.JsonValueKind.Null ? [] : [.. warnings.EnumerateArray().Select(w => w.GetString()!)];
+    }
+
+    /// <summary>
+    /// The evaluator leaves out a row whose class the model has no key for: a file with a fourth class was measured at an accuracy of 1
+    /// and nothing said that a quarter of it had not counted.
+    /// </summary>
+    [Theory]
+    [InlineData("x", "y", "z", "w")]
+    [InlineData("1", "2", "3", "4")]
+    public async Task Evaluate_SaysWhichRowsAreOfAClassTheModelWasNeverTaught(string a, string b, string c, string untaught)
+    {
+        await CreateClassifierAsync("exp-001", [a, b, c]);
+        WriteCorners("known.csv", [a, b, c], seed: 7);
+        WriteCorners("more.csv", [a, b, c, untaught], seed: 7);
+
+        Assert.DoesNotContain(await WarningsAsync("evaluate", "exp-001", "known.csv"), w => w.Contains("not trained on", StringComparison.Ordinal));
+        var warning = Assert.Single(await WarningsAsync("evaluate", "exp-001", "more.csv"), w => w.Contains("not trained on", StringComparison.Ordinal));
+        Assert.StartsWith($"12 row(s) are of a class the model was not trained on ('{untaught}' 12).", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Evaluate_ARowNobodyLabeled_IsNotOfAnUntaughtClass()
+    {
+        await CreateClassifierAsync("exp-001", ["x", "y", "z"]);
+        WriteCorners("gaps.csv", ["x", "y", "z", ""], seed: 7);
+
+        Assert.DoesNotContain(await WarningsAsync("evaluate", "exp-001", "gaps.csv"), w => w.Contains("not trained on", StringComparison.Ordinal));
+    }
+
+    /// <summary>The model compared with may be the one that does not know the class; its metrics stand beside the candidate's.</summary>
+    [Fact]
+    public async Task Evaluate_Against_NamesTheModelThatWasNeverTaughtAClass()
+    {
+        await CreateClassifierAsync("exp-001", ["x", "y", "z"]);
+        await CreateClassifierAsync("exp-002", ["x", "y", "z", "w"]);
+        WriteCorners("more.csv", ["x", "y", "z", "w"], seed: 7);
+
+        var warning = Assert.Single(await WarningsAsync("evaluate", "exp-002", "more.csv", "--against", "exp-001"),
+            w => w.Contains("not trained on", StringComparison.Ordinal));
+        Assert.StartsWith("exp-001: 12 row(s)", warning, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Evaluate_AgainstItself_IsRefused()
     {

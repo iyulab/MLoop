@@ -11,7 +11,12 @@ namespace MLoop.Ops.ML;
 /// per-row comparison when the task has a per-row measure (<c>null</c> otherwise, or when the two
 /// models did not answer the same number of rows, with the reason in <paramref name="NotPaired"/>).
 /// </summary>
-public sealed record Comparison(string Against, Dictionary<string, double> Metrics, PairedResult? Paired, string? NotPaired);
+public sealed record Comparison(string Against, Dictionary<string, double> Metrics, PairedResult? Paired, string? NotPaired)
+{
+    /// <summary>What the baseline's metrics leave out (<see cref="EvaluationEngine.Evaluation.UntaughtClassNote"/>) — a warning for the caller to give, not part of the answer.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Warning { get; init; }
+}
 
 /// <summary>A model resolved to compare with, or why none could be.</summary>
 /// <param name="NotFound">The error is that the experiment (or a production model) does not exist.</param>
@@ -115,23 +120,25 @@ public static class ModelComparison
         var task = candidate.Task;
         var label = candidate.Config.LabelColumn;
         var b = baseline.Data;
-        var metrics = (await engine.EvaluateAsync(baseline.ModelPath, testDataFile, label, task, cancellationToken,
-            b.Config.InputSchema, b.Config.GroupColumn, b.Config.UserColumn, b.Config.ItemColumn, weightColumn)).Metrics;
+        var evaluated = await engine.EvaluateAsync(baseline.ModelPath, testDataFile, label, task, cancellationToken,
+            b.Config.InputSchema, b.Config.GroupColumn, b.Config.UserColumn, b.Config.ItemColumn, weightColumn);
+        var metrics = evaluated.Metrics;
+        var warning = evaluated.UntaughtClassNote is { } untaught ? $"{baseline.ExperimentId}: {untaught}" : null;
 
         if (PairedComparison.MeasureOf(task) is not { } measure)
-            return new Comparison(baseline.ExperimentId, metrics, null, $"{task} has no per-row measure to pair — compare the metrics.");
+            return new Comparison(baseline.ExperimentId, metrics, null, $"{task} has no per-row measure to pair — compare the metrics.") { Warning = warning };
         var cl = await engine.RowLossesAsync(candidateModel, testDataFile, label, task, candidate.Config.InputSchema, weightColumn, cancellationToken);
         var bl = await engine.RowLossesAsync(baseline.ModelPath, testDataFile, label, task, b.Config.InputSchema, weightColumn, cancellationToken);
         if (cl is not { } c || bl is not { } o)
-            return new Comparison(baseline.ExperimentId, metrics, null, "The models' outputs do not carry the columns a per-row comparison reads.");
+            return new Comparison(baseline.ExperimentId, metrics, null, "The models' outputs do not carry the columns a per-row comparison reads.") { Warning = warning };
         if (c.Losses.Length != o.Losses.Length)
             return new Comparison(baseline.ExperimentId, metrics, null,
-                $"{candidateId} answered {c.Losses.Length} rows and {baseline.ExperimentId} {o.Losses.Length} — they were not read as the same rows.");
+                $"{candidateId} answered {c.Losses.Length} rows and {baseline.ExperimentId} {o.Losses.Length} — they were not read as the same rows.") { Warning = warning };
         var paired = PairedComparison.Compare(measure, c.Losses, o.Losses, c.Weights);
         return paired.Rows == 0
             ? new Comparison(baseline.ExperimentId, metrics, null,
-                "No row has a label and an answer of both models to compare. A number beyond ±3.4e38 in a column the models read leaves a row without an answer.")
-            : new Comparison(baseline.ExperimentId, metrics, paired, null);
+                "No row has a label and an answer of both models to compare. A number beyond ±3.4e38 in a column the models read leaves a row without an answer.") { Warning = warning }
+            : new Comparison(baseline.ExperimentId, metrics, paired, null) { Warning = warning };
     }
 
     // Whether the CSV header names the column (case-insensitive, as the loaders match names).

@@ -245,6 +245,19 @@ public sealed class ImageClassificationEncoderTests : IDisposable
     }
 
     [Fact]
+    public async Task Evaluate_says_how_many_pictures_are_of_a_class_the_model_was_never_taught()
+    {
+        await TrainAsync();
+        WriteFolder("fresh", perClass: 5, seed: 700);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync("evaluate", "exp-001", "fresh")).GetProperty("warnings").ValueKind);
+        Directory.Move(Path.Combine("fresh", "red"), Path.Combine("fresh", "crimson"));
+
+        var warnings = (await JsonAsync("evaluate", "exp-001", "fresh")).GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!);
+
+        Assert.Contains(warnings, w => w.StartsWith("5 row(s) are of a class the model was not trained on ('crimson' 5).", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task An_encoder_under_the_model_in_mloop_yaml_trains_the_same_way()
     {
         Assert.Equal(0, (await CliRunner.RunAsync("init", "p", "--task", "image-classification")).ExitCode);

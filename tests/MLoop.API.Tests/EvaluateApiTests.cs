@@ -96,6 +96,39 @@ public class EvaluateApiTests : IClassFixture<TestWebApplicationFactory>, IAsync
         body.GetProperty("error").GetString().Should().Contain("no trained model");
     }
 
+    /// <summary>The metrics leave such rows out — the answer says so, as <c>mloop evaluate</c> does.</summary>
+    [Fact]
+    public async Task RowsOfAClassTheModelWasNeverTaught_AreNamedInTheWarnings()
+    {
+        var datasets = Path.Combine(_factory.TestProjectRoot, "datasets");
+        static IEnumerable<string> Corners(params string[] classes)
+        {
+            var rng = new Random(5);
+            return classes.SelectMany((name, c) => Enumerable.Range(0, 30).Select(_ => string.Create(CultureInfo.InvariantCulture,
+                $"{(c % 2 * 10) + rng.NextDouble():F4},{(c / 2 * 10) + rng.NextDouble():F4},{name}"))).Prepend("x,z,kind");
+        }
+        var train = Path.Combine(datasets, "kinds.csv");
+        var more = Path.Combine(datasets, "kinds-more.csv");
+        await File.WriteAllLinesAsync(train, Corners("a", "b", "c"));
+        await File.WriteAllLinesAsync(more, Corners("a", "b", "c", "d"));
+        await new TrainingEngine(_factory.Services.GetRequiredService<IFileSystemManager>(), _factory.Services.GetRequiredService<IExperimentStore>())
+            .TrainAsync(new TrainingConfig
+            {
+                ModelName = "kinds",
+                DataFile = train,
+                LabelColumn = "kind",
+                Task = "multiclass-classification",
+                TimeLimitSeconds = 60,
+                MaxTrials = 3,
+            }, progress: null, CancellationToken.None);
+
+        var (status, body) = await EvaluateAsync(new { name = "kinds", experimentId = "exp-001", testDataPath = more });
+
+        status.Should().Be(HttpStatusCode.OK, body.ToString());
+        body.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()).Should()
+            .Contain(w => w!.StartsWith("30 row(s) are of a class the model was not trained on ('d' 30)."));
+    }
+
     [Fact]
     public async Task AColumnTheFileLacks_AndFeedbackWithoutItsParts_AreTheCallersErrors()
     {
