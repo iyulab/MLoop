@@ -248,6 +248,8 @@ try
     builder.Services.AddSingleton<IModelCache, ModelCache>();
     builder.Services.AddHostedService<ModelCachePreloader>();
     builder.Services.AddHostedService<RetentionService>();
+    if (StopWithParent.StartedBy(builder.Configuration) is { } startedBy)
+        builder.Services.AddHostedService(sp => ActivatorUtilities.CreateInstance<StopWithParent>(sp, startedBy));
     builder.Services.AddHostedService<DatasetRetentionService>();
     // Pretrained encoders for POST /embed — outside any project (MLOOP_ENCODERS or ~/.mloop/encoders) — in the process's
     // pool, which the models that read text through an encoder open theirs from too: each graph opened once and shared.

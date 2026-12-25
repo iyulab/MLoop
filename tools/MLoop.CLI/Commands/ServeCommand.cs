@@ -230,7 +230,9 @@ public class ServeCommand : Command
                 startInfo = new ProcessStartInfo
                 {
                     FileName = "dotnet",
-                    Arguments = $"\"{apiAssembly}\" --urls http://{host}:{port}",
+                    Arguments = $"\"{apiAssembly}\" --urls http://{host}:{port}"
+                        // The server ends with this command however it ends (the server's StopWithParent); one in the background outlives it.
+                        + (detach ? "" : $" --started-by {Environment.ProcessId}"),
                     UseShellExecute = detach,
                     CreateNoWindow = !detach,
                     WorkingDirectory = projectRoot
