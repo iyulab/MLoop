@@ -185,7 +185,7 @@ public static class ExperimentEndpoints
                         failed,
                         HasProduction: prodModel != null,
                         prodModel?.ExperimentId,
-                        bestPick?.Best.BestMetric,
+                        MLoop.Core.Evaluation.MetricSanitizer.Measured(bestPick?.Measurement.Metric, bestPick?.Best.BestMetric),
                         bestPick?.Measurement.Metric,
                         bestPick?.Measurement.Weighting.Column,
                         bestPick?.Best.ExperimentId,
@@ -463,6 +463,8 @@ public static class ExperimentEndpoints
                     new MLoop.Core.Metrics.MetricEngine(projectRootPath.Value, new MLoop.Ops.NoticeLogger()),
                     withInterval: true);
                 var (metrics, confusion) = evaluation;
+                if (MLoop.Core.Evaluation.MetricSanitizer.UnmeasuredNote(metrics) is { } unmeasured)
+                    warnings.Add(unmeasured);
 
                 var comparison = baseline is null
                     ? null

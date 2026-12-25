@@ -105,7 +105,8 @@ public static class ListCommand
                 Console.WriteLine(JsonSerializer.Serialize(leaderboard, new JsonSerializerOptions
                 {
                     WriteIndented = true,
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                    Converters = { new MLoop.Core.Evaluation.MeasuredMetricsJsonConverter() }
                 }));
                 return 0;
             }
@@ -384,7 +385,8 @@ public static class ListCommand
         var options = new JsonSerializerOptions
         {
             WriteIndented = true,
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Converters = { new MLoop.Core.Evaluation.MeasuredMetricsJsonConverter() }
         };
 
         var payload = new

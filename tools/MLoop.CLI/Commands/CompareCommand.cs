@@ -499,7 +499,7 @@ public static class CompareCommand
             recommended = advice.Recommended,
             held = advice.Held.Select(h => new { id = h.ExperimentId, reason = h.Reason }).ToList(),
             tie,
-            ranking,
+            ranking = ranking.Select(r => new { id = r.Id, value = MetricSanitizer.Measured(metric, r.Value) }).ToList(),
             excluded,
             experiments = experiments
                 .Select(e => new
@@ -549,7 +549,8 @@ public static class CompareCommand
     private static readonly JsonSerializerOptions ProvidedJsonOptions = new()
     {
         WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new MLoop.Core.Evaluation.MeasuredMetricsJsonConverter() }
     };
 
     /// <summary>

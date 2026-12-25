@@ -135,7 +135,8 @@ public static partial class EvaluateCommand
             new System.Text.Json.JsonSerializerOptions
             {
                 WriteIndented = true,
-                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+                Converters = { new MLoop.Core.Evaluation.MeasuredMetricsJsonConverter() }
             }));
     }
 
@@ -335,6 +336,10 @@ public static partial class EvaluateCommand
                 ErrorConsole.Error(Markup.Escape($"A post-evaluate hook refused this evaluation — {hookRefusal}"));
                 return 1;
             }
+
+            // The table says "not measured" in the metric's own row; the document leaves the metric out, so it says which.
+            if (jsonOutput && MetricSanitizer.UnmeasuredNote(testMetrics!) is { } unmeasured)
+                WarningConsole.Warn(Markup.Escape(unmeasured));
 
             if (jsonOutput)
                 EmitJson(resolvedModelName, resolvedExperimentId, reportedTestDataFile,

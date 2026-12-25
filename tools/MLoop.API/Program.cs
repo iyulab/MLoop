@@ -64,6 +64,7 @@ try
         // contract had to spend a paragraph telling readers to treat "absent" and "null" as the same
         // thing. One rule per product, not one per surface. See docs/PREDICT-RESPONSE.md.
         options.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
+        options.SerializerOptions.Converters.Add(new MLoop.Core.Evaluation.MeasuredMetricsJsonConverter());
     });
 
     // Add Swagger services

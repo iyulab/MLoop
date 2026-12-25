@@ -282,7 +282,7 @@ public static class StatusCommand
                 r.CompletedExperiments,
                 r.HasProduction,
                 r.ProductionExperimentId,
-                r.BestMetric,
+                BestMetric = MLoop.Core.Evaluation.MetricSanitizer.Measured(r.BestMeasurement?.Metric, r.BestMetric),
                 BestMetricName = r.BestMeasurement?.Metric,
                 BestMetricWeightColumn = r.BestMeasurement?.Weighting.Column,
                 r.BestExperimentId,

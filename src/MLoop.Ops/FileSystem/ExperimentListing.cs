@@ -61,7 +61,7 @@ public static class ExperimentListing
                 e.Status,
                 e.BestTrainer,
                 e.MetricName,
-                e.BestMetric,
+                MLoop.Core.Evaluation.MetricSanitizer.Measured(e.MetricName, e.BestMetric),
                 e.LabelColumn,
                 e.TrainingTimeSeconds,
                 detail?.Metrics,

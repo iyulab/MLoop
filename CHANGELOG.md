@@ -57,6 +57,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- *Breaking for readers* **A metric that could not be measured is absent from `--json` and from the server's answers.** r² of a file with one row, or of a label that never varies,
+  was answered as `-1.7976931348623157E+308`, the value the experiment's record keeps so that such a model never wins; a program read it as a measurement.
+  `evaluate`, `compare`, `list`, `train` and `POST /evaluate`, `GET /experiments`, `GET /models` and `GET /jobs/{id}` leave the metric out, as every field without a value;
+  `bestMetric` and the `value` of a `compare` ranking are `null`. `evaluate` and `POST /evaluate` name the metrics left out under `warnings`. The files under `models/` are unchanged.
+- The report of a run whose task fits without a trainer search no longer states a time limit that nothing used.
+- `runtime list` says that text and image encoders use ONNX Runtime, not the export check alone.
+- A file whose weight column is 0 in every row is refused by `evaluate` without speaking of training.
 - **A merge of several training files is written to `.mloop/merged/<model>.csv`**, not to `datasets/merged_train.csv`: `train --data a.csv b.csv`, `--auto-merge` and a turn of
   `mloop retrain` left a file in the user's data folder that every checkout showed as a change, and two models trained at once wrote the same one.
 - **A regression on a label with values below zero no longer spends trials on `LbfgsPoissonRegression`**, which learns counts and failed each time.

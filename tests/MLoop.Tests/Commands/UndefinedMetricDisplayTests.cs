@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using MLoop.Core.Evaluation;
 using MLoop.Ops.FileSystem;
 
 namespace MLoop.Tests.Commands;
@@ -154,5 +155,45 @@ public sealed class UndefinedMetricDisplayTests : IDisposable
 
         Assert.Contains("not measured", report);
         Assert.DoesNotContain(SentinelDigits, report);
+    }
+
+    [Theory]
+    [InlineData("list")]
+    [InlineData("status")]
+    [InlineData("compare", "exp-001", "exp-002")]
+    public async Task A_document_leaves_out_what_was_not_measured(params string[] args)
+    {
+        await SaveExperimentAsync("exp-001", Unmeasured);
+        await SaveExperimentAsync("exp-002", Unmeasured);
+
+        var (exitCode, stdout, stderr) = await CliRunner.RunAsync([.. args, "--json"]);
+
+        Assert.True(exitCode == 0, stderr);
+        System.Text.Json.JsonDocument.Parse(stdout);
+        Assert.DoesNotContain("E+308", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain(SentinelDigits, stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Only_the_sentinel_of_its_own_direction_is_left_out()
+    {
+        var options = new System.Text.Json.JsonSerializerOptions { Converters = { new MeasuredMetricsJsonConverter() } };
+
+        var written = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, double> { ["r_squared"] = double.MinValue, ["rmse"] = 0, ["mae"] = 1.5 }, options);
+
+        Assert.Equal("""{"rmse":0,"mae":1.5}""", written);
+        Assert.Equal(new Dictionary<string, double> { ["rmse"] = 0, ["mae"] = 1.5 },
+            System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, double>>(written, options));
+    }
+
+    [Fact]
+    public async Task The_record_on_disk_keeps_the_worst_value()
+    {
+        await SaveExperimentAsync("exp-001", Unmeasured);
+
+        var fileSystem = new FileSystemManager();
+        var experiment = await new ExperimentStore(fileSystem, new ProjectDiscovery(fileSystem)).LoadAsync("default", "exp-001", CancellationToken.None);
+
+        Assert.Equal(double.MinValue, experiment!.Metrics!["r_squared"]);
     }
 }

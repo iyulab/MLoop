@@ -118,6 +118,30 @@ public class EvaluateApiTests : IClassFixture<TestWebApplicationFactory>, IAsync
         }
     }
 
+    /// <summary>The record holds the worst value a double has for what could not be measured; an answer that carried it read as a measurement.</summary>
+    [Fact]
+    public async Task AMetricThatCouldNotBeMeasured_IsAbsentFromTheAnswers()
+    {
+        await _factory.Services.GetRequiredService<IExperimentStore>().SaveAsync("unmeasured", new ExperimentData
+        {
+            ModelName = "unmeasured",
+            ExperimentId = "exp-001",
+            Timestamp = DateTime.UtcNow,
+            Status = "Completed",
+            Task = "regression",
+            Config = new ExperimentConfig { DataFile = "train.csv", LabelColumn = "y", Metric = "r_squared", TimeLimitSeconds = 60, TestSplit = 0.2 },
+            Metrics = new Dictionary<string, double> { ["r_squared"] = double.MinValue, ["mae"] = 1.5 },
+        }, CancellationToken.None);
+
+        foreach (var path in new[] { "/experiments/exp-001?name=unmeasured", "/experiments?name=unmeasured", "/status" })
+        {
+            var text = await _client.GetStringAsync(path);
+            text.Should().NotContain("E+308", path);
+        }
+        var metrics = JsonDocument.Parse(await _client.GetStringAsync("/experiments/exp-001?name=unmeasured")).RootElement.GetProperty("metrics");
+        metrics.EnumerateObject().Select(p => p.Name).Should().Equal("mae");
+    }
+
     [Fact]
     public async Task AWeightedExperiment_IsScoredByItsWeight_WhenTheFileHasIt()
     {
