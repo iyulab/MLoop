@@ -175,6 +175,18 @@ public sealed class UndefinedMetricDisplayTests : IDisposable
     }
 
     [Fact]
+    public async Task A_forced_promotion_says_in_its_document_what_the_gate_refused()
+    {
+        await SaveExperimentAsync("exp-001", Unmeasured);
+
+        var (exitCode, stdout, stderr) = await CliRunner.RunAsync("promote", "exp-001", "--force", "--json");
+
+        Assert.True(exitCode == 0, stderr);
+        var warnings = System.Text.Json.JsonDocument.Parse(stdout).RootElement.GetProperty("warnings").EnumerateArray().Select(w => w.GetString());
+        Assert.Contains(warnings, w => w!.Contains("quality gate", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Only_the_sentinel_of_its_own_direction_is_left_out()
     {
         var options = new System.Text.Json.JsonSerializerOptions { Converters = { new MeasuredMetricsJsonConverter() } };

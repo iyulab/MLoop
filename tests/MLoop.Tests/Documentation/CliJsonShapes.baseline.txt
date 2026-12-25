@@ -770,6 +770,7 @@ $.previousProduction: string
 $.qualityWarning: null
 $.selectedBy: string
 $.status: string
+$.warnings: null
 ## promote-better | promote -> exit 0
 $: object
 $.backupPath: string
@@ -780,6 +781,7 @@ $.previousProduction: string
 $.qualityWarning: null
 $.selectedBy: string
 $.status: string
+$.warnings: null
 ## promote-missing | promote -> exit 1
 $: object
 $.error: string

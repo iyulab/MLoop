@@ -61,6 +61,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   was answered as `-1.7976931348623157E+308`, the value the experiment's record keeps so that such a model never wins; a program read it as a measurement.
   `evaluate`, `compare`, `list`, `train` and `POST /evaluate`, `GET /experiments`, `GET /models` and `GET /jobs/{id}` leave the metric out, as every field without a value;
   `bestMetric` and the `value` of a `compare` ranking are `null`. `evaluate` and `POST /evaluate` name the metrics left out under `warnings`. The files under `models/` are unchanged.
+- `promote --json` has `warnings`: what `--force` went past, and what the gate said of its evaluation data, were on stderr only.
 - The report of a run whose task fits without a trainer search no longer states a time limit that nothing used.
 - `runtime list` says that text and image encoders use ONNX Runtime, not the export check alone.
 - A file whose weight column is 0 in every row is refused by `evaluate` without speaking of training.
