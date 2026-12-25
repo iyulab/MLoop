@@ -59,6 +59,10 @@ public class ListCommandTrialsTests : IDisposable
         Config = new ExperimentConfig { DataFile = "t.csv", LabelColumn = "y", TimeLimitSeconds = 1, Metric = "rmse", TestSplit = 0.2 },
     }, CancellationToken.None);
 
+    /// <summary>What the screen says, whatever colours and line breaks the console it is on puts in.</summary>
+    private static string Plain(string screen) => System.Text.RegularExpressions.Regex.Replace(
+        System.Text.RegularExpressions.Regex.Replace(screen, "\u001b\\[[0-9;]*m", ""), @"\s+", " ");
+
     /// <summary>A training that failed or was stopped left an experiment; the list said there was none, and counted "Failed: 0" beside the others.</summary>
     [Fact]
     public async Task ExperimentsThatDidNotComplete_AreCounted_WhenTheyAreNotShown()
@@ -66,16 +70,16 @@ public class ListCommandTrialsTests : IDisposable
         await SaveAsync("exp-001", "Failed");
 
         var (_, onlyFailed, _) = await CliRunner.RunAsync("list");
-        Assert.Contains("No completed experiments: 1 did not complete.", onlyFailed, StringComparison.Ordinal);
-        Assert.Contains("mloop list --all", onlyFailed, StringComparison.Ordinal);
+        Assert.Contains("No completed experiments: 1 did not complete.", Plain(onlyFailed), StringComparison.Ordinal);
+        Assert.Contains("mloop list --all", Plain(onlyFailed), StringComparison.Ordinal);
 
         await SaveAsync("exp-002", "Completed");
         var (_, both, _) = await CliRunner.RunAsync("list");
-        Assert.Contains("Not completed, not shown: 1", both, StringComparison.Ordinal);
-        Assert.DoesNotContain("Failed: 0", both, StringComparison.Ordinal);
+        Assert.Contains("Not completed, not shown: 1", Plain(both), StringComparison.Ordinal);
+        Assert.DoesNotContain("Failed: 0", Plain(both), StringComparison.Ordinal);
 
         var (_, all, _) = await CliRunner.RunAsync("list", "--all");
-        Assert.Contains("Total: 2 | Completed: 1 | Failed: 1", all, StringComparison.Ordinal);
+        Assert.Contains("Total: 2 | Completed: 1 | Failed: 1", Plain(all), StringComparison.Ordinal);
     }
 
     private async Task CreateExperimentWithTrialsAsync(string modelName, string experimentId)
