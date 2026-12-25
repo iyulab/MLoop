@@ -306,19 +306,30 @@ internal static class TrainPresenter
     {
         if (!diagnosticResult.NeedsAttention) return;
 
-        AnsiConsole.WriteLine();
-        AnsiConsole.Write(new Rule("[yellow]Performance Diagnostics[/]").LeftJustified());
-        AnsiConsole.WriteLine();
-
-        var levelColor = diagnosticResult.OverallAssessment switch
+        // A result nothing grades (answer overlap, a detector's mAP, a bank of normal images) is stated; a warning sign on it, whatever
+        // the score, said that something was wrong and not what.
+        if (diagnosticResult.OverallAssessment == PerformanceLevel.Unknown && diagnosticResult.Warnings.Count == 0)
         {
-            PerformanceLevel.Poor => "red",
-            PerformanceLevel.Low => "yellow",
-            _ => "orange1"
-        };
+            AnsiConsole.WriteLine();
+            AnsiConsole.MarkupLine($"[grey]{Markup.Escape(diagnosticResult.Summary)}[/]");
+            AnsiConsole.WriteLine();
+        }
+        else
+        {
+            AnsiConsole.WriteLine();
+            AnsiConsole.Write(new Rule("[yellow]Performance Diagnostics[/]").LeftJustified());
+            AnsiConsole.WriteLine();
 
-        AnsiConsole.MarkupLine($"[{levelColor}]{Emoji.Known.Warning} {diagnosticResult.Summary}[/]");
-        AnsiConsole.WriteLine();
+            var levelColor = diagnosticResult.OverallAssessment switch
+            {
+                PerformanceLevel.Poor => "red",
+                PerformanceLevel.Low => "yellow",
+                _ => "orange1"
+            };
+
+            AnsiConsole.MarkupLine($"[{levelColor}]{Emoji.Known.Warning} {diagnosticResult.Summary}[/]");
+            AnsiConsole.WriteLine();
+        }
 
         if (diagnosticResult.Warnings.Count > 0)
         {

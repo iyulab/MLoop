@@ -49,6 +49,35 @@ public class ListCommandTrialsTests : IDisposable
         }
     }
 
+    private Task SaveAsync(string experimentId, string status) => _experimentStore.SaveAsync("default", new ExperimentData
+    {
+        ModelName = "default",
+        ExperimentId = experimentId,
+        Timestamp = DateTime.UtcNow,
+        Status = status,
+        Task = "regression",
+        Config = new ExperimentConfig { DataFile = "t.csv", LabelColumn = "y", TimeLimitSeconds = 1, Metric = "rmse", TestSplit = 0.2 },
+    }, CancellationToken.None);
+
+    /// <summary>A training that failed or was stopped left an experiment; the list said there was none, and counted "Failed: 0" beside the others.</summary>
+    [Fact]
+    public async Task ExperimentsThatDidNotComplete_AreCounted_WhenTheyAreNotShown()
+    {
+        await SaveAsync("exp-001", "Failed");
+
+        var (_, onlyFailed, _) = await CliRunner.RunAsync("list");
+        Assert.Contains("No completed experiments: 1 did not complete.", onlyFailed, StringComparison.Ordinal);
+        Assert.Contains("mloop list --all", onlyFailed, StringComparison.Ordinal);
+
+        await SaveAsync("exp-002", "Completed");
+        var (_, both, _) = await CliRunner.RunAsync("list");
+        Assert.Contains("Not completed, not shown: 1", both, StringComparison.Ordinal);
+        Assert.DoesNotContain("Failed: 0", both, StringComparison.Ordinal);
+
+        var (_, all, _) = await CliRunner.RunAsync("list", "--all");
+        Assert.Contains("Total: 2 | Completed: 1 | Failed: 1", all, StringComparison.Ordinal);
+    }
+
     private async Task CreateExperimentWithTrialsAsync(string modelName, string experimentId)
     {
         var trials = new List<TrialRecord>

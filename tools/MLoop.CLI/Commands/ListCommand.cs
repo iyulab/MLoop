@@ -222,6 +222,7 @@ public static class ListCommand
             var productionDict = productionModels.ToDictionary(m => m.ModelName, m => m.ExperimentId);
 
             // Filter if needed
+            var found = experimentsList.Count;
             if (!showAll)
             {
                 experimentsList = experimentsList
@@ -232,9 +233,17 @@ public static class ListCommand
             // Sort by timestamp (newest first) — the order ExperimentListing gives --json.
             experimentsList = experimentsList.OrderByDescending(e => e.Timestamp).ToList();
 
+            // What the filter took out is said: a training that failed or stopped left an experiment, and "none" sent the reader looking for it.
+            var hidden = found - experimentsList.Count;
             if (!experimentsList.Any())
             {
-                if (resolvedModelName != null)
+                if (hidden > 0)
+                {
+                    var of = resolvedModelName is null ? "" : $" for model '[cyan]{Markup.Escape(resolvedModelName)}[/]'";
+                    AnsiConsole.MarkupLine($"[yellow]No completed experiments{of}: {hidden} did not complete.[/]");
+                    AnsiConsole.MarkupLine($"[grey]Run [blue]mloop list{(resolvedModelName is null ? "" : $" --name {Markup.Escape(resolvedModelName)}")} --all[/] to see {(hidden == 1 ? "it" : "them")}.[/]");
+                }
+                else if (resolvedModelName != null)
                 {
                     AnsiConsole.MarkupLine($"[yellow]No experiments found for model '[cyan]{resolvedModelName}[/]'.[/]");
                     AnsiConsole.MarkupLine($"[grey]Run [blue]mloop train --name {resolvedModelName}[/] to create an experiment.[/]");
@@ -343,7 +352,9 @@ public static class ListCommand
             var completedCount = experimentsList.Count(e => e.Status.Equals("Completed", StringComparison.OrdinalIgnoreCase));
             var failedCount = experimentsList.Count(e => e.Status.Equals("Failed", StringComparison.OrdinalIgnoreCase));
 
-            AnsiConsole.MarkupLine($"[grey]Total: {totalCount} | Completed: [green]{completedCount}[/] | Failed: [red]{failedCount}[/][/]");
+            AnsiConsole.MarkupLine(showAll
+                ? $"[grey]Total: {totalCount} | Completed: [green]{completedCount}[/] | Failed: [red]{failedCount}[/][/]"
+                : $"[grey]Completed: [green]{completedCount}[/]{(hidden > 0 ? $" | Not completed, not shown: {hidden} ([blue]--all[/] shows them)" : "")}[/]");
 
             // Show production info
             if (resolvedModelName != null)

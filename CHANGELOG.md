@@ -57,6 +57,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`mloop list` says how many experiments it leaves out.** Without `--all` it lists the completed ones; when a training had failed or was stopped it said
+  "No experiments found", or counted "Failed: 0" beside the others.
+- Training no longer puts a warning sign on a result it does not grade - the answer overlap of question answering, a detector's mAP, the scores of an
+  image-anomaly bank's normal pictures. The numbers are stated; a warning still has its sign.
 - *Breaking for readers* **A metric that could not be measured is absent from `--json` and from the server's answers.** r² of a file with one row, or of a label that never varies,
   was answered as `-1.7976931348623157E+308`, the value the experiment's record keeps so that such a model never wins; a program read it as a measurement.
   `evaluate`, `compare`, `list`, `train` and `POST /evaluate`, `GET /experiments`, `GET /models` and `GET /jobs/{id}` leave the metric out, as every field without a value;
