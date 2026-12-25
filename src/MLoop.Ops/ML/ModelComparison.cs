@@ -133,11 +133,13 @@ public static class ModelComparison
             return new Comparison(baseline.ExperimentId, metrics, null, "The models' outputs do not carry the columns a per-row comparison reads.") { Warning = warning };
         if (c.Losses.Length != o.Losses.Length)
             return new Comparison(baseline.ExperimentId, metrics, null,
-                $"{candidateId} answered {c.Losses.Length} rows and {baseline.ExperimentId} {o.Losses.Length} — they were not read as the same rows.") { Warning = warning };
+                $"{candidateId} answered {c.Losses.Length} rows and {baseline.ExperimentId} {o.Losses.Length} — they were not read as the same rows.")
+            { Warning = warning };
         var paired = PairedComparison.Compare(measure, c.Losses, o.Losses, c.Weights);
         return paired.Rows == 0
             ? new Comparison(baseline.ExperimentId, metrics, null,
-                "No row has a label and an answer of both models to compare. A number beyond ±3.4e38 in a column the models read leaves a row without an answer.") { Warning = warning }
+                "No row has a label and an answer of both models to compare. A number beyond ±3.4e38 in a column the models read leaves a row without an answer.")
+            { Warning = warning }
             : new Comparison(baseline.ExperimentId, metrics, paired, null) { Warning = warning };
     }
 
