@@ -57,6 +57,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A table left with only an index column (`Unnamed: 0`, or one without a name), alone or beside a date, is refused before the search, naming each. The index column, which every load removes,
+  counted as a feature, so each trainer was run into the same failure and the refusal said that the trainers had failed.
 - The time left that training a text or image model shows is worked out from the epochs, not from what came before them. The download of pretrained
   weights on a first run counted as part of the first epoch, so 12 minutes were announced as an hour and a quarter. The estimate now starts with the second one.
 - **`mloop list` says how many experiments it leaves out.** Without `--all` it lists the completed ones; when a training had failed or was stopped it said
