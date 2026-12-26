@@ -93,6 +93,26 @@ public static class ProductionSlot
     }
 
     /// <summary>
+    /// Finishes or undoes a change of the model's slot that stopped part way, when one left something beside it and no other change is
+    /// running (one that is does this itself). Beside a whole slot what is left is a copy of a model, kept until the next promotion otherwise.
+    /// </summary>
+    public static void RecoverIfIdle(string projectRoot, string modelName, string productionDirectory)
+    {
+        if (!Directory.Exists(IncomingPath(productionDirectory)) && !Directory.Exists(RetiredPath(productionDirectory)))
+            return;
+        try
+        {
+            using var held = ExclusiveFileLock.TryAcquire(ProductionSlotLock.PathFor(projectRoot, modelName));
+            if (held is not null)
+                Recover(productionDirectory);
+        }
+        catch (IOException ex) when (DiskFull.Is(ex))
+        {
+            // A lock cannot be made; what is left stays for the next one.
+        }
+    }
+
+    /// <summary>
     /// For a reader that found no slot: when a stopped change left one beside it, waits for the model's lock (a change in progress
     /// finishes; at most a few seconds) and recovers. Returns at once when there is nothing beside the slot, and never throws for
     /// a lock it cannot take - the read then goes on as "no slot".

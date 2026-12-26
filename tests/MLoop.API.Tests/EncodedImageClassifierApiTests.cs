@@ -163,10 +163,27 @@ public class EncodedImageClassifierApiTests : IClassFixture<TestWebApplicationFa
         for (var i = 0; i < pictures.Count; i++)
         {
             Assert.Equal(labels[i], predictions[i].GetProperty("predictedLabel").GetString());
+            Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(pictures[i])), predictions[i].GetProperty("imageSha256").GetString());
             for (var k = 0; k < names.Count; k++)
                 Assert.Equal(scores[i][k], predictions[i].GetProperty("probabilities").GetProperty(names[k]).GetDouble(), 5);
         }
         Assert.Equal(Classes, labels);
+    }
+
+    [Theory]
+    [InlineData("&scoreThreshold=0.3", false)]
+    [InlineData("", true)]
+    public async Task A_box_confidence_is_refused_for_a_model_that_finds_no_boxes(string query, bool inBody)
+    {
+        var name = SeedProductionModel("enc-cls-threshold");
+        var body = new Dictionary<string, object> { ["images"] = new[] { Convert.ToBase64String(Picture("red", 1)) } };
+        if (inBody)
+            body["scoreThreshold"] = 0.3;
+
+        var response = await _client.PostAsJsonAsync($"/predict?name={name}{query}", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("scoreThreshold is for an object-detection model", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [Fact]

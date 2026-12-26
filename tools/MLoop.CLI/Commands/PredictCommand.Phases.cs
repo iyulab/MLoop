@@ -463,6 +463,13 @@ public static partial class PredictCommand
             WarningConsole.Warn($"These predictions were not logged: {jsonPredictions.Count} answers for {jsonRows.Length} rows.");
         }
 
+        // An answer about a picture names it: a folder is read in an order its reader did not choose.
+        if (TaskTypes.Canonical(taskType) == "image-classification" && jsonPredictions.Count == jsonRows.Length)
+            jsonPredictions = [.. jsonPredictions.Select((row, i) => row with
+            {
+                ImagePath = jsonRows[i].TryGetValue(ImageDirectoryLoader.ImagePathColumn, out var picture) ? picture?.ToString() : null
+            })];
+
         var payload = new
         {
             model = resolvedModelName,

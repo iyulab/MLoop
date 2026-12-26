@@ -652,6 +652,8 @@ $.runtimes[].requiredByTasks: array
 $.runtimes[].requiredByTasks[]: string
 $.runtimes[].requiredVersion: string
 $.runtimes[].sizeBytes: null|number
+$.runtimes[].usedBy: array
+$.runtimes[].usedBy[]: string
 ## encoder-list | encoder list -> exit 0
 $: object
 $.encoders: array

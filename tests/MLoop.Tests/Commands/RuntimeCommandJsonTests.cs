@@ -64,6 +64,7 @@ public class RuntimeCommandJsonTests
         {
             var definition = MLoop.Core.Runtime.RuntimeRegistry.GetById(runtime.GetProperty("id").GetString()!)!;
             Assert.Equal(definition.NuGetPackages.ContainsKey(rid), runtime.GetProperty("available").GetBoolean());
+            Assert.NotEmpty(runtime.GetProperty("usedBy").EnumerateArray());
         }
     }
 

@@ -155,6 +155,7 @@ public sealed class ImageClassificationEncoderTests : IDisposable
         {
             var (label, probabilities) = expected[Path.GetFullPath(picture)];
             Assert.Equal(label, row.GetProperty("predictedLabel").GetString());
+            Assert.Equal(Path.GetFullPath(picture), row.GetProperty("imagePath").GetString());
             foreach (var (name, p) in probabilities)
                 Assert.Equal(p, row.GetProperty("probabilities").GetProperty(name).GetDouble(), 5);
         }

@@ -44,6 +44,14 @@ public static class ObjectDetectionPredictions
         return (threshold, null);
     }
 
+    /// <summary>
+    /// Whether the request asks for a box confidence. In a JSON body only a field beside <c>images</c> does: in a row it is a column's name.
+    /// </summary>
+    public static bool NamesScoreThreshold(HttpRequest request, System.Text.Json.JsonElement body, bool sentImages) =>
+        request.Query.ContainsKey("scoreThreshold")
+        || (request.HasFormContentType && request.Form.ContainsKey("scoreThreshold"))
+        || (sentImages && body.ValueKind == System.Text.Json.JsonValueKind.Object && body.TryGetProperty("scoreThreshold", out _));
+
     public static async Task<IResult> RespondAsync(
         IReadOnlyList<byte[]> images,
         List<string> imageFiles,

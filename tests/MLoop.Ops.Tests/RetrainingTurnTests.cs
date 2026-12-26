@@ -152,6 +152,25 @@ public sealed class RetrainingTurnTests : IDisposable
         Assert.False(TurnOutcomes.Consumes(TurnOutcomes.DidNotFinish));
     }
 
+    [Fact]
+    public async Task A_replaced_model_left_beside_production_is_removed_by_a_turn_that_promotes_nothing()
+    {
+        var production = Path.Combine(_root, "models", "default", "production");
+        Directory.CreateDirectory(production);
+        var left = ProductionSlot.RetiredPath(production);
+        Directory.CreateDirectory(left);
+        File.WriteAllText(Path.Combine(left, "model.zip"), "the replaced one");
+
+        // while a promotion runs, what lies beside the slot is that promotion's
+        using (ExclusiveFileLock.TryAcquire(ProductionSlotLock.PathFor(_root, "default")))
+            await RetrainingTurn.RunAsync(Context());
+        Assert.True(Directory.Exists(left));
+
+        await RetrainingTurn.RunAsync(Context());
+        Assert.False(Directory.Exists(left));
+        Assert.True(Directory.Exists(production));
+    }
+
     private TurnContext Context()
     {
         var fileSystem = new FileSystemManager();

@@ -218,6 +218,9 @@ public static class PredictEndpoint
                 if (images is null && MLoop.Core.Data.DataLoaderFactory.IsDirectoryBased(pictureTask))
                     return Results.BadRequest(new ErrorResponse($"'{modelName}' is an {pictureTask} model: send images by content — {{\"images\": [base64…]}} or a multipart form."));
 
+                if (pictureTask != "object-detection" && ObjectDetectionPredictions.NamesScoreThreshold(request, input, images is not null))
+                    return Results.BadRequest(new ErrorResponse($"scoreThreshold is for an object-detection model; '{modelName}' answers {pictureTask}. Leave it out."));
+
                 // Object detection answers each image with a list of boxes, not one row's value: its own branch,
                 // with no input schema or rows.
                 if (pictureTask == "object-detection")
@@ -350,6 +353,10 @@ public static class PredictEndpoint
                         warnings = [.. warnings ?? [], "These predictions were not logged, so they carry no predictionId: " + ex.Message];
                     }
                 }
+
+                // Each picture's answer names it, as a detector's and an anomaly model's do.
+                if (images is not null && predictions.Count == loggedRows.Length)
+                    predictions = [.. predictions.Select((row, i) => row with { ImageSha256 = (string)loggedRows[i]["imageSha256"] })];
 
                 return Results.Ok(PredictResponse.Create(
                     modelName,

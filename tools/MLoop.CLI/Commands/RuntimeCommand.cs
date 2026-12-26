@@ -90,7 +90,8 @@ public static class RuntimeCommand
                         RequiredVersion = s.Runtime.Version,
                         SizeBytes = s.Status.Installed ? s.Status.SizeBytes : (long?)null,
                         s.Runtime.ApproximateSizeMB,
-                        s.Runtime.RequiredByTasks
+                        s.Runtime.RequiredByTasks,
+                        s.Runtime.UsedBy
                     })
                 };
                 Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(payload, new System.Text.Json.JsonSerializerOptions

@@ -57,6 +57,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- An image classifier's answers name their picture: `imagePath` in each row of `predict --json`, `imageSha256` in each of `POST /predict`, as a detector's do. The order was all there was.
+- `POST /predict` refuses `scoreThreshold` for a model that is not a detector, as `mloop predict` does; it was ignored. In a row of a table model it is a column's name, as before.
+- `runtime list --json` has `usedBy`, what the table shows under each runtime: `requiredByTasks` is empty for ONNX Runtime, which image anomaly and the encoders use.
+- `mloop retrain` removes the replaced model's copy (`production.retired`) that a run killed at the end of a promotion left; it stayed until the next promotion.
 - A table left with only an index column (`Unnamed: 0`, or one without a name), alone or beside a date, is refused before the search, naming each. The index column, which every load removes,
   counted as a feature, so each trainer was run into the same failure and the refusal said that the trainers had failed.
 - The time left that training a text or image model shows is worked out from the epochs, not from what came before them. The download of pretrained

@@ -199,6 +199,8 @@ public static class RetrainingTurn
             ProcessId = Environment.ProcessId,
         }, cancellationToken);
 
+        // A turn killed between putting a model in place and removing the replaced one left a copy of it; most turns promote nothing.
+        ProductionSlot.RecoverIfIdle(context.ProjectRoot, model, context.Registry.GetProductionPath(model));
         await CloseStoppedAsync(context.ProjectRoot, model, lines, cancellationToken);
 
         var turn = new Turn(context, model, turnId, started, TurnLog.Turns(lines));
