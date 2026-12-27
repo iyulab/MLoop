@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
 
@@ -46,6 +47,48 @@ public class CrossProcessAppendTests : IDisposable
         var lines = Directory.EnumerateFiles(_root, "*.jsonl", SearchOption.AllDirectories).SelectMany(File.ReadLines).ToList();
         Assert.Equal(0, lines.Count(l => !Parses(l))); // every appended line arrives whole
         Assert.Equal(writers * batches * perBatch, lines.Count);
+    }
+
+    private static PredictionLogEntry Entry(string id) =>
+        new("default", "exp-001", new Dictionary<string, object> { ["x"] = 1 }, "yes", null, DateTimeOffset.UtcNow, Id: id);
+
+    [Fact]
+    public async Task A_file_an_append_has_open_is_read_and_not_taken_for_an_empty_one()
+    {
+        var logger = new FilePredictionLogger(_root);
+        await logger.LogBatchAsync("default", "exp-001", [Entry("p-1")]);
+        var file = Directory.EnumerateFiles(_root, "*.jsonl", SearchOption.AllDirectories).Single();
+
+        // As LineAppend holds it for the length of a write.
+        using var appending = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+
+        Assert.Single(await logger.GetLogsAsync("default"));
+    }
+
+    [Fact]
+    public async Task An_append_goes_through_while_the_file_is_being_read()
+    {
+        var logger = new FilePredictionLogger(_root);
+        await logger.LogBatchAsync("default", "exp-001", [Entry("p-1")]);
+        var file = Directory.EnumerateFiles(_root, "*.jsonl", SearchOption.AllDirectories).Single();
+
+        using (await LineAppend.OpenToReadAsync(file))
+            await logger.LogBatchAsync("default", "exp-001", [Entry("p-2")]);
+
+        Assert.Equal(2, (await logger.GetLogsAsync("default")).Count);
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_read_is_an_error_that_names_it()
+    {
+        var logger = new FilePredictionLogger(_root);
+        await logger.LogBatchAsync("default", "exp-001", [Entry("p-1")]);
+        var file = Directory.EnumerateFiles(_root, "*.jsonl", SearchOption.AllDirectories).Single();
+
+        using var held = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        var error = await Assert.ThrowsAsync<IOException>(async () => await logger.GetLogsAsync("default"));
+        Assert.Contains(file, error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

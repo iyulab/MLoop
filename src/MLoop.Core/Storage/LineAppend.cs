@@ -38,6 +38,26 @@ public static class LineAppend
         }
     }
 
+    /// <summary>
+    /// Opens a file this class appends to for reading, while appends go on. <c>new StreamReader(path)</c> and <c>File.ReadLines</c> share the file
+    /// for reading only: on Windows they are refused while an append has it open, and refuse the append while they have it.
+    /// </summary>
+    /// <exception cref="IOException">Another program holds the file for itself and has not let go of it within about a second.</exception>
+    public static async Task<StreamReader> OpenToReadAsync(string path, CancellationToken cancellationToken = default)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8);
+            }
+            catch (IOException ex) when (attempt < 10 && ex is not (FileNotFoundException or DirectoryNotFoundException))
+            {
+                await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
     private static void AppendWhole(string path, string text, bool flushToDisk)
     {
         using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, bufferSize: 0);

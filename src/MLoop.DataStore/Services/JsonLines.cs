@@ -11,43 +11,28 @@ namespace MLoop.DataStore.Services;
 internal static class JsonLines
 {
     /// <summary>
-    /// The non-blank lines of <paramref name="path"/>, in file order. A file that cannot be opened or read — locked,
-    /// removed by a prune while it was being listed — ends the sequence instead of throwing, as the store's readers
-    /// have always skipped such a file.
+    /// The non-blank lines of <paramref name="path"/>, in file order, while other processes append to it. A file a prune removed since it was
+    /// listed has none. A file that cannot be read is an error: taken for an empty one, its labels and answers would be missing from what is
+    /// decided on them and nobody would know.
     /// </summary>
+    /// <exception cref="IOException">The file is there and cannot be read.</exception>
     public static async IAsyncEnumerable<string> ReadAsync(
         string path, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         StreamReader reader;
         try
         {
-            reader = new StreamReader(path);
+            reader = await LineAppend.OpenToReadAsync(path, cancellationToken).ConfigureAwait(false);
         }
-        catch (IOException)
-        {
-            yield break;
-        }
-        catch (UnauthorizedAccessException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             yield break;
         }
 
         using (reader)
         {
-            while (true)
+            while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
             {
-                string? line;
-                try
-                {
-                    line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (IOException)
-                {
-                    line = null;
-                }
-
-                if (line is null)
-                    yield break;
                 if (!string.IsNullOrWhiteSpace(line))
                     yield return line;
             }

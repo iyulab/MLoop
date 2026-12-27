@@ -215,6 +215,13 @@ public static class RetrainingTurn
         {
             record = turn.Finish(TurnOutcomes.Failed, DiskFullReason) with { Error = DiskFullError(io) };
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            record = turn.Finish(TurnOutcomes.Failed, ex.Message) with
+            {
+                Error = new TurnError(ex.Message, "Close the program that holds the file, or give this account the right to it; production still answers as before, and the next turn reads the same labels again."),
+            };
+        }
 
         try
         {
@@ -320,11 +327,6 @@ public static class RetrainingTurn
 
         private TurnRecord? LastCompleted => previous.LastOrDefault(t => t.Event == "finished" && t.Outcome is { } o && TurnOutcomes.Consumes(o));
 
-        /// <summary>Where this turn's window starts: the end of the last completed turn that judged its labels. A turn whose labels were
-        /// too few to tell anything leaves them to the next one, so a model that gets a few labels a day is still judged.</summary>
-        private DateTimeOffset? WindowStart => previous
-            .LastOrDefault(t => t.Event == "finished" && t.Outcome is { } o && TurnOutcomes.Consumes(o) && t.Evidence?.TooFewToJudge != true)?.Evidence?.Until;
-
         private MLoopConfig _config = null!;
 
         private const string RetrainByHand = "Retrain it by hand: mloop sample create, mloop train, mloop evaluate --against production, mloop promote.";
@@ -373,7 +375,7 @@ public static class RetrainingTurn
                     RetrainByHand);
             RequireDeclared(task, productionData.Config.LabelColumn);
 
-            var since = WindowStart;
+            var since = TurnLog.WindowStart(previous);
             _changeSince = LastCompleted?.ChangeSince;
             var feedback = new FileFeedbackCollector(Root);
             var all = FeedbackEntry.LatestPerPrediction(await feedback.GetFeedbackAsync(model, limit: int.MaxValue, cancellationToken: cancellationToken));
@@ -432,6 +434,10 @@ public static class RetrainingTurn
             if (decisionN < PromotionComparison.MinimumRows)
                 return Finish(TurnOutcomes.Kept, $"{Describe(_evidence)}; the labeled answers kept out since the change to decide on are {decisionN:0.#} effective rows, " +
                     $"fewer than the {PromotionComparison.MinimumRows} a comparison needs (labels without a recorded weight are not counted: mloop feedback add --weight 1) — they add up over the next turns, nothing was trained");
+
+            if (decisionRows < PromotionComparison.MinimumRows)
+                return Finish(TurnOutcomes.Kept, $"{Describe(_evidence)}; of the {decisionIds.Count} labeled answers kept out since the change to decide on, {decisionRows} still have " +
+                    $"their inputs in the prediction log, fewer than the {PromotionComparison.MinimumRows} a comparison needs (logs prune drops old days: retention.days) — nothing was trained");
 
             var recentFile = Path.Combine(directory, "recent.csv");
             var (recentWeight, recentRows) = trainIds.Count == 0 ? (null, 0)

@@ -2274,8 +2274,8 @@ A turn, in order — each step only when the one before leaves something to do:
 4. **Worse?** Production's accuracy on its own answers in the window against the accuracy it made on its held-out rows: worse when the upper
    end of its 95% interval is more than 2 points below (at least 30 effective rows). A model that answers a number: `error_rise`'s rule, its
    feedback RMSE established at 1.25 times its held-out RMSE. Not worse → production stays and nothing is trained (`kept`). Fewer than 30
-   rows' worth of weighted labels cannot tell either way: the turn says so, and the next turn reads them again with its own, so a model that
-   gets a few labels a day is still judged. The first window that finds it worse marks where the change began.
+   rows' worth of weighted labels cannot tell either way: the turn says so, and the next turn that has a new label reads them again with its own, so a model that
+   gets a few labels a day, or a week, is still judged. The first window that finds it worse marks where the change began.
 5. **Train.** The labeled answers since the change are split by their prediction id: a fixed 40% is kept out of every training, to decide
    on, before anything is trained; they are also the test rows each model is measured on, so every other labeled answer is learned from
    (a project with `split_group:` or preprocessing scripts of its own splits off a test part of the rest as `mloop train` does). Two
