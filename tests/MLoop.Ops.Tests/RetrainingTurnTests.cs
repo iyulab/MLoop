@@ -71,6 +71,34 @@ public sealed class RetrainingTurnTests : IDisposable
     }
 
     [Fact]
+    public void Labels_too_few_to_judge_stay_in_the_window_whatever_turns_find_nothing_new_in_between()
+    {
+        var t0 = DateTimeOffset.UnixEpoch;
+        static TurnRecord Turn(int n, string outcome, bool? tooFew = null) => new()
+        {
+            Turn = $"turn-{n:0000}",
+            Event = "finished",
+            Model = "default",
+            StartedAt = DateTimeOffset.UnixEpoch.AddDays(n),
+            Outcome = outcome,
+            Evidence = new TurnEvidence(null, DateTimeOffset.UnixEpoch.AddDays(n), 20, 20, "accuracy", 0.1, null, null, 0.9, 20, false, TooFewToJudge: tooFew),
+        };
+        TurnRecord[] lines =
+        [
+            Turn(1, TurnOutcomes.Kept),
+            Turn(2, TurnOutcomes.Kept, tooFew: true),
+            Turn(3, TurnOutcomes.NothingNew),
+            Turn(4, TurnOutcomes.Kept, tooFew: true),
+            Turn(5, TurnOutcomes.Failed),
+            Turn(6, TurnOutcomes.NothingNew),
+        ];
+
+        Assert.Equal(t0.AddDays(1), TurnLog.WindowStart(lines));
+        Assert.Equal(t0.AddDays(7), TurnLog.WindowStart([.. lines, Turn(7, TurnOutcomes.Promoted)]));
+        Assert.Null(TurnLog.WindowStart(lines[1..]));
+    }
+
+    [Fact]
     public async Task A_line_cut_short_is_left_out_and_the_rest_reads()
     {
         var path = TurnLog.PathFor(_root, "default");

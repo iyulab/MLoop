@@ -32,12 +32,12 @@ public static class TurnOutcomes
     /// <summary>The turn was stopped (killed, or the machine went down) before it wrote how it ended.</summary>
     public const string DidNotFinish = "did-not-finish";
 
-    /// <summary>The outcomes after which the next turn reads only what arrives later.</summary>
+    /// <summary>The outcomes of a turn that ran to its end; a label is new when it arrived after the last of them.</summary>
     public static bool Consumes(string outcome) => outcome is NothingNew or Kept or Promoted or RolledBack;
 }
 
 /// <summary>What a turn read: the labeled answers that arrived since the last turn, and how production did on them.</summary>
-/// <param name="Since">The start of the window (the last completed turn's <see cref="Until"/>); <c>null</c> for the first turn.</param>
+/// <param name="Since">The start of the window (<see cref="TurnLog.WindowStart"/>); <c>null</c> when no turn has judged its labels yet.</param>
 /// <param name="Until">The end of the window: when this turn started.</param>
 /// <param name="LabeledRows">Answers of this model given a label in the window (the latest label per answer).</param>
 /// <param name="ProductionRows">Of those, the answers the model in production when the turn started gave — what <see cref="Value"/> is read from.</param>
@@ -170,7 +170,8 @@ public static class TurnLog
         if (!File.Exists(path))
             return [];
         var records = new List<TurnRecord>();
-        foreach (var line in await File.ReadAllLinesAsync(path, cancellationToken))
+        using var reader = await LineAppend.OpenToReadAsync(path, cancellationToken);
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             if (string.IsNullOrWhiteSpace(line))
                 continue;
@@ -208,6 +209,15 @@ public static class TurnLog
                   $"what it decided on is under {RetrainingTurn.FilesRoot.Replace('\\', '/')}/{start.Model}/{start.Turn}",
         };
     }
+
+    /// <summary>
+    /// Where the next turn's window of labeled answers starts: the end of the last turn that judged its labels; <c>null</c> when none has. A turn whose
+    /// labels were too few to tell anything leaves them to the next one, and a turn that finds no new label in between leaves them too - it read none -
+    /// so a model that gets a few labels now and then is still judged.
+    /// </summary>
+    public static DateTimeOffset? WindowStart(IEnumerable<TurnRecord> lines)
+        => lines.LastOrDefault(t => t.Event == "finished" && t.Outcome is TurnOutcomes.Kept or TurnOutcomes.Promoted or TurnOutcomes.RolledBack
+            && t.Evidence?.TooFewToJudge != true)?.Evidence?.Until;
 
     /// <summary>
     /// The turns, newest last, one entry per turn: its finished line, or its started line when it has none (it did not finish).

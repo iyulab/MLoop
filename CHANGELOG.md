@@ -31,6 +31,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **On Windows, `mloop retrain` beside a server that is answering no longer reads the prediction log or the feedback as empty.** A file the server was adding a line to at that moment could not be opened, and that was
+  taken for an empty file: the turn failed with `CSV file not found: ...kept-out.csv` (1 of 40 turns at ten requests a second), or could answer that no label had arrived and never read those labels again. The other way
+  round, answers the server gave while a turn was reading were not logged, so feedback for them was refused (2 to 8 answers in 11 of 40 turns). Every command that reads the two stores is mended with it.
+- **A prediction log, feedback file or turn record that cannot be read is an error that names it**, no longer an empty one. `mloop retrain` records a failed turn and the next one reads the same labels.
+- **Labels too few to judge are no longer lost when the next turn finds no new one.** `mloop retrain` said the next turns would read them again, and a turn with nothing new in between closed their window: with labels every
+  other day and a daily turn, a model right on 14 % of 120 labels was never judged.
+- `mloop retrain` says so when the labeled answers to decide on have lost their inputs to `logs prune`, in place of failing on a file it had not written.
 - **`promote --best` and `compare` no longer rank `image-anomaly` models by how many pictures they were trained on.** The task records no score, and the first number of a run stood in
   for one: `promote --best` put the model of the most pictures into production, `compare` recommended it, and `list` and `status` showed the count as its metric. `--best` refuses now and
   `compare` says that none of the numbers tells which model is better. An index written before is read without the counts.
