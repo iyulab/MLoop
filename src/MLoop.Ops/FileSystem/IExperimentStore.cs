@@ -136,8 +136,10 @@ public class ExperimentData
 /// <summary>
 /// Experiment configuration
 /// </summary>
-public class ExperimentConfig
+public record ExperimentConfig
 {
+    /// <summary>The file training read. Saved from the project's root when it lies in the project (<c>ProjectPaths.AsRecorded</c>), so read it
+    /// through <c>ProjectPaths.Resolve</c>; experiments of earlier versions hold a full path.</summary>
     public required string DataFile { get; init; }
 
     /// <summary>
@@ -279,7 +281,7 @@ public class ExperimentSummary
     /// <summary>
     /// Best metric value achieved
     /// </summary>
-    public double? BestMetric { get; init; }
+    public double? BestMetric { get; set; }
 
     /// <summary>
     /// Label column used in training
@@ -301,7 +303,7 @@ public class ExperimentSummary
     /// <summary>
     /// Optimization metric name (e.g., "MacroAccuracy", "RSquared")
     /// </summary>
-    public string? MetricName { get; init; }
+    public string? MetricName { get; set; }
 
     /// <summary>
     /// Training duration in seconds
@@ -331,9 +333,9 @@ public class ExperimentIndex
 {
     /// <summary>
     /// The index format this build writes. 2: every entry records <see cref="ExperimentSummary.WeightColumn"/>.
-    /// 3: and <see cref="ExperimentSummary.SplitGroup"/>.
+    /// 3: and <see cref="ExperimentSummary.SplitGroup"/>. 4: no count of pictures stands as the score of an <c>image-anomaly</c> run.
     /// </summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>
     /// Format of this index; 0 when the file predates the field.

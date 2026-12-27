@@ -4,6 +4,71 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Breaking for readers
+
+- `POST /predict` with pictures and `POST /embed` refuse a field they do not take, as every other endpoint does, naming it. A misspelt `scoreTreshold` was ignored and the answer came at the default, and
+  `name`, `encoder` or `patches` in the body instead of the address was ignored too: the answer was the default model's. `scoreThreshold` in a JSON body is read whatever its case, as `images` is.
+- **A metric that could not be measured is absent from `--json` and from the server's answers.** r² of a file with one row, or of a label that never varies,
+  was answered as `-1.7976931348623157E+308`, the value the experiment's record keeps so that such a model never wins; a program read it as a measurement.
+  `evaluate`, `compare`, `list`, `train` and `POST /evaluate`, `GET /experiments`, `GET /models` and `GET /jobs/{id}` leave the metric out, as every field without a value;
+  `bestMetric` and the `value` of a `compare` ranking are `null`. `evaluate` and `POST /evaluate` name the metrics left out under `warnings`. The files under `models/` are unchanged.
+
+### Added
+
+- **`mloop list --json` and `GET /experiments` say which columns a file needs for a prediction** (`experiments[].inputColumns`: `name`, `type`). They are the names the file has before
+  the prep steps the model was trained after: a column a step renamed or made is given as the column it comes from, whose `type` is `null` when the step made others of it.
+  `[]` for `forecasting`, which predicts without a file; `null` for a model of pictures. The columns `predict` asks for were only in its refusal.
+
+### Changed
+
+- **A search on a label of fifty classes or more with a text column opens with the trainer measured cheapest there, SDCA maximum entropy.** The
+  proposer went on from costs measured on two classes, and the first trial runs to its end whatever `--time` says. On 260 classes and 4,000 rows one
+  fit took 6 s with it, 18 s with LightGBM, which opened before, and 119 s with L-BFGS maximum entropy, which opened where LightGBM has no build. In a
+  60 s search of four such tables the accuracy on further rows went from 0.66-0.86 to 0.80-0.93. A search with the same seed tries other points than before
+  on such a table; tables without text are searched as they were.
+
+### Fixed
+
+- **`promote --best` and `compare` no longer rank `image-anomaly` models by how many pictures they were trained on.** The task records no score, and the first number of a run stood in
+  for one: `promote --best` put the model of the most pictures into production, `compare` recommended it, and `list` and `status` showed the count as its metric. `--best` refuses now and
+  `compare` says that none of the numbers tells which model is better. An index written before is read without the counts.
+- **`compare` ranks runs whose metric is `auto` by the metric promotion judges the task on.** It took the first in alphabetical order - `accuracy` for a binary model promoted on `auc`.
+- A ranking or recommendation file without the column named by `--item-column`, `--user-column` or `--group-column` is told what to do when the file has no such column at all.
+- An image classifier's answers name their picture: `imagePath` in each row of `predict --json`, `imageSha256` in each of `POST /predict`, as a detector's do. The order was all there was.
+- `POST /predict` refuses `scoreThreshold` for a model that is not a detector, as `mloop predict` does; it was ignored. In a row of a table model it is a column's name, as before.
+- An annotations file for object detection that names no picture, or has no box on any of them, is refused before the run by `mloop train`, `POST /train` and `POST /datasets?task=`, as a missing picture is. The run started
+  and failed when it read the file.
+- `runtime list --json` has `usedBy`, what the table shows under each runtime: `requiredByTasks` is empty for ONNX Runtime, which image anomaly and the encoders use.
+- `mloop retrain` removes the replaced model's copy (`production.retired`) that a run killed at the end of a promotion left; it stayed until the next promotion.
+- A table left with only an index column (`Unnamed: 0`, or one without a name), alone or beside a date, is refused before the search, naming each. The index column, which every load removes,
+  counted as a feature, so each trainer was run into the same failure and the refusal said that the trainers had failed.
+- The time left that training a text or image model shows is worked out from the epochs, not from what came before them. The download of pretrained
+  weights on a first run counted as part of the first epoch, so 12 minutes were announced as an hour and a quarter. The estimate now starts with the second one.
+- **`mloop list` says how many experiments it leaves out.** Without `--all` it lists the completed ones; when a training had failed or was stopped it said
+  "No experiments found", or counted "Failed: 0" beside the others.
+- Training no longer puts a warning sign on a result it does not grade - the answer overlap of question answering, a detector's mAP, the scores of an
+  image-anomaly bank's normal pictures. The numbers are stated; a warning still has its sign.
+- On Linux and macOS the server no longer outlives a `mloop serve` that was killed outright (`kill -9`, the out-of-memory killer): it kept running, holding its port and its
+  project, so the next `mloop serve` was refused. It now stops within seconds. A server started with `--detach` runs on, as before.
+- `mloop update` of the standalone binary says when GitHub has stopped answering this network address for the hour, and when it will again. It said
+  "did not answer with its versions (HTTP 403)" and to try again later.
+- `promote --json` has `warnings`: what `--force` went past, and what the gate said of its evaluation data, were on stderr only.
+- The report of a run whose task fits without a trainer search no longer states a time limit that nothing used.
+- `runtime list` says that text and image encoders use ONNX Runtime, not the export check alone.
+- A file whose weight column is 0 in every row is refused by `evaluate` without speaking of training.
+- **A merge of several training files is written to `.mloop/merged/<model>.csv`**, not to `datasets/merged_train.csv`: `train --data a.csv b.csv`, `--auto-merge` and a turn of
+  `mloop retrain` left a file in the user's data folder that every checkout showed as a change, and two models trained at once wrote the same one.
+- **A regression on a label with values below zero no longer spends trials on `LbfgsPoissonRegression`**, which learns counts and failed each time.
+- **An experiment names its training data from the project's root.** `dataFile` and `sourceDataFile` of `config.json` and `metadata.json` (and of `GET /experiments/{id}`) held
+  full paths, so in a project that was cloned or moved - a CI checkout - the rows a model was trained on could not be found: automatic promotion did not compare a candidate with
+  production on labeled rows, and `mloop export onnx` asked for `--data`. A file in the project is now written as `datasets/train.csv`; one outside it keeps its full path.
+  Experiments recorded before keep what they have.
+- **`mloop prep run --input` with a file that is not there fails in a project without `prep:` steps too** - it answered "no steps" and exit 0. A relative path is read from the
+  project's root, as in the other commands.
+- An error without specific advice no longer suggests to "review the full error message above", which a program reading `--json` does not have.
+
 ## [0.60.0] - 2026-12-28
 
 ### Breaking for readers

@@ -67,11 +67,19 @@ public static class TaskMetadata
     /// <summary>
     /// Whether a run has nothing to judge one model by: a table anomaly run without a label column fits one
     /// model and has no score to compare it with. The share of rows that model flags is the threshold's
-    /// doing, not a quality - so no page may rank by it or call it the thing that was optimized.
+    /// doing, not a quality - so no page may rank by it or call it the thing that was optimized. An
+    /// <c>image-anomaly</c> run learns from normal pictures alone and is the same, whatever its label column says.
     /// </summary>
     public static bool IsUnjudged(string? task, string? labelColumn)
-        => string.Equals(task?.Trim(), "anomaly-detection", StringComparison.OrdinalIgnoreCase)
+        => HasNoScore(task)
+           || string.Equals(task?.Trim(), "anomaly-detection", StringComparison.OrdinalIgnoreCase)
            && string.IsNullOrWhiteSpace(labelColumn);
+
+    /// <summary>
+    /// Whether none of the numbers a run of <paramref name="task"/> records says how good its model is: an <c>image-anomaly</c> run counts its
+    /// pictures and describes the scores of the normal ones it held out.
+    /// </summary>
+    private static bool HasNoScore(string? task) => string.Equals(task?.Trim(), "image-anomaly", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The task's primary metric, or the literal <c>"auto"</c> when none is defined — the value
@@ -139,7 +147,8 @@ public static class TaskMetadata
     /// the explicitly-configured <paramref name="metricName"/> if present, then the task's canonical
     /// primary metric (0 when that metric is defined for the task but absent from the dictionary —
     /// a degenerate result), then the first available value for tasks with no defined primary.
-    /// Returns <c>null</c> only when the dictionary is null or empty.
+    /// Returns <c>null</c> when the dictionary is null or empty, and for a task whose numbers are no score
+    /// (<c>image-anomaly</c>: read as its first value, the model of the most pictures was the best one).
     /// <para>
     /// Bypassing this (e.g. <c>Metrics.Values.FirstOrDefault()</c>) makes the reported score depend
     /// on dictionary insertion order rather than the metric the experiment actually optimized — the
@@ -162,7 +171,7 @@ public static class TaskMetadata
     public static (string Name, double Value)? ResolvePrimaryMetric(
         IReadOnlyDictionary<string, double>? metrics, string? metricName, string? task)
     {
-        if (metrics is null || metrics.Count == 0)
+        if (metrics is null || metrics.Count == 0 || HasNoScore(task))
             return null;
 
         var configured = MetricNames.Canonical(task, metricName);

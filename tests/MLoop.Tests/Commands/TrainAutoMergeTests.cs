@@ -58,12 +58,13 @@ public class TrainAutoMergeTests : IDisposable
 
         Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
         Assert.Equal(trainBefore, await File.ReadAllBytesAsync(train));   // not replaced
-        var merged = Path.Combine(datasets, "merged_train.csv");
+        var merged = Path.Combine(project, ".mloop", "merged", "default.csv");
         Assert.True(File.Exists(merged));
         Assert.Equal(1 + 80 + 90, File.ReadAllLines(merged).Length);       // header + the two files' rows; train.csv is not a source
         Assert.Contains("datasets/train.csv is not part of the merge", result.Stdout, StringComparison.Ordinal);
 
-        // A second run joins the same two files — the merged file is not counted among them.
+        // A second run joins the same two files — a merge an earlier version left in datasets/ is not counted among them.
+        File.Copy(merged, Path.Combine(datasets, "merged_train.csv"));
         var again = await CliRunner.RunAsync("train", "--auto-merge", "--label", "y", "--max-trials", "3");
         Assert.True(again.ExitCode == 0, again.Stdout + again.Stderr);
         Assert.Equal(1 + 80 + 90, File.ReadAllLines(merged).Length);

@@ -100,7 +100,7 @@ public static class RuntimeRegistry
     {
         Id = "onnxruntime",
         DisplayName = "ONNX Runtime CPU",
-        Description = "ONNX Runtime native library, to verify models exported with 'mloop export onnx'",
+        Description = "ONNX Runtime native library, for text and image encoders ('mloop embed', encoder columns) and to verify models exported with 'mloop export onnx'",
         NuGetPackages = new Dictionary<string, string>
         {
             ["win-x64"] = "Microsoft.ML.OnnxRuntime",

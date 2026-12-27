@@ -54,7 +54,7 @@ public static class RowWeights
         }
 
         if (weights.Count > 0 && weights.All(w => w == 0))
-            throw new UnusableColumnException($"Every value of weight column '{weightColumn}' is 0 — there is nothing to train on.");
+            throw new UnusableColumnException($"Every value of weight column '{weightColumn}' is 0, so no row counts.");
         return weights.ToArray();
     }
 

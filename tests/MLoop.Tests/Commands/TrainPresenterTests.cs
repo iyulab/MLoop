@@ -21,18 +21,39 @@ public class TrainPresenterTests : IDisposable
     {
         var path = Path.Combine(_dir, "data.csv");
         File.WriteAllText(path, csv);
+        return Shown(() => TrainPresenter.DisplayDataSummary(path, "y"));
+    }
+
+    private static string Shown(Action display)
+    {
         var original = AnsiConsole.Console;
         var buffer = new StringWriter();
         try
         {
             AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(buffer), Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors });
-            TrainPresenter.DisplayDataSummary(path, "y");
+            display();
             return buffer.ToString();
         }
         finally
         {
             AnsiConsole.Console = original;
         }
+    }
+
+    /// <summary>A result nothing grades is stated; the sign is for one that is low, or that a warning is about.</summary>
+    [Theory]
+    [InlineData("question-answering", "char_f1", 0.9867, false)]
+    [InlineData("regression", "r_squared", 0.05, true)]
+    [InlineData("regression", "r_squared", 0.95, null)]
+    public void OnlyAResultThatIsLow_CarriesAWarningSign(string task, string metric, double value, bool? sign)
+    {
+        var shown = Shown(() => TrainPresenter.DisplayDiagnostics(
+            new MLoop.Core.Diagnostics.PerformanceDiagnostics().Analyze(task, new Dictionary<string, double> { [metric] = value }, featureCount: 3, rowCount: 1000)));
+
+        Assert.Equal(sign == true, shown.Contains("Performance Diagnostics", StringComparison.Ordinal));
+        Assert.Equal(sign is null, shown.Length == 0);
+        if (sign == false)
+            Assert.Contains("0.9867", shown, StringComparison.Ordinal);
     }
 
     private static string Rows(string summary) => Regex.Match(summary, @"Rows\s*│\s*([\d,]+)").Groups[1].Value;

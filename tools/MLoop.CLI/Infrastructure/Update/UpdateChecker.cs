@@ -1,9 +1,13 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using MLoop.Ops.Display;
 
 namespace MLoop.CLI.Infrastructure.Update;
 
@@ -14,6 +18,17 @@ public sealed record UpdateCheck(UpdateInfo? Info, string? Failure = null, strin
 
 /// <summary>A download that is not known to be the published file, so nothing was replaced.</summary>
 public sealed class UnverifiedDownloadException(string message) : Exception(message);
+
+/// <summary>
+/// GitHub refused because this network address has used up the requests it answers without an account. <paramref name="resetsAt"/> is when
+/// it counts anew, when it said so.
+/// </summary>
+public sealed class RequestLimitException(DateTimeOffset? resetsAt)
+    : Exception("GitHub answers a limited number of requests an hour from one network address, and this one has used them up.")
+{
+    public string Tip { get; } = $"Run 'mloop update' again {(resetsAt is { } at ? $"after {TimestampDisplay.Local(at)}" : "in an hour")}, "
+        + "or download the binary by hand: https://github.com/iyulab/MLoop/releases";
+}
 
 public static class UpdateChecker
 {
@@ -80,6 +95,10 @@ public static class UpdateChecker
             WriteCache(info, installation);
             return new UpdateCheck(info);
         }
+        catch (RequestLimitException ex)
+        {
+            return new UpdateCheck(null, ex.Message, ex.Tip);
+        }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException)
         {
             Debug.WriteLine($"[MLoop] Update check failed: {ex.GetType().Name}: {ex.Message}");
@@ -111,9 +130,25 @@ public static class UpdateChecker
         return latest;
     }
 
+    /// <summary>Reads an answer of GitHub's API; a refusal for too many requests is told apart from the others, as waiting is all it needs.</summary>
+    private static async Task<T?> AskGitHubAsync<T>(HttpClient http, string url, JsonTypeInfo<T> type)
+    {
+        using var response = await http.GetAsync(url);
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests && Header("X-RateLimit-Remaining") == "0")
+            throw new RequestLimitException(
+                long.TryParse(Header("X-RateLimit-Reset"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+                && seconds <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
+                    ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+                    : null);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(type);
+
+        string? Header(string name) => response.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
+    }
+
     private static async Task<string?> LatestBinaryAsync(HttpClient http)
     {
-        var releases = await http.GetFromJsonAsync(GitHubReleasesUrl, GitHubSourceGenerationContext.Default.ListGitHubRelease);
+        var releases = await AskGitHubAsync(http, GitHubReleasesUrl, GitHubSourceGenerationContext.Default.ListGitHubRelease);
 
         // The latest release that has a binary for this platform
         var rid = InstallDetector.GetRuntimeIdentifier();
@@ -134,6 +169,7 @@ public static class UpdateChecker
     /// Downloads a version's binary and compares it with the SHA-256 the release states for it. The digest is asked for first: a file that
     /// cannot be checked is not worth the wait.
     /// </summary>
+    /// <exception cref="RequestLimitException">GitHub does not answer this address for now, so the digest is not known.</exception>
     /// <exception cref="UnverifiedDownloadException">The release states no digest, or the file received has another; no file is left.</exception>
     public static async Task DownloadLatestBinaryAsync(
         string version, string rid, string destinationPath, Action<long, long?>? onProgress = null)
@@ -188,7 +224,7 @@ public static class UpdateChecker
         GitHubRelease? release;
         try
         {
-            release = await http.GetFromJsonAsync(GitHubReleaseByTagUrl + version, GitHubSourceGenerationContext.Default.GitHubRelease);
+            release = await AskGitHubAsync(http, GitHubReleaseByTagUrl + version, GitHubSourceGenerationContext.Default.GitHubRelease);
         }
         catch (JsonException)
         {

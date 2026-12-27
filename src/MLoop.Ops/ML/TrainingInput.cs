@@ -85,9 +85,9 @@ public static class TrainingInput
         var file = Path.GetFileName(reportedAs ?? dataFile);
         var what = string.Join(" and ", missing.Select(m => $"the {m.Role} column '{m.Column}'"));
         var message = $"The project reads {what} of {file}, and the file has {(missing.Count == 1 ? "no such column" : "no such columns")}. Available columns: {string.Join(", ", columns)}.";
-        var hint = "Name the column of the file that holds it: mloop train <data-file> "
+        var hint = $"If the file has {(missing.Count == 1 ? "it" : "them")} under another name, name that column: mloop train <data-file> "
             + string.Join(" ", missing.Select(m => $"{m.Flag} <column>"))
-            + $" (or set {string.Join(" and ", missing.Select(m => m.Key))} in mloop.yaml).";
+            + $" (or set {string.Join(" and ", missing.Select(m => m.Key))} in mloop.yaml). If it does not, train on a file that has {(missing.Count == 1 ? "it" : "them")}: a {definition.Task} model cannot do without.";
         return new Refusal(message, hint);
     }
 
@@ -530,7 +530,7 @@ public static class TrainingInput
 
     /// <summary>
     /// Why the directory found for a directory-based task cannot be trained on — not the layout the task reads, no picture, a
-    /// class folder with none, a picture that cannot be read, annotations that are not readable COCO JSON or name a picture that
+    /// class folder with none, a picture that cannot be read, annotations that are not readable COCO JSON, hold no picture or no box, or name a picture that
     /// is not there or a box outside its picture — or <c>null</c> when
     /// it can. Asked before the run is queued, by <c>mloop train</c> and <c>POST /train</c> alike: a wrong folder is a refusal
     /// at the door, not a job that fails seconds later after taking its place in the queue, or a model trained on part of what

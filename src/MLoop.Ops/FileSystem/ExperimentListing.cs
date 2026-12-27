@@ -1,4 +1,6 @@
+using MLoop.Core.Data;
 using MLoop.Core.Models;
+using MLoop.Core.Preprocessing;
 using MLoop.Ops.Configuration;
 
 namespace MLoop.Ops.FileSystem;
@@ -10,6 +12,8 @@ namespace MLoop.Ops.FileSystem;
 /// <param name="QualityGate"><c>null</c> when the fixed quality gate passes; otherwise why a promotion is refused without force. The project's own <c>gate:</c> policy is judged at promotion — it costs an evaluation — and is not part of the listing.</param>
 /// <param name="QualityWarning"><c>null</c> unless the gate passes a model whose predicted labels are still not usable.</param>
 /// <param name="InputContract">The input contract the experiment was trained under (<c>--input-contract</c>); <c>null</c> when none.</param>
+/// <param name="InputColumns">The columns a file needs for <c>predict</c> to answer its rows (<see cref="ScoringPrep.InputColumns"/>). Empty when the
+/// model predicts without a file (<c>forecasting</c>); <c>null</c> when it is given pictures, or the experiment recorded no schema.</param>
 public sealed record ExperimentListRow(
     string ModelName,
     string ExperimentId,
@@ -24,7 +28,13 @@ public sealed record ExperimentListRow(
     string? QualityGate,
     string? QualityWarning,
     bool IsProduction,
-    string? InputContract = null);
+    string? InputContract = null,
+    IReadOnlyList<InputColumn>? InputColumns = null);
+
+/// <summary>A column a file needs for a prediction.</summary>
+/// <param name="Name">The name as the training file had it, before any prep step.</param>
+/// <param name="Type"><c>Numeric</c>, <c>Categorical</c>, <c>Text</c> or <c>Boolean</c>; <c>null</c> for a column a prep step makes the model's columns from.</param>
+public sealed record InputColumn(string Name, string? Type);
 
 /// <summary>
 /// The rows of <c>mloop list --json</c> and <c>GET /experiments</c> — one construction, so the two
@@ -61,15 +71,28 @@ public static class ExperimentListing
                 e.Status,
                 e.BestTrainer,
                 e.MetricName,
-                e.BestMetric,
+                MLoop.Core.Evaluation.MetricSanitizer.Measured(e.MetricName, e.BestMetric),
                 e.LabelColumn,
                 e.TrainingTimeSeconds,
                 detail?.Metrics,
                 detail is null ? null : ModelRegistry.QualityGateRefusal(detail, detail.Config?.Metric),
                 detail is null ? null : ModelRegistry.QualityGateWarning(detail),
                 production.TryGetValue(expModelName, out var productionId) && e.ExperimentId == productionId,
-                detail?.Config?.InputContract));
+                detail?.Config?.InputContract,
+                InputColumnsOf(detail)));
         }
         return (rows, production);
+    }
+
+    private static IReadOnlyList<InputColumn>? InputColumnsOf(ExperimentData? experiment)
+    {
+        if (experiment is null || DataLoaderFactory.IsDirectoryBased(experiment.Task))
+            return null;
+        // The horizon is all a forecast is asked with: predict reads no file.
+        if (TaskTypes.Canonical(experiment.Task) == "forecasting")
+            return [];
+        return experiment.Config?.InputSchema is { } schema
+            ? [.. ScoringPrep.InputColumns(schema).Select(c => new InputColumn(c.Name, c.DataType))]
+            : null;
     }
 }

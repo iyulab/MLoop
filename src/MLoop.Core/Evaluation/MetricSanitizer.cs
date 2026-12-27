@@ -65,6 +65,17 @@ public static class MetricSanitizer
     public static bool IsUndefinedSentinel(string metricName, double value)
         => MetricDirection.IsLowerBetter(metricName) ? value == double.MaxValue : value == double.MinValue;
 
+    /// <summary>The value for a reader outside MLoop: <c>null</c> for the sentinel, which is no measurement (<see cref="MeasuredMetricsJsonConverter"/> does the same for a table).</summary>
+    public static double? Measured(string? metricName, double? value)
+        => value is { } v && IsUndefinedSentinel(metricName ?? string.Empty, v) ? null : value;
+
+    /// <summary>The sentence naming the metrics of <paramref name="metrics"/> that could not be measured, or <c>null</c> when all were.</summary>
+    public static string? UnmeasuredNote(IReadOnlyDictionary<string, double> metrics)
+    {
+        var names = metrics.Where(m => IsUndefinedSentinel(m.Key, m.Value)).Select(m => m.Key).ToList();
+        return names.Count == 0 ? null : $"Not measured on this file, so absent from the metrics: {string.Join(", ", names)}.";
+    }
+
     /// <summary>
     /// A metric value for people: "not measured" for the sentinel (three hundred digits are not a number anyone can
     /// read), otherwise the value in <paramref name="format"/>.

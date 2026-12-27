@@ -5,6 +5,10 @@ $.experiments[]: object
 $.experiments[].bestMetric: number
 $.experiments[].bestTrainer: string
 $.experiments[].experimentId: string
+$.experiments[].inputColumns: array
+$.experiments[].inputColumns[]: object
+$.experiments[].inputColumns[].name: string
+$.experiments[].inputColumns[].type: string
 $.experiments[].inputContract: null
 $.experiments[].isProduction: boolean
 $.experiments[].labelColumn: string
@@ -652,6 +656,8 @@ $.runtimes[].requiredByTasks: array
 $.runtimes[].requiredByTasks[]: string
 $.runtimes[].requiredVersion: string
 $.runtimes[].sizeBytes: null|number
+$.runtimes[].usedBy: array
+$.runtimes[].usedBy[]: string
 ## encoder-list | encoder list -> exit 0
 $: object
 $.encoders: array
@@ -770,6 +776,7 @@ $.previousProduction: string
 $.qualityWarning: null
 $.selectedBy: string
 $.status: string
+$.warnings: null
 ## promote-better | promote -> exit 0
 $: object
 $.backupPath: string
@@ -780,6 +787,7 @@ $.previousProduction: string
 $.qualityWarning: null
 $.selectedBy: string
 $.status: string
+$.warnings: null
 ## promote-missing | promote -> exit 1
 $: object
 $.error: string

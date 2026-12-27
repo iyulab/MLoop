@@ -107,10 +107,10 @@ public sealed class CocoDataLoader : DataProviderBase
 
     /// <summary>
     /// Why the annotations of <paramref name="path"/> should not be trained on as they are — the file cannot be read as COCO
-    /// JSON, a picture it names is not there or cannot be opened, or a box has no area or reaches outside its picture — or
+    /// JSON, holds no picture or no box on one, a picture it names is not there or cannot be opened, or a box has no area or reaches outside its picture — or
     /// <c>null</c> when it names only pictures that are there and boxes inside them. Asked before a training run, which on a CPU can take hours: a warning above it is not
     /// read, and a detector learns a wrong box as readily as a right one. Evaluation reads such a set as before, skipping what
-    /// it cannot use with a warning. A file that holds no images or no annotations is reported when the run reads it.
+    /// it cannot use with a warning.
     /// </summary>
     public static ContentProblem? ContentProblems(string path)
     {
@@ -141,16 +141,23 @@ public sealed class CocoDataLoader : DataProviderBase
             return null;
         }
 
-        if (doc?.Images is null || doc.Annotations is null)
-            return null;
+        var pictures = (doc?.Images ?? []).Where(i => i.Id.HasValue && !string.IsNullOrWhiteSpace(i.FileName)).ToList();
+        if (pictures.Count == 0)
+            return new ContentProblem(annotationFile, "it names no picture (an entry of 'images' with an 'id' and a 'file_name').",
+                "Export the annotations again as COCO JSON (images, annotations, categories) with the pictures included; then train again.");
 
-        var annotations = doc.Annotations
+        var annotations = (doc!.Annotations ?? [])
             .Where(a => a.ImageId.HasValue && a.Bbox is { Count: 4 })
             .ToLookup(a => a.ImageId!.Value);
+        if (!pictures.Any(i => annotations.Contains(i.Id!.Value)))
+            return new ContentProblem(annotationFile,
+                $"it has no box on any of its {pictures.Count} picture(s) (an entry of 'annotations' with the picture's 'image_id' and a 'bbox' of four numbers).",
+                "Draw the boxes of the objects to find, or export the annotations again as COCO JSON with them included; then train again.");
+
         var missing = new List<string>();
         var unreadable = new List<string>();
         var outside = new List<string>();
-        foreach (var image in doc.Images.Where(i => i.Id.HasValue && !string.IsNullOrWhiteSpace(i.FileName)))
+        foreach (var image in pictures)
         {
             if (!annotations.Contains(image.Id!.Value))
                 continue;

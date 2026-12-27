@@ -16,6 +16,7 @@ namespace MLoop.CLI.Commands;
 public sealed class TrainingProgressTracker
 {
     private double _budgetSeconds;
+    private (TrainingPhase? Phase, int Done, double Elapsed) _firstOfPhase;
 
     /// <param name="configuredTimeLimitSeconds">
     /// The <c>--time</c> budget. Under auto-time this is only the starting value: the probe and
@@ -90,20 +91,20 @@ public sealed class TrainingProgressTracker
         $"[green]Training {Markup.Escape(modelName)}...[/]";
 
     /// <summary>The progress description for a phase boundary, or <c>null</c> to keep the current one.</summary>
-    public static string? PhaseDescription(TrainingProgress p, string modelName) => p.Phase switch
+    public string? PhaseDescription(TrainingProgress p, string modelName) => p.Phase switch
     {
         TrainingPhase.ProbeStart => $"[cyan]Phase 1:[/] Probe ({p.ProbeTimeSeconds}s)...",
         TrainingPhase.ProbeComplete => $"[cyan]Phase 2:[/] Main training ({p.FinalTimeSeconds}s)...",
         TrainingPhase.ProbeConverged => "[green]Converged[/] in probe phase",
         TrainingPhase.Complete => $"[green]Finalizing {Markup.Escape(modelName)}...[/]",
         TrainingPhase.Featurize when p.Steps > 0 =>
-            $"[green]Featurizing {p.Step}/{p.Steps}[/]{RemainingSuffix(p.Step, p.Steps, p.ElapsedSeconds)}",
+            $"[green]Featurizing {p.Step}/{p.Steps}[/]{RemainingSuffix(p, p.Step, p.Steps)}",
         // An early-stopping fit usually ends well before its cap, so the cap would predict a
         // remaining time many times too long — it is named as a cap instead.
         TrainingPhase.Epoch when p.MaxEpochs > 0 && p.StopsEarly =>
             $"[green]Epoch {p.Epoch}[/] (at most {p.MaxEpochs}; stops early once accuracy stops improving)",
         TrainingPhase.Epoch when p.MaxEpochs > 0 =>
-            $"[green]Epoch {p.Epoch}/{p.MaxEpochs}[/]{RemainingSuffix(p.Epoch, p.MaxEpochs, p.ElapsedSeconds)}",
+            $"[green]Epoch {p.Epoch}/{p.MaxEpochs}[/]{RemainingSuffix(p, p.Epoch, p.MaxEpochs)}",
         _ => null
     };
 
@@ -127,12 +128,18 @@ public sealed class TrainingProgressTracker
         return Math.Clamp((double)done / total * 100, 0, 99);
     }
 
-    // Units of one phase take about the same time, so the ones done predict the ones left.
-    private static string RemainingSuffix(int done, int total, double elapsedSeconds)
+    // Units of one phase take about the same time, so the ones done since the phase was first heard of predict the ones left. The
+    // clock started earlier: a first run's download of pretrained weights was counted into the first epoch, and 12 minutes were
+    // announced as an hour and a quarter.
+    private string RemainingSuffix(TrainingProgress p, int done, int total)
     {
-        if (done <= 0 || done >= total || elapsedSeconds <= 0)
+        if (_firstOfPhase.Phase != p.Phase || done < _firstOfPhase.Done)
+            _firstOfPhase = (p.Phase, done, p.ElapsedSeconds);
+        var units = done - _firstOfPhase.Done;
+        var seconds = p.ElapsedSeconds - _firstOfPhase.Elapsed;
+        if (units <= 0 || done >= total || seconds <= 0)
             return "";
-        var remaining = TimeSpan.FromSeconds(elapsedSeconds / done * (total - done));
+        var remaining = TimeSpan.FromSeconds(seconds / units * (total - done));
         return $" — about {FormatDuration(remaining)} left";
     }
 

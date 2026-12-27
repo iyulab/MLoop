@@ -135,6 +135,11 @@ raw detector score is not a probability with a 0.5 boundary, so mapping it would
 Do not confuse it with `intervalConfidence`, which is the band's **coverage level** (0.90 = "90% of
 rows fall inside"), a property of the model rather than of the row.
 
+### Image classification — which picture a row is
+
+Each row of an image classifier names its picture: `mloop predict --json` by `imagePath`, `POST /predict` by `imageSha256`, the SHA-256 of
+the picture sent. Rows come in the order of the pictures.
+
 ### Regression bands
 
 `score` is the prediction; `scoreLowerBound`/`scoreUpperBound` bracket it at the `intervalConfidence`

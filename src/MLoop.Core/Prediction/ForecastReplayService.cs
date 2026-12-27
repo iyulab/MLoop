@@ -72,6 +72,12 @@ public static class ForecastReplayService
             var configJson = await File.ReadAllTextAsync(configPath).ConfigureAwait(false);
             var configDoc = System.Text.Json.JsonDocument.Parse(configJson);
             trainDataPath = configDoc.RootElement.TryGetProperty("dataFile", out var df) ? df.GetString() : null;
+            // Recorded from the project's root, which holds the models folder this record is in.
+            var models = new DirectoryInfo(Path.GetDirectoryName(Path.GetFullPath(configPath))!);
+            while (models is not null && models.Name != ExperimentLayout.ModelsDirectory)
+                models = models.Parent;
+            if (trainDataPath is { Length: > 0 } && models?.Parent is { } root)
+                trainDataPath = ProjectPaths.Resolve(trainDataPath, root.FullName);
             valueColName = configDoc.RootElement.TryGetProperty("labelColumn", out var lc) ? lc.GetString() : null;
         }
 

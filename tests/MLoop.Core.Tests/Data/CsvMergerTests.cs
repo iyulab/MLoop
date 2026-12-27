@@ -123,8 +123,8 @@ public class CsvMergerTests : IDisposable
     [Fact]
     public async Task DiscoverMergeableCsvsAsync_ExcludesTheFileAMergeIsWrittenTo()
     {
-        // The merged file sits beside its sources: found again, it would count their rows a second time.
-        await File.WriteAllTextAsync(Path.Combine(_tempDirectory, CsvMerger.MergedFileName), "A,B,C\n1,2,3\n4,5,6\n7,8,9");
+        // A merge of an earlier version may still sit beside its sources: found again, it would count their rows a second time.
+        await File.WriteAllTextAsync(Path.Combine(_tempDirectory, "merged_train.csv"), "A,B,C\n1,2,3\n4,5,6\n7,8,9");
         await File.WriteAllTextAsync(Path.Combine(_tempDirectory, "data1.csv"), "A,B,C\n4,5,6");
         await File.WriteAllTextAsync(Path.Combine(_tempDirectory, "data2.csv"), "A,B,C\n7,8,9");
 
@@ -132,7 +132,7 @@ public class CsvMergerTests : IDisposable
 
         var group = Assert.Single(groups);
         Assert.Equal(2, group.FilePaths.Count);
-        Assert.DoesNotContain(group.FilePaths, p => Path.GetFileName(p).Equals(CsvMerger.MergedFileName, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(group.FilePaths, p => Path.GetFileName(p).Equals("merged_train.csv", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

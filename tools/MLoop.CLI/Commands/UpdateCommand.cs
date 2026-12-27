@@ -242,6 +242,11 @@ public static class UpdateCommand
             UpdateChecker.ReplaceExecutable(tempPath);
             return 0;
         }
+        catch (RequestLimitException ex)
+        {
+            ErrorConsole.Error(Markup.Escape(ex.Message), Markup.Escape(ex.Tip));
+            return 1;
+        }
         catch (UnverifiedDownloadException ex)
         {
             ErrorConsole.Error(Markup.Escape(ex.Message),

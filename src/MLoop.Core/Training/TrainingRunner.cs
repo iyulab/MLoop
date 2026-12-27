@@ -1520,6 +1520,22 @@ public partial class TrainingRunner
             : (model, ScoreMulticlass(ScoredOnce(calibration.Apply(_mlContext, model).Transform(testSet)), config.LabelColumn), null, calibration);
     }
 
+    /// <summary>
+    /// Which regression trainers can learn this label: a Poisson regression is of counts, and ML.NET refuses a label below zero - every trial of it
+    /// failed, and took its turn of the budget.
+    /// </summary>
+    internal static Func<string, bool> RegressionTrainers(IDataView trainSet, string labelColumn)
+    {
+        var belowZero = new Lazy<bool>(() => trainSet.Schema.GetColumnOrNull(labelColumn) is { Type: NumberDataViewType { RawType: var raw } } && raw == typeof(float)
+            && trainSet.GetColumn<float>(labelColumn).Any(y => y < 0));
+        return name => name switch
+        {
+            "LightGbm" => LightGbmLoads.Value,
+            "LbfgsPoissonRegression" => !belowZero.Value,
+            _ => true,
+        };
+    }
+
     private Task<TrainedModel> RunRegressionAsync(
         IDataView trainSet,
         IDataView testSet,
@@ -1527,7 +1543,7 @@ public partial class TrainingRunner
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
-            CandidateCatalog.Regression(name => name != "LightGbm" || LightGbmLoads.Value),
+            CandidateCatalog.Regression(RegressionTrainers(trainSet, config.LabelColumn)),
             OptimizingMetric(config), ScoreRegression, progress, cancellationToken,
             (model, predictions, _) =>
             {

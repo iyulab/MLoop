@@ -130,6 +130,25 @@ public class ExperimentReportTests
     }
 
     [Fact]
+    public void A_task_that_fits_without_a_search_does_not_claim_a_time_limit()
+    {
+        var experiment = Completed();
+        var clustering = new ExperimentData
+        {
+            ModelName = experiment.ModelName,
+            ExperimentId = experiment.ExperimentId,
+            Timestamp = experiment.Timestamp,
+            Status = experiment.Status,
+            Task = "clustering",
+            Config = experiment.Config,
+            Result = experiment.Result,
+            Metrics = experiment.Metrics
+        };
+
+        Assert.Contains("| Time limit | not used", ExperimentReport.Render(clustering, [], Root, Version));
+    }
+
+    [Fact]
     public void An_auto_time_budget_says_it_was_chosen_and_what_it_granted()
     {
         // An auto-time run used to record the configured default (300 s) it never ran under.

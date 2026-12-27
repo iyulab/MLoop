@@ -139,6 +139,66 @@ public sealed class UpdateNetworkTests : IDisposable
         Assert.Null((await UpdateChecker.AskForLatestAsync(Binary)).Info);
     }
 
+    private static HttpResponseMessage Refusal(HttpStatusCode status, string remaining, string? reset)
+    {
+        var response = new HttpResponseMessage(status);
+        response.Headers.Add("X-RateLimit-Remaining", remaining);
+        if (reset is not null)
+            response.Headers.Add("X-RateLimit-Reset", reset);
+        return response;
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task ARefusalForTooManyRequests_SaysSo_AndWhenItEnds(HttpStatusCode status)
+    {
+        var reset = new DateTimeOffset(2031, 2, 3, 4, 5, 6, TimeSpan.Zero);
+        Serve(_ => Refusal(status, "0", "1927857906"));
+
+        var check = await UpdateChecker.AskForLatestAsync(Binary);
+
+        Assert.Null(check.Info);
+        Assert.Contains("limited number of requests an hour", check.Failure, StringComparison.Ordinal);
+        Assert.Contains(MLoop.Ops.Display.TimestampDisplay.Local(reset), check.Tip, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("soon")]
+    [InlineData("9223372036854775807")]
+    public async Task ARefusalForTooManyRequests_WithoutATimeThatCanBeRead_SaysAnHour(string? reset)
+    {
+        Serve(_ => Refusal(HttpStatusCode.Forbidden, "0", reset));
+
+        Assert.Contains("in an hour", (await UpdateChecker.AskForLatestAsync(Binary)).Tip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARefusalForAnotherReason_IsNotCalledALimit()
+    {
+        Serve(_ => Refusal(HttpStatusCode.Forbidden, "12", null));
+
+        Assert.Contains("HTTP 403", (await UpdateChecker.AskForLatestAsync(Binary)).Failure, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ALimitReachedBetweenTheCheckAndTheDownload_FailsTheUpdate_AndReplacesNothing()
+    {
+        var exe = Path.Combine(_scratch, "mloop");
+        await File.WriteAllTextAsync(exe, "old", TestContext.Current.CancellationToken);
+        UpdateChecker.ExecutablePath = exe;
+        UpdateCommand.DetectInstall = () => Binary;
+        Serve(request => request.RequestUri!.ToString().Contains("/tags/", StringComparison.Ordinal)
+            ? Refusal(HttpStatusCode.Forbidden, "0", null)
+            : Json(Releases(("v99.0.0", [Asset]))));
+
+        await Assert.ThrowsAsync<RequestLimitException>(() => UpdateChecker.DownloadLatestBinaryAsync("99.0.0", Rid, exe + ".tmp"));
+        Assert.Equal(1, await UpdateCommand.ExecuteAsync(checkOnly: false));
+        Assert.Equal("old", await File.ReadAllTextAsync(exe, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain(_requests, r => r.Contains("/download/", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AFreshCachedAnswer_IsUsedWithoutAskingTheNetwork_AStaleOne_IsNot()
     {

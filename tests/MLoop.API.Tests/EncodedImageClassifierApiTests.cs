@@ -163,10 +163,47 @@ public class EncodedImageClassifierApiTests : IClassFixture<TestWebApplicationFa
         for (var i = 0; i < pictures.Count; i++)
         {
             Assert.Equal(labels[i], predictions[i].GetProperty("predictedLabel").GetString());
+            Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(pictures[i])), predictions[i].GetProperty("imageSha256").GetString());
             for (var k = 0; k < names.Count; k++)
                 Assert.Equal(scores[i][k], predictions[i].GetProperty("probabilities").GetProperty(names[k]).GetDouble(), 5);
         }
         Assert.Equal(Classes, labels);
+    }
+
+    [Theory]
+    [InlineData("&scoreThreshold=0.3", false)]
+    [InlineData("", true)]
+    public async Task A_box_confidence_is_refused_for_a_model_that_finds_no_boxes(string query, bool inBody)
+    {
+        var name = SeedProductionModel("enc-cls-threshold");
+        var body = new Dictionary<string, object> { ["images"] = new[] { Convert.ToBase64String(Picture("red", 1)) } };
+        if (inBody)
+            body["scoreThreshold"] = 0.3;
+
+        var response = await _client.PostAsJsonAsync($"/predict?name={name}{query}", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("scoreThreshold is for an object-detection model", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    // A name put beside the pictures was ignored, and the default model answered.
+    [Theory]
+    [InlineData("name", "'name' belongs in the address, not in the request body: /predict?name=", false)]
+    [InlineData("name", "'name' belongs in the address, not in the request body: /predict?name=", true)]
+    [InlineData("scoreTreshold", "Unknown field 'scoreTreshold'", false)]
+    [InlineData("scoreTreshold", "Unknown field 'scoreTreshold'", true)]
+    public async Task A_field_beside_the_pictures_that_is_not_taken_is_refused(string field, string said, bool asForm)
+    {
+        var name = SeedProductionModel("enc-cls-fields");
+        var picture = Picture("red", 1);
+        using HttpContent content = asForm
+            ? new MultipartFormDataContent { { new ByteArrayContent(picture), "file", "a.png" }, { new StringContent("0.3"), field } }
+            : JsonContent.Create(new Dictionary<string, object> { ["images"] = new[] { Convert.ToBase64String(picture) }, [field] = 0.3 });
+
+        var response = await _client.PostAsync($"/predict?name={name}", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(said, JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("error").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

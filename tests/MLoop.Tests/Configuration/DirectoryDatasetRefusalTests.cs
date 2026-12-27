@@ -40,7 +40,9 @@ public sealed class DirectoryDatasetRefusalTests : IDisposable
     {
         var none = Dir("none");
         var one = Dir("one");
-        File.WriteAllText(Path.Combine(one, "annotations.json"), "{}");
+        File.WriteAllBytes(Path.Combine(one, "a.png"), Png(20, 10));
+        File.WriteAllText(Path.Combine(one, "annotations.json"),
+            """{"images": [{"id": 1, "file_name": "a.png"}], "annotations": [{"image_id": 1, "category_id": 1, "bbox": [1, 1, 5, 5]}], "categories": [{"id": 1, "name": "box"}]}""");
         var two = Dir("two");
         File.WriteAllText(Path.Combine(two, "a.json"), "{}");
         File.WriteAllText(Path.Combine(two, "b.json"), "{}");
@@ -98,6 +100,27 @@ public sealed class DirectoryDatasetRefusalTests : IDisposable
         Assert.Contains("1 picture it names is not there: gone.png", refusal.Message, StringComparison.Ordinal);
         // The box a pixel over the edge is rounding; the one seven pixels over is not.
         Assert.Contains("1 box is empty or reaches outside its picture: a.png (20x10) has box x=15, y=2, width=12, height=5", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{}""", "names no picture")]
+    [InlineData("""null""", "names no picture")]
+    [InlineData("""{"images": [], "annotations": [{"image_id": 1, "bbox": [1, 1, 5, 5]}]}""", "names no picture")]
+    [InlineData("""{"images": [{"id": 1, "file_name": "a.png"}]}""", "has no box on any of its 1 picture(s)")]
+    [InlineData("""{"images": [{"id": 1, "file_name": "a.png"}], "annotations": []}""", "has no box on any of its 1 picture(s)")]
+    [InlineData("""{"images": [{"id": 1, "file_name": "a.png"}], "annotations": [{"image_id": 1}]}""", "has no box on any of its 1 picture(s)")]
+    [InlineData("""{"images": [{"id": 1, "file_name": "a.png"}], "annotations": [{"image_id": 7, "bbox": [1, 1, 5, 5]}]}""", "has no box on any of its 1 picture(s)")]
+    public void AnnotationsWithNoPictureOrNoBoxAreRefusedAtTheDoor(string json, string said)
+    {
+        var root = Dir("coco-empty");
+        File.WriteAllBytes(Path.Combine(root, "a.png"), Png(20, 10));
+        File.WriteAllText(Path.Combine(root, "annotations.json"), json);
+
+        var refusal = TrainingInput.DirectoryDatasetRefusal("object-detection", root)!;
+
+        Assert.Contains("annotations.json", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains(said, refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("then train again", refusal.Hint!, StringComparison.Ordinal);
     }
 
     [Fact]

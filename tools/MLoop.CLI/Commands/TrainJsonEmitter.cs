@@ -31,7 +31,8 @@ public sealed class TrainJsonEmitter(TextWriter output)
     {
         WriteIndented = false,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new MLoop.Core.Evaluation.MeasuredMetricsJsonConverter() }
     };
 
     private readonly TextWriter _output = output ?? throw new ArgumentNullException(nameof(output));

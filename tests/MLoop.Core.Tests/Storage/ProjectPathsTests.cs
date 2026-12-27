@@ -27,6 +27,26 @@ public class ProjectPathsTests
     }
 
     [Fact]
+    public void APathInTheProject_IsRecordedFromItsRoot_AndReadBackWhereverTheProjectIs()
+    {
+        var recorded = ProjectPaths.AsRecorded(Path.Combine(Root, "datasets", "train.csv"), Root);
+
+        Assert.Equal("datasets/train.csv", recorded);
+        var moved = Path.Combine(Path.GetTempPath(), "moved");
+        Assert.Equal(Path.Combine(moved, "datasets", "train.csv"), ProjectPaths.Resolve(recorded, moved));
+    }
+
+    [Fact]
+    public void APathOutsideTheProject_IsRecordedAsItIs()
+    {
+        var sibling = Root + "-other" + Path.DirectorySeparatorChar + "train.csv";
+
+        Assert.Equal(sibling, ProjectPaths.AsRecorded(sibling, Root));
+        Assert.Equal("datasets/train.csv", ProjectPaths.AsRecorded("datasets/train.csv", Root));
+        Assert.Equal("", ProjectPaths.AsRecorded("", Root));
+    }
+
+    [Fact]
     public void IsSame_ComparesPlaces_NotSpellings()
     {
         Assert.True(ProjectPaths.IsSame(Path.Combine(Root, "a", "..", "b"), Path.Combine(Root, "b")));

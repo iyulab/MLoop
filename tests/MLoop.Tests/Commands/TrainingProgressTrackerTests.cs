@@ -169,7 +169,7 @@ public class TrainingProgressTrackerTests
     public void A_model_name_renders_as_text_in_start_and_finalize_descriptions(string name)
     {
         var start = new Spectre.Console.Markup(TrainingProgressTracker.StartDescription(name));
-        var finalize = TrainingProgressTracker.PhaseDescription(
+        var finalize = new TrainingProgressTracker(300).PhaseDescription(
             new MLoop.Core.Models.TrainingProgress
             {
                 TrialNumber = 0,
@@ -208,8 +208,10 @@ public class TrainingProgressTrackerTests
     [Fact]
     public void An_epoch_says_how_far_along_and_about_how_long_is_left()
     {
-        // Three epochs in four minutes: seven more take about nine minutes and a third.
-        var text = TrainingProgressTracker.PhaseDescription(Epoch(3, 10, elapsed: 240), "default")!;
+        // The first epoch ended forty minutes in, a download among them; two more took 160 s, so seven more take about nine minutes.
+        var tracker = new TrainingProgressTracker(300);
+        Assert.DoesNotContain("left", tracker.PhaseDescription(Epoch(1, 10, elapsed: 2400), "default")!);
+        var text = tracker.PhaseDescription(Epoch(3, 10, elapsed: 2560), "default")!;
 
         Assert.Contains("Epoch 3/10", text);
         Assert.Contains("about 9m left", text);
@@ -231,13 +233,15 @@ public class TrainingProgressTrackerTests
     [Fact]
     public void Featurization_moves_the_bar_and_estimates_what_is_left()
     {
-        // 100 of 400 images in two minutes: the other 300 take about six.
-        var p = Featurized(100, 400, elapsed: 120);
+        // 90 of 400 images in the two minutes since the tenth: the other 300 take about seven.
+        var tracker = new TrainingProgressTracker(300);
+        tracker.PhaseDescription(Featurized(10, 400, elapsed: 900), "default");
+        var p = Featurized(100, 400, elapsed: 1020);
 
         Assert.Equal(25, TrainingProgressTracker.FitPercent(p));
-        var text = TrainingProgressTracker.PhaseDescription(p, "default")!;
+        var text = tracker.PhaseDescription(p, "default")!;
         Assert.Contains("Featurizing 100/400", text);
-        Assert.Contains("about 6m left", text);
+        Assert.Contains("about 7m left", text);
         Assert.NotNull(new Spectre.Console.Markup(text));
     }
 
@@ -258,7 +262,7 @@ public class TrainingProgressTrackerTests
             StopsEarly = true
         };
 
-        var text = TrainingProgressTracker.PhaseDescription(p, "default")!;
+        var text = new TrainingProgressTracker(300).PhaseDescription(p, "default")!;
         Assert.Contains("Epoch 12", text);
         Assert.Contains("at most 200", text);
         Assert.DoesNotContain("12/200", text);
@@ -269,7 +273,9 @@ public class TrainingProgressTrackerTests
     [Fact]
     public void The_last_epoch_promises_no_remaining_time()
     {
-        var text = TrainingProgressTracker.PhaseDescription(Epoch(10, 10, elapsed: 800), "default")!;
+        var tracker = new TrainingProgressTracker(300);
+        tracker.PhaseDescription(Epoch(1, 10, elapsed: 80), "default");
+        var text = tracker.PhaseDescription(Epoch(10, 10, elapsed: 800), "default")!;
 
         Assert.Contains("Epoch 10/10", text);
         Assert.DoesNotContain("left", text);

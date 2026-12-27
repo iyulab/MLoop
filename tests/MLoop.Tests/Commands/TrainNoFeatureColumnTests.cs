@@ -121,6 +121,29 @@ public sealed class TrainNoFeatureColumnTests : IDisposable
         Assert.DoesNotContain("every trainer failed", said);
     }
 
+    [Theory]
+    [InlineData("Unnamed: 0,when,y", "when (DateTime", "row index — Unnamed: 0")]
+    [InlineData(",y", "every column except the label was", "row index — (no name)")]
+    public async Task ADateOrAnIndexColumn_IsRefusedBeforeTheFirstTrial_NamingEach(string header, params string[] named)
+    {
+        var (initExit, initOutput, _) = await CliRunner.RunAsync("init", "p", "--task", "regression");
+        Assert.True(initExit == 0, initOutput);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        var csv = new StringBuilder(header + "\n");
+        for (var i = 0; i < 200; i++)
+            csv.Append(CultureInfo.InvariantCulture, $"{i},{(header.Contains("when") ? $"{new DateTime(2024, 1, 1).AddHours(i):yyyy-MM-dd HH:mm:ss}," : "")}{i * 7 % 50}.5\n");
+        await File.WriteAllTextAsync("datasets/train.csv", csv.ToString());
+
+        var (exit, output, error) = await CliRunner.RunAsync(
+            "train", "datasets/train.csv", "--label", "y", "--max-trials", "3", "--time", "30", "--no-promote");
+
+        Assert.NotEqual(0, exit);
+        var said = output + error;
+        Assert.Contains("No column is left to train on", said);
+        Assert.All(named, n => Assert.Contains(n, said));
+        Assert.DoesNotContain("every trainer failed", said);
+    }
+
     [Fact]
     public async Task ThePreflight_SaysWhatTrainingWouldRefuse_AndSaysNothingOnceTheRoleIsDeclared()
     {

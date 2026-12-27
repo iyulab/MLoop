@@ -228,9 +228,7 @@ public static class PromoteCommand
                     return 1;
                 }
 
-                // Under --json, narration is routed to stderr, so the warning never breaks the document.
-                AnsiConsole.MarkupLineInterpolated(
-                        $"[yellow]Warning:[/] promoting despite the quality gate (--force): {refusal}.");
+                WarningConsole.Warn(Markup.Escape($"promoting despite the quality gate (--force): {refusal}."));
             }
 
             // The project's own gate policy (mloop.yaml `gate:`), judged on its evaluation set.
@@ -243,8 +241,7 @@ public static class PromoteCommand
                                + "Use --force to promote it anyway."));
                     return 1;
                 }
-                AnsiConsole.MarkupLineInterpolated(
-                        $"[yellow]Warning:[/] promoting despite the gate policy (--force): {policyRefusal}.");
+                WarningConsole.Warn(Markup.Escape($"promoting despite the gate policy (--force): {policyRefusal}."));
             }
 
             // Passes the gate, but its predicted labels are not what it is good for.
@@ -531,6 +528,7 @@ public static class PromoteCommand
             BackupPath = backupPath,
             QualityWarning = qualityWarning,
             NotBetterThanProduction = notBetterThanProduction,
+            Warnings = JsonOutputScope.Warnings,
         }, options));
     }
 
@@ -552,6 +550,7 @@ public static class PromoteCommand
             PreviousProduction = experimentId,
             BackupPath = (string?)null,
             QualityWarning = (string?)null,
+            Warnings = JsonOutputScope.Warnings,
         }, options));
     }
 
@@ -578,6 +577,7 @@ public static class PromoteCommand
             CurrentProduction = currentProduction,
             WouldReplace = currentProduction != null && currentProduction != experimentId,
             Applied = false,
+            Warnings = JsonOutputScope.Warnings,
         }, options));
     }
 

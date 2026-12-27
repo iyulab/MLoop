@@ -30,13 +30,23 @@ public class DetectionScoreThresholdRequestTests
         Assert.Equal(DetectionScoreThreshold.Default, threshold);
     }
 
-    [Fact]
-    public void TheBodyField_IsRead()
+    [Theory]
+    [InlineData("scoreThreshold")]
+    [InlineData("ScoreThreshold")]
+    public void TheBodyField_IsRead_WhateverItsCase(string field)
     {
-        var (threshold, error) = ObjectDetectionPredictions.ReadScoreThreshold(Request(null), Body("{\"images\":[],\"scoreThreshold\":0.1}"));
+        var (threshold, error) = ObjectDetectionPredictions.ReadScoreThreshold(Request(null), Body($"{{\"images\":[],\"{field}\":0.1}}"));
 
         Assert.Null(error);
         Assert.Equal(0.1, threshold);
+    }
+
+    // A table may have a column of that name: only a field beside the pictures asks for a confidence.
+    [Fact]
+    public void AColumnOfThatName_InARow_AsksForNothing()
+    {
+        Assert.False(ObjectDetectionPredictions.NamesScoreThreshold(Request(null), Body("{\"scoreThreshold\":0.1}"), sentImages: false));
+        Assert.True(ObjectDetectionPredictions.NamesScoreThreshold(Request(null), Body("{\"images\":[],\"scoreThreshold\":0.1}"), sentImages: true));
     }
 
     [Fact]

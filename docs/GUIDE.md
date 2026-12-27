@@ -809,6 +809,9 @@ The gate's floor for `accuracy` is a point estimate (the share of the most commo
 
 `mloop list --json` carries each experiment's `metrics`, the gate's verdict as `qualityGate` (`null`
 when it passes) and `qualityWarning` (`null` unless the gate passed it with the warning above).
+`inputColumns` lists the columns a file needs for `predict` to answer its rows (`name`, `type`), as an unprepared file names them: a
+column a prep step renamed or made is given as the one it comes from. It is `[]` for `forecasting`, which reads no file, and `null` for a
+model of pictures. `GET /experiments` answers the same rows, without the fields that are `null`.
 `POST /promote` applies the same gate and answers 422; send `"force": true` to override.
 
 Promoting the experiment that is already in production changes nothing — `mloop promote` says so (`--json` reports `status: "unchanged"`), `POST /promote` answers 200 with `"unchanged": true`, and neither writes a backup or a history record; `--force` / `"force": true` promotes it again.
@@ -3510,7 +3513,7 @@ mloop info file2.csv
 # If columns match, use --data to specify files
 mloop train --data file1.csv file2.csv --label Target --task regression
 
-# For auto-discovery, ensure files have identical columns. The joined rows are written to datasets/merged_train.csv;
+# For auto-discovery, ensure files have identical columns. The joined rows are written to .mloop/merged/<model>.csv;
 # train.csv (the project's own training file), validation.csv, test.csv and predict.csv are not joined and are never replaced
 mloop train --auto-merge --label Target --task regression
 ```

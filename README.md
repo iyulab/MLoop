@@ -592,6 +592,7 @@ mloop promote -- --lastest     # '--lastest' is the experiment id
 - **[Embedding MLoop.Core](docs/EMBEDDING.md)** - In-process consumers: DL-weight pruning recipe & security floor
 - **[Contributing](CONTRIBUTING.md)** - Contribution guidelines and development workflow
 - **[Releasing](docs/RELEASING.md)** - Maintainer procedure: walk the new-user path on the built binary, run suites serially, confirm CI on the pushed commit, then publish
+- **[Technical report](https://doi.org/10.5281/zenodo.25606462)** - What became of 38 design changes to the trainer search: which were kept, which were rejected, and how the result compares with FLAML on 25 tables (PDF, data and code)
 
 ## Why MLoop?
 

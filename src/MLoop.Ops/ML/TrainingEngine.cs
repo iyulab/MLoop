@@ -430,7 +430,8 @@ public class TrainingEngine : ITrainingEngine
     /// <summary>
     /// <see cref="NoFeatureColumnMessage"/> when the table has columns beside the label and none is left to read as a
     /// feature once the rules' exclusions (<paramref name="exclusions"/>), the <c>ignore</c> overrides and the other
-    /// roles (weight, group, user, item) are set aside; null otherwise. The one judgment training and
+    /// roles (weight, group, user, item) are set aside, and the index columns every load removes
+    /// (<see cref="CsvDataLoader.IsLikelyIndexColumn"/>); null otherwise. The one judgment training and
     /// <c>train --analyze-data</c> both ask, so the preflight and the refusal cannot disagree.
     /// </summary>
     public static string? NoFeatureColumnRefusal(TrainingConfig config, string dataFilePath, IReadOnlyList<ExcludedColumn> exclusions)
@@ -442,30 +443,34 @@ public class TrainingEngine : ITrainingEngine
             .ToList();
         var left = CsvDataLoader.FeatureColumnsLeft(dataFilePath, config.LabelColumn,
             exclusions.Select(c => c.Name), ignored.Concat(config.RoleColumns));
-        if (left.Count > 0) return null;
+        if (left.Any(c => !CsvDataLoader.IsLikelyIndexColumn(c))) return null;
+        var index = CsvDataLoader.IndexColumns(dataFilePath);
         // a table of the label alone has no feature to lose — the loader says what is wrong with it
-        return CsvDataLoader.FeatureColumnsLeft(dataFilePath, config.LabelColumn, [], []).Count == 0
+        return CsvDataLoader.FeatureColumnsLeft(dataFilePath, config.LabelColumn, [], []).Count == 0 && index.Count == 0
             ? null
-            : NoFeatureColumnMessage(exclusions, ignored);
+            : NoFeatureColumnMessage(exclusions, ignored, index);
     }
 
     /// <summary>
     /// The refusal when no column is left to read as a feature: each column a rule excluded with its reason, each
-    /// one declared <c>ignore</c>, and how to keep one — a type declared under the model's <c>columns:</c> is never
-    /// excluded.
+    /// one declared <c>ignore</c>, each index column, and how to keep one — a type declared under the model's
+    /// <c>columns:</c> is never excluded; an index column goes by its name, so it is kept by naming it.
     /// </summary>
-    internal static string NoFeatureColumnMessage(IEnumerable<ExcludedColumn> excluded, IEnumerable<string> declaredIgnore)
+    internal static string NoFeatureColumnMessage(
+        IEnumerable<ExcludedColumn> excluded, IEnumerable<string> declaredIgnore, IReadOnlyList<string> indexColumns)
     {
         var removed = excluded.Select(c => $"{c.Name} ({c.Reason}{ExclusionReason(c.Reason)})").ToList();
         var ignored = declaredIgnore.ToList();
         var parts = new List<string>();
         if (removed.Count > 0) parts.Add("excluded from the features — " + string.Join("; ", removed));
         if (ignored.Count > 0) parts.Add("declared `type: ignore` — " + string.Join(", ", ignored));
+        if (indexColumns.Count > 0) parts.Add("left out as the table's row index — " + string.Join(", ", indexColumns));
         var why = parts.Count > 0 ? string.Join(", and ", parts) : "given another role (weight, split group, group, user or item)";
         return "No column is left to train on: every column except the label was " + why
             + ". To keep a column as a feature, declare how it is read under the model's `columns:` in mloop.yaml "
             + "(`type: text`, `categorical` or `numeric`) — a declared column is never excluded"
             + (ignored.Count > 0 ? ", and remove its `type: ignore`" : "")
+            + (indexColumns.Count > 0 ? "; an index column is kept only under a name of its own in the file" : "")
             + "; otherwise unpack or derive features from the data first.";
     }
 

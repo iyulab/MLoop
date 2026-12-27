@@ -380,6 +380,14 @@ public class CsvDataLoader : DataProviderBase, Contracts.IDataProvider
     }
 
     /// <summary>
+    /// The columns of the CSV file at <paramref name="filePath"/> every load removes as a row index
+    /// (<see cref="IsLikelyIndexColumn"/>), one without a name as <c>(no name)</c>.
+    /// </summary>
+    public static IReadOnlyList<string> IndexColumns(string filePath) =>
+        ReadCsvHeaders(filePath).Where(IsLikelyIndexColumn)
+            .Select(h => string.IsNullOrWhiteSpace(h) ? "(no name)" : h.Trim()).ToList();
+
+    /// <summary>
     /// The single inference schema-reconciliation step that predict and evaluate both run
     /// after <see cref="ColumnLayoutInference"/>. It (1) overrides each non-label column's inferred <c>DataKind</c> to
     /// the type training fitted on — the inferred layout can misdetect types when the inference data is
