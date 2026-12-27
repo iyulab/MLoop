@@ -126,6 +126,44 @@ public static class ScoringPrep
             .SelectMany(Sources).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// The columns a file needs for the model to answer its rows: the features of <paramref name="schema"/>, each traced back through the steps
+    /// training applied to the columns it was made from. A column a step renamed or made is given under the names the unprepared file has.
+    /// </summary>
+    /// <returns>Name and data type (<see cref="SchemaDataTypes"/>), in the order of the schema; the type is null for a column a step made others
+    /// from, whose own values the schema does not describe.</returns>
+    public static IReadOnlyList<(string Name, string? DataType)> InputColumns(InputSchemaInfo schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        var needed = schema.Columns.Where(c => c.Purpose == "Feature").Select(c => (c.Name, DataType: (string?)c.DataType)).ToList();
+        foreach (var step in ToApply(schema).AsEnumerable().Reverse())
+            needed = [.. needed.SelectMany(c => MadeFrom(step, c.Name) is { } from
+                    ? from.Select(name => (Name: name, DataType: PrepStepRules.Canonical(step.Type) == "rename-columns" ? c.DataType : null))
+                    : [c])
+                .DistinctBy(c => c.Name, StringComparer.OrdinalIgnoreCase)];
+        return needed;
+    }
+
+    /// <summary>The columns <paramref name="step"/> makes the column <paramref name="name"/> from, or null when it does not make it.</summary>
+    private static IEnumerable<string>? MadeFrom(PrepStep step, string name)
+    {
+        bool Is(string? made) => string.Equals(made, name, StringComparison.OrdinalIgnoreCase);
+        // A column made from others of the file, which stay in it: only the one it was made from is asked for.
+        IEnumerable<string>? From(Func<string, bool> makesIt) => ColumnsOf(step).Where(makesIt).Take(1).ToList() is { Count: > 0 } from ? from : null;
+
+        return PrepStepRules.Canonical(step.Type) switch
+        {
+            "rename-columns" => (step.Mapping ?? []).Where(m => Is(m.Value)).Select(m => m.Key).Take(1).ToList() is { Count: > 0 } old ? old : null,
+            "add-column" => Is(step.Column) ? Sources(step) : null,
+            "extract-date" => From(c => DataPipelineExecutor.DateParts(step).Any(part => Is($"{c}_{part}"))),
+            "parse-korean-time" => From(c => Is(step.OutputColumn ?? $"{c}_parsed")),
+            "rolling" => From(c => Is(DataPipelineExecutor.RollingColumn(step, c))),
+            "split-list" => From(c => name.StartsWith(c + ".", StringComparison.OrdinalIgnoreCase) && name[(c.Length + 1)..].All(char.IsAsciiDigit)),
+            "resample" => ColumnsOf(step).Any(c => Is(c)) && step.TimeColumn is { } time ? [name, time] : null,
+            _ => null,
+        };
+    }
+
+    /// <summary>
     /// <paramref name="step"/> as it is to be applied to other rows than these: a <c>fill-missing</c> by median, mean or mode becomes a fill with the
     /// value each column had in the training file, one step a column. Any other step is itself.
     /// </summary>

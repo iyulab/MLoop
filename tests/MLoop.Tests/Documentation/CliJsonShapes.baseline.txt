@@ -5,6 +5,10 @@ $.experiments[]: object
 $.experiments[].bestMetric: number
 $.experiments[].bestTrainer: string
 $.experiments[].experimentId: string
+$.experiments[].inputColumns: array
+$.experiments[].inputColumns[]: object
+$.experiments[].inputColumns[].name: string
+$.experiments[].inputColumns[].type: string
 $.experiments[].inputContract: null
 $.experiments[].isProduction: boolean
 $.experiments[].labelColumn: string

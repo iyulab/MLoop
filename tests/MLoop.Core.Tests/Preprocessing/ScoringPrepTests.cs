@@ -234,4 +234,58 @@ public class ScoringPrepTests
         public void Error(string message) { }
         public void Error(string message, Exception exception) { }
     }
+
+    public static TheoryData<string, PrepStep[], string, string> StepsAndTheFilesTheyNeed() => new()
+    {
+        // what · steps · the model's features · the columns the file needs
+        { "none", [], "a,b", "a,b" },
+        { "in place", [new() { Type = "fill-missing", Method = "constant", Value = "0", Columns = ["a"] }, new() { Type = "remove-columns", Columns = ["z"] }], "a,b", "a,b" },
+        { "renamed", [new() { Type = "rename-columns", Mapping = new() { ["raw"] = "a" } }], "a,b", "raw,b" },
+        { "renamed twice", [new() { Type = "rename-columns", Mapping = new() { ["raw"] = "mid" } }, new() { Type = "rename-columns", Mapping = new() { ["mid"] = "a" } }], "a", "raw" },
+        { "names exchanged", [new() { Type = "rename-columns", Mapping = new() { ["a"] = "b", ["b"] = "c" } }], "b,c", "a,b" },
+        { "parts of a date", [new() { Type = "extract-date", Column = "day", Features = ["Year", "Month"] }], "day_Year,day_Month,b", "day,b" },
+        { "rolling", [new() { Type = "rolling", Columns = ["a"], WindowSize = 2, Method = "mean", OutputSuffix = "_r" }], "a,a_r", "a" },
+        { "a copy", [new() { Type = "add-column", Column = "made", Expression = "copy:a" }], "made,b", "a,b" },
+        { "a constant", [new() { Type = "add-column", Column = "made", Value = "1" }], "made,b", "b" },
+        { "a list split", [new() { Type = "split-list", Columns = ["v"] }], "v.0,v.1", "v" },
+        { "renamed, then its parts", [new() { Type = "rename-columns", Mapping = new() { ["raw"] = "day" } }, new() { Type = "extract-date", Column = "day", Features = ["Month"] }], "day_Month", "raw" },
+    };
+
+    [Theory]
+    [MemberData(nameof(StepsAndTheFilesTheyNeed))]
+    public void The_columns_a_file_needs_are_the_ones_that_prepare_into_the_models_features(string what, PrepStep[] steps, string features, string needed)
+    {
+        var schema = new InputSchemaInfo
+        {
+            CapturedAt = default,
+            PrepSteps = [.. steps],
+            Columns = [.. features.Split(',').Select(f => Column(f, "Feature")), Column("y", "Label"), Column("z", "Exclude")],
+        };
+
+        var columns = ScoringPrep.InputColumns(schema).Select(c => c.Name).ToArray();
+
+        Assert.Equal(needed.Split(','), columns);
+        // The steps themselves are the judge: a file of those columns has every feature once prepared, and one short of any of them does not.
+        Assert.True(HasEveryFeature(columns), what);
+        Assert.All(columns, left => Assert.False(HasEveryFeature([.. columns.Where(c => c != left)]), $"{what}: without {left}"));
+
+        bool HasEveryFeature(string[] header)
+        {
+            if (header.Length == 0) return false;
+            string Cell(string column) => column switch { "day" or "raw" => "2026-01-02", "v" => "\"[1,2]\"", _ => "1" };
+            var row = string.Join(',', header.Select(Cell));
+            var prepared = Prepared($"{string.Join(',', header)}\n{row}\n{row}\n", schema)[0].Split(',');
+            return features.Split(',').All(prepared.Contains);
+        }
+    }
+
+    [Fact]
+    public void A_column_the_model_reads_itself_has_its_type_and_one_it_is_made_from_does_not()
+    {
+        var schema = Schema(
+            new PrepStep { Type = "rename-columns", Mapping = new() { ["raw"] = "x" } },
+            new PrepStep { Type = "add-column", Column = "c", Expression = "copy:source" });
+
+        Assert.Equal([("raw", "Numeric"), ("source", null)], ScoringPrep.InputColumns(schema));
+    }
 }
