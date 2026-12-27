@@ -530,7 +530,7 @@ public static class TrainingInput
 
     /// <summary>
     /// Why the directory found for a directory-based task cannot be trained on — not the layout the task reads, no picture, a
-    /// class folder with none, a picture that cannot be read, annotations that are not readable COCO JSON or name a picture that
+    /// class folder with none, a picture that cannot be read, annotations that are not readable COCO JSON, hold no picture or no box, or name a picture that
     /// is not there or a box outside its picture — or <c>null</c> when
     /// it can. Asked before the run is queued, by <c>mloop train</c> and <c>POST /train</c> alike: a wrong folder is a refusal
     /// at the door, not a job that fails seconds later after taking its place in the queue, or a model trained on part of what

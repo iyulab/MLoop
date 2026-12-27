@@ -158,12 +158,12 @@ public class TrainInputResolutionApiTests : IClassFixture<TestWebApplicationFact
     [Fact]
     public async Task AnImageJob_ReachesTheImageTrainer_NotTheTableReader()
     {
-        // A COCO folder with no images: the trainer's own loader refuses it. What matters is who refuses — the job
+        // A YOLO folder whose one label file is empty: the trainer's own loader refuses it. What matters is who refuses — the job
         // must not have tried to read the folder as a table (merge, sample, class counts) on the way.
-        var coco = Dir("datasets", "coco-probe");
-        File.WriteAllText(Path.Combine(coco, "annotations.json"), "{\"images\":[],\"annotations\":[],\"categories\":[]}");
+        File.WriteAllBytes(Path.Combine(Dir("datasets", "yolo-probe", "images"), "a.png"), [1]);
+        File.WriteAllText(Path.Combine(Dir("datasets", "yolo-probe", "labels"), "a.txt"), "");
 
-        var response = await _client.PostAsJsonAsync("/train", new { dataFile = "datasets/coco-probe", labelColumn = "label", task = "object-detection", name = "od-probe", promote = false });
+        var response = await _client.PostAsJsonAsync("/train", new { dataFile = "datasets/yolo-probe", labelColumn = "label", task = "object-detection", name = "od-probe", promote = false });
         response.StatusCode.Should().Be(HttpStatusCode.Accepted, await BodyOf(response));
         var jobId = JsonDocument.Parse(await BodyOf(response)).RootElement.GetProperty("jobId").GetString();
 
@@ -175,6 +175,6 @@ public class TrainInputResolutionApiTests : IClassFixture<TestWebApplicationFact
         job.GetProperty("status").GetString().Should().Be("Failed", job.GetRawText());
         var message = job.TryGetProperty("statusMessage", out var m) ? m.GetString() : null;
         message.Should().NotBeNull().And.NotContain("Label column").And.NotContain("rows without a label").And.NotContain("class distribution");
-        message.Should().Contain("COCO annotations");
+        message.Should().Contain("No usable annotated images");
     }
 }

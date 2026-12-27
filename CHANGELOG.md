@@ -59,6 +59,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - An image classifier's answers name their picture: `imagePath` in each row of `predict --json`, `imageSha256` in each of `POST /predict`, as a detector's do. The order was all there was.
 - `POST /predict` refuses `scoreThreshold` for a model that is not a detector, as `mloop predict` does; it was ignored. In a row of a table model it is a column's name, as before.
+- An annotations file for object detection that names no picture, or has no box on any of them, is refused before the run by `mloop train`, `POST /train` and `POST /datasets?task=`, as a missing picture is. The run started
+  and failed when it read the file.
 - *Breaking for readers* `POST /predict` with pictures and `POST /embed` refuse a field they do not take, as every other endpoint does, naming it. A misspelt `scoreTreshold` was ignored and the answer came at the default, and
   `name`, `encoder` or `patches` in the body instead of the address was ignored too: the answer was the default model's. `scoreThreshold` in a JSON body is read whatever its case, as `images` is.
 - `runtime list --json` has `usedBy`, what the table shows under each runtime: `requiredByTasks` is empty for ONNX Runtime, which image anomaly and the encoders use.
