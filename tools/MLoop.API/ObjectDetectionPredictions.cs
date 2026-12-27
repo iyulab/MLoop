@@ -32,7 +32,7 @@ public static class ObjectDetectionPredictions
         // The form was read with the images, so this is what that read kept.
         string? raw = request.Query["scoreThreshold"].FirstOrDefault()
             ?? (request.HasFormContentType ? request.Form["scoreThreshold"].FirstOrDefault() : null);
-        if (raw is null && body.ValueKind == System.Text.Json.JsonValueKind.Object && body.TryGetProperty("scoreThreshold", out var field))
+        if (raw is null && ImageInputs.TryGetField(body, "scoreThreshold", out var field))
             raw = field.ValueKind == System.Text.Json.JsonValueKind.Number ? field.GetRawText() : field.ToString();
         if (raw is null)
             return (DetectionScoreThreshold.Default, null);
@@ -50,7 +50,7 @@ public static class ObjectDetectionPredictions
     public static bool NamesScoreThreshold(HttpRequest request, System.Text.Json.JsonElement body, bool sentImages) =>
         request.Query.ContainsKey("scoreThreshold")
         || (request.HasFormContentType && request.Form.ContainsKey("scoreThreshold"))
-        || (sentImages && body.ValueKind == System.Text.Json.JsonValueKind.Object && body.TryGetProperty("scoreThreshold", out _));
+        || (sentImages && ImageInputs.TryGetField(body, "scoreThreshold", out _));
 
     public static async Task<IResult> RespondAsync(
         IReadOnlyList<byte[]> images,

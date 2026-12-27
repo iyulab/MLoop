@@ -59,6 +59,24 @@ public class EmbedApiTests : IClassFixture<TestWebApplicationFactory>
             Assert.Equal(cases[i].GetProperty("vector")[0].GetSingle(), vectors[i][0].GetSingle(), 4);
     }
 
+    [Theory]
+    [InlineData("patches", "'patches' belongs in the address, not in the request body: /embed?patches=", false)]
+    [InlineData("encoder", "'encoder' belongs in the address, not in the request body: /embed?encoder=", true)]
+    [InlineData("pictures", "Unknown field 'pictures'", false)]
+    [InlineData("pictures", "Unknown field 'pictures'", true)]
+    public async Task AFieldThatIsNotTaken_IsRefused_NotIgnored(string field, string said, bool asForm)
+    {
+        InstallTiny();
+        using HttpContent content = asForm
+            ? new MultipartFormDataContent { { new ByteArrayContent(Convert.FromBase64String(Pattern)), "file", "a.png" }, { new StringContent("tiny"), field } }
+            : JsonContent.Create(new Dictionary<string, object> { ["images"] = new[] { Pattern }, [field] = true });
+
+        var response = await _client.PostAsync("/embed?encoder=tiny", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(said, JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("error").GetString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task TextsToAnImageEncoder_OrImagesToATextEncoder_Are409()
     {

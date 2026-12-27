@@ -72,14 +72,20 @@ public static class EmbedEndpoint
     /// </summary>
     internal static async Task<(List<string>? Texts, List<byte[]>? Images, string? Error)> ReadInputsAsync(HttpRequest request, CancellationToken ct)
     {
+        string[] fields = [ImageInputs.Property, TextsProperty], inQuery = ["encoder", "patches"];
         if (request.HasFormContentType)
-            return (null, await ImageInputs.FromFormAsync(await ImageInputs.ReadFormAsync(request, ct), ct), null);
+        {
+            var files = await ImageInputs.FromFormAsync(await ImageInputs.ReadFormAsync(request, ct), ct);
+            return ImageInputs.UnknownField(request, default, [], inQuery) is { } unknownInForm ? (null, null, unknownInForm) : (null, files, null);
+        }
 
         try
         {
             using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
             var hasImages = ImageInputs.TryGetImages(body.RootElement, out var images);
-            if (TryGetTexts(body.RootElement, out var texts))
+            if (ImageInputs.UnknownField(request, body.RootElement, fields, inQuery) is { } unknown)
+                return (null, null, unknown);
+            if (ImageInputs.TryGetField(body.RootElement, TextsProperty, out var texts))
             {
                 if (hasImages)
                     return (null, null, "send images or texts, not both: one request is embedded by one encoder");
@@ -96,21 +102,5 @@ public static class EmbedEndpoint
         {
             return (null, null, $"{RequestBodyGuard.Describe(ex)} Send {{\"images\": [\"<base64>\", …]}} or {{\"texts\": [\"…\", …]}}.");
         }
-    }
-
-    private static bool TryGetTexts(JsonElement body, out JsonElement texts)
-    {
-        texts = default;
-        if (body.ValueKind != JsonValueKind.Object)
-            return false;
-        foreach (var property in body.EnumerateObject())
-        {
-            if (string.Equals(property.Name, TextsProperty, StringComparison.OrdinalIgnoreCase))
-            {
-                texts = property.Value;
-                return true;
-            }
-        }
-        return false;
     }
 }

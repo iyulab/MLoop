@@ -220,6 +220,11 @@ public static class PredictEndpoint
 
                 if (pictureTask != "object-detection" && ObjectDetectionPredictions.NamesScoreThreshold(request, input, images is not null))
                     return Results.BadRequest(new ErrorResponse($"scoreThreshold is for an object-detection model; '{modelName}' answers {pictureTask}. Leave it out."));
+                if (images is not null && MLoop.Core.Data.DataLoaderFactory.IsDirectoryBased(pictureTask)
+                    && ImageInputs.UnknownField(request, input,
+                        pictureTask == "object-detection" ? [ImageInputs.Property, "scoreThreshold"] : [ImageInputs.Property],
+                        ["name", "experiment", "inputContract"]) is { } unknownField)
+                    return Results.BadRequest(new ErrorResponse(unknownField));
 
                 // Object detection answers each image with a list of boxes, not one row's value: its own branch,
                 // with no input schema or rows.

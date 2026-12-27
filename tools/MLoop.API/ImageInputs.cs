@@ -46,19 +46,40 @@ public static class ImageInputs
         return files;
     }
 
-    /// <summary>The body's <c>images</c> property, its name compared ignoring case; false when the body has none.</summary>
-    public static bool TryGetImages(JsonElement body, out JsonElement images)
+    /// <summary>The body's <c>images</c> property; false when the body has none.</summary>
+    public static bool TryGetImages(JsonElement body, out JsonElement images) => TryGetField(body, Property, out images);
+
+    /// <summary>A field of the JSON body, its name compared ignoring case as in every request body; false when the body has none.</summary>
+    public static bool TryGetField(JsonElement body, string name, out JsonElement value)
     {
-        images = default;
+        value = default;
         if (body.ValueKind != JsonValueKind.Object)
             return false;
         foreach (var property in body.EnumerateObject())
-            if (property.Name.Equals(Property, StringComparison.OrdinalIgnoreCase))
+            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
             {
-                images = property.Value;
+                value = property.Value;
                 return true;
             }
         return false;
+    }
+
+    /// <summary>
+    /// Why the request is refused when its body - a JSON object or a form beside its files - has a field that is not in <paramref name="known"/>,
+    /// or <c>null</c>: a misspelt field is not ignored. <paramref name="inQuery"/> are the names that belong in the address, for the one who
+    /// put one in the body.
+    /// </summary>
+    public static string? UnknownField(HttpRequest request, JsonElement body, string[] known, string[] inQuery)
+    {
+        IEnumerable<string> sent = request.HasFormContentType
+            ? request.Form.Keys
+            : body.ValueKind == JsonValueKind.Object ? body.EnumerateObject().Select(p => p.Name) : [];
+        if (sent.FirstOrDefault(f => !known.Contains(f, StringComparer.OrdinalIgnoreCase)) is not { } unknown)
+            return null;
+        return inQuery.FirstOrDefault(q => q.Equals(unknown, StringComparison.OrdinalIgnoreCase)) is { } elsewhere
+            ? $"'{elsewhere}' belongs in the address, not in the request body: {request.Path}?{elsewhere}=…"
+            : $"Unknown field '{unknown}' in the request body: this endpoint does not take it (a field it does not know is refused, not ignored). "
+                + $"It takes: {(known.Length == 0 ? "image files" : string.Join(", ", known))}.";
     }
 
     /// <summary>The images of a JSON <c>images</c> array of base64 strings, or why they cannot be read.</summary>

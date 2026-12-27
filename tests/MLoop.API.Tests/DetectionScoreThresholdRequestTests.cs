@@ -30,10 +30,12 @@ public class DetectionScoreThresholdRequestTests
         Assert.Equal(DetectionScoreThreshold.Default, threshold);
     }
 
-    [Fact]
-    public void TheBodyField_IsRead()
+    [Theory]
+    [InlineData("scoreThreshold")]
+    [InlineData("ScoreThreshold")]
+    public void TheBodyField_IsRead_WhateverItsCase(string field)
     {
-        var (threshold, error) = ObjectDetectionPredictions.ReadScoreThreshold(Request(null), Body("{\"images\":[],\"scoreThreshold\":0.1}"));
+        var (threshold, error) = ObjectDetectionPredictions.ReadScoreThreshold(Request(null), Body($"{{\"images\":[],\"{field}\":0.1}}"));
 
         Assert.Null(error);
         Assert.Equal(0.1, threshold);
