@@ -54,7 +54,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Requires DataLens 0.28 and FilePrepper 0.18.
+- Requires DataLens 0.29 (with UInsight 0.44) and FilePrepper 0.18. The scores of `mloop analyze importance` differ from before: a score is the fall of a
+  ridge regression whose penalty is chosen on the table by cross-validation.
 - **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
   table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
   the hundreds. Such a table is now ranked by `spearman`, and the flag `permutation-importance-withheld` says why. `--json` carries
