@@ -128,6 +128,25 @@ jobs:
         python3 -I scripts/reader-changes.py --self-test
         python3 -I scripts/reader-changes.py
 
+  # The engine comparison's own rules (benchmarks/engine-compare): what counts as a win, what a row must say, what the document refuses.
+  benchmark-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Test the comparison tools
+      run: |
+        pip install -c benchmarks/engine-compare/requirements.txt numpy
+        python -m unittest discover -s benchmarks/engine-compare -p 'test_*.py'
+
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 15

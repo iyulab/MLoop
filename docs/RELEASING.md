@@ -176,3 +176,18 @@ the two lines that close the loop:
 and repoint the previous `[Unreleased]` line. Skipping this is how the block once stopped at
 `v0.6.1-alpha` while the file listed thirty releases past it — a reader following any of those
 headings got no link at all.
+
+## 8. The comparison document
+
+`docs/BENCHMARKS.md` belongs to a version, so it is made again when one that changes the trainer search is out. Run both table lists on the
+released tag, then generate it (what it holds and refuses: `benchmarks/engine-compare/README.md`):
+
+```bash
+gh workflow run benchmarks-scheduled.yml --ref vx.y.z -f pin_baseline=true                                   # tables used in development; pins the baseline
+gh workflow run engine-compare.yml --ref vx.y.z -f table_list=datasets-heldout.json -f systems=mloop,flaml,lightgbm -f seeds=0,1,2,3,4
+gh run download <first run> -n bench-results -D development && gh run download <second run> -D held-out
+python benchmarks/engine-compare/document.py --development development/*.jsonl --held-out held-out/*/*.jsonl --date <day of the runs> --out docs/BENCHMARKS.md
+```
+
+A table whose terms at its source do not allow it, or are not known, is not run: name the others with `-f datasets=` and say so with `--not-run`.
+Commit what comes out as it is, the lost tables included.

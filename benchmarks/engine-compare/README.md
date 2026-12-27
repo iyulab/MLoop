@@ -62,6 +62,19 @@ noise alone - that is why one flip is only a watch.
 The `Benchmarks scheduled` workflow runs the comparison (systems `mloop`, `flaml`, `lightgbm`; split seeds 0-4) and the lifecycle walk on a weekly schedule and reads
 each comparison against the baseline pinned at the last release, not the previous run - a baseline that followed the previous run would take in a table that slipped behind each week and never fail on a slow slide. After a release, start the workflow by hand with `pin_baseline` on the released commit to pin it (kept 90 days as the `bench-baseline` artifact); with none pinned yet, the first successful run pins itself.
 
+## The comparison document (`document.py`)
+
+`docs/BENCHMARKS.md` is written from result files, never by hand:
+
+```bash
+python benchmarks/engine-compare/document.py --development bench-baseline/*.jsonl --held-out held-out/*.jsonl --date 2026-01-31 --out docs/BENCHMARKS.md
+```
+
+It gives the version and commit, the day, the budget, the splits and the library versions; the tables no change was judged on and the tables used in development, counted
+apart; a verdict for every table by the rule `summarize` uses; and every table where `mloop` lost, with what each search chose. A listed table without rows is named
+(`--not-run "name=reason"` adds why). Rows of two MLoop builds, two library sets or two budgets, rows without provenance, a row given twice and a system that ran other seeds than
+`mloop` are refused with exit 2, and the file is left as it was. `test_document.py` covers it.
+
 ## Ranking against the old AutoML (`rank.py`)
 
 `rank.py` answers the same question as the table sweep for the ranking task, which `run.py` does not cover. For each split seed
