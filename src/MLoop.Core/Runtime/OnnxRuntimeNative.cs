@@ -13,7 +13,8 @@ namespace MLoop.Core.Runtime;
 /// </remarks>
 public static class OnnxRuntimeNative
 {
-    private static int _resolverRegistered;
+    private static readonly Lock _registering = new();
+    private static bool _resolverRegistered;
 
     /// <summary>
     /// Why ONNX Runtime cannot run here, with how to make it run, or <c>null</c> when it can.
@@ -97,21 +98,27 @@ public static class OnnxRuntimeNative
     {
         if (NativeLibraryPath() is not { } libraryPath)
             return;
-        if (Interlocked.Exchange(ref _resolverRegistered, 1) == 1)
-            return;
+        // A caller goes on to ONNX Runtime as soon as this returns, so it waits for the one registering: the flag alone
+        // would let it through to the operating system's search.
+        lock (_registering)
+        {
+            if (_resolverRegistered)
+                return;
+            _resolverRegistered = true;
 
-        try
-        {
-            NativeLibrary.SetDllImportResolver(typeof(InferenceSession).Assembly, (name, _, _) =>
-                name.Contains("onnxruntime", StringComparison.OrdinalIgnoreCase)
-                && !name.Contains("extensions", StringComparison.OrdinalIgnoreCase)
-                && NativeLibrary.TryLoad(libraryPath, out var handle)
-                    ? handle
-                    : IntPtr.Zero);
-        }
-        catch (InvalidOperationException)
-        {
-            // Another component already resolves this assembly's native imports; leave it to them.
+            try
+            {
+                NativeLibrary.SetDllImportResolver(typeof(InferenceSession).Assembly, (name, _, _) =>
+                    name.Contains("onnxruntime", StringComparison.OrdinalIgnoreCase)
+                    && !name.Contains("extensions", StringComparison.OrdinalIgnoreCase)
+                    && NativeLibrary.TryLoad(libraryPath, out var handle)
+                        ? handle
+                        : IntPtr.Zero);
+            }
+            catch (InvalidOperationException)
+            {
+                // Another component already resolves this assembly's native imports; leave it to them.
+            }
         }
     }
 }

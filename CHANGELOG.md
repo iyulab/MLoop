@@ -66,6 +66,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The first requests to a server that has just started may arrive together.** With a model that needs a native runtime (pictures, text), requests to
+  `POST /predict` that overlapped while the runtime was being loaded could fail, one of them with a `500` (`Operations that change non-concurrent
+  collections must have exclusive access`). The first one loads it now and the others wait for it. The same holds for ONNX Runtime and the encoders of
+  `POST /embed`.
 - **`mloop evaluate` says when rows are of a class the model was never trained on.** The metrics and the confusion counts of a multiclass or picture
   model leave such rows out, so a model that knows three classes was measured at an accuracy of 1 on a file a quarter of which was a fourth one,
   with nothing said. A warning now gives the count and the names, in `--json` and `POST /evaluate` as `warnings`, and for the model named by

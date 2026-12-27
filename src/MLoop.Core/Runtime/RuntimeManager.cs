@@ -15,7 +15,10 @@ public class RuntimeManager
 
     private readonly string _cacheDir;
     private readonly HttpClient _httpClient;
-    private static readonly HashSet<string> _loadedRuntimes = new(StringComparer.OrdinalIgnoreCase);
+    // Loading changes the whole process (the search path, the loaded libraries), so one thread loads at a time,
+    // whichever runtime it is, and a runtime is listed here only once it is ready to use.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _loadedRuntimes = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Lock _loading = new();
 
     public RuntimeManager(string? cacheDir = null)
         : this(cacheDir, null)
@@ -380,9 +383,6 @@ public class RuntimeManager
         return $"Train it on one of those platforms.{throughEncoder}{others} `mloop runtime list` shows what this machine can install.";
     }
 
-    /// <summary>
-    /// Ensures runtime is loaded for use. Call before using DL features.
-    /// </summary>
     // The libraries preloaded from the runtime cache, by the name a P/Invoke asks for them with.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IntPtr> Preloaded = new(StringComparer.Ordinal);
     private static int _resolverRegistered;
@@ -420,11 +420,25 @@ public class RuntimeManager
         return version > 0 && name.Length > version + 1 && char.IsDigit(name[version + 1]) ? name[..version] : name;
     }
 
+    /// <summary>
+    /// Ensures runtime is loaded for use. Call before using DL features. A server's first requests arrive together:
+    /// one of them loads, and the others return when it is done.
+    /// </summary>
     public void EnsureLoaded(RuntimeDefinition runtime)
     {
-        if (_loadedRuntimes.Contains(runtime.Id))
+        if (_loadedRuntimes.ContainsKey(runtime.Id))
             return;
 
+        lock (_loading)
+        {
+            if (!_loadedRuntimes.ContainsKey(runtime.Id) && Load(runtime))
+                _loadedRuntimes[runtime.Id] = true;
+        }
+    }
+
+    /// <returns>Whether there was anything to load on this platform.</returns>
+    private bool Load(RuntimeDefinition runtime)
+    {
         var rid = PlatformDetector.GetRuntimeIdentifier();
         var runtimeDir = GetRuntimeDir(runtime, rid);
 
@@ -434,7 +448,7 @@ public class RuntimeManager
 
         // Register native library resolver
         if (!runtime.NativeLibraries.TryGetValue(rid, out var libs))
-            return;
+            return false;
 
         // Two directories must be searchable: the runtime cache (the downloaded libtorch /
         // tensorflow natives) and the application's runtimes/<rid>/native folder, which is
@@ -479,7 +493,7 @@ public class RuntimeManager
                 NativeLibrary.TryLoad(wrapper, out _);
         }
 
-        _loadedRuntimes.Add(runtime.Id);
+        return true;
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
