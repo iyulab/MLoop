@@ -59,7 +59,7 @@ public sealed class CompareGateAdviceTests : IDisposable
         try { Directory.Delete(_root, recursive: true); } catch { }
     }
 
-    private static async Task SaveExperimentAsync(string id, Dictionary<string, double> metrics)
+    private static async Task SaveExperimentAsync(string id, Dictionary<string, double> metrics, string task = "binary-classification", string metric = "accuracy")
     {
         var fileSystem = new FileSystemManager();
         var store = new ExperimentStore(fileSystem, new ProjectDiscovery(fileSystem));
@@ -72,8 +72,8 @@ public sealed class CompareGateAdviceTests : IDisposable
             ExperimentId = id,
             Timestamp = DateTime.UtcNow,
             Status = "Completed",
-            Task = "binary-classification",
-            Config = new ExperimentConfig { DataFile = "train.csv", LabelColumn = "y", Metric = "accuracy", TimeLimitSeconds = 60, TestSplit = 0.2 },
+            Task = task,
+            Config = new ExperimentConfig { DataFile = "train.csv", LabelColumn = "y", Metric = metric, TimeLimitSeconds = 60, TestSplit = 0.2 },
             Metrics = metrics,
         }, CancellationToken.None);
     }
@@ -142,5 +142,45 @@ public sealed class CompareGateAdviceTests : IDisposable
         var root = JsonDocument.Parse(json).RootElement;
         Assert.Equal(JsonValueKind.Null, root.GetProperty("recommended").ValueKind);
         Assert.Equal("exp-001", Assert.Single(root.GetProperty("held").EnumerateArray()).GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task ARunThatOptimizedAuto_IsRankedByWhatPromotionJudges_NotByTheFirstNameOfTheAlphabet()
+    {
+        await SaveExperimentAsync("exp-001", new(LearnedModel) { ["accuracy"] = 0.95, ["auc"] = 0.9 }, metric: "auto");
+        await SaveExperimentAsync("exp-002", new(LearnedModel) { ["accuracy"] = 0.9, ["auc"] = 0.95 }, metric: "auto");
+
+        var (_, json, _) = await CliRunner.RunAsync(["compare", "exp-001", "exp-002", "--json"]);
+
+        var root = JsonDocument.Parse(json).RootElement;
+        Assert.Equal(("auc", "exp-002"), (root.GetProperty("metric").GetString(), root.GetProperty("recommended").GetString()));
+    }
+
+    [Fact]
+    public async Task AModelOfMorePictures_IsNeitherRecommendedNorTheBest()
+    {
+        // What an image-anomaly run records: how many pictures it read and the scores of its own normal ones.
+        await SaveExperimentAsync("exp-001", new() { ["images"] = 12, ["bank_patches"] = 2816, ["normal_score_p99"] = 0.05 }, "image-anomaly", "auto");
+        await SaveExperimentAsync("exp-002", new() { ["images"] = 30, ["bank_patches"] = 6912, ["normal_score_p99"] = 0.06 }, "image-anomaly", "auto");
+
+        var (_, stdout, stderr) = await CliRunner.RunAsync(["compare", "exp-001", "exp-002"]);
+        Assert.DoesNotContain("Consider promoting", Plain(stdout + stderr));
+        Assert.Contains("None of these numbers says which model is better", Plain(stdout + stderr));
+        var (_, json, _) = await CliRunner.RunAsync(["compare", "exp-001", "exp-002", "--json"]);
+        Assert.Equal(JsonValueKind.Null, JsonDocument.Parse(json).RootElement.GetProperty("recommended").ValueKind);
+        // Asked for by name, a number is ranked by.
+        var (_, named, _) = await CliRunner.RunAsync(["compare", "exp-001", "exp-002", "--metric", "normal_score_p99", "--json"]);
+        Assert.Equal("normal_score_p99", JsonDocument.Parse(named).RootElement.GetProperty("metric").GetString());
+
+        Assert.NotEqual(0, (await CliRunner.RunAsync(["promote", "--best"])).ExitCode);
+
+        // An index an earlier version wrote holds the count as the score.
+        var index = Path.Combine("models", "default", "experiment-index.json");
+        var old = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(index))!;
+        old["version"] = 3;
+        foreach (var entry in old["experiments"]!.AsArray())
+            (entry!["metricName"], entry["bestMetric"]) = ("images", 30);
+        await File.WriteAllTextAsync(index, old.ToJsonString());
+        Assert.NotEqual(0, (await CliRunner.RunAsync(["promote", "--best"])).ExitCode);
     }
 }

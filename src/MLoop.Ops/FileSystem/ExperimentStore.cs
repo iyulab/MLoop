@@ -623,6 +623,9 @@ public class ExperimentStore : IExperimentStore
     {
         foreach (var entry in index.Experiments)
         {
+            // An image-anomaly run's count of pictures, once written down as its score.
+            if (entry.MetricName == "images")
+                (entry.MetricName, entry.BestMetric) = (MetricNames.Auto, null);
             if (entry.SplitGroup is not null)
                 continue;
             var configPath = _fileSystem.CombinePath(

@@ -156,9 +156,15 @@ public class TaskMetadataTests
     [InlineData("anomaly-detection", "IsFault", false)]
     [InlineData("time-series-anomaly", null, false)]
     [InlineData("clustering", null, false)]
+    [InlineData("image-anomaly", null, true)]
+    [InlineData("image-anomaly", "Label", true)]
     [InlineData(null, null, false)]
-    public void IsUnjudged_is_a_table_anomaly_run_without_a_label(string? task, string? label, bool expected)
+    public void IsUnjudged_is_an_anomaly_run_without_labels(string? task, string? label, bool expected)
     {
         Assert.Equal(expected, TaskMetadata.IsUnjudged(task, label));
     }
+
+    [Fact]
+    public void A_count_of_pictures_is_not_the_score_of_an_image_anomaly_run()
+        => Assert.Null(TaskMetadata.ResolvePrimaryMetric(new Dictionary<string, double> { ["images"] = 30, ["bank_patches"] = 6912 }, "auto", "image-anomaly"));
 }

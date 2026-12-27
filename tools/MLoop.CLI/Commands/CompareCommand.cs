@@ -336,19 +336,12 @@ public static class CompareCommand
             // Recommendation: find the experiment with the best primary metric
             if (allMetricNames.Count > 0)
             {
-                // Use --metric flag if specified, otherwise read from experiment metadata.
-                // Resolve aliases ("f1" → "f1_score") to the actual stored key; fall back to
-                // the first available metric when the requested one isn't present.
-                var requestedMetric = !string.IsNullOrEmpty(sortMetric)
-                    ? sortMetric
-                    : experimentsToCompare
-                        .Select(e => e.Config.Metric)
-                        .FirstOrDefault(m => !string.IsNullOrEmpty(m));
-
-                var primaryMetric = (requestedMetric != null
-                        ? MetricPolicy.ResolveMetricKey(requestedMetric, allMetricNames)
-                        : null)
-                    ?? allMetricNames.First();
+                if (MetricToCompareBy(sortMetric, experimentsToCompare, allMetricNames) is not { } primaryMetric)
+                {
+                    AnsiConsole.MarkupLine($"[grey]None of these numbers says which model is better. Score each on labeled data: [blue]mloop evaluate <experiment> <data>[/][/]");
+                    AnsiConsole.WriteLine();
+                    return 0;
+                }
 
                 var isLowerBetter = MLoop.Core.Evaluation.MetricDirection.IsLowerBetter(primaryMetric);
 
@@ -444,24 +437,10 @@ public static class CompareCommand
         var tie = false;
         IReadOnlyList<ProvidedRankEntry> ranking = [];
 
-        if (experiments.Count > 0 && allMetricNames.Count > 0)
+        if (experiments.Count > 0 && allMetricNames.Count > 0 && MetricToCompareBy(sortMetric, experiments, allMetricNames) is { } primaryMetric)
         {
-            // Resolve the primary metric exactly as the human path does (--metric, else the metric the
-            // search optimized, else the first available) and hand it over explicitly: passing a
-            // resolved key keeps the provided-state default policy — which requires one metric common
-            // to every candidate — out of a local comparison, where a partially-populated metric set
-            // is ordinary.
-            var requested = !string.IsNullOrEmpty(sortMetric)
-                ? sortMetric
-                : experiments
-                    .Select(e => e.Config.Metric)
-                    .FirstOrDefault(m => !string.IsNullOrEmpty(m));
-
-            var primaryMetric = (requested != null
-                    ? MetricPolicy.ResolveMetricKey(requested, allMetricNames)
-                    : null)
-                ?? allMetricNames.First();
-
+            // Handed over explicitly: passing a resolved key keeps the provided-state default policy — which requires one metric
+            // common to every candidate — out of a local comparison, where a partially-populated metric set is ordinary.
             var decision = CompareProvidedMetrics(
                 experiments
                     .Select(e => new ProvidedCandidate(e.ExperimentId, e.Metrics ?? []))
@@ -525,6 +504,21 @@ public static class CompareCommand
 
         Console.WriteLine(JsonSerializer.Serialize(payload, ProvidedJsonOptions));
         return 0;
+    }
+
+    /// <summary>
+    /// The metric <paramref name="experiments"/> are ranked by: <c>--metric</c>, else the one the runs optimized (<c>auto</c> is what promotion
+    /// judges the task on), else the first there is. <c>null</c> when nothing they recorded is a score and none was asked for: an
+    /// <c>image-anomaly</c> run counts its pictures, and ranked by such a count the model of the most pictures was recommended.
+    /// </summary>
+    private static string? MetricToCompareBy(string? sortMetric, IReadOnlyList<ExperimentData> experiments, IReadOnlyCollection<string> recorded)
+    {
+        if (!string.IsNullOrEmpty(sortMetric))
+            return MetricPolicy.ResolveMetricKey(sortMetric, recorded) ?? recorded.First();
+        if (experiments.Any(e => TaskMetadata.IsUnjudged(e.Task, e.Config.LabelColumn)))
+            return null;
+        var first = experiments.FirstOrDefault(e => !string.IsNullOrEmpty(e.Config.Metric));
+        return (first is null ? null : MetricPolicy.ResolveCanonicalMetricKey(first.Config.Metric, first.Task, recorded)) ?? recorded.First();
     }
 
     // ---- Provided-state comparison (no local .mloop/) ----
