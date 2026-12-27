@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A text column is read by its runs of one and two characters too**, beside its words and its runs of three, which were all it was read by. Most short Korean words are one or two syllables and
+  were seen only inside a longer run. A model trained on text is up to half as large again, and a fit on long documents takes 1.5 to 2 times as long. Models trained before answer as they did.
 - **A search on a label of fifty classes or more with a text column opens with the trainer measured cheapest there, SDCA maximum entropy.** The
   proposer went on from costs measured on two classes, and the first trial runs to its end whatever `--time` says. On 260 classes and 4,000 rows one
   fit took 6 s with it, 18 s with LightGBM, which opened before, and 119 s with L-BFGS maximum entropy, which opened where LightGBM has no build. In a

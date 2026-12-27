@@ -1,6 +1,7 @@
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Transforms;
+using Microsoft.ML.Transforms.Text;
 
 namespace MLoop.Search.Candidates;
 
@@ -69,7 +70,7 @@ public static class Featurizer
         if (categories.Length > 0)
             Append(mlContext.Transforms.Categorical.OneHotEncoding(Pairs(categories)));
         foreach (var text in texts)
-            Append(mlContext.Transforms.Text.FeaturizeText(text, text));
+            Append(mlContext.Transforms.Text.FeaturizeText(text, TextOptions(), text));
 
         string[] inputs = [.. texts, .. numbers, .. indicated.Select(i => i.Indicator), .. categories, .. booleans];
         if (inputs.Length == 0)
@@ -77,6 +78,15 @@ public static class Featurizer
         Append(mlContext.Transforms.Concatenate(outputColumn, inputs));
         return chain;
     }
+
+    /// <summary>
+    /// How a text column is read: its words, and its runs of one, two and three characters. ML.NET's default reads runs of exactly three, which in a
+    /// language written in syllables passes over most short words: a Korean word is often one or two characters long.
+    /// </summary>
+    private static TextFeaturizingEstimator.Options TextOptions() => new()
+    {
+        CharFeatureExtractor = new WordBagEstimator.Options { NgramLength = 3, UseAllLengths = true, Weighting = NgramExtractingEstimator.WeightingCriteria.Tf },
+    };
 
     /// <summary>
     /// The numeric feature columns of <paramref name="roles"/> that hold at least one missing value in
