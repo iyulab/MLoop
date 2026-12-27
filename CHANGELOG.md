@@ -60,6 +60,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`promote --best` and `compare` no longer rank `image-anomaly` models by how many pictures they were trained on.** The task records no score, and the first number of a run stood in
+  for one: `promote --best` put the model of the most pictures into production, `compare` recommended it, and `list` and `status` showed the count as its metric. `--best` refuses now and
+  `compare` says that none of the numbers tells which model is better. An index written before is read without the counts.
+- **`compare` ranks runs whose metric is `auto` by the metric promotion judges the task on.** It took the first in alphabetical order - `accuracy` for a binary model promoted on `auc`.
+- A ranking or recommendation file without the column named by `--item-column`, `--user-column` or `--group-column` is told what to do when the file has no such column at all.
 - An image classifier's answers name their picture: `imagePath` in each row of `predict --json`, `imageSha256` in each of `POST /predict`, as a detector's do. The order was all there was.
 - `POST /predict` refuses `scoreThreshold` for a model that is not a detector, as `mloop predict` does; it was ignored. In a row of a table model it is a column's name, as before.
 - An annotations file for object detection that names no picture, or has no box on any of them, is refused before the run by `mloop train`, `POST /train` and `POST /datasets?task=`, as a missing picture is. The run started

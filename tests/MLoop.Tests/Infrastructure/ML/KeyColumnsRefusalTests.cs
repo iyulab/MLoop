@@ -65,6 +65,8 @@ public sealed class KeyColumnsRefusalTests : IDisposable
         Assert.DoesNotContain("user column", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("--item-column <column>", refusal.Hint, StringComparison.Ordinal);
         Assert.DoesNotContain("--user-column", refusal.Hint, StringComparison.Ordinal);
+        // No column of this file can be the item: naming one again is no way out.
+        Assert.Contains("train on a file that has it", refusal.Hint, StringComparison.Ordinal);
     }
 
     [Fact]

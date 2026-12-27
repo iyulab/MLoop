@@ -85,9 +85,9 @@ public static class TrainingInput
         var file = Path.GetFileName(reportedAs ?? dataFile);
         var what = string.Join(" and ", missing.Select(m => $"the {m.Role} column '{m.Column}'"));
         var message = $"The project reads {what} of {file}, and the file has {(missing.Count == 1 ? "no such column" : "no such columns")}. Available columns: {string.Join(", ", columns)}.";
-        var hint = "Name the column of the file that holds it: mloop train <data-file> "
+        var hint = $"If the file has {(missing.Count == 1 ? "it" : "them")} under another name, name that column: mloop train <data-file> "
             + string.Join(" ", missing.Select(m => $"{m.Flag} <column>"))
-            + $" (or set {string.Join(" and ", missing.Select(m => m.Key))} in mloop.yaml).";
+            + $" (or set {string.Join(" and ", missing.Select(m => m.Key))} in mloop.yaml). If it does not, train on a file that has {(missing.Count == 1 ? "it" : "them")}: a {definition.Task} model cannot do without.";
         return new Refusal(message, hint);
     }
 
