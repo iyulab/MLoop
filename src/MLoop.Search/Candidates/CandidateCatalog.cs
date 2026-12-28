@@ -412,7 +412,7 @@ public static class CandidateCatalog
             .Append(ml.Transforms.Conversion.MapKeyToValue("PredictedLabel"));
 
     private static IReadOnlyDictionary<string, double> SmallNetwork { get; } = Network(128, 2, 600);
-    private static IReadOnlyDictionary<string, double> LargerNetwork { get; } = Network(256, 3, 1500);
+    private static IReadOnlyDictionary<string, double> LargerNetwork { get; } = Network(128, 3, 1500);
 
     private static Dictionary<string, double> Network(int width, int layers, int steps) => new()
     {

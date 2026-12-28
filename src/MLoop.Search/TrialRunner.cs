@@ -529,7 +529,7 @@ public sealed class TrialRunner
         if (model is null)
             throw new SearchFailedException(trials, "No refit produced a model.", false);
         IReadOnlyList<RetainedTrial>? retained = _request.KeepTopOutOfFold > 0
-            ? [.. BestFirst(scored).Where(e => e.OutOfFold is not null).Take(_request.KeepTopOutOfFold)
+            ? [.. ForABlend([.. BestFirst(scored).Where(e => e.OutOfFold is not null)], e => e.Trial.Trainer, _request.KeepTopOutOfFold)
                 .Select(e => new RetainedTrial(e.Trial, e.OutOfFold!, e.Pipeline, e.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1) * scale))]
             : null;
         return new SearchResult(trials, used.Trial, used.Score, model, fallback, plan, top.Trial, used.OutOfFold, retained,
@@ -666,7 +666,8 @@ public sealed class TrialRunner
     // A request for the best few trials' answers (KeepTopOutOfFold) spares those whatever their distance from the top.
     private void DropDistantOutOfFold(List<Scored> scored, Scored top)
     {
-        var keeps = KeepsOutOfFold([.. scored.Select(e => e.Value)], scored.IndexOf(top), 2 * Margin(top), _request.Metric.HigherIsBetter, _request.KeepTopOutOfFold);
+        var keeps = KeepsOutOfFold([.. scored.Select(e => e.Value)], scored.IndexOf(top), 2 * Margin(top), _request.Metric.HigherIsBetter, _request.KeepTopOutOfFold,
+            [.. scored.Select(e => e.Trial.Trainer)]);
         for (var i = 0; i < scored.Count; i++)
         {
             if (!keeps[i])
@@ -676,9 +677,10 @@ public sealed class TrialRunner
 
     /// <summary>
     /// Which trials keep their answers: the top, any within <paramref name="margin"/> of its score, and the best
-    /// <paramref name="keepTop"/> by score whatever their distance (the earlier trial between two of one score).
+    /// <paramref name="keepTop"/> by score whatever their distance (the earlier trial between two of one score), with the best
+    /// <see cref="KeptOfEachTrainer"/> of each trainer beside them.
     /// </summary>
-    internal static bool[] KeepsOutOfFold(IReadOnlyList<double> values, int top, double margin, bool higherIsBetter, int keepTop)
+    internal static bool[] KeepsOutOfFold(IReadOnlyList<double> values, int top, double margin, bool higherIsBetter, int keepTop, IReadOnlyList<string>? trainers = null)
     {
         var floor = higherIsBetter ? values[top] - margin : values[top] + margin;
         var keeps = new bool[values.Count];
@@ -687,10 +689,29 @@ public sealed class TrialRunner
         if (keepTop > 0)
         {
             var order = Enumerable.Range(0, values.Count);
-            foreach (var i in (higherIsBetter ? order.OrderByDescending(i => values[i]) : order.OrderBy(i => values[i])).Take(keepTop))
+            foreach (var i in ForABlend([.. higherIsBetter ? order.OrderByDescending(i => values[i]) : order.OrderBy(i => values[i])], i => trainers?[i] ?? "", keepTop))
                 keeps[i] = true;
         }
         return keeps;
+    }
+
+    /// <summary>
+    /// How many of each trainer's trials a blend may choose from, however many of another trainer scored better. A blend gains from a member that is
+    /// wrong elsewhere, and a trainer of another kind is that even when it scores worse: with the best trials alone, one trainer's many
+    /// settings can take every place.
+    /// </summary>
+    internal const int KeptOfEachTrainer = 2;
+
+    // The trials a blend is chosen from, in the order given (best first): the first so many, and the first few of each trainer.
+    private static IEnumerable<T> ForABlend<T>(IReadOnlyList<T> bestFirst, Func<T, string> trainerOf, int keepTop)
+    {
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < bestFirst.Count; i++)
+        {
+            var ofTrainer = seen[trainerOf(bestFirst[i])] = seen.GetValueOrDefault(trainerOf(bestFirst[i])) + 1;
+            if (i < keepTop || ofTrainer <= KeptOfEachTrainer)
+                yield return bestFirst[i];
+        }
     }
 
     // Best score first; between two of one score the earlier trial (the sort is stable).
