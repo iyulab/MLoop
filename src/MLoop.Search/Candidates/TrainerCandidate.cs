@@ -47,7 +47,7 @@ public sealed record TrainerCandidate(
 
     /// <summary>
     /// The same where LightGBM is among the trainers. It would open the search, and it is slow on the tens of thousands of features text makes: on
-    /// 1,000 long documents of ten classes the first trial took minutes and scored 0.46 where SDCA maximum entropy took 20 s and scored 0.61. Without LightGBM,
+    /// 1,000 long documents of ten classes the first trial took minutes and scored 0.45 where SDCA maximum entropy took 20 s and scored 0.61. Without LightGBM,
     /// L-BFGS maximum entropy opens: slow as well, but the better model on 4,000 documents of twenty classes, so it goes on opening there.
     /// </summary>
     public const int ManyClassesWithLightGbm = 10;

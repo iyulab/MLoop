@@ -32,8 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   60 s search of four such tables the accuracy on further rows went from 0.66-0.86 to 0.80-0.93. A search with the same seed tries other points than before
   on such a table; tables without text are searched as they were.
 - **Where LightGBM is available, the same holds from ten classes.** On long texts LightGBM opened with a first trial that ran far past `--time`: with `--time 20` on
-  1,000 and 2,000 documents of 10 and 20 classes it took from one minute to half an hour, and was the only trial. Opening with SDCA maximum entropy it takes 15 to 40 seconds, and the accuracy on
-  further rows went from 0.46 to 0.61 (10 classes, 1,000 documents) and from 0.30 to 0.45 (20 classes). Where LightGBM has no build (macOS on Apple silicon) the order below fifty classes is
+  1,000 and 2,000 documents of 10 and 20 classes it took from one minute to half an hour, and was the only trial. Opening with SDCA maximum entropy it takes 15 to 50 seconds, and the accuracy on
+  further rows went from 0.45 to 0.61 (10 classes, 1,000 documents) and from 0.30 to 0.45 (20 classes). Where LightGBM has no build (macOS on Apple silicon) the order below fifty classes is
   unchanged: L-BFGS opens, passes a short budget too, and was the better model on 4,000 documents.
 
 ### Fixed
