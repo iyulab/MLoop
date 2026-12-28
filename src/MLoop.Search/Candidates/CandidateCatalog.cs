@@ -308,7 +308,7 @@ public static class CandidateCatalog
     {
         "FastTree" or "FastTreeOva" => Staged(FastTreeDefaults),
         "FastForest" or "FastForestOva" => Staged(FastForestDefaults),
-        "LightGbm" => Staged(LightGbmDefaults),
+        "LightGbm" => [.. Staged(LightGbmDefaults), new Dictionary<string, double>(LightGbmDefaults) { ["FeatureFraction"] = 0.7 }],
         _ => [],
     };
 
