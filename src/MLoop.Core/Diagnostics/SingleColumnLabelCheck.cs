@@ -210,7 +210,7 @@ public static class SingleColumnLabelCheck
         return (Codes(raw), numeric ? parsed : null);
     }
 
-    private static int[] Codes(IEnumerable<string> values)
+    internal static int[] Codes(IEnumerable<string> values)
     {
         var map = new Dictionary<string, int>(StringComparer.Ordinal);
         return [.. values.Select(v =>

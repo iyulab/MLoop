@@ -510,6 +510,12 @@ public class TrainingEngine : ITrainingEngine
         "fall on both sides of the split, so the score is partly for rows the model was trained on and can be far higher than on new ones. If rows were " +
         "recorded or joined more than once, keep one of each and train again: fileprepper drop-duplicates -i <file> -o <new file>. Training keeps them.";
 
+    /// <summary>What a person reads when many rows come in tight sets that no column names: how many, what it does to the score, and how to hold the sets out whole.</summary>
+    internal static string NearRowsWarning(MLoop.Core.Diagnostics.NearRowsFinding finding) =>
+        $"About {finding.Share:P0} of rows are nearly the same as others in every column the model reads, in sets of about {finding.GroupSize}, and share their label — readings " +
+        "of one thing, or of neighbouring moments. A set falls on both sides of the split, so the score is partly for things the model was trained on and can be far higher than on " +
+        "new ones. If new rows will be of other things, add a column that names the thing and hold each out whole: mloop train --split-group <column>.";
+
     internal static string ExclusionReason(string marker) => marker switch
     {
         SchemaDataTypes.ExcludedIdentifier => " — a distinct value in every row",
@@ -831,6 +837,9 @@ public class TrainingEngine : ITrainingEngine
                     $"mloop features select --drop {indexLike[0]}");
             }
 
+            // Whether a column was named below as what the rows came from: `--split-group` is said once.
+            bool groupsNamed = false;
+
             // A column that by itself nearly is the label — judged on the whole file, here, like the exclusions: a copy of the
             // label (or something recorded after it) scores like the label in the data and is not there when the model is used,
             // and a copy with a little noise stays under the near-perfect-score warning. Advice, not an exclusion.
@@ -839,6 +848,7 @@ public class TrainingEngine : ITrainingEngine
                 var notFeatures = (config.FeatureExclusions ?? [])
                     .Concat(config.ColumnOverrides?.Where(o => o.Value.Equals("ignore", StringComparison.OrdinalIgnoreCase)).Select(o => o.Key) ?? []);
                 var copies = MLoop.Core.Diagnostics.SingleColumnLabelCheck.Find(dataFilePath, config.LabelColumn, config.Task, notFeatures);
+                groupsNamed = copies.Any(c => c.NamesGroups);
                 // The strongest column gets the whole sentence; the others are one line — the same paragraph said twice buries the run.
                 if (copies.Count > 0)
                     Notices.Warn(SingleColumnCopyWarning(copies[0]));
@@ -855,6 +865,8 @@ public class TrainingEngine : ITrainingEngine
                     .Concat(config.RoleColumns);
                 if (MLoop.Core.Diagnostics.CopiedRowsCheck.Find(dataFilePath, config.LabelColumn, config.Task, notRead) is { } copied)
                     Notices.Warn(CopiedRowsWarning(copied));
+                else if (!groupsNamed && MLoop.Core.Diagnostics.NearRowsCheck.Find(dataFilePath, config.LabelColumn, config.Task, notRead) is { } near)
+                    Notices.Warn(NearRowsWarning(near));
             }
 
             // Capture input schema before training (using enhanced detection).

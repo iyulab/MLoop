@@ -26,6 +26,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   does not read count as copies. A table whose few values repeat by themselves is not reported, nor is a run with `--split-group`. It is advice: no row is removed. Binary and multiclass
   classification and regression.
 
+- **`mloop train` says when a quarter of the rows or more are nearly the same as others and share their label**: readings of one thing in a table with no column that names it. A set falls on
+  both sides of the split: a table of 150 things with random labels, read eight times each, scored an AUC of 1.00, and 0.52 on other things. The warning gives the size of the sets and points to `--split-group`. It is not given
+  with a split group declared, or where a column was already pointed out as the name of the things. Readings that differ about as much as the things do are not recognised.
+
 ### Changed
 
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is

@@ -277,6 +277,11 @@ split. Training warns when a tenth of the rows or more equal another row in ever
 included, and that is more than the table's own values give by chance. Keep one of each and train again:
 `fileprepper drop-duplicates -i datasets/train.csv -o datasets/train-once.csv`.
 
+Training also warns when a quarter of the rows or more are *nearly* the same as others and share their label: several
+readings of one thing in a table that does not name the thing. Add a column that does, and pass it as `--split-group`. The
+warning needs the readings to be much closer to one another than the things are; silence does not mean there are none. Tables of more than four
+million cells are not looked at.
+
 `POST /train` takes `"splitGroup"` for the same, and a job and an experiment report it as `splitGroup`.
 
 It does not order rows by time: when the next rows will come from a drifting process, test on the latest
@@ -1758,7 +1763,7 @@ curl -X POST http://localhost:5000/predict \
   protected from `DELETE /datasets/{id}` until the job has actually stopped. A job asked to stop when the server
   stopped reads `Cancelled` after a restart
 - The completed job's `warnings` are the warnings `mloop train` prints and reports as `--json` warning events:
-  about the data and the run (a row-number column, a column that alone nearly is the label, many rows that are copies of others, text the model cannot read, a class too small), then the
+  about the data and the run (a row-number column, a column that alone nearly is the label, many rows that are copies of others or nearly so, text the model cannot read, a class too small), then the
   performance diagnostics — a held-out score near-perfect on 500 rows or more (check for a leaked column), an
   accuracy that hides one class; an empty list when there are none
 - **Request limit per caller**: each caller — the subject of its token (`mloop token --subject <name>`) — may make

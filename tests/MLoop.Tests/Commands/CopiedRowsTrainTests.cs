@@ -54,4 +54,30 @@ public sealed class CopiedRowsTrainTests : IDisposable
         Assert.Equal(said, text.Contains("are the same as another row in every column the model reads", StringComparison.Ordinal));
         Assert.Equal(said, text.Contains("fileprepper drop-duplicates", StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("lot", false)]
+    public async Task RowsThatAreNearlyTheSame_AreSaid_UnlessHeldOutTogether(string? splitGroup, bool said)
+    {
+        Assert.Equal(0, (await CliRunner.RunAsync("init", "p", "--task", "binary-classification")).ExitCode);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        var rng = new Random(12);
+        var text = new StringBuilder("a,b,c,lot,label\n");
+        for (int thing = 0; thing < 80; thing++)
+        {
+            double a = rng.NextDouble(), b = rng.NextDouble(), c = rng.NextDouble();
+            var label = rng.Next(2) == 0 ? "no" : "yes";
+            for (int reading = 0; reading < 5; reading++)
+                text.Append(CultureInfo.InvariantCulture, $"{a + (rng.NextDouble() / 1000):F6},{b + (rng.NextDouble() / 1000):F6},{c + (rng.NextDouble() / 1000):F6},lot{thing % 10},{label}\n");
+        }
+        await File.WriteAllTextAsync("datasets/train.csv", text.ToString());
+
+        string[] args = ["train", "datasets/train.csv", "--label", "label", "--time", "20", "--max-trials", "3"];
+        var train = await CliRunner.RunAsync(splitGroup is null ? args : [.. args, "--split-group", splitGroup]);
+        var output = string.Join(' ', (train.Stdout + train.Stderr).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.Equal(0, train.ExitCode);
+        Assert.Equal(said, output.Contains("of rows are nearly the same as others in every column the model reads, in sets of about 5,", StringComparison.Ordinal));
+    }
 }
