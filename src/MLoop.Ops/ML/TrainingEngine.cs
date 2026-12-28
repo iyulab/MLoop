@@ -515,6 +515,7 @@ public class TrainingEngine : ITrainingEngine
         $"About {finding.Share:P0} of rows are nearly the same as others in every column the model reads, in sets of about {finding.GroupSize}, and share their label — readings " +
         "of one thing, or of neighbouring moments. A set falls on both sides of the split, so the score is partly for things the model was trained on and can be far higher than on " +
         "new ones. If new rows will be of other things, add a column that names the thing and hold each out whole: mloop train --split-group <column>.";
+
     /// <summary>What a person reads when two columns together nearly reproduce the label: which, how, what each reaches alone, and what to check.</summary>
     internal static string ColumnPairWarning(MLoop.Core.Diagnostics.ColumnPairFinding finding)
     {
@@ -524,6 +525,8 @@ public class TrainingEngine : ITrainingEngine
             : $"Two columns together name the label for {finding.Score:P0} of rows ({together}; the better of the two alone, {finding.Alone:P0})";
         return $"{says} — the label may be computed from them, or one of them recorded after it, and is then missing, or not the same, where the model is used. " +
                $"If one will not exist as it is now when the model is used, exclude that one, for example: mloop features select --drop {finding.Second}. Training keeps both.";
+    }
+
     /// <summary>What a person reads when a label writes one class several ways: how many classes that makes, an example, and how to write them alike.</summary>
     internal static string ClassSpellingWarning(MLoop.Core.Diagnostics.ClassSpellingFinding finding, string label)
     {
