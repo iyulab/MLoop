@@ -196,8 +196,14 @@ public static class CandidateCatalog
                     ExampleWeightColumnName = c.Weight,
                 }), c.Label))),
         ];
-        return [.. all.Where(t => isAvailable?.Invoke(t.Name) ?? true).Select(ScaledIfLinear).Select(WithStartingPoints)
-            .Select(c => c with { FitsPerClass = c.Name.EndsWith("Ova", StringComparison.Ordinal), ManyClassTextCost = ManyClassTextCosts[c.Name] })];
+        var available = all.Where(t => isAvailable?.Invoke(t.Name) ?? true).ToArray();
+        var manyFrom = available.Any(t => t.Name == "LightGbm") ? TrainerCandidate.ManyClassesWithLightGbm : TrainerCandidate.ManyClasses;
+        return [.. available.Select(ScaledIfLinear).Select(WithStartingPoints).Select(c => c with
+        {
+            FitsPerClass = c.Name.EndsWith("Ova", StringComparison.Ordinal),
+            ManyClassTextCost = ManyClassTextCosts[c.Name],
+            ManyClassTextFrom = manyFrom,
+        })];
     }
 
     // Seconds of one fit at the settings each trainer is tried with first, on 260 classes, 4,000 rows and a text column (38,000 features).
