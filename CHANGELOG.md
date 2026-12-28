@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the prep steps the model was trained after: a column a step renamed or made is given as the column it comes from, whose `type` is `null` when the step made others of it.
   `[]` for `forecasting`, which predicts without a file; `null` for a model of pictures. The columns `predict` asks for were only in its refusal.
 
+- **`mloop train` says when two numeric columns together nearly are the label** and neither is alone: their difference or ratio, and for a number their sum or product. A reading before and after the
+  outcome passed the check of single columns, and a model of a table with such a pair scored an AUC of 1.00 where it got 0.68 on rows without the later reading. The warning names the pair, what it reaches and what the
+  better column reaches alone. The thresholds are the single-column check's. It is advice: training keeps both. Tables of more than 100 numeric columns are not looked at.
+
 ### Changed
 
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is

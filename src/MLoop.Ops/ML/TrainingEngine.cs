@@ -504,6 +504,17 @@ public class TrainingEngine : ITrainingEngine
         return $"Also this close to the label: {list}{more} — same question for each: will it exist, as it is now, when the model is used?";
     }
 
+    /// <summary>What a person reads when two columns together nearly reproduce the label: which, how, what each reaches alone, and what to check.</summary>
+    internal static string ColumnPairWarning(MLoop.Core.Diagnostics.ColumnPairFinding finding)
+    {
+        var together = $"'{finding.First}' {finding.Operation} '{finding.Second}'";
+        var says = finding.IsRegression
+            ? $"Two columns together explain {finding.Score:P0} of the label's variance ({together}; the better of the two alone, {finding.Alone:P0})"
+            : $"Two columns together name the label for {finding.Score:P0} of rows ({together}; the better of the two alone, {finding.Alone:P0})";
+        return $"{says} — the label may be computed from them, or one of them recorded after it, and is then missing, or not the same, where the model is used. " +
+               $"If one will not exist as it is now when the model is used, exclude that one, for example: mloop features select --drop {finding.Second}. Training keeps both.";
+    }
+
     internal static string ExclusionReason(string marker) => marker switch
     {
         SchemaDataTypes.ExcludedIdentifier => " — a distinct value in every row",
@@ -838,6 +849,10 @@ public class TrainingEngine : ITrainingEngine
                     Notices.Warn(SingleColumnCopyWarning(copies[0]));
                 if (copies.Count > 1)
                     Notices.Warn(SingleColumnCopyAlso(copies.Skip(1).ToList()));
+                // Two columns that hold the answer between them (a reading before and after it) pass the check above one by one.
+                if (MLoop.Core.Diagnostics.ColumnPairLabelCheck.Find(dataFilePath, config.LabelColumn, config.Task,
+                        notFeatures.Concat(config.RoleColumns).Concat(copies.Select(c => c.Column))) is { } pair)
+                    Notices.Warn(ColumnPairWarning(pair));
             }
 
             // Capture input schema before training (using enhanced detection).
