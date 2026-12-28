@@ -504,6 +504,12 @@ public class TrainingEngine : ITrainingEngine
         return $"Also this close to the label: {list}{more} — same question for each: will it exist, as it is now, when the model is used?";
     }
 
+    /// <summary>What a person reads when many rows are copies of others: how many, what it does to the score, and what to do about it.</summary>
+    internal static string CopiedRowsWarning(MLoop.Core.Diagnostics.CopiedRowsFinding finding) =>
+        $"{finding.Copied:N0} of {finding.Rows:N0} rows ({finding.Share:P0}) are the same as another row in every column the model reads, the label included — copies " +
+        "fall on both sides of the split, so the score is partly for rows the model was trained on and can be far higher than on new ones. If rows were " +
+        "recorded or joined more than once, keep one of each and train again: fileprepper drop-duplicates -i <file> -o <new file>. Training keeps them.";
+
     internal static string ExclusionReason(string marker) => marker switch
     {
         SchemaDataTypes.ExcludedIdentifier => " — a distinct value in every row",
@@ -838,6 +844,17 @@ public class TrainingEngine : ITrainingEngine
                     Notices.Warn(SingleColumnCopyWarning(copies[0]));
                 if (copies.Count > 1)
                     Notices.Warn(SingleColumnCopyAlso(copies.Skip(1).ToList()));
+            }
+
+            // Rows written more than once land on both sides of the split, and the score is then partly for rows the model was trained
+            // on. With a split group declared, what belongs together is held out together already. Advice, not a removal.
+            if (readsFeatures && string.IsNullOrEmpty(config.SplitGroup))
+            {
+                var notRead = (config.FeatureExclusions ?? [])
+                    .Concat(config.ColumnOverrides?.Where(o => o.Value.Equals("ignore", StringComparison.OrdinalIgnoreCase)).Select(o => o.Key) ?? [])
+                    .Concat(config.RoleColumns);
+                if (MLoop.Core.Diagnostics.CopiedRowsCheck.Find(dataFilePath, config.LabelColumn, config.Task, notRead) is { } copied)
+                    Notices.Warn(CopiedRowsWarning(copied));
             }
 
             // Capture input schema before training (using enhanced detection).

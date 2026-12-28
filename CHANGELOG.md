@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the prep steps the model was trained after: a column a step renamed or made is given as the column it comes from, whose `type` is `null` when the step made others of it.
   `[]` for `forecasting`, which predicts without a file; `null` for a model of pictures. The columns `predict` asks for were only in its refusal.
 
+- **`mloop train` says when a tenth of the rows or more are copies of another row**, the label included. Copies fall on both sides of the split, so the score is partly for rows the
+  model was trained on: 300 rows of random labels written four times over scored an AUC of 0.98 and were promoted, and got 51 % of new rows right. Rows that differ only in a column the model
+  does not read count as copies. A table whose few values repeat by themselves is not reported, nor is a run with `--split-group`. It is advice: no row is removed. Binary and multiclass
+  classification and regression.
+
 ### Changed
 
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is
