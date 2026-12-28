@@ -32,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop train` says when two numeric columns together nearly are the label** and neither is alone: their difference or ratio, and for a number their sum or product. A reading before and after the
   outcome passed the check of single columns, and a model of a table with such a pair scored an AUC of 1.00 where it got 0.68 on rows without the later reading. The warning names the pair, what it reaches and what the
   better column reaches alone. The thresholds are the single-column check's. It is advice: training keeps both. Tables of more than 100 numeric columns are not looked at.
+- **`mloop train` says when classes of a multiclass or text label differ only in letter case** (`Low`, `low`, `LOW`), with the rows of each and the command that writes them alike. Each spelling is a class of its
+  own to a trainer: a label of three classes written three ways each was trained as nine, and scored a macro accuracy of 0.26 with nothing said. It is advice: the classes are kept apart, since some
+  codes do mean two things by `a` and `A`. A binary label written this way was refused already.
 
 ### Changed
 

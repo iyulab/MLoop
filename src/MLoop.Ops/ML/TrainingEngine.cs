@@ -524,6 +524,15 @@ public class TrainingEngine : ITrainingEngine
             : $"Two columns together name the label for {finding.Score:P0} of rows ({together}; the better of the two alone, {finding.Alone:P0})";
         return $"{says} — the label may be computed from them, or one of them recorded after it, and is then missing, or not the same, where the model is used. " +
                $"If one will not exist as it is now when the model is used, exclude that one, for example: mloop features select --drop {finding.Second}. Training keeps both.";
+    /// <summary>What a person reads when a label writes one class several ways: how many classes that makes, an example, and how to write them alike.</summary>
+    internal static string ClassSpellingWarning(MLoop.Core.Diagnostics.ClassSpellingFinding finding, string label)
+    {
+        const int shown = 3;
+        var examples = string.Join("; ", finding.Groups.Take(shown).Select(g => string.Join(", ", g.Take(4).Select(s => $"'{s.Spelling}' ({s.Rows:N0} rows)"))));
+        var more = finding.Groups.Count > shown ? $"; and {finding.Groups.Count - shown} more" : "";
+        return $"Label '{label}' has classes that differ only in letter case: {examples}{more}. Each spelling is learned and scored as a class of its own — " +
+               $"{finding.Written:N0} classes, {finding.Folded:N0} without the case. If they are the same class, write them alike and train again: " +
+               $"fileprepper string -m lower -c {label} -i <file> -o <new file>. Training keeps them apart.";
     }
 
     internal static string ExclusionReason(string marker) => marker switch
@@ -828,6 +837,12 @@ public class TrainingEngine : ITrainingEngine
             // declared role is never excluded).
             if (readsFeatures && NoFeatureColumnRefusal(config, dataFilePath, featureExclusions) is { } noFeatureRefusal)
                 throw new InvalidOperationException(noFeatureRefusal);
+
+            // `Low` beside `low`: two classes to every trainer, usually one to the people who wrote them. Advice, not a merge — a code may mean
+            // two things by `a` and `A`. A binary label is not asked: it has no room for a third class and is refused, or reads `Yes` as `yes`.
+            if (MLoop.Core.Models.TaskTypes.Canonical(config.Task) is "multiclass-classification" or "text-classification"
+                && MLoop.Core.Diagnostics.ClassSpellingCheck.Find(dataFilePath, config.LabelColumn) is { } spellings)
+                Notices.Warn(ClassSpellingWarning(spellings, config.LabelColumn));
 
             // A column of strictly increasing integers reads as a row number — judged here, on the whole file
             // before the split, as the exclusions are: the shuffled partitions the loader sees no longer
