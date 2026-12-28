@@ -122,6 +122,12 @@ internal class Program
     }
 
     /// <summary>
+    /// An argument that starts with <c>@</c> is a value. By default the parser puts the lines of the file it names in its place, so
+    /// <c>--drop @notes.txt</c>, the list file of <c>features select</c>, became the first column of the list and stray arguments.
+    /// </summary>
+    private static readonly ParserConfiguration ParserSettings = new() { ResponseFileTokenReplacer = null };
+
+    /// <summary>
     /// Parses and dispatches, factored out for the same reason <see cref="BuildRootCommand"/> is:
     /// a test that reached for <c>Parse(args).Invoke()</c> directly would be exercising a
     /// hand-rolled copy of this dispatch, and the exit that only exists here — a command line that
@@ -129,7 +135,7 @@ internal class Program
     /// </summary>
     internal static int Execute(RootCommand rootCommand, string[] args)
     {
-        var parseResult = rootCommand.Parse(args);
+        var parseResult = rootCommand.Parse(args, ParserSettings);
 
         if (ReportIfUnrunnable(parseResult, args) is { } refused)
             return refused;
@@ -156,7 +162,7 @@ internal class Program
     /// </summary>
     internal static async Task<int> ExecuteAsync(RootCommand rootCommand, string[] args)
     {
-        var parseResult = rootCommand.Parse(args);
+        var parseResult = rootCommand.Parse(args, ParserSettings);
 
         if (ReportIfUnrunnable(parseResult, args) is { } refused)
             return refused;
