@@ -426,6 +426,51 @@ public sealed class TrialRunnerTests
         Assert.True(time.Elapsed < TimeSpan.FromSeconds(9), $"took {time.Elapsed.TotalSeconds:0.0} s");
     }
 
+    /// <summary>
+    /// A trainer the budget stops late is not started when what is known of it - so many times the opening trial - does not fit the time left. The opening
+    /// trial takes 2 s on the search's clock and the late trainer is known to take ten times that: within 12 s it is never built, within 60 s it is.
+    /// Without a text column nothing is known and it runs as any other.
+    /// </summary>
+    [Theory]
+    [InlineData(12, true, false)]
+    [InlineData(60, true, true)]
+    [InlineData(12, false, true)]
+    public void ATrainerTheBudgetStopsLate_IsStartedOnlyWhenItFits(int budget, bool withText, bool started)
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, _) = Data(ml);
+        var time = new SteppedTime();
+        var lbfgs = CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").Single();
+        var lateBuilds = 0;
+        var opener = lbfgs with
+        {
+            Name = "Opener",
+            InitialCost = 0.1,
+            Build = (context, point, columns, settings) =>
+            {
+                time.Advance(TimeSpan.FromSeconds(2));
+                return lbfgs.Build(context, point, columns, settings);
+            },
+        };
+        var late = lbfgs with
+        {
+            InitialCost = 0.11,
+            ManyClassTextFrom = 2,
+            ManyClassTextTrialsOfTheOpener = 10,
+            Build = (context, point, columns, settings) =>
+            {
+                lateBuilds++;
+                time.Advance(TimeSpan.FromSeconds(2));
+                return lbfgs.Build(context, point, columns, settings);
+            },
+        };
+        var roles = new ColumnRoles("Label", [new("X", ColumnRole.Numeric), new("Colour", withText ? ColumnRole.Text : ColumnRole.Categorical)]);
+
+        new TrialRunner(Request(ml, TimeSpan.FromSeconds(budget), candidates: [opener, late]), sink: null, time).Run(data, roles);
+
+        Assert.Equal(started, lateBuilds > 0);
+    }
+
     [Fact]
     public void AFailedTrial_IsRecorded_AndTheSearchGoesOn()
     {

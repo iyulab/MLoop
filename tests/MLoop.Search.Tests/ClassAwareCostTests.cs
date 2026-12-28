@@ -80,4 +80,9 @@ public sealed class ClassAwareCostTests
     [Fact]
     public void EveryMulticlassTrainer_HasAMeasuredCostOnManyClassesReadFromText()
         => Assert.All(CandidateCatalog.Multiclass(), c => Assert.True(c.ManyClassTextCost > 0, c.Name));
+
+    /// <summary>LightGBM looks for a cancellation between iterations only; the others stop within a pass.</summary>
+    [Fact]
+    public void OnlyLightGbm_IsHeldToTheTimeLeftBeforeItsFirstTrial()
+        => Assert.Equal(["LightGbm"], CandidateCatalog.Multiclass().Where(c => c.ManyClassTextTrialsOfTheOpener is > 1).Select(c => c.Name));
 }

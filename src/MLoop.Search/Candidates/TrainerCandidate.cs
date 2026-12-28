@@ -63,6 +63,13 @@ public sealed record TrainerCandidate(
     public double? ManyClassTextCost { get; init; }
 
     /// <summary>
+    /// How many times the trial that opened the search this trainer's first trial takes on a label of <see cref="ManyClassTextFrom"/> classes or more and a
+    /// text column — given for a trainer the budget stops late, null for the others. A search does not start such a trainer when that is more than the
+    /// time left: it would run past the budget and be dropped.
+    /// </summary>
+    public double? ManyClassTextTrialsOfTheOpener { get; init; }
+
+    /// <summary>
     /// The relative cost the proposer starts from on a label of <paramref name="classes"/> classes: <see cref="InitialCost"/> (AutoML's
     /// table, measured on two classes) times the classes a per-class trainer fits a model for, in halves of that; and
     /// <see cref="ManyClassTextCost"/> for many classes read from text (<paramref name="withText"/>). Without text the boosted trees that open such a

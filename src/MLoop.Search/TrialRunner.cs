@@ -155,7 +155,8 @@ public sealed class SearchFailedException(IReadOnlyList<TrialResult> trials, str
 /// point stops inside its fit and is dropped — it is neither a result nor a failure.</item>
 /// <item><b>A trial that cannot finish is not started.</b> Past the first success, a schema whose last trial
 /// took longer than the time left before the refit is not proposed — the tuner grows a schema's settings
-/// from there, so its next trial would take at least as long, be cut at the deadline, and be dropped. The draw goes to the schemas that still fit, so the tail of the budget is spent on cheaper
+/// from there, so its next trial would take at least as long, be cut at the deadline, and be dropped. A trainer the budget stops late
+/// (<see cref="TrainerCandidate.ManyClassTextTrialsOfTheOpener"/>) is held to the same before its first trial. The draw goes to the schemas that still fit, so the tail of the budget is spent on cheaper
 /// trainers; the search ends when none fits.</item>
 /// <item><b>A failed trial is recorded and the search goes on</b>; the tuner reads it as the worst loss.</item>
 /// <item><b>Cancellation by the caller stops at once</b> and throws; budget expiry keeps the best.</item>
@@ -304,6 +305,12 @@ public sealed class TrialRunner
                 retired.Add(schemaId);
         }
 
+        // What a schema's next trial is expected to take: what its last one took, and before the first, what is known of a trainer the budget stops late.
+        double? Expected(string schemaId)
+            => lastSeconds.TryGetValue(schemaId, out var last) ? last
+                : withText && schemas.First(s => s.Id == schemaId).Candidate is { ManyClassTextTrialsOfTheOpener: { } times } late && classes >= late.ManyClassTextFrom
+                    ? times * scored[0].Trial.RuntimeSeconds : null;
+
         for (var trialId = 0; ; trialId++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -316,7 +323,7 @@ public sealed class TrialRunner
 
             // Past the first success, only a schema whose last trial fits the time left may run next.
             var left = deadline - clock.Elapsed.TotalSeconds;
-            var schemaId = proposer.Propose(id => !retired.Contains(id) && (best is null || !lastSeconds.TryGetValue(id, out var expected) || expected <= left));
+            var schemaId = proposer.Propose(id => !retired.Contains(id) && (best is null || Expected(id) is not { } expected || expected <= left));
             if (schemaId is null)
                 break;
             var schema = schemas.First(s => s.Id == schemaId);

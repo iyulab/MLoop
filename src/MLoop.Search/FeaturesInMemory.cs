@@ -22,6 +22,8 @@ internal sealed class FeaturesInMemory(
     {
         var features = featurizer.Fit(input);
         var made = features.Transform(input);
+        if (made.Schema[columns.Features].Type is VectorDataViewType { Size: >= LightGbmBundling.WideFrom })
+            LightGbmBundling.TurnOff(trainer);
         var fitted = trainer.Fit(Fits(made) ? RowCache.Of(context, Read(made)) : made);
         return new TransformerChain<ITransformer>([.. features is TransformerChain<ITransformer> steps ? steps : (IEnumerable<ITransformer>)[features], fitted]);
     }

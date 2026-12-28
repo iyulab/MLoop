@@ -203,8 +203,14 @@ public static class CandidateCatalog
             FitsPerClass = c.Name.EndsWith("Ova", StringComparison.Ordinal),
             ManyClassTextCost = ManyClassTextCosts[c.Name],
             ManyClassTextFrom = manyFrom,
+            ManyClassTextTrialsOfTheOpener = c.Name == "LightGbm" ? LightGbmTrialsOfTheOpener : null,
         })];
     }
+
+    // LightGBM's first trial against SDCA maximum entropy's on the same 40 tables of long documents (10 and 20 classes, 1,000 to 4,000 rows): 13 times as long in
+    // the middle, 4 to 80 at the ends. The table below says three times: its text had 38,000 features, these hundreds of thousands. LightGBM looks for a
+    // cancellation only between iterations, and one iteration there is a tree a class over all of them.
+    private const double LightGbmTrialsOfTheOpener = 13;
 
     // Seconds of one fit at the settings each trainer is tried with first, on 260 classes, 4,000 rows and a text column (38,000 features).
     // benchmarks/engine-compare/class-cost-probe measures them again; only their ratios matter.
