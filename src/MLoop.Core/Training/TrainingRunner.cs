@@ -954,7 +954,7 @@ public partial class TrainingRunner
             // The estimate above can be wrong; the clock is asked again after every member, and a blend that has run past the
             // time budget is given up for the single model (what is left of the members is not fitted).
             var chain = EnsembleChain.Fit(
-                _mlContext, members, trainSet, IsBinary(config) ? EnsembleKind.Binary : EnsembleKind.Regression, () => elapsed() > limit);
+                _mlContext, members, trainSet, IsBinary(config) ? EnsembleKind.Binary : EnsembleKind.Regression, () => elapsed() > limit, config.LabelColumn);
             _logger.Info($"Ensemble: {string.Join(" + ", plan.Members.Select((t, i) => $"{t.Trial.Trainer}×{plan.Counts[i]}"))} " +
                 $"({metric} {plan.Score:0.####} out of fold, the best trial alone {plan.BestSingleScore:0.####}).");
             return (chain, plan, new EnsembleOutcome
