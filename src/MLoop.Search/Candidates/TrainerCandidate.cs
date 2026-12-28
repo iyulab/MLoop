@@ -42,11 +42,21 @@ public sealed record TrainerCandidate(
     /// </summary>
     public bool FitsPerClass { get; init; }
 
-    /// <summary>The classes from which a table with a text column is searched by <see cref="ManyClassTextCost"/>.</summary>
+    /// <summary>The classes from which a table with a text column is searched by <see cref="ManyClassTextCost"/> where LightGBM has no build.</summary>
     public const int ManyClasses = 50;
 
     /// <summary>
-    /// The trainer's relative cost on a label of <see cref="ManyClasses"/> classes or more and a text column, or null to go on from
+    /// The same where LightGBM is among the trainers. It would open the search, and it is slow on the tens of thousands of features text makes: on
+    /// 1,000 long documents of ten classes the first trial took minutes and scored 0.45 where SDCA maximum entropy took 20 s and scored 0.61. Without LightGBM,
+    /// L-BFGS maximum entropy opens: slow as well, but the better model on 4,000 documents of twenty classes, so it goes on opening there.
+    /// </summary>
+    public const int ManyClassesWithLightGbm = 10;
+
+    /// <summary>The classes from which this candidate's <see cref="ManyClassTextCost"/> is used: <see cref="ManyClasses"/>, or fewer when the catalog says so.</summary>
+    public int ManyClassTextFrom { get; init; } = ManyClasses;
+
+    /// <summary>
+    /// The trainer's relative cost on a label of <see cref="ManyClassTextFrom"/> classes or more and a text column, or null to go on from
     /// <see cref="InitialCost"/>. Text makes tens of thousands of features, and a trainer that fits one model has weights, or trees, for each of
     /// them and each class: how much that slows it differs twentyfold between trainers, so the order measured on two classes does not hold.
     /// </summary>
@@ -59,7 +69,7 @@ public sealed record TrainerCandidate(
     /// search are quick and were the better model, so nothing changes there. A prior known before any trial: the search stays a function of the seed alone.
     /// </summary>
     public double CostFor(int classes, bool withText = false)
-        => withText && classes >= ManyClasses && ManyClassTextCost is { } measured ? measured
+        => withText && classes >= ManyClassTextFrom && ManyClassTextCost is { } measured ? measured
             : FitsPerClass ? InitialCost * Math.Max(1, classes / 2.0) : InitialCost;
 
     /// <summary>

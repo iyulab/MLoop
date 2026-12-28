@@ -59,7 +59,7 @@ public sealed class ClassAwareCostTests
     /// trial runs to its end whatever the budget, so what opens the search decides how far a short budget is passed.
     /// </summary>
     [Theory]
-    [InlineData(TrainerCandidate.ManyClasses, true)]
+    [InlineData(TrainerCandidate.ManyClassesWithLightGbm, true)]
     [InlineData(TrainerCandidate.ManyClasses, false)]
     [InlineData(300, true)]
     [InlineData(300, false)]
@@ -68,9 +68,14 @@ public sealed class ClassAwareCostTests
 
     [Theory]
     [InlineData(300, false)]
-    [InlineData(TrainerCandidate.ManyClasses - 1, true)]
+    [InlineData(TrainerCandidate.ManyClassesWithLightGbm - 1, true)]
     public void WithoutTextOrWithFewerClasses_TheBoostedTreesStillOpen(int classes, bool withText)
         => Assert.Equal("LightGbm", FirstProposed(classes, lightGbm: true, withText));
+
+    /// <summary>Where LightGBM has no build L-BFGS opens, and on twenty classes and 4,000 documents it was the better model.</summary>
+    [Fact]
+    public void WithoutLightGbm_LbfgsStillOpensBelowManyClasses()
+        => Assert.Equal("LbfgsMaximumEntropy", FirstProposed(TrainerCandidate.ManyClasses - 1, withText: true));
 
     [Fact]
     public void EveryMulticlassTrainer_HasAMeasuredCostOnManyClassesReadFromText()

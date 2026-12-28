@@ -1764,6 +1764,7 @@ curl -X POST http://localhost:5000/predict \
   stopped reads `Cancelled` after a restart
 - The completed job's `warnings` are the warnings `mloop train` prints and reports as `--json` warning events:
   about the data and the run (a row-number column, a column that alone nearly is the label, many rows that are copies of others or nearly so, text the model cannot read, a class too small), then the
+  about the data and the run (a row-number column, a column that alone or with one other nearly is the label, text the model cannot read, a class too small), then the
   performance diagnostics — a held-out score near-perfect on 500 rows or more (check for a leaked column), an
   accuracy that hides one class; an empty list when there are none
 - **Request limit per caller**: each caller — the subject of its token (`mloop token --subject <name>`) — may make

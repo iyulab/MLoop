@@ -29,6 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop train` says when a quarter of the rows or more are nearly the same as others and share their label**: readings of one thing in a table with no column that names it. A set falls on
   both sides of the split: a table of 150 things with random labels, read eight times each, scored an AUC of 1.00, and 0.52 on other things. The warning gives the size of the sets and points to `--split-group`. It is not given
   with a split group declared, or where a column was already pointed out as the name of the things. Readings that differ about as much as the things do are not recognised.
+- **`mloop train` says when two numeric columns together nearly are the label** and neither is alone: their difference or ratio, and for a number their sum or product. A reading before and after the
+  outcome passed the check of single columns, and a model of a table with such a pair scored an AUC of 1.00 where it got 0.68 on rows without the later reading. The warning names the pair, what it reaches and what the
+  better column reaches alone. The thresholds are the single-column check's. It is advice: training keeps both. Tables of more than 100 numeric columns are not looked at.
 
 ### Changed
 
@@ -40,6 +43,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   fit took 6 s with it, 18 s with LightGBM, which opened before, and 119 s with L-BFGS maximum entropy, which opened where LightGBM has no build. In a
   60 s search of four such tables the accuracy on further rows went from 0.66-0.86 to 0.80-0.93. A search with the same seed tries other points than before
   on such a table; tables without text are searched as they were.
+- **Where LightGBM is available, the same holds from ten classes.** On long texts LightGBM opened with a first trial that ran far past `--time`: with `--time 20` on
+  1,000 and 2,000 documents of 10 and 20 classes it took from one minute to half an hour, and was the only trial. Opening with SDCA maximum entropy it takes 15 to 50 seconds, and the accuracy on
+  further rows went from 0.45 to 0.61 (10 classes, 1,000 documents) and from 0.30 to 0.45 (20 classes). Where LightGBM has no build (macOS on Apple silicon) the order below fifty classes is
+  unchanged: L-BFGS opens, passes a short budget too, and was the better model on 4,000 documents.
 
 ### Fixed
 

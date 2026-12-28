@@ -2,7 +2,7 @@
 
 What one fit of each multiclass trainer costs on a label of many classes, at the settings a search tries it with first. The search's first
 trial runs to its end whatever the time budget, so the trainer that opens it decides how far a short budget is passed; the costs in
-`CandidateCatalog.ManyClassTextCosts` (used from 50 classes, where a column is read as text) are the times of the table with text.
+`CandidateCatalog.ManyClassTextCosts` (used where a column is read as text, from 10 classes when LightGBM is among the trainers and from 50 when it is not) are the times of the table with text.
 
 ```bash
 dotnet build -c Release

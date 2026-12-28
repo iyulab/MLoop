@@ -515,6 +515,16 @@ public class TrainingEngine : ITrainingEngine
         $"About {finding.Share:P0} of rows are nearly the same as others in every column the model reads, in sets of about {finding.GroupSize}, and share their label — readings " +
         "of one thing, or of neighbouring moments. A set falls on both sides of the split, so the score is partly for things the model was trained on and can be far higher than on " +
         "new ones. If new rows will be of other things, add a column that names the thing and hold each out whole: mloop train --split-group <column>.";
+    /// <summary>What a person reads when two columns together nearly reproduce the label: which, how, what each reaches alone, and what to check.</summary>
+    internal static string ColumnPairWarning(MLoop.Core.Diagnostics.ColumnPairFinding finding)
+    {
+        var together = $"'{finding.First}' {finding.Operation} '{finding.Second}'";
+        var says = finding.IsRegression
+            ? $"Two columns together explain {finding.Score:P0} of the label's variance ({together}; the better of the two alone, {finding.Alone:P0})"
+            : $"Two columns together name the label for {finding.Score:P0} of rows ({together}; the better of the two alone, {finding.Alone:P0})";
+        return $"{says} — the label may be computed from them, or one of them recorded after it, and is then missing, or not the same, where the model is used. " +
+               $"If one will not exist as it is now when the model is used, exclude that one, for example: mloop features select --drop {finding.Second}. Training keeps both.";
+    }
 
     internal static string ExclusionReason(string marker) => marker switch
     {
@@ -854,6 +864,10 @@ public class TrainingEngine : ITrainingEngine
                     Notices.Warn(SingleColumnCopyWarning(copies[0]));
                 if (copies.Count > 1)
                     Notices.Warn(SingleColumnCopyAlso(copies.Skip(1).ToList()));
+                // Two columns that hold the answer between them (a reading before and after it) pass the check above one by one.
+                if (MLoop.Core.Diagnostics.ColumnPairLabelCheck.Find(dataFilePath, config.LabelColumn, config.Task,
+                        notFeatures.Concat(config.RoleColumns).Concat(copies.Select(c => c.Column))) is { } pair)
+                    Notices.Warn(ColumnPairWarning(pair));
             }
 
             // Rows written more than once land on both sides of the split, and the score is then partly for rows the model was trained
