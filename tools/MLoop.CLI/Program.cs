@@ -47,6 +47,7 @@ internal class Program
         int exitCode;
         if (args.Length == 0)
         {
+            ConsoleWidth.OrDefault(AnsiConsole.Console);
             DisplayBanner();
             exitCode = 0;
         }
@@ -71,10 +72,10 @@ internal class Program
                         // (`mloop token -q`, `mloop predict --json`) are consumed via stdout capture
                         // (e.g. the documented `export MLOOP_TOKEN=$(mloop token -q)`), and an update
                         // notice appended there corrupts the token/JSON. Route to stderr.
-                        var stderr = AnsiConsole.Create(new AnsiConsoleSettings
+                        var stderr = ConsoleWidth.OrDefault(AnsiConsole.Create(new AnsiConsoleSettings
                         {
                             Out = new AnsiConsoleOutput(Console.Error)
-                        });
+                        }));
                         stderr.WriteLine();
                         stderr.MarkupLine($"[yellow]A new version (v{info.LatestVersion}) is available. Run 'mloop update' to upgrade.[/]");
                     }
@@ -129,6 +130,7 @@ internal class Program
     /// </summary>
     internal static int Execute(RootCommand rootCommand, string[] args)
     {
+        ConsoleWidth.OrDefault(AnsiConsole.Console);
         var parseResult = rootCommand.Parse(args);
 
         if (ReportIfUnrunnable(parseResult, args) is { } refused)
@@ -156,6 +158,7 @@ internal class Program
     /// </summary>
     internal static async Task<int> ExecuteAsync(RootCommand rootCommand, string[] args)
     {
+        ConsoleWidth.OrDefault(AnsiConsole.Console);
         var parseResult = rootCommand.Parse(args);
 
         if (ReportIfUnrunnable(parseResult, args) is { } refused)
