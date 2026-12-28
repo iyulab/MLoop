@@ -31,7 +31,7 @@ namespace MLoop.Search;
 /// would take more than a tenth of the budget (<see cref="SearchSample"/>). Off, the search is on all the rows whatever the first trial costs.
 /// </param>
 /// <param name="KeepTopOutOfFold">
-/// Also keep the answers of the best this-many trials, whatever their distance from the top, and return them with the
+/// Also keep the answers of the best this-many trials, whatever their distance from the top, and of the best two of each trainer, and return them with the
 /// pipelines that made them (<see cref="SearchResult.Retained"/>) — what an ensemble of the best trials is chosen and weighted
 /// on. A regression's answers are read too. Needs <see cref="KeepOutOfFold"/>. Costs memory in proportion to the rows and
 /// this number, and nothing when 0 (the default), which keeps only what a calibration of the kept trial needs.
@@ -91,7 +91,7 @@ public sealed record RetainedTrial(
 /// <see langword="null"/> otherwise.
 /// </param>
 /// <param name="Retained">
-/// The best <see cref="SearchRequest.KeepTopOutOfFold"/> trials with their answers, best first; <see langword="null"/> when none were asked for.
+/// The best <see cref="SearchRequest.KeepTopOutOfFold"/> trials, and the best two of each trainer, with their answers, best first; <see langword="null"/> when none were asked for.
 /// </param>
 /// <param name="Sampling">How many rows the search ran on and the model was fitted on, when the table was probed (<see cref="SearchSample"/>); null below it.</param>
 /// <param name="RefitNotReproduced">
@@ -252,7 +252,8 @@ public sealed class TrialRunner
         var columns = new TrainerColumns(roles.Label, "Features", _request.Weight);
         var withMissingValues = Featurizer.ColumnsWithMissingValues(train, roles);
 
-        var schemas = _request.Candidates.Select(c => (Id: c.Name, Candidate: c)).ToList();
+        var candidates = textColumns > 0 && _request.Candidates.Any(c => c.ReadsText) ? _request.Candidates.Where(c => c.ReadsText) : _request.Candidates;
+        var schemas = candidates.Select(c => (Id: c.Name, Candidate: c)).ToList();
         // A trainer that fits a model per class costs the more the more classes there are (TrainerCandidate.CostFor): the proposer
         // starts from that, so a label of a hundred classes does not open with a trainer that takes seconds a fold on a few thousand rows.
         var classes = _request.Stratify ? keys.Distinct(StringComparer.Ordinal).Count() : 1;

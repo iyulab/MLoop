@@ -114,4 +114,33 @@ public sealed class NetworkTrainerTests
 
         Assert.ThrowsAny<OperationCanceledException>(() => new NetworkTrainer(ml, Columns, new NetworkOptions(Steps: 1_000_000)).Fit(ml.Data.LoadFromEnumerable(Surface(300, 1))));
     }
+
+    [Fact]
+    public void ATableWithTextIsSearchedWithoutTheNetwork()
+    {
+        var ml = new MLContext(1);
+        var random = new Random(1);
+        var data = ml.Data.LoadFromEnumerable(Enumerable.Range(0, 200).Select(i => new Note { Said = $"word{i % 9} word{i % 5}", Size = random.NextSingle(), Label = i % 9 }).ToList());
+        IReadOnlyCollection<string?> Tried(ColumnRole said) => [.. new TrialRunner(new SearchRequest(
+                CandidateCatalog.Regression(name => name is "FastTree" or NetworkTrainer.Name), new ByRmse(),
+                scored => new Dictionary<string, double> { ["rmse"] = ml.Regression.Evaluate(scored).RootMeanSquaredError },
+                TimeSpan.FromMinutes(5), new SearchSettings(), Stratify: false, MaxTrials: 5))
+            .Run(data, new ColumnRoles("Label", [new("Said", said), new("Size", ColumnRole.Numeric)])).Trials.Select(t => t.Trainer).Distinct()];
+
+        Assert.Equal(["FastTree"], Tried(ColumnRole.Text));
+        Assert.Contains(NetworkTrainer.Name, Tried(ColumnRole.Categorical));
+    }
+
+    private sealed class Note
+    {
+        public string Said { get; set; } = "";
+        public float Size { get; set; }
+        public float Label { get; set; }
+    }
+
+    private sealed class ByRmse : IMetricPolicy
+    {
+        public string Name => "rmse";
+        public bool HigherIsBetter => false;
+    }
 }
