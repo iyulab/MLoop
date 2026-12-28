@@ -144,6 +144,39 @@ public sealed class EnsembleChainTests
             Assert.Equal((3 * first[i] + second[i]) / 4, score[i], 3);
     }
 
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(0.1f)]
+    [InlineData(1e12f)]
+    public void AMemberThatAnswersFarPastTheLabels_IsHeldNearThem(float unit)
+    {
+        // A Poisson regression answers an exponential: on a row ten times past the training rows it is astronomically large.
+        var ml = new MLContext(seed: 1);
+        var rows = RegressionRows(400, 1);
+        foreach (var row in rows)
+            row.Y *= unit;
+        var train = ml.Data.LoadFromEnumerable(rows);
+        IEstimator<ITransformer> Features(MLContext c) => c.Transforms.Concatenate("Features", "A", "B");
+        EnsembleMember[] members =
+        [
+            new(c => Features(c).Append(c.Regression.Trainers.FastTree(new Microsoft.ML.Trainers.FastTree.FastTreeRegressionTrainer.Options { LabelColumnName = "Y", NumberOfTrees = 20, NumberOfThreads = 1 })), 19),
+            new(c => Features(c).Append(c.Regression.Trainers.LbfgsPoissonRegression(labelColumnName: "Y")), 1),
+        ];
+        var past = ml.Data.LoadFromEnumerable([new RegressionRow { A = 1000, B = 500 }]);
+
+        var free = EnsembleChain.Fit(ml, members, train, EnsembleKind.Regression).Transform(past).GetColumn<float>("Score").Single();
+        var held = EnsembleChain.Fit(ml, members, train, EnsembleKind.Regression, labelColumn: "Y");
+
+        var (low, high) = (rows.Min(r => r.Y), rows.Max(r => r.Y));
+        Assert.True(!float.IsFinite(free) || free > 100 * high, $"{free} against labels up to {high}");
+        Assert.InRange(held.Transform(past).GetColumn<float>("Score").Single(), low, high + (high - low));
+        // Inside the labels nothing changes: the blend is the members' weighted mean.
+        var answers = MembersOf(held, count: 2).Transform(train);
+        var expected = Column(answers, "Member0").Zip(Column(answers, "Member1"), (a, b) => (19 * a + b) / 20 / unit);
+        foreach (var (e, a) in expected.Zip(Column(held.Transform(train), "Score")))
+            Assert.Equal(e, a / unit, 3);
+    }
+
     [Fact]
     public void AMemberThatRewritesAnInputInPlace_ReadsWhatItWasFittedOn()
     {
@@ -272,6 +305,10 @@ public sealed class EnsembleChainTests
         Assert.Equal(2, ex.Fitted);
         Assert.Contains("2 of the 3 members", ex.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void WeightedMean_WritesARangeWithoutAnExponent()
+        => Assert.Equal("(x0) => (2 * min(max(x0, -0.00001), 2000000000000.0)) / 2", EnsembleChain.WeightedMean([2], (-1e-5f, 2e12f)));
 
     [Fact]
     public void WeightedMean_PrintsIntegerCountsOnly()

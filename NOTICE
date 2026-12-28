@@ -44,3 +44,12 @@ The cost-frugal optimization (CFO) with FLOW2 local search and the estimated cos
 
   Wu, Wang, Huang. "Frugal Optimization for Cost-related Hyperparameters." AAAI 2021.
   Wang, Wu, Weimer, Zhu. "FLAML: A Fast and Lightweight AutoML Library." MLSys 2021.
+
+--------------------------------------------------------------------------------
+RealMLP (https://github.com/dholzmueller/pytabkit) — algorithm source, no code copied
+
+The small network in src/MLoop.Search/Networks (robust scaling with a soft bound, a learned factor per
+input, the weight scaling and the learning-rate schedule) follows the simple form of RealMLP, from its paper:
+
+  Holzmüller, Grinsztajn, Steinwart. "Better by Default: Strong Pre-Tuned MLPs and Boosted Trees on
+  Tabular Data." NeurIPS 2024.
