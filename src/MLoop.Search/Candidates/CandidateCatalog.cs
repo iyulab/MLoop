@@ -2,6 +2,7 @@ using Microsoft.ML;
 using Microsoft.ML.Trainers;
 using Microsoft.ML.Trainers.FastTree;
 using Microsoft.ML.Trainers.LightGbm;
+using MLoop.Search.Networks;
 using MLoop.Search.Tuning;
 
 namespace MLoop.Search.Candidates;
@@ -226,7 +227,7 @@ public static class CandidateCatalog
     };
 
     /// <summary>
-    /// The regression trainers: FastTree, FastForest, LightGbm, Sdca and LbfgsPoissonRegression. AutoML's
+    /// The regression trainers: FastTree, FastForest, LightGbm, Sdca, LbfgsPoissonRegression and a small network (<see cref="NetworkTrainer"/>). AutoML's
     /// list also held FastTreeTweedie, which its proposer never reached a trial of; it is left out.
     /// </summary>
     public static IReadOnlyList<TrainerCandidate> Regression(Func<string, bool>? isAvailable = null)
@@ -298,6 +299,8 @@ public static class CandidateCatalog
                 FeatureColumnName = c.Features,
                 ExampleWeightColumnName = c.Weight,
             })),
+            new(NetworkTrainer.Name, NetworkSpace, 3, (ml, p, c, s) => new NetworkTrainer(ml, c, new NetworkOptions(
+                p.Int("Width"), p.Int("Layers"), p["LearningRate"], p.Int("Steps"), s.Seed))) { ReadsText = false },
         ];
         return [.. all.Where(t => isAvailable?.Invoke(t.Name) ?? true).Select(ScaledIfLinear).Select(WithStartingPoints)];
     }
@@ -321,6 +324,7 @@ public static class CandidateCatalog
         "FastTree" or "FastTreeOva" => Staged(FastTreeDefaults),
         "FastForest" or "FastForestOva" => Staged(FastForestDefaults),
         "LightGbm" => Staged(LightGbmDefaults),
+        NetworkTrainer.Name => [SmallNetwork, LargerNetwork],
         _ => [],
     };
 
@@ -406,6 +410,26 @@ public static class CandidateCatalog
         => ml.Transforms.Conversion.MapValueToKey(columns.Label)
             .Append(trainer)
             .Append(ml.Transforms.Conversion.MapKeyToValue("PredictedLabel"));
+
+    // Two sizes, the second a few times the first: what a small table's minute affords, and what a table of tens of thousands of rows needs.
+    private static IReadOnlyDictionary<string, double> SmallNetwork { get; } = Network(128, 2, 600);
+    private static IReadOnlyDictionary<string, double> LargerNetwork { get; } = Network(128, 3, 1500);
+
+    private static Dictionary<string, double> Network(int width, int layers, int steps) => new()
+    {
+        ["Width"] = width,
+        ["Layers"] = layers,
+        ["LearningRate"] = 0.07,
+        ["Steps"] = steps,
+    };
+
+    /// <summary>The small network. Steps are batches read, so a trial costs the same whatever the rows.</summary>
+    public static SearchSpace NetworkSpace { get; } = new([
+        SearchDimension.Integer("Width", 32, 512, logBase: true, defaultValue: 64),
+        SearchDimension.Integer("Layers", 1, 4, logBase: false, defaultValue: 2),
+        SearchDimension.Double("LearningRate", 0.01, 0.3, logBase: true, defaultValue: 0.07),
+        SearchDimension.Integer("Steps", 200, 10_000, logBase: true, defaultValue: 300),
+    ]);
 
     /// <summary>LightGBM (<c>lgbm_search_space.json</c>).</summary>
     public static SearchSpace LightGbmSpace { get; } = new([

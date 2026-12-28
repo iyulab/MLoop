@@ -98,6 +98,7 @@ public static class ScoringModel
     {
         try
         {
+            MLoop.Search.Networks.NetworkTrainer.Register(mlContext);
             return mlContext.Model.Load(modelPath, out inputSchema);
         }
         catch (Exception ex) when (File.Exists(modelPath) && IsBadArchive(ex))

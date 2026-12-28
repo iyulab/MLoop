@@ -182,6 +182,15 @@ public sealed class TrialRunnerTests
         return (x, new ColumnRoles("Y", [new("Z", ColumnRole.Numeric), new("Colour", ColumnRole.Categorical)]), request);
     }
 
+    // The best so many by score, and the best two of each trainer beside them.
+    private static void AssertTheBestAndEachTrainers(SearchResult result, int best, bool higherIsBetter = false)
+    {
+        double Loss(TrialResult t) => higherIsBetter ? -t.Metrics!["auc"] : t.Metrics!["rmse"];
+        var ordered = result.Trials.Where(t => t.Succeeded).OrderBy(Loss).ToList();
+        var expected = ordered.Take(best).Union(ordered.GroupBy(t => t.Trainer).SelectMany(g => g.Take(2))).OrderBy(Loss);
+        Assert.Equal(expected, result.Retained!.Select(r => r.Trial));
+    }
+
     [Fact]
     public void TheBestFewTrialsOfARegression_KeepTheirAnswers_BestFirst_WithTheirPipelines()
     {
@@ -191,7 +200,7 @@ public sealed class TrialRunnerTests
         var result = new TrialRunner(request).Run(data, roles);
 
         var retained = Assert.IsAssignableFrom<IReadOnlyList<RetainedTrial>>(result.Retained);
-        Assert.Equal(3, retained.Count);
+        AssertTheBestAndEachTrainers(result, 3);
         foreach (var kept in retained)
         {
             Assert.True(kept.OutOfFold.IsRegression);
@@ -229,7 +238,7 @@ public sealed class TrialRunnerTests
         var result = new TrialRunner(Request(ml, TimeSpan.FromMinutes(5), maxTrials: 8) with { KeepOutOfFold = true, KeepTopOutOfFold = 4 }).Run(data, roles);
 
         var retained = result.Retained!;
-        Assert.Equal(Math.Min(4, result.Trials.Count(t => t.Succeeded)), retained.Count);
+        AssertTheBestAndEachTrainers(result, 4, higherIsBetter: true);
         Assert.All(retained, r => Assert.False(r.OutOfFold.IsRegression));
         var auc = retained.Select(r => r.Trial.Metrics!["auc"]).ToArray();
         Assert.Equal(auc.OrderByDescending(v => v), auc);
@@ -244,6 +253,10 @@ public sealed class TrialRunnerTests
         Assert.Equal([true, false, true, false, false], TrialRunner.KeepsOutOfFold(values, 0, 0.02, higherIsBetter: true, keepTop: 0));
         // The best three by score: trial 4 (0.70) joins though it is far from the top; trial 1 (0.50) does not.
         Assert.Equal([true, false, true, false, true], TrialRunner.KeepsOutOfFold(values, 0, 0.02, higherIsBetter: true, keepTop: 3));
+        // Each trainer's best two stay beside them: trials 1 and 3 are the only ones of theirs.
+        Assert.Equal([true, true, true, true, true], TrialRunner.KeepsOutOfFold(values, 0, 0.02, higherIsBetter: true, keepTop: 3, ["a", "b", "a", "b", "a"]));
+        // A trainer's third trial is not one of its best two.
+        Assert.Equal([true, true, true, false, false], TrialRunner.KeepsOutOfFold(values, 0, 0.02, higherIsBetter: true, keepTop: 1, ["a", "b", "a", "a", "a"]));
         // More asked than there are trials: all of them.
         Assert.All(TrialRunner.KeepsOutOfFold(values, 0, 0.02, higherIsBetter: true, keepTop: 9), kept => Assert.True(kept));
         // A lower-is-better metric ranks the other way round.
