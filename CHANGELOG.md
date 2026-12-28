@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the prep steps the model was trained after: a column a step renamed or made is given as the column it comes from, whose `type` is `null` when the step made others of it.
   `[]` for `forecasting`, which predicts without a file; `null` for a model of pictures. The columns `predict` asks for were only in its refusal.
 
+- **`mloop train` says when classes of a multiclass or text label differ only in letter case** (`Low`, `low`, `LOW`), with the rows of each and the command that writes them alike. Each spelling is a class of its
+  own to a trainer: a label of three classes written three ways each was trained as nine, and scored a macro accuracy of 0.26 with nothing said. It is advice: the classes are kept apart, since some
+  codes do mean two things by `a` and `A`. A binary label written this way was refused already.
+
 ### Changed
 
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is
