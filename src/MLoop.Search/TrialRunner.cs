@@ -257,7 +257,7 @@ public sealed class TrialRunner
         var classes = _request.Stratify ? keys.Distinct(StringComparer.Ordinal).Count() : 1;
         var withText = textColumns > 0;
         var proposer = new EciSchemaProposer([.. schemas.Select(s => (s.Id, s.Candidate.CostFor(classes, withText)))], settings.Seed);
-        var tuners = schemas.ToDictionary(s => s.Id, s => new CostFrugalTuner(s.Candidate.Space, settings.Seed, startingPoints: [.. s.Candidate.StartingPoints.Select(s.Candidate.Space.PointOf)]), StringComparer.Ordinal);
+        var tuners = schemas.ToDictionary(s => s.Id, s => new CostFrugalTuner(s.Candidate.Space, settings.Seed, stepDimensions: Math.Max(1, s.Candidate.Space.FeatureDim), startingPoints: [.. s.Candidate.StartingPoints.Select(s.Candidate.Space.PointOf)]), StringComparer.Ordinal);
 
         // A large table is probed: the first trial on a sample says what one trial on all the rows would cost, and when that is
         // more than the search can spend, the search runs on a sample (SearchSample). Below the threshold none of this runs.
