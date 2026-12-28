@@ -48,9 +48,9 @@ def within_one_se(mean, se):
 SYSTEMS = ['mloop', 'mloop-defaults', 'flaml', 'flaml-nogbm', 'lightgbm', 'xgboost', 'automl-legacy']
 # run only when named in --systems: the blend is for binary classification and regression, and costs an extra search's worth of time;
 # the single-family FLAML arms attribute a gap to a learner family
-OPTIONAL_SYSTEMS = ['mloop-ensemble', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
+OPTIONAL_SYSTEMS = ['mloop-ensemble', 'mloop-refit', 'flaml-lgbm', 'flaml-lgbm-allrows', 'flaml-forest', 'autogluon']
 # the optional systems that stand for another searcher (or a restriction of one) and are read against `mloop` in their own table
-OTHER_SYSTEMS = ['mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
+OTHER_SYSTEMS = ['mloop-refit', 'flaml-lgbm', 'flaml-lgbm-allrows', 'flaml-forest', 'autogluon']
 # rows `mloop-refit` holds back for the model's own test; `mloop` holds back 5 % (the product's own `train` needs a test partition)
 REFIT_HOLDOUT_ROWS = 10
 # `ensemble` is a probe, not a system: one search yields four rows - its best single model, the equal-weight average of its best 3 and 5 trials,
@@ -291,7 +291,7 @@ def run_ensemble(command, entry, work, budget, seed):
     return {'ens-single': {'error': 'ensemble-probe failed: ' + (done.stdout + done.stderr)[-400:]}}
 
 
-def run_flaml(entry, train, test, budget, seed, estimators=None):
+def run_flaml(entry, train, test, budget, seed, estimators=None, sample=None):
     from flaml import AutoML
     target, task = entry['target'], entry['task']
     xtr, xte = feature_frames(train, test, target)
@@ -299,6 +299,8 @@ def run_flaml(entry, train, test, budget, seed, estimators=None):
     options = dict(time_budget=budget, verbose=0, seed=seed, n_jobs=-1, log_file_name=log_path, log_type='all')
     if estimators:
         options['estimator_list'] = estimators
+    if sample is not None:
+        options['sample'] = sample
     automl = AutoML()
     started = time.time()
     if task == 'regression':
@@ -481,6 +483,8 @@ def run_all(args):
                         result = run_autogluon(entry, train, test, args.budget, work)
                     elif system == 'flaml-lgbm':
                         result = run_flaml(entry, train, test, args.budget, seed, ['lgbm'])
+                    elif system == 'flaml-lgbm-allrows':
+                        result = run_flaml(entry, train, test, args.budget, seed, ['lgbm'], sample=False)
                     elif system == 'flaml-forest':
                         result = run_flaml(entry, train, test, args.budget, seed, ['rf', 'extra_tree'])
                     elif system == 'flaml-nogbm':

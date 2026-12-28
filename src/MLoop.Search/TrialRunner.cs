@@ -236,6 +236,8 @@ public sealed class TrialRunner
     {
         ArgumentNullException.ThrowIfNull(train);
         ArgumentNullException.ThrowIfNull(roles);
+        if (CheapFirst(train, roles, cancellationToken) is { } confirmed)
+            return confirmed;
         var clock = new SearchClock(_time);
         var settings = _request.Settings;
         var keys = FoldPlan.LabelKeys(train, roles.Label);
@@ -719,6 +721,42 @@ public sealed class TrialRunner
         }
         return chosen;
     }
+
+    // Experiment: 40% of the budget on a sample of the rows, then the best three trainers from their best three settings there, on all of them.
+    private SearchResult? CheapFirst(IDataView train, ColumnRoles roles, CancellationToken cancellationToken)
+    {
+        const int least = 4_000;
+        if (_cheap || !_request.SampleLargeTables || _request.Group is not null)
+            return null;
+        var keys = FoldPlan.LabelKeys(train, roles.Label);
+        if (keys.Length < least)
+            return null;
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var keep = SearchSample.Stratified(keys, _request.Stratify, Math.Max(keys.Length / 5, 1_500), _request.Settings.Seed);
+        var sample = SearchSample.Rows(new MLContext(_request.Settings.Seed), train, keep);
+        IReadOnlyList<TrialResult> trials;
+        try
+        {
+            trials = new TrialRunner(_request with { Budget = _request.Budget * 0.4, KeepOutOfFold = false, KeepTopOutOfFold = 0 }, _sink) { _cheap = true }
+                .Run(sample, roles, cancellationToken).Trials;
+        }
+        catch (SearchFailedException)
+        {
+            return null;
+        }
+        var byTrainer = trials.Where(t => t.Succeeded && _request.Metric.TryScore(t, out _))
+            .Select(t => (Trial: t, Value: _request.Metric.TryScore(t, out var v) ? (_request.Metric.HigherIsBetter ? -v : v) : double.MaxValue))
+            .GroupBy(t => t.Trial.Trainer).OrderBy(g => g.Min(t => t.Value)).Take(3)
+            .ToDictionary(g => g.Key, g => g.OrderBy(t => t.Value).Take(3)
+                .Select(t => (IReadOnlyDictionary<string, double>)t.Trial.Parameters!.ToDictionary(p => p.Key, p => double.Parse(p.Value, CultureInfo.InvariantCulture))).ToList());
+        var candidates = _request.Candidates.Where(c => byTrainer.ContainsKey(c.Name)).Select(c => c with { StartingPoints = byTrainer[c.Name] }).ToList();
+        var left = _request.Budget - started.Elapsed;
+        if (candidates.Count == 0 || left <= TimeSpan.Zero)
+            return null;
+        return new TrialRunner(_request with { Candidates = candidates, Budget = left }, _sink) { _cheap = true }.Run(train, roles, cancellationToken);
+    }
+
+    private bool _cheap;
 
     private static IReadOnlyList<KeyValuePair<string, string>> Parameters(SearchPoint point)
         => [.. point.Space.Dimensions.Select(d => new KeyValuePair<string, string>(d.Name, d.Kind == DimensionKind.Choice
