@@ -80,7 +80,9 @@ public sealed class TrialRunnerTests
         };
         var request = Request(ml, TimeSpan.FromSeconds(budget), candidates: [timed]) with
         {
-            KeepOutOfFold = true, KeepTopOutOfFold = 10, BudgetWithBlend = withBlend is { } whole ? TimeSpan.FromSeconds(whole) : null,
+            KeepOutOfFold = true,
+            KeepTopOutOfFold = 10,
+            BudgetWithBlend = withBlend is { } whole ? TimeSpan.FromSeconds(whole) : null,
         };
 
         new TrialRunner(request, sink: null, time).Run(data, new ColumnRoles("Label", [new("X", ColumnRole.Numeric), new("Z", ColumnRole.Numeric)]));
@@ -113,7 +115,9 @@ public sealed class TrialRunnerTests
         };
         var request = Request(ml, TimeSpan.FromSeconds(3), candidates: [quick, slow]) with
         {
-            KeepOutOfFold = true, KeepTopOutOfFold = 10, BudgetWithBlend = TimeSpan.FromSeconds(6),
+            KeepOutOfFold = true,
+            KeepTopOutOfFold = 10,
+            BudgetWithBlend = TimeSpan.FromSeconds(6),
         };
 
         var result = new TrialRunner(request, sink: null).Run(data, new ColumnRoles("Label", [new("X", ColumnRole.Numeric), new("Z", ColumnRole.Numeric)]));
