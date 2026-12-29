@@ -60,10 +60,15 @@ public static class EnsembleChain
     /// <param name="train">The training partition every member is fitted on.</param>
     /// <param name="kind">What the blend is of.</param>
     /// <param name="giveUp">Asked after each member is fitted; when it says so, the fit stops (<see cref="EnsembleOverBudgetException"/>) — the caller's time is up.</param>
+    /// <param name="labelColumn">
+    /// A regression's label (a <c>Single</c>). With it no member's answer goes further past the labels of <paramref name="train"/> than they are
+    /// apart: a Poisson regression answers the exponential of a weighted sum, which on a row a little outside the training rows can be any
+    /// number at all, and one member's share of that is the blend's whole answer. Null: the members' answers are taken as they are.
+    /// </param>
     /// <exception cref="EnsembleOverBudgetException"><paramref name="giveUp"/> said so after a member was fitted.</exception>
     /// <exception cref="ArgumentException">No member counts, or more than <see cref="MaxMembers"/> do.</exception>
     public static TransformerChain<ITransformer> Fit(
-        MLContext mlContext, IReadOnlyList<EnsembleMember> members, IDataView train, EnsembleKind kind, Func<bool>? giveUp = null)
+        MLContext mlContext, IReadOnlyList<EnsembleMember> members, IDataView train, EnsembleKind kind, Func<bool>? giveUp = null, string? labelColumn = null)
     {
         ArgumentNullException.ThrowIfNull(mlContext);
         ArgumentNullException.ThrowIfNull(members);
@@ -105,7 +110,7 @@ public static class EnsembleChain
 
         var counts = counted.Select(m => m.Count).ToArray();
         var withAnswers = new TransformerChain<ITransformer>(steps.ToArray()).Transform(train);
-        steps.Add(mlContext.Transforms.Expression(answer, WeightedMean(counts), [.. names]).Fit(withAnswers));
+        steps.Add(mlContext.Transforms.Expression(answer, WeightedMean(counts, kind == EnsembleKind.Regression && labelColumn is not null ? AnswerRange(train, labelColumn) : null), [.. names]).Fit(withAnswers));
         if (kind == EnsembleKind.Binary)
         {
             var blended = new TransformerChain<ITransformer>(steps.ToArray()).Transform(train);
@@ -136,11 +141,29 @@ public static class EnsembleChain
     public static float LogOdds(float probability)
         => MathF.Log(Math.Max(probability, 0.000001f) / Math.Max(1 - probability, 0.000001f));
 
-    /// <summary>The lambda of a weighted mean over integer counts: <c>(a, b) =&gt; (2 * a + 3 * b) / 5</c>.</summary>
-    public static string WeightedMean(IReadOnlyList<int> counts)
+    // The labels' range, and as much again on either side; null when it is not a range of numbers.
+    private static (float Low, float High)? AnswerRange(IDataView train, string labelColumn)
     {
+        float low = float.PositiveInfinity, high = float.NegativeInfinity;
+        foreach (var y in train.GetColumn<float>(labelColumn))
+        {
+            if (float.IsFinite(y))
+                (low, high) = (Math.Min(low, y), Math.Max(high, y));
+        }
+        var (from, to) = (low - (high - low), high + (high - low));
+        return low <= high && float.IsFinite(from) && float.IsFinite(to) ? (from, to) : null;
+    }
+
+    /// <summary>
+    /// The lambda of a weighted mean over integer counts: <c>(a, b) =&gt; (2 * a + 3 * b) / 5</c>; with a range, of each value held inside it.
+    /// </summary>
+    public static string WeightedMean(IReadOnlyList<int> counts, (float Low, float High)? range = null)
+    {
+        // Written out in full, whatever the culture: the expression does not read an exponent.
+        static string Number(float value) => value.ToString("0.0###############", CultureInfo.InvariantCulture);
+        string Value(int i) => range is { } r ? $"min(max(x{i}, {Number(r.Low)}), {Number(r.High)})" : $"x{i}";
         var args = string.Join(", ", counts.Select((_, i) => $"x{i}"));
-        var sum = string.Join(" + ", counts.Select((c, i) => $"{c.ToString(CultureInfo.InvariantCulture)} * x{i}"));
+        var sum = string.Join(" + ", counts.Select((c, i) => $"{c.ToString(CultureInfo.InvariantCulture)} * {Value(i)}"));
         return $"({args}) => ({sum}) / {counts.Sum().ToString(CultureInfo.InvariantCulture)}";
     }
 }

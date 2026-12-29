@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.ML;
 
 namespace MLoop.Search.Validation;
@@ -34,9 +35,18 @@ public static class FitCancellation
     /// <summary>Whether this ML.NET exposes the switch — without it, fits stop only between folds.</summary>
     public static bool IsSupported => CancelExecution is not null;
 
+    // For the trainers that are not ML.NET's own: what stops a context's fits, asked for by the context.
+    private static readonly ConditionalWeakTable<MLContext, StrongBox<CancellationToken>> Tokens = [];
+
     /// <summary>Cancels every fit running in <paramref name="mlContext"/> once <paramref name="cancellationToken"/> is cancelled.</summary>
-    public static CancellationTokenRegistration Register(MLContext mlContext, CancellationToken cancellationToken) =>
-        CancelExecution is { } cancel && cancellationToken.CanBeCanceled
-            ? cancellationToken.Register(() => cancel.Invoke(mlContext, null))
-            : default;
+    public static CancellationTokenRegistration Register(MLContext mlContext, CancellationToken cancellationToken)
+    {
+        if (!cancellationToken.CanBeCanceled)
+            return default;
+        Tokens.AddOrUpdate(mlContext, new StrongBox<CancellationToken>(cancellationToken));
+        return CancelExecution is { } cancel ? cancellationToken.Register(() => cancel.Invoke(mlContext, null)) : default;
+    }
+
+    /// <summary>What stops the fits of <paramref name="mlContext"/>: the token it was registered with, or none.</summary>
+    internal static CancellationToken TokenOf(MLContext mlContext) => Tokens.TryGetValue(mlContext, out var token) ? token.Value : default;
 }

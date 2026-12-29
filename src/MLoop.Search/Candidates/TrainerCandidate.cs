@@ -42,6 +42,9 @@ public sealed record TrainerCandidate(
     /// </summary>
     public bool FitsPerClass { get; init; }
 
+    /// <summary>Whether the trainer is tried on a table with a text column: text makes tens of thousands of features, more than a small network can learn from.</summary>
+    public bool ReadsText { get; init; } = true;
+
     /// <summary>The classes from which a table with a text column is searched by <see cref="ManyClassTextCost"/> where LightGBM has no build.</summary>
     public const int ManyClasses = 50;
 

@@ -302,16 +302,17 @@ and category columns train the same either way. Binary classification, multiclas
 regression; the experiment records `portable: true`.
 
 **Ensemble training** (`--ensemble`, or `ensemble: true` under the model in `mloop.yaml`; binary
-classification and regression) keeps the out-of-fold answers of the search's best ten trials and
-looks for a weighted average of up to five of them that scores better, on the run's metric, than the
-best trial alone. When one does, the model is that blend — several models in one `model.zip`, which
+classification and regression) keeps the out-of-fold answers of the search's best ten trials, and of the
+best two of each trainer, and looks for a weighted average of up to five of them that scores better, on the run's metric, than the
+best trial alone. A regression without text columns also tries a small neural network (`NeuralNetwork`): alone it is often worse than
+trees, and it is wrong in other places, which is what a blend gains from. When a blend scores better, the model is that blend — several models in one `model.zip`, which
 `predict`, `serve` and `evaluate` read as any other; a binary blend's probability is calibrated on the
 blend's own out-of-fold answers. When none does, or the members do not fit in the time left, the single
 best model stands and `metadata.json` says why (`result.ensemble.skippedBecause`). A blend costs: the
 search is given 70 % of the time limit and the rest fits the members, the model file is several times
 larger and a single-row request to `serve` takes several times as long (measured once: a blend of five
 members answered in about 11 ms against 2.3 ms for the single model; scoring a 200,000-row file with
-`predict` took 1.08 times as long), and `mloop export onnx` refuses it (it names the ensemble; train without
+`predict` took 1.08 times as long), and `mloop export onnx` refuses it, and a single network the search kept (it names which; train without
 `--ensemble` to export). `--ensemble` cannot be combined with `--portable`. `POST /train` takes `"ensemble": true` for the same
 request (absent: `mloop.yaml` decides; refused with 400 for another task or with `portable`). The experiment records
 `ensemble: true` in `config.json` and, under `result.ensemble` in `metadata.json`, the members, their

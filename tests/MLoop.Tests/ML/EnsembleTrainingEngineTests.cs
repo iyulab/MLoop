@@ -1,10 +1,13 @@
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.ML;
+using MLoop.Core.Export;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
 using MLoop.Core.Storage;
 using MLoop.Ops.FileSystem;
 using MLoop.Ops.ML;
+using MLoop.Search.Networks;
 
 namespace MLoop.Tests.ML;
 
@@ -161,5 +164,59 @@ public class EnsembleTrainingEngineTests : IDisposable
 
         // The words carry the signal, so a model that read the text separates the classes far better than chance.
         Assert.True(result.Metrics["auc"] > 0.8, "held-out auc " + result.Metrics["auc"]);
+    }
+
+    [Fact]
+    public async Task ASmoothRegression_IsAnsweredWithTheNetwork_AndTheSavedModelServesAnswersButIsNotExported()
+    {
+        // A wave of two inputs: a net draws it with a curve, trees with steps.
+        var csv = Path.Combine(_tempDir, "wave.csv");
+        var random = new Random(5);
+        var lines = new List<string> { "a,b,kind,y" };
+        for (var i = 0; i < 400; i++)
+        {
+            var (a, b) = (random.NextDouble() * 6 - 3, random.NextDouble() * 6 - 3);
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"{a:F4},{b * 1000:F1},{(i % 2 == 0 ? "left" : "right")},{20 + 5 * Math.Sin(a) * b + (i % 2):F4}"));
+        }
+        await File.WriteAllLinesAsync(csv, lines);
+        var fs = new FileSystemManager();
+        var store = new ExperimentStore(fs, new ProjectDiscovery(fs), _tempDir);
+        var originalOut = Console.Out;
+        Console.SetOut(new StringWriter());
+        TrainingResult result;
+        try
+        {
+            result = await new TrainingEngine(fs, store).TrainAsync(new TrainingConfig
+            {
+                ModelName = "wave",
+                DataFile = csv,
+                LabelColumn = "y",
+                Task = "regression",
+                Metric = "rmse",
+                TimeLimitSeconds = 240,
+                MaxTrials = 14,
+                Ensemble = true,
+            }, progress: null, CancellationToken.None);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+
+        // In a blend, or alone when nothing beside it helps: which of the two is a matter of the draw.
+        var recorded = (await store.LoadAsync("wave", result.ExperimentId)).Result!;
+        IEnumerable<string> answering = recorded.Ensemble!.IsBlend ? recorded.Ensemble.Members!.Select(m => m.Trainer) : [result.BestTrainer];
+        Assert.Contains(NetworkTrainer.Name, answering);
+
+        var modelPath = Path.Combine(store.GetExperimentPath("wave", result.ExperimentId), ExperimentLayout.ModelFileName);
+        var rows = PredictionEngine.LoadCsvAsRows(csv, result.Schema!, "y").ToArray();
+        var answered = new PredictionEngine().PredictWithService(rows, result.Schema!, modelPath, "regression", "y").Rows.ToList();
+        Assert.Equal(rows.Length, answered.Count);
+        // The label's own spread is about 6.
+        Assert.True(result.Metrics["rmse"] < 1.5, $"rmse {result.Metrics["rmse"]}");
+
+        var mlContext = new MLContext(seed: 1);
+        var reasons = OnnxExport.FindNotExportable(ScoringModel.Load(mlContext, modelPath, _ => { }));
+        Assert.Contains(reasons, r => r.Contains("neural network", StringComparison.Ordinal));
     }
 }

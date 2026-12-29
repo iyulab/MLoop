@@ -15,6 +15,7 @@ using MLoop.Extensibility.Preprocessing;
 using MLoop.Search;
 using MLoop.Search.Candidates;
 using MLoop.Search.Ensemble;
+using MLoop.Search.Networks;
 using MLoop.Search.Validation;
 
 namespace MLoop.Core.Training;
@@ -953,7 +954,7 @@ public partial class TrainingRunner
             // The estimate above can be wrong; the clock is asked again after every member, and a blend that has run past the
             // time budget is given up for the single model (what is left of the members is not fitted).
             var chain = EnsembleChain.Fit(
-                _mlContext, members, trainSet, IsBinary(config) ? EnsembleKind.Binary : EnsembleKind.Regression, () => elapsed() > limit);
+                _mlContext, members, trainSet, IsBinary(config) ? EnsembleKind.Binary : EnsembleKind.Regression, () => elapsed() > limit, config.LabelColumn);
             _logger.Info($"Ensemble: {string.Join(" + ", plan.Members.Select((t, i) => $"{t.Trial.Trainer}×{plan.Counts[i]}"))} " +
                 $"({metric} {plan.Score:0.####} out of fold, the best trial alone {plan.BestSingleScore:0.####}).");
             return (chain, plan, new EnsembleOutcome
@@ -1522,9 +1523,10 @@ public partial class TrainingRunner
 
     /// <summary>
     /// Which regression trainers can learn this label: a Poisson regression is of counts, and ML.NET refuses a label below zero - every trial of it
-    /// failed, and took its turn of the budget.
+    /// failed, and took its turn of the budget. The small network is tried where a blend is asked for: what it adds is to be wrong elsewhere than
+    /// the trees, and, like a blend, a model with one in it is not written as ONNX.
     /// </summary>
-    internal static Func<string, bool> RegressionTrainers(IDataView trainSet, string labelColumn)
+    internal static Func<string, bool> RegressionTrainers(IDataView trainSet, string labelColumn, bool forABlend = false)
     {
         var belowZero = new Lazy<bool>(() => trainSet.Schema.GetColumnOrNull(labelColumn) is { Type: NumberDataViewType { RawType: var raw } } && raw == typeof(float)
             && trainSet.GetColumn<float>(labelColumn).Any(y => y < 0));
@@ -1532,6 +1534,7 @@ public partial class TrainingRunner
         {
             "LightGbm" => LightGbmLoads.Value,
             "LbfgsPoissonRegression" => !belowZero.Value,
+            NetworkTrainer.Name => forABlend,
             _ => true,
         };
     }
@@ -1543,7 +1546,7 @@ public partial class TrainingRunner
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
-            CandidateCatalog.Regression(RegressionTrainers(trainSet, config.LabelColumn)),
+            CandidateCatalog.Regression(RegressionTrainers(trainSet, config.LabelColumn, UsesEnsemble(config))),
             OptimizingMetric(config), ScoreRegression, progress, cancellationToken,
             (model, predictions, _) =>
             {
