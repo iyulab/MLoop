@@ -6,7 +6,7 @@ guides of the version under test. A reader who knows only the README follows it 
 pushed; the machine gets one work folder and the tool, and `down` removes both.
 
     published-walk-windows.py up (--published <version> | --packed) --machine <name> [--ko-folder] [--fresh-profile]
-                                 [--lower] [--mcp <file.tgz>]
+                                 [--lower] [--mcp <file.tgz>] [--honeai <clone>]
     published-walk-windows.py exec --machine <name> [--ps] [--timeout <seconds>] -- <command ...>
     published-walk-windows.py fetch --machine <name> <path under the work folder> <local directory>
     published-walk-windows.py down --machine <name>
@@ -24,6 +24,9 @@ when a moved-aside folder is already there - an earlier walk was not taken down.
 
 `--lower` and `--mcp` add an `extra` folder (walk-extras.py): `lower`, this tree as a version below the published one (a package and the
 standalone binary) for `mloop update`; `mcp`, that packed mloop-mcp and its README, with Node 22 in `node`, on the PATH of `exec --ps`.
+
+`--honeai` adds `extra\\honeai` (walk-extras.py): the packages and the repository of HoneAI's first-adoption example as that clone has them. `exec --ps` then
+answers `git clone https://github.com/iyulab/HoneAI` from there, and a package restore under the work folder reads those packages and the packed tool.
 
 The machine is reached by command execution only (walk_remote.py says how, and where its address and key are read from). `exec --ps`
 runs the command in Windows PowerShell from the work folder, with `mloop` of the walk's own tool folder first on PATH, the walk's own
@@ -71,6 +74,8 @@ def up(args):
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "walk-pictures.py"), pictures, truth], check=True)
     texts = os.path.join(WORK, "texts")
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "walk-texts.py"), texts, truth, "windows"], check=True)
+    for seed in os.environ.get("MLOOP_WALK_LINES_SEEDS", "1 2").split():  # two production lines week by week, for a model below a judge
+        subprocess.run([sys.executable, "-I", os.path.join(HERE, "walk-lines.py"), os.path.join(data, "lines", seed), "--seed", seed], check=True)
     for ko, ascii_name in ((v, k) for k, v in KO_RENAMES.items()):  # the archive carries ASCII names; the machine renames them
         os.replace(os.path.join(data, ko), os.path.join(data, ascii_name))
 
@@ -101,7 +106,7 @@ def up(args):
 
     extra = os.path.join(WORK, "extra")
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "walk-extras.py"), extra, "win-x64"]
-                   + (["--lower"] if args.lower else []) + (["--mcp", args.mcp] if args.mcp else []), check=True)
+                   + (["--lower"] if args.lower else []) + (["--mcp", args.mcp] if args.mcp else []) + (["--honeai", args.honeai] if args.honeai else []), check=True)
 
     m = args.machine
     root = home(m) + "\\mloop-walk"
@@ -122,6 +127,16 @@ def up(args):
         moves = "; ".join("Move-Item (Join-Path $r 'data\\%s') (Join-Path $r '%s\\%s')" % (src, KO_FOLDER, dst) for src, dst in KO_RENAMES.items())
         place += "; New-Item -ItemType Directory (Join-Path $r '%s') | Out-Null; %s" % (KO_FOLDER, moves)
     must(m, powershell(place), "placing the tables and pictures")
+    if args.honeai:
+        # Read by every restore under the work folder and by nothing else on the machine.
+        sources = [("honeai-walk", root + "\\extra\\honeai\\feed")] + ([("mloop-walk", root + "\\feed")] if args.packed else [])
+        settings = "<configuration><packageSources>%s</packageSources></configuration>" % "".join('<add key="%s" value="%s" />' % s for s in sources)
+        git_settings = '[safe]\n\tdirectory = *\n[url "file:///%s/extra/honeai/HoneAI.git"]\n\tinsteadOf = https://github.com/iyulab/HoneAI\n' % root.replace("\\", "/")
+        with tempfile.TemporaryDirectory() as scratch:
+            for name, text in (("nuget.config", settings), ("gitconfig", git_settings)):
+                with open(os.path.join(scratch, name), "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+                upload(m, os.path.join(scratch, name), root + "\\" + name)
 
     if args.fresh_profile:
         profile = home(m)
@@ -149,6 +164,7 @@ $OutputEncoding = [Console]::OutputEncoding
 $walk = Join-Path $env:USERPROFILE 'mloop-walk'
 if (-not $env:DOTNET_ROOT -and -not (Test-Path (Join-Path $env:ProgramFiles 'dotnet\\dotnet.exe'))) { $env:DOTNET_ROOT = Join-Path $env:LOCALAPPDATA 'Microsoft\\dotnet' }
 $env:NUGET_PACKAGES = Join-Path $walk 'nuget'
+if (Test-Path (Join-Path $walk 'gitconfig')) { $env:GIT_CONFIG_GLOBAL = Join-Path $walk 'gitconfig' }
 $env:PATH = (Join-Path $walk 'tools') + ';' + (Join-Path $walk 'extra\\node') + ';' + $env:PATH
 Set-Location $walk
 """
@@ -229,6 +245,7 @@ def main():
     u.add_argument("--fresh-profile", action="store_true", help="move the account's .mloop (runtimes, encoders) aside until `down`")
     u.add_argument("--lower", action="store_true", help="also this tree packed as a version below the published one")
     u.add_argument("--mcp", help="also this packed mloop-mcp (.tgz), with Node 22")
+    u.add_argument("--honeai", help="also the packages and the repository of this clone of HoneAI")
     f = sub.add_parser("fetch")
     f.add_argument("--machine", required=True)
     f.add_argument("source", help="a file or folder under the work folder on the machine")

@@ -59,7 +59,7 @@ def up(args):
     for part in ("feed", "data", "docs", "extra"):
         must(m, 'docker cp "%s\\%s" %s:%s' % (root, part, name, "/" + part), "copying /%s into the container" % part, 300)
     # npm and npx are links, left out of the archive above: made again here.
-    answer = must(m, 'docker exec %s sh -c "mkdir -p /root/work /tmp/walk && if [ -d /extra/node ]; then cp -a /extra/node/. /usr/local/ && ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx; fi && uname -m && dotnet --version && ls /feed /data /docs | head -40"' % name,
+    answer = must(m, 'docker exec %s sh -c "mkdir -p /root/work /tmp/walk && if [ -d /extra/node ]; then cp -a /extra/node/. /usr/local/ && ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx; fi && if [ -f /extra/honeai/setup.sh ]; then sh /extra/honeai/setup.sh; fi && uname -m && dotnet --version && ls /feed /data /docs | head -40"' % name,
                   "checking the container", 120)
     print(answer.get("stdout", ""))
 

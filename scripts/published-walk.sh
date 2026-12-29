@@ -16,6 +16,9 @@
 #   --lower               /extra/lower: this tree as a version below the published one - a package and, on x64, the standalone binary -
 #                         so that `mloop update` has something to do (VERSION beside them says which)
 #   --mcp <file.tgz>      /extra/mcp: that packed mloop-mcp and its README; Node 22 is on the PATH
+#   --honeai <clone>      /extra/honeai: the packages and the repository of HoneAI's first-adoption example as that clone has them; the container
+#                         answers `git clone https://github.com/iyulab/HoneAI` and a package restore from there, and a plain install of
+#                         mloop from /feed
 # The same folders are in ~/.cache/mloop-published-walk (feed, extra) for a walk on this machine itself.
 #
 # With `--machine <name>` (on `up`, `exec`, `fetch` and `down`) the container runs in the Docker of another machine - a Windows
@@ -26,6 +29,8 @@
 # and text (/data/texts — walk-texts.py; "$WORK/truth/texts.json").
 # Worlds whose label changes how it depends on the inputs (/data/worlds — walk-worlds.py; MLOOP_WALK_SEED picks the seed, default 1): a
 # training file, the batches that arrive turn by turn with their labels, and fresh rows to measure a model on.
+# Two production lines week by week, for a model below a judge (/data/lines/<seed> — walk-lines.py; MLOOP_WALK_LINES_SEEDS lists the seeds,
+# default "1 2 3 4 5 6 7 8 9 10"): the judge's answers are part of what the reader has.
 # Series, ranking and recommendation tables are generated too. What the generator knows (the noise-free series, the spike rows,
 # each ranking query's best row, the ratings behind the recommendation pairs) is written to "$WORK/truth/" on the host and is NOT
 # mounted into the container: the reader sees tables, whoever checks the answers compares them with the truth.
@@ -61,6 +66,7 @@ while [[ $# -gt 0 ]]; do
     --timeout) TIMEOUT="$2"; shift 2 ;;
     --lower) EXTRAS+=(--lower); shift ;;
     --mcp) EXTRAS+=(--mcp "$2"); shift 2 ;;
+    --honeai) EXTRAS+=(--honeai "$2"); shift 2 ;;
     --) shift; REST+=("$@"); break ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) REST+=("$1"); shift ;;
@@ -71,7 +77,8 @@ remote() { python3 -I "$HERE/published-walk-remote.py" "$@" --machine "$MACHINE"
 down() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 
 generate_tables() { python3 -I "$HERE/walk-tables.py" "$1" "$2"; python3 -I "$HERE/walk-pictures.py" "$1/pictures" "$2"; python3 -I "$HERE/walk-texts.py" "$1/texts" "$2"
-  python3 -I "$HERE/walk-worlds.py" "$1/worlds"; }
+  python3 -I "$HERE/walk-worlds.py" "$1/worlds"
+  for seed in ${MLOOP_WALK_LINES_SEEDS:-1 2 3 4 5 6 7 8 9 10}; do python3 -I "$HERE/walk-lines.py" "$1/lines/$seed" --seed "$seed"; done; }
 
 case "$cmd" in
   down)
@@ -128,7 +135,7 @@ case "$cmd" in
       -v "$WORK/feed:/feed:ro" -v "$WORK/data:/data:ro" -v "$WORK/docs:/docs:ro" -v "$WORK/extra:/extra:ro" -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 \
       "$IMAGE" sleep infinity >/dev/null
     # Left as a user would find it: the SDK image does not put the global tool directory on the PATH (the README says how).
-    docker exec "$NAME" sh -c 'mkdir -p /root/work; [ ! -d /extra/node ] || cp -a /extra/node/. /usr/local/'
+    docker exec "$NAME" sh -c 'mkdir -p /root/work; [ ! -d /extra/node ] || cp -a /extra/node/. /usr/local/; [ ! -f /extra/honeai/setup.sh ] || sh /extra/honeai/setup.sh'
     echo "ready: published-walk.sh exec -- '<command>'   (feed /feed, tables and pictures /data, docs /docs, version $VERSION)"
     ;;
 
