@@ -46,6 +46,10 @@ namespace MLoop.Search;
 /// (<see cref="GroupedParts"/>), so a trial is scored, and a calibration fitted, on groups its model has not seen. Never a feature: its role is
 /// <see cref="ColumnRole.Ignored"/>. Null: the folds are dealt by row.
 /// </param>
+/// <param name="BudgetWithBlend">
+/// The time for the search and the fit of a blend of its best trials (<see cref="KeepTopOutOfFold"/>) after it. The search goes on past <paramref name="Budget"/>
+/// for as long as fitting the costliest blend it could be asked for still fits in this; <paramref name="Budget"/> is what it is given at the least. Null: <paramref name="Budget"/> alone.
+/// </param>
 public sealed record SearchRequest(
     IReadOnlyList<TrainerCandidate> Candidates,
     IMetricPolicy Metric,
@@ -60,7 +64,8 @@ public sealed record SearchRequest(
     int KeepTopOutOfFold = 0,
     bool SampleLargeTables = true,
     Func<IDataView, IDataView>? AsServed = null,
-    string? Group = null);
+    string? Group = null,
+    TimeSpan? BudgetWithBlend = null);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -153,6 +158,8 @@ public sealed class SearchFailedException(IReadOnlyList<TrialResult> trials, str
 /// the chosen trial is expected to take (its fit on one fold's training rows × the share those rows are of the
 /// partition — parts ⁄ (parts − 1), for folds and holdout alike), and a trial still running at that
 /// point stops inside its fit and is dropped — it is neither a result nor a failure.</item>
+/// <item><b>A blend's fit is budgeted too</b> (<see cref="SearchRequest.BudgetWithBlend"/>): on a small table fitting the members takes a second
+/// or two of a minute, and the search has the rest.</item>
 /// <item><b>A trial that cannot finish is not started.</b> Past the first success, a schema whose last trial
 /// took longer than the time left before the refit is not proposed — the tuner grows a schema's settings
 /// from there, so its next trial would take at least as long, be cut at the deadline, and be dropped. A trainer the budget stops late
@@ -316,7 +323,7 @@ public sealed class TrialRunner
         {
             cancellationToken.ThrowIfCancellationRequested();
             var reserve = best is null ? 0 : RefitReserve(Choose(scored, best).FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1), scale);
-            var deadline = _request.Budget.TotalSeconds - reserve;
+            var deadline = SearchSeconds(scored, plan.Parts, scale) - reserve;
             if (best is not null && clock.Elapsed.TotalSeconds >= deadline)
                 break;
             if (_request.MaxTrials is { } max && trialId >= max && best is not null)
@@ -596,6 +603,21 @@ public sealed class TrialRunner
     // the budget SearchSample allows, else the sample's own.
     private double RefitReserve(double sampleRefitSeconds, double scale)
         => scale > 1 && sampleRefitSeconds * scale <= SearchSample.RefitShare * _request.Budget.TotalSeconds ? sampleRefitSeconds * scale : sampleRefitSeconds;
+
+    /// <summary>The most members a blend is fitted from (<see cref="Ensemble.EnsembleSelection.DefaultMaxMembers"/>), and how far past its estimate their fit may run.</summary>
+    private const double BlendFitSlack = 1.25, BlendOverheadShare = 0.03;
+
+    // How long the search may run, the refit of its best included: its own budget, or longer where a blend of any trials it has kept would still be
+    // fitted in time. Fits are timed by the folds, and a blend takes a little beside its fits.
+    private double SearchSeconds(List<Scored> scored, int parts, double scale)
+    {
+        if (_request.BudgetWithBlend is not { } whole)
+            return _request.Budget.TotalSeconds;
+        var costliest = ForABlend([.. BestFirst(scored).Where(e => e.OutOfFold is not null)], e => e.Trial.Trainer, _request.KeepTopOutOfFold)
+            .Select(e => e.FitSeconds * parts / Math.Max(parts - 1, 1) * scale)
+            .OrderDescending().Take(Ensemble.EnsembleSelection.DefaultMaxMembers).Sum();
+        return Math.Max(_request.Budget.TotalSeconds, whole.TotalSeconds * (1 - BlendOverheadShare) - BlendFitSlack * costliest);
+    }
 
     private IEstimator<ITransformer> PipelineFor(
         MLContext context, DataViewSchema schema, ColumnRoles roles, IReadOnlySet<string> withMissingValues, TrainerColumns columns,

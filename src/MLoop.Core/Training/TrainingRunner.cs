@@ -825,7 +825,7 @@ public partial class TrainingRunner
             candidates,
             RankingPolicy.For(metric),
             scored => ScoreFold(scored, config, score),
-            // A blend is fitted after the search, so the search leaves part of the budget for it.
+            // A blend is fitted after the search, so the search leaves part of the budget for it: this much, or what the fit needs when that is less.
             TimeSpan.FromSeconds(config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1)),
             config.SearchSettings ?? Settings,
             Weight: string.IsNullOrEmpty(config.WeightColumn) ? null : config.WeightColumn,
@@ -836,7 +836,8 @@ public partial class TrainingRunner
             KeepTopOutOfFold: UsesEnsemble(config) ? 2 * EnsembleSelection.DefaultMaxMembers : 0,
             // A multiclass part is measured as the run will serve it - tempered, by a temperature fitted once to the whole part.
             AsServed: IsMulticlass(config) ? scored => TemperedFold(scored, config) : null,
-            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup);
+            Group: string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup,
+            BudgetWithBlend: UsesEnsemble(config) ? TimeSpan.FromSeconds(config.TimeLimitSeconds) : null);
 
         SearchResult search;
         try
@@ -972,31 +973,57 @@ public partial class TrainingRunner
             return Single("fewer than two trials left answers to blend");
         if (retained[0].OutOfFold is { IsMulticlass: true, Classes: > MulticlassHead.MaxClasses } wide)
             return Single($"the label has {wide.Classes} classes, and a blend is made for at most {MulticlassHead.MaxClasses}");
-        var plan = EnsembleSelection.Choose(
-            [.. retained.Select(trial => WithProbability(_mlContext, trial))], (rows, answers) => BlendScore(rows, answers, config, score, metric), request.Metric.HigherIsBetter);
-        if (plan is null)
-            return Single("no blend of the best trials scores better than the best one out of fold");
-        if (plan.Reference.IsMulticlass)
+        var higher = request.Metric.HigherIsBetter;
+        // A multiclass model is served at a temperature fitted on its out-of-fold answers (FinishMulticlass), and averaging alone
+        // makes over-confident answers milder: the blend has to beat the best trial with both as they would be served.
+        double Served(OutOfFoldScores rows) => BlendScore(rows, TemperedAnswers(rows), config, score, metric);
+        (EnsemblePlan? Plan, string? Why, EnsemblePlan? Weighed) Chosen(IReadOnlyList<RetainedTrial> among)
         {
-            // A multiclass model is served at a temperature fitted on its out-of-fold answers (FinishMulticlass), and averaging alone
-            // makes over-confident answers milder: the blend has to beat the best trial with both as they would be served.
-            double Served(OutOfFoldScores rows) => BlendScore(rows, TemperedAnswers(rows), config, score, metric);
+            var chosen = EnsembleSelection.Choose(among, (rows, answers) => BlendScore(rows, answers, config, score, metric), higher);
+            if (chosen is null)
+                return (null, "no blend of the best trials scores better than the best one out of fold", null);
+            if (!chosen.Reference.IsMulticlass)
+                return (chosen, null, chosen);
             var singles = retained.Select(trial => Served(trial.OutOfFold)).Where(double.IsFinite).ToArray();
-            var higher = request.Metric.HigherIsBetter;
-            plan = plan with { Score = Served(plan.Blended), BestSingleScore = singles.Length == 0 ? double.NaN : higher ? singles.Max() : singles.Min() };
-            if (!(higher ? plan.Score > plan.BestSingleScore : plan.Score < plan.BestSingleScore))
-                return Single("no blend of the best trials scores better than the best one out of fold once both are calibrated", plan);
+            chosen = chosen with { Score = Served(chosen.Blended), BestSingleScore = singles.Length == 0 ? double.NaN : higher ? singles.Max() : singles.Min() };
+            return (higher ? chosen.Score > chosen.BestSingleScore : chosen.Score < chosen.BestSingleScore)
+                ? (chosen, null, chosen)
+                : (null, "no blend of the best trials scores better than the best one out of fold once both are calibrated", chosen);
         }
 
+        var pool = retained.Select(trial => WithProbability(_mlContext, trial)).ToList();
+        // The search has fitted its best trial on the whole partition: as a member it is not fitted again - unless its model is a stand-in, was
+        // fitted on a sample, or is served with a calibration of its own.
+        var refit = search.FallbackReason is null && search.Sampling is not { Sampled: true }
+            ? pool.Where((trial, i) => ReferenceEquals(trial.Trial, search.Best) && ReferenceEquals(trial.Pipeline, retained[i].Pipeline)).FirstOrDefault()
+            : null;
+        var (plan, why, weighed) = Chosen(pool);
+        if (plan is null)
+            return Single(why!, weighed);
+
         // The members are fitted again on the whole partition, one after another: their estimated fit times, summed, have to fit in
-        // what is left of the time budget (the search was given a share of it for this).
+        // what is left of the time budget (the search was given a share of it for this). When they do not, the costliest is left out and the
+        // blend chosen again, as long as it still beats the best trial alone.
         var limit = TimeSpan.FromSeconds(config.TimeLimitSeconds);
-        if (EnsembleBudget.Shortfall(plan.Members, limit - elapsed()) is { } shortfall)
-            return Single(shortfall, plan);
+        var single = plan.BestSingleScore;
+        if (EnsembleBudget.Shortfall(plan.Members, limit - elapsed(), refit) is { } shortfall)
+        {
+            var first = plan;
+            do
+            {
+                pool.Remove(plan.Members.Where(m => !ReferenceEquals(m, refit)).MaxBy(m => m.FitSeconds)!);
+                plan = Chosen(pool).Plan;
+                if (plan is null || !(higher ? plan.Score > single : plan.Score < single))
+                    return Single(shortfall, first);
+            }
+            while (EnsembleBudget.Shortfall(plan.Members, limit - elapsed(), refit) is not null);
+            plan = plan with { BestSingleScore = single };
+        }
         try
         {
             var members = plan.Members.Select((trial, i) => new EnsembleMember(trial.Pipeline, plan.Counts[i],
-                AnswersAnExponential: trial.Trial.Trainer == "LbfgsPoissonRegression")).ToArray();
+                AnswersAnExponential: trial.Trial.Trainer == "LbfgsPoissonRegression",
+                Fitted: ReferenceEquals(trial, refit) ? search.Model : null)).ToArray();
             // The estimate above can be wrong; the clock is asked again after every member, and a blend that has run past the
             // time budget is given up for the single model (what is left of the members is not fitted).
             var chain = EnsembleChain.Fit(

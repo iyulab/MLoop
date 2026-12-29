@@ -33,7 +33,8 @@ public sealed class EnsembleOverBudgetException(int fitted, int total)
 /// Whether the member answers the exponential of a weighted sum (a Poisson regression): on a row a little outside the training rows that can be any
 /// number at all, so a blend holds it near the labels. A tree never leaves them, and a linear member is right to go past them.
 /// </param>
-public sealed record EnsembleMember(Func<MLContext, IEstimator<ITransformer>> Pipeline, int Count, bool AnswersAnExponential = false);
+/// <param name="Fitted">The pipeline fitted on the training rows already, by the search that chose it; null to fit it here.</param>
+public sealed record EnsembleMember(Func<MLContext, IEstimator<ITransformer>> Pipeline, int Count, bool AnswersAnExponential = false, ITransformer? Fitted = null);
 
 /// <summary>
 /// Fits the members of a blend (<c>ForwardSelection</c>'s counts) and joins them in <em>one</em> transformer chain that
@@ -111,7 +112,7 @@ public static class EnsembleChain
             // the columns this member rewrites are kept under other names ahead of it and put back under their own after it. A
             // member sees the raw columns either way, so it is fitted on the training rows themselves: fitted on the chain's output
             // every pass of its trainer would run the members before it again.
-            var member = counted[i].Pipeline(mlContext).Fit(train);
+            var member = counted[i].Fitted ?? counted[i].Pipeline(mlContext).Fit(train);
             if (giveUp?.Invoke() == true)
                 throw new EnsembleOverBudgetException(i + 1, counted.Length);
             var rewritten = RewrittenColumns(train.Schema, member.GetOutputSchema(train.Schema));
