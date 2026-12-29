@@ -373,6 +373,8 @@ public sealed partial class OnnxExporter
         var parts = verification.MaxAbsDifference
             .Select(kv => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{kv.Key} max |difference| {kv.Value:G3}"))
             .ToList();
+        if (verification.MaxRelativeDifference is { } share)
+            parts[^1] += string.Create(System.Globalization.CultureInfo.InvariantCulture, $" ({share:G2} of the answer)");
         parts.Add($"{verification.LabelMismatches} label mismatch(es)");
         if (verification.Layered is { } layered)
         {

@@ -17,6 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`mloop export onnx` writes a blend (`--ensemble`).** The graph holds the members and the average that joins them, under the outputs a single model's graph has, for
+  binary and multiclass classification and regression; it was refused. A small neural network is written too, alone or as a member, as operators of ONNX's default set: missing and
+  infinite cells and values far outside the training rows are answered as the model answers them. `--ensemble` and `--portable` can be asked for together.
+- **`train --ensemble` blends multiclass models too.** The blend is the normalized weighted geometric mean of the class probabilities of up to five of the
+  search's best trials, in one `model.zip` that answers under the same class names; it is saved when it scores better out of fold than the best
+  trial with both calibrated as they are served. Made for at most 30 classes. `ensemble: true` in `mloop.yaml` and `"ensemble": true` in `POST /train` ask for it as before.
+
 - **`mloop list --json` and `GET /experiments` say which columns a file needs for a prediction** (`experiments[].inputColumns`: `name`, `type`). They are the names the file has before
   the prep steps the model was trained after: a column a step renamed or made is given as the column it comes from, whose `type` is `null` when the step made others of it.
   `[]` for `forecasting`, which predicts without a file; `null` for a model of pictures. The columns `predict` asks for were only in its refusal.
@@ -44,7 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   often worse than trees; it is wrong on other rows, which is what a blend gains from. Measured in 60 s with five splits, against the blend before: on 25 public regression tables not used while building it the
   RMSE was lower on 19, level on 4 and higher on 2 (median -2 %; on five of them 27 to 88 %). Against FLAML on the same tables the blend went from ahead on 6 and behind on 12 to ahead on 15 and
   behind on 3. On six further tables it was no better on the whole (lower on 1, higher on 2). The network takes time from the trees: of four tables where 60 s left it worse, one still was at 240 s. The network has no other dependency and is saved in the same `model.zip`; it is not tried on a table with a text
-  column, and `export onnx` refuses a model that holds one, as it refuses a blend. Without `--ensemble` nothing changes. A `model.zip` with a network in it is read by this version on, and with ML.NET
+  column, and `export onnx` writes one as it writes a tree. Without `--ensemble` nothing changes. A `model.zip` with a network in it is read by this version on, and with ML.NET
   alone only after `NetworkTrainer.Register(mlContext)`.
 - Requires DataLens 0.30.1 (was 0.29.0).
 - `isNormal` of `analyze distribution`, and the shape `info --analyze` prints, can change for a column: the Kolmogorov-Smirnov p-value accounts for the mean and the standard deviation being taken from
@@ -65,9 +72,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`train --ensemble` on a binary table weighs trials of every trainer.** `FastForest` gives a score and no probability, so its trials were left out of the
+  blend and of the best single score a blend has to beat: where a forest was the best trial, a blend that scored worse than it out of fold could be
+  saved in its place. Such a trial now enters with the calibrated probability it would be saved with, and its member serves the same one.
 - **A regression's blend no longer answers with an astronomical number on an unusual row.** One member may be a Poisson regression, whose answer is the exponential of a
   weighted sum: on a row a little outside the training rows it can be any size, and a twentieth of it was the whole answer. A blend that led out of fold had an
   RMSE of 10^17 on the held-out rows. A member's answer is held within the training labels' range and as much again on either side. Single models are unchanged, and a blend trained before answers as it did - train it again.
+- **`mloop export onnx --verify` no longer refuses a regression because its answers are large.** The graph had to be within 0.0001 of the model whatever the label: a model of prices around
+  30,000 was refused over a difference of 0.06, which is what two sums of the same numbers in another order differ by in single precision. The difference is measured against the size of the answers now, and
+  the manifest and `--json` state it as `verification.maxRelativeDifference`. Answers below 1 are judged as before, and so are classifiers.
 - **A search over long texts keeps to `--time` where LightGBM is available.** A LightGBM trial after the first went on for minutes past the budget and was then dropped: LightGBM first
   bundles the features that never occur together, which on the hundreds of thousands of features long texts make takes minutes, and nothing can stop it there. From 100,000 features the
   bundles are not made: the data set of 500 documents took 3 s instead of 115 s, and the model is the same. And from ten classes with a text column LightGBM is not started when 15 times the opening
@@ -138,11 +151,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **`mloop export onnx` writes a blend (`--ensemble`).** The graph holds the members and the average that joins them, under the outputs a single model's graph has, for
-  binary and multiclass classification and regression; it was refused. `--ensemble` and `--portable` can be asked for together.
-- **`train --ensemble` blends multiclass models too.** The blend is the normalized weighted geometric mean of the class probabilities of up to five of the
-  search's best trials, in one `model.zip` that answers under the same class names; it is saved when it scores better out of fold than the best
-  trial with both calibrated as they are served. Made for at most 30 classes. `ensemble: true` in `mloop.yaml` and `"ensemble": true` in `POST /train` ask for it as before.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
@@ -211,9 +219,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   put in place unchecked, so a damaged file, or a page a proxy answered with instead, became the program. A file with another digest, or a
   release that states none, is refused with both values named, and the program stays as it was. (An installation as a .NET tool was not affected.)
 - **`mloop runtime install` checks the package it downloads** against the SHA-512 recorded for its version, and refuses another.
-- **`train --ensemble` on a binary table weighs trials of every trainer.** `FastForest` gives a score and no probability, so its trials were left out of the
-  blend and of the best single score a blend has to beat: where a forest was the best trial, a blend that scored worse than it out of fold could be
-  saved in its place. Such a trial now enters with the calibrated probability it would be saved with, and its member serves the same one.
 - **A clustering or anomaly detection model trained on yes/no columns, some complete and one with empty cells, can be used.** Training
   reads a complete yes/no column as a boolean and one with an empty cell as text, but without a label the saved schema recorded all of
   them as categories. With two or more complete ones, `mloop predict` then refused every file, the training file included ("Feature vector
