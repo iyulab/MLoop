@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 using MLoop.CLI.Infrastructure;
 using Xunit;
@@ -69,6 +70,8 @@ public class ServerReadinessTests
         http.Start();
         // Answers every request, as a server does: one that answers once leaves the retries without an answer when the first try
         // is given up on, which a busy machine does.
+        // Said by the test, not read from IsListening: on Windows Stop closes the listener's handle before that turns false.
+        var stopping = false;
         var serving = Task.Run(async () =>
         {
             while (true)
@@ -79,7 +82,7 @@ public class ServerReadinessTests
                     context.Response.StatusCode = 200;
                     context.Response.Close();
                 }
-                catch (Exception) when (!http.IsListening)
+                catch (Exception) when (Volatile.Read(ref stopping))
                 {
                     return;
                 }
@@ -91,6 +94,7 @@ public class ServerReadinessTests
         });
 
         Assert.True(await ServerReadiness.WaitUntilAnsweringAsync(Process.GetCurrentProcess(), "127.0.0.1", port, TimeSpan.FromSeconds(10)));
+        Volatile.Write(ref stopping, true);
         http.Stop();
         await serving;
     }
