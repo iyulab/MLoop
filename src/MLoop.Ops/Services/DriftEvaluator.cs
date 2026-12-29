@@ -69,6 +69,24 @@ public static class DriftEvaluator
         PropertyNameCaseInsensitive = true,
     };
 
+    /// <summary>
+    /// Share of the training rows without a value, by column, from the profile beside the model file; <c>null</c> where there is none (a model
+    /// trained before profiles, or whose task has none) or it cannot be read - what it is for is advice, and the prediction goes on.
+    /// </summary>
+    public static IReadOnlyDictionary<string, double>? TrainedMissingShares(string modelPath)
+    {
+        ArgumentNullException.ThrowIfNull(modelPath);
+        var path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(modelPath))!, ExperimentLayout.DriftProfileFileName);
+        try
+        {
+            return File.Exists(path) ? JsonRecord.Read<DriftProfile>(path, Options).MissingShares : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Checks <paramref name="modelName"/>'s production model.</summary>
     /// <param name="projectRoot">The project directory.</param>
     /// <param name="logs">The prediction logs to read the recent inputs from.</param>
