@@ -2380,7 +2380,8 @@ no other input: `inputs` and `unusedInputs` together are every name a caller fee
 and numpy alone, as `mloop predict` answers.
 
 **`--verify`** runs the graph in ONNX Runtime on up to 1,000 rows of the data and compares every
-output with the model's: `Score` and `Probability` within 1e-4, `PredictedLabel` exactly. When the
+output with the model's: `Score` and `Probability` within 1e-4, `PredictedLabel` exactly. A regression's `Score` is held to 1e-4 of the
+answer's size (of the median answer where that is larger, and of 1 where both are smaller): `verification.maxRelativeDifference`. When the
 model has a calibration or a threshold, it also applies `label.decision`'s rule to the graph's outputs
 and compares that with `mloop predict`'s answer (`verification.layered`). A graph that disagrees is deleted and the command exits 1; the manifest keeps the comparison under
 `verification`. Use it: ML.NET's converter can report success and write a wrong graph — a text

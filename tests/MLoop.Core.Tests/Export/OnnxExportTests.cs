@@ -251,6 +251,42 @@ public sealed class OnnxExportTests : IDisposable
     }
 
     [Fact]
+    public void Verify_OfLargeAnswers_IsJudgedByTheirSize_AndStillFindsAnotherModel()
+    {
+        // Answers in the hundreds of thousands: a Single is 0.03 from its neighbour there, and the two sums over the trees are made in another order.
+        var rng = new Random(11);
+        var path = WriteCsv("a,b,y", Enumerable.Range(0, 1000).Select(_ =>
+        {
+            double a = rng.NextDouble(), b = rng.NextDouble();
+            return Row(a, b, 100_000 + 700_000 * a * b + rng.NextDouble() * 20_000);
+        }));
+        var loader = new TextLoader.Options
+        {
+            HasHeader = true,
+            Separators = [','],
+            Columns =
+            [
+                new TextLoader.Column("Features", DataKind.Single, 0, 1),
+                new TextLoader.Column("y", DataKind.Single, 2),
+            ],
+        };
+        var data = _ml.Data.CreateTextLoader(loader).Load(path);
+        ITransformer Trained(int trees) => _ml.Transforms.ReplaceMissingValues("Features")
+            .Append(_ml.Regression.Trainers.FastTree(labelColumnName: "y", numberOfTrees: trees))
+            .Fit(data);
+        var model = Trained(100);
+        var (result, onnx) = Export(model, data, loader, ["a", "b", "y"], "y");
+
+        var same = OnnxVerification.Compare(model, data, result, onnx);
+        Assert.True(same.MaxAbsDifference["Score"] > same.Tolerance, $"{same.MaxAbsDifference["Score"]}: the case this test is about did not arise");
+        Assert.True(same.Passed, $"{same.MaxRelativeDifference}");
+
+        // One tree fewer moves an answer by a thousandth of it or so.
+        var other = OnnxVerification.Compare(Trained(99), data, result, onnx);
+        Assert.False(other.Passed, $"{other.MaxRelativeDifference}");
+    }
+
+    [Fact]
     public void FreeTextFeaturization_IsRefusedWithTheStringColumnsAndTheWayOut()
     {
         var path = WriteCsv("note,level,label", Enumerable.Range(0, 60).Select(i =>
