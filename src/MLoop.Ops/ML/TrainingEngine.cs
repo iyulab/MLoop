@@ -504,6 +504,40 @@ public class TrainingEngine : ITrainingEngine
         return $"Also this close to the label: {list}{more} — same question for each: will it exist, as it is now, when the model is used?";
     }
 
+    /// <summary>What a person reads when many rows are copies of others: how many, what it does to the score, and what to do about it.</summary>
+    internal static string CopiedRowsWarning(MLoop.Core.Diagnostics.CopiedRowsFinding finding) =>
+        $"{finding.Copied:N0} of {finding.Rows:N0} rows ({finding.Share:P0}) are the same as another row in every column the model reads, the label included — copies " +
+        "fall on both sides of the split, so the score is partly for rows the model was trained on and can be far higher than on new ones. If rows were " +
+        "recorded or joined more than once, keep one of each and train again: fileprepper drop-duplicates -i <file> -o <new file>. Training keeps them.";
+
+    /// <summary>What a person reads when many rows come in tight sets that no column names: how many, what it does to the score, and how to hold the sets out whole.</summary>
+    internal static string NearRowsWarning(MLoop.Core.Diagnostics.NearRowsFinding finding) =>
+        $"About {finding.Share:P0} of rows are nearly the same as others in every column the model reads, in sets of about {finding.GroupSize}, and share their label — readings " +
+        "of one thing, or of neighbouring moments. A set falls on both sides of the split, so the score is partly for things the model was trained on and can be far higher than on " +
+        "new ones. If new rows will be of other things, add a column that names the thing and hold each out whole: mloop train --split-group <column>.";
+
+    /// <summary>What a person reads when two columns together nearly reproduce the label: which, how, what each reaches alone, and what to check.</summary>
+    internal static string ColumnPairWarning(MLoop.Core.Diagnostics.ColumnPairFinding finding)
+    {
+        var together = $"'{finding.First}' {finding.Operation} '{finding.Second}'";
+        var says = finding.IsRegression
+            ? $"Two columns together explain {finding.Score:P0} of the label's variance ({together}; the better of the two alone, {finding.Alone:P0})"
+            : $"Two columns together name the label for {finding.Score:P0} of rows ({together}; the better of the two alone, {finding.Alone:P0})";
+        return $"{says} — the label may be computed from them, or one of them recorded after it, and is then missing, or not the same, where the model is used. " +
+               $"If one will not exist as it is now when the model is used, exclude that one, for example: mloop features select --drop {finding.Second}. Training keeps both.";
+    }
+
+    /// <summary>What a person reads when a label writes one class several ways: how many classes that makes, an example, and how to write them alike.</summary>
+    internal static string ClassSpellingWarning(MLoop.Core.Diagnostics.ClassSpellingFinding finding, string label)
+    {
+        const int shown = 3;
+        var examples = string.Join("; ", finding.Groups.Take(shown).Select(g => string.Join(", ", g.Take(4).Select(s => $"'{s.Spelling}' ({s.Rows:N0} rows)"))));
+        var more = finding.Groups.Count > shown ? $"; and {finding.Groups.Count - shown} more" : "";
+        return $"Label '{label}' has classes that differ only in letter case: {examples}{more}. Each spelling is learned and scored as a class of its own — " +
+               $"{finding.Written:N0} classes, {finding.Folded:N0} without the case. If they are the same class, write them alike and train again: " +
+               $"fileprepper string -m lower -c {label} -i <file> -o <new file>. Training keeps them apart.";
+    }
+
     internal static string ExclusionReason(string marker) => marker switch
     {
         SchemaDataTypes.ExcludedIdentifier => " — a distinct value in every row",
@@ -807,6 +841,12 @@ public class TrainingEngine : ITrainingEngine
             if (readsFeatures && NoFeatureColumnRefusal(config, dataFilePath, featureExclusions) is { } noFeatureRefusal)
                 throw new InvalidOperationException(noFeatureRefusal);
 
+            // `Low` beside `low`: two classes to every trainer, usually one to the people who wrote them. Advice, not a merge — a code may mean
+            // two things by `a` and `A`. A binary label is not asked: it has no room for a third class and is refused, or reads `Yes` as `yes`.
+            if (MLoop.Core.Models.TaskTypes.Canonical(config.Task) is "multiclass-classification" or "text-classification"
+                && MLoop.Core.Diagnostics.ClassSpellingCheck.Find(dataFilePath, config.LabelColumn) is { } spellings)
+                Notices.Warn(ClassSpellingWarning(spellings, config.LabelColumn));
+
             // A column of strictly increasing integers reads as a row number — judged here, on the whole file
             // before the split, as the exclusions are: the shuffled partitions the loader sees no longer
             // increase, so a check there never fired in training. Advice, not an exclusion — a day counter can
@@ -825,6 +865,9 @@ public class TrainingEngine : ITrainingEngine
                     $"mloop features select --drop {indexLike[0]}");
             }
 
+            // Whether a column was named below as what the rows came from: `--split-group` is said once.
+            bool groupsNamed = false;
+
             // A column that by itself nearly is the label — judged on the whole file, here, like the exclusions: a copy of the
             // label (or something recorded after it) scores like the label in the data and is not there when the model is used,
             // and a copy with a little noise stays under the near-perfect-score warning. Advice, not an exclusion.
@@ -833,11 +876,29 @@ public class TrainingEngine : ITrainingEngine
                 var notFeatures = (config.FeatureExclusions ?? [])
                     .Concat(config.ColumnOverrides?.Where(o => o.Value.Equals("ignore", StringComparison.OrdinalIgnoreCase)).Select(o => o.Key) ?? []);
                 var copies = MLoop.Core.Diagnostics.SingleColumnLabelCheck.Find(dataFilePath, config.LabelColumn, config.Task, notFeatures);
+                groupsNamed = copies.Any(c => c.NamesGroups);
                 // The strongest column gets the whole sentence; the others are one line — the same paragraph said twice buries the run.
                 if (copies.Count > 0)
                     Notices.Warn(SingleColumnCopyWarning(copies[0]));
                 if (copies.Count > 1)
                     Notices.Warn(SingleColumnCopyAlso(copies.Skip(1).ToList()));
+                // Two columns that hold the answer between them (a reading before and after it) pass the check above one by one.
+                if (MLoop.Core.Diagnostics.ColumnPairLabelCheck.Find(dataFilePath, config.LabelColumn, config.Task,
+                        notFeatures.Concat(config.RoleColumns).Concat(copies.Select(c => c.Column))) is { } pair)
+                    Notices.Warn(ColumnPairWarning(pair));
+            }
+
+            // Rows written more than once land on both sides of the split, and the score is then partly for rows the model was trained
+            // on. With a split group declared, what belongs together is held out together already. Advice, not a removal.
+            if (readsFeatures && string.IsNullOrEmpty(config.SplitGroup))
+            {
+                var notRead = (config.FeatureExclusions ?? [])
+                    .Concat(config.ColumnOverrides?.Where(o => o.Value.Equals("ignore", StringComparison.OrdinalIgnoreCase)).Select(o => o.Key) ?? [])
+                    .Concat(config.RoleColumns);
+                if (MLoop.Core.Diagnostics.CopiedRowsCheck.Find(dataFilePath, config.LabelColumn, config.Task, notRead) is { } copied)
+                    Notices.Warn(CopiedRowsWarning(copied));
+                else if (!groupsNamed && MLoop.Core.Diagnostics.NearRowsCheck.Find(dataFilePath, config.LabelColumn, config.Task, notRead) is { } near)
+                    Notices.Warn(NearRowsWarning(near));
             }
 
             // Capture input schema before training (using enhanced detection).

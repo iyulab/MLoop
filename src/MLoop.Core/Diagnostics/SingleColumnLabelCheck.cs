@@ -186,31 +186,41 @@ public static class SingleColumnLabelCheck
         bool numeric = nonEmpty > 0 && numbers >= 0.8 * nonEmpty;
         if (numeric)
         {
-            var sorted = parsed.Where(v => !double.IsNaN(v)).OrderBy(v => v).ToArray();
-            if (sorted.Distinct().Count() > MaxLevelsAsIs)
-            {
-                var cuts = Enumerable.Range(1, Bins - 1)
-                    .Select(k => sorted[(int)((long)k * sorted.Length / Bins)])
-                    .Distinct().ToArray();
-                var levels = new int[n];
-                for (int i = 0; i < n; i++)
-                {
-                    if (double.IsNaN(parsed[i])) { levels[i] = cuts.Length + 1; continue; }
-                    int lo = 0, hi = cuts.Length;       // number of cuts the value is at or above
-                    while (lo < hi)
-                    {
-                        int mid = (lo + hi) / 2;
-                        if (parsed[i] >= cuts[mid]) lo = mid + 1; else hi = mid;
-                    }
-                    levels[i] = lo;
-                }
-                return (Compact(levels), parsed);
-            }
+            if (CutAtDeciles(parsed) is { } levels)
+                return (levels, parsed);
         }
         return (Codes(raw), numeric ? parsed : null);
     }
 
-    private static int[] Codes(IEnumerable<string> values)
+    /// <summary>The level codes of a numeric column of more than twenty distinct values, cut at its deciles; null when it has fewer. NaN is a level of its own.</summary>
+    internal static int[]? CutAtDeciles(double[] parsed)
+    {
+        var sorted = parsed.Where(v => !double.IsNaN(v)).ToArray();
+        Array.Sort(sorted);
+        int distinct = sorted.Length == 0 ? 0 : 1;
+        for (int i = 1; i < sorted.Length && distinct <= MaxLevelsAsIs; i++)
+            if (sorted[i] != sorted[i - 1]) distinct++;
+        if (distinct <= MaxLevelsAsIs) return null;
+
+        var cuts = Enumerable.Range(1, Bins - 1)
+            .Select(k => sorted[(int)((long)k * sorted.Length / Bins)])
+            .Distinct().ToArray();
+        var levels = new int[parsed.Length];
+        for (int i = 0; i < parsed.Length; i++)
+        {
+            if (double.IsNaN(parsed[i])) { levels[i] = cuts.Length + 1; continue; }
+            int lo = 0, hi = cuts.Length;       // number of cuts the value is at or above
+            while (lo < hi)
+            {
+                int mid = (lo + hi) / 2;
+                if (parsed[i] >= cuts[mid]) lo = mid + 1; else hi = mid;
+            }
+            levels[i] = lo;
+        }
+        return Compact(levels);
+    }
+
+    internal static int[] Codes(IEnumerable<string> values)
     {
         var map = new Dictionary<string, int>(StringComparer.Ordinal);
         return [.. values.Select(v =>
