@@ -36,9 +36,9 @@ public class EnsembleTrainingTests
     }
 
     // A noisy rule on a few columns: no single trainer is the whole answer, so the best few trials differ in how they are wrong.
-    private static List<BinaryRow> NoisyBinary(int count = 900)
+    private static List<BinaryRow> NoisyBinary(int count = 900, int seed = 11)
     {
-        var random = new Random(11);
+        var random = new Random(seed);
         return [.. Enumerable.Range(0, count).Select(_ =>
         {
             float X() => (float)(random.NextDouble() * 2 - 1);
@@ -109,15 +109,16 @@ public class EnsembleTrainingTests
         Assert.Contains(scored.Schema, c => c.Name == "Probability");
         Assert.True(result.Metrics["auc"] > 0.5);
         // The blend's probabilities are calibrated on the blend's own out-of-fold answers (a single trial's mapping is fitted
-        // to that trial's probabilities, not to their mean): on the test rows the calibrated blend is no worse than the raw one,
-        // within the noise of a few hundred rows (a blend's own probabilities are already close to calibrated: ECE 0.058 against 0.064
-        // here, and on the eight binary public tables the calibrated blend's ECE moved by 0.002 on average (at most 0.006) when the search averaged
-        // three folds instead of five). A mapping fitted to one member's probabilities would be off by several times that.
-        var testRows = ctx.Data.TrainTestSplit(data, 0.2, seed: 42).TestSet;
-        var own = CalibrationError.Binary(result.Model.Transform(testRows), "Label")!.Value;
-        var calibrated = CalibrationError.Binary(result.ScoringModel(ctx).Transform(testRows), "Label")!.Value;
+        // to that trial's probabilities, not to their mean): the calibrated blend is no worse than the raw one, whose own probabilities are
+        // already close to calibrated (on the eight binary public tables the calibrated blend's ECE moved by 0.002 on average, at most 0.006, when
+        // the search averaged three folds instead of five). A mapping fitted to one member's probabilities would be off by several times that.
+        // Read on 20,000 fresh rows of the same kind: on the 180 test rows the error of an ECE is larger than the difference looked for.
+        var fresh = ctx.Data.LoadFromEnumerable(NoisyBinary(20_000, seed: 12));
+        var own = CalibrationError.Binary(result.Model.Transform(fresh), "Label")!.Value;
+        var calibrated = CalibrationError.Binary(result.ScoringModel(ctx).Transform(fresh), "Label")!.Value;
         Assert.True(calibrated <= own + 0.01, $"ECE {own} → {calibrated}");
-        Assert.Equal(calibrated, result.Metrics[CalibrationError.MetricName], 6);
+        var testRows = ctx.Data.TrainTestSplit(data, 0.2, seed: 42).TestSet;
+        Assert.Equal(CalibrationError.Binary(result.ScoringModel(ctx).Transform(testRows), "Label")!.Value, result.Metrics[CalibrationError.MetricName], 6);
     }
 
     [Fact]
