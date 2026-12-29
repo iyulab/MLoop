@@ -73,6 +73,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop export onnx --verify` no longer refuses a regression because its answers are large.** The graph had to be within 0.0001 of the model whatever the label: a model of prices around
   30,000 was refused over a difference of 0.06, which is what two sums of the same numbers in another order differ by in single precision. The difference is measured against the size of the answers now, and
   the manifest and `--json` state it as `verification.maxRelativeDifference`. Answers below 1 are judged as before, and so are classifiers.
+- **`mloop serve --detach` opens no window on Windows.** The server in the background had a console window of its own on the desktop, and closing it ended the server.
 - **A label recorded while `mloop retrain` starts is in that turn or in the next one.** A label took its time before its line was written: a turn that started and read in between left it
   out, and the next turn read only labels later than that. The gap was milliseconds, and longer for a file of many labels or while another process was writing. A label now takes its time as it is
   written, and a turn waits for the labels being written before it reads.
