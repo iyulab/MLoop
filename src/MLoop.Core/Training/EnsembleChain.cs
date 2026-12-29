@@ -81,7 +81,7 @@ public static class EnsembleChain
     /// of <paramref name="train"/> than they are apart: its share of an astronomical number would be the blend's whole answer.
     /// Null: every member's answer is taken as it is.
     /// </param>
-    /// <param name="giveUp">Asked after each member is fitted; when it says so, the fit stops (<see cref="EnsembleOverBudgetException"/>) — the caller's time is up.</param>
+    /// <param name="giveUp">Asked after each member is fitted while there is another to fit; when it says so, the fit stops (<see cref="EnsembleOverBudgetException"/>) — the caller's time is up.</param>
     /// <exception cref="EnsembleOverBudgetException"><paramref name="giveUp"/> said so after a member was fitted.</exception>
     /// <exception cref="ArgumentException">No member counts, or more than <see cref="MaxMembers"/> do.</exception>
     public static TransformerChain<ITransformer> Fit(
@@ -113,7 +113,7 @@ public static class EnsembleChain
             // member sees the raw columns either way, so it is fitted on the training rows themselves: fitted on the chain's output
             // every pass of its trainer would run the members before it again.
             var member = counted[i].Fitted ?? counted[i].Pipeline(mlContext).Fit(train);
-            if (giveUp?.Invoke() == true)
+            if (counted.Skip(i + 1).Any(m => m.Fitted is null) && giveUp?.Invoke() == true)
                 throw new EnsembleOverBudgetException(i + 1, counted.Length);
             var rewritten = RewrittenColumns(train.Schema, member.GetOutputSchema(train.Schema));
             var kept = rewritten.Select(name => $"{RawPrefix}{i}_{name}").ToArray();

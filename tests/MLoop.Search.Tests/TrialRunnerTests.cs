@@ -89,6 +89,40 @@ public sealed class TrialRunnerTests
         Assert.InRange(time.Elapsed.TotalSeconds, about - 2, about + 1);
     }
 
+    /// <summary>
+    /// A trial that takes the rest of the time leaves none to fit its model on every row, so with a blend after the search it is stopped early enough for
+    /// that, and a quicker trainer goes on in what is left. The slow trainer waits for its cut here, as a fit that is stopped inside does.
+    /// </summary>
+    [Fact]
+    public void ATrialThatLeavesNoTimeToFitItAgain_IsStopped_AndTheSearchGoesOn()
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, _) = Data(ml);
+        var quick = CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").Single();
+        var tree = CandidateCatalog.Binary(name => name == "FastTree").Single();
+        var starts = 0;
+        var slow = tree with
+        {
+            Build = (context, point, columns, settings) =>
+            {
+                // Quick once, so that it is proposed again; from then on longer than there is.
+                if (starts++ > 0)
+                    Thread.Sleep(TimeSpan.FromSeconds(4));
+                return tree.Build(context, point, columns, settings);
+            },
+        };
+        var request = Request(ml, TimeSpan.FromSeconds(3), candidates: [quick, slow]) with
+        {
+            KeepOutOfFold = true, KeepTopOutOfFold = 10, BudgetWithBlend = TimeSpan.FromSeconds(6),
+        };
+
+        var result = new TrialRunner(request, sink: null).Run(data, new ColumnRoles("Label", [new("X", ColumnRole.Numeric), new("Z", ColumnRole.Numeric)]));
+
+        Assert.Equal(2, starts);
+        Assert.Single(result.Trials, t => t.Trainer == "FastTree");
+        Assert.Equal("LbfgsLogisticRegression", result.Trials[^1].Trainer);
+    }
+
     private static SearchRequest Request(MLContext ml, TimeSpan budget, int? maxTrials = null, IReadOnlyList<TrainerCandidate>? candidates = null) => new(
         candidates ?? CandidateCatalog.Binary(name => name is "FastTree" or "LbfgsLogisticRegression"),
         new Auc(),
