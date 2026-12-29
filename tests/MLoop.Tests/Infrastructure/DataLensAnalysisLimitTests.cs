@@ -97,6 +97,7 @@ public class DataLensAnalysisLimitTests : IDisposable
     [InlineData(WarningCategory.InsufficientColumns)]
     [InlineData(WarningCategory.InsufficientUsableColumns)]
     [InlineData(WarningCategory.DegenerateColumnsExcluded)]
+    [InlineData(WarningCategory.MissingValuesImputed)]
     [InlineData(WarningCategory.AllPairsUndefined)]
     [InlineData(WarningCategory.ComputationFailed)]
     [InlineData(WarningCategory.UpstreamError)]

@@ -6,6 +6,8 @@ A modern CLI tool for building, running, and managing ML.NET models with filesys
 
 MLoop fills the gap left by the discontinued ML.NET CLI, providing a simple yet powerful command-line interface for the entire machine learning lifecycle - from training to prediction to deployment.
 
+Background article: [From one table to a predictive model](https://research.iyulab.com/en/technology/mloop/) ([한국어](https://research.iyulab.com/technology/mloop/))
+
 ## Philosophy: Excellent MLOps with Minimum Cost
 
 **Core Mission**: one person with their own data, using only the tools they installed, serves a model — and closes the loop in which that model's mistakes in the field are noticed from evidence and learned from again. What MLoop is and is not, the order in which it trades qualities off, and which changes are discussed before they are made are set in the [Constitution](docs/CONSTITUTION.md); the principles below are how that plays out.
@@ -593,7 +595,7 @@ mloop promote -- --lastest     # '--lastest' is the experiment id
 - **[Contributing](CONTRIBUTING.md)** - Contribution guidelines and development workflow
 - **[Releasing](docs/RELEASING.md)** - Maintainer procedure: walk the new-user path on the built binary, run suites serially, confirm CI on the pushed commit, then publish
 - **[Benchmarks](docs/BENCHMARKS.md)** - The models `mloop train` finds against FLAML and LightGBM on 39 public tables, the tables where they are worse included
-- **[Technical report](https://doi.org/10.5281/zenodo.25606462)** - What became of 38 design changes to the trainer search: which were kept, which were rejected, and how the result compares with FLAML on 25 tables (PDF, data and code)
+- **[Technical report](https://doi.org/10.5281/zenodo.25606462)** - What became of 38 design changes to the trainer search: which were kept, which were rejected, and how the result compares with FLAML on 25 tables (PDF, data and code); as an article: [We changed the design 38 times, and counted the changes we threw away](https://research.iyulab.com/en/research/automl-search-audit/)
 
 ## Why MLoop?
 

@@ -103,7 +103,7 @@ internal sealed class DataLensAnalyzer
     }
 
     /// <summary>
-    /// What a DataLens warning means for the answer, when it means the analysis did not run or ran on less than the file holds - the cases where
+    /// What a DataLens warning means for the answer, when it means the analysis did not run or ran on something other than what the file holds - the cases where
     /// an empty or short result would otherwise read as a finding (<c>analyze correlation</c> on two rows said "no high-correlation pairs"). Warnings
     /// that describe the data instead (duplicate rows, a column pair that is the same column, a covariance that may be singular) are not passed on:
     /// they are not about whether the analysis ran, and the commands show the pairs themselves. Null for those.
@@ -121,6 +121,7 @@ internal sealed class DataLensAnalyzer
             WarningCategory.AllPairsUndefined => $"The {name} analysis could not compute a value for any pair of columns; an empty result here says nothing about the data.",
             WarningCategory.ComputationFailed or WarningCategory.UpstreamError => $"The {name} analysis failed and is not in the result: {warning.Message}",
             WarningCategory.SkippedForSize => SkippedMessage(warning),
+            WarningCategory.MissingValuesImputed => $"The {name} analysis read missing values as the column's median{(columns is null ? "" : $", in more than 5% of the rows of {columns}")}; those values are not in the data.",
             _ => null,
         };
     }

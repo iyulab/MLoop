@@ -23,6 +23,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Requires DataLens 0.30.1 (was 0.29.0).
+- `isNormal` of `analyze distribution`, and the shape `info --analyze` prints, can change for a column: the Kolmogorov-Smirnov p-value accounts for the mean and the standard deviation being taken from
+  the column itself, and passes fewer columns that are not normal.
+- `analyze` and `info --analyze` say when an analysis read more than 5% of a column as its median because the values are missing (outliers, feature importance).
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is
   fitted; every pass of a trainer over the rows split all the text again. On 1,000 long documents of 20 classes a trial took 38 s instead of 62 s (L-BFGS) and
   7 s instead of 17 s (SDCA). A trial of the same settings scores the same.
@@ -42,6 +46,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bundles the features that never occur together, which on the hundreds of thousands of features long texts make takes minutes, and nothing can stop it there. From 100,000 features the
   bundles are not made: the data set of 500 documents took 3 s instead of 115 s, and the model is the same. And from ten classes with a text column LightGBM is not started when 15 times the opening
   trial, what it took in the middle of 40 such tables, does not fit the time left. With `--time 60` on 2,000 documents of ten classes, four searches that took 100 to 679 s take 72 to 76 s.
+- **`analyze outliers` and `info --analyze` count the rows that are outliers.** The marks of the three detectors stood at other rows than the ones they had found, so the rows several of them agree on
+  were mostly missed: of 500 rows with 20 planted far from the rest it said 11, and says 30 now. `outlierCount`, `outlierPercentage` and the `high-outlier-rate` flag were wrong in earlier
+  versions too; run the analysis again where a decision rests on them. Training does not read them.
 - **On Windows, `mloop retrain` beside a server that is answering no longer reads the prediction log or the feedback as empty.** A file the server was adding a line to at that moment could not be opened, and that was
   taken for an empty file: the turn failed with `CSV file not found: ...kept-out.csv` (1 of 40 turns at ten requests a second), or could answer that no label had arrived and never read those labels again. The other way
   round, answers the server gave while a turn was reading were not logged, so feedback for them was refused (2 to 8 answers in 11 of 40 turns). Every command that reads the two stores is mended with it.
