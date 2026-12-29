@@ -25,8 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **`train --ensemble` on a regression also tries a small neural network (`NeuralNetwork`), and the blend chooses from each trainer's best two trials beside the best ten.** Alone the network is
   often worse than trees; it is wrong on other rows, which is what a blend gains from. Measured in 60 s with five splits, against the blend before: on 25 public regression tables not used while building it the
-  RMSE was lower on 19, level on 4 and higher on 2 (median -2 %; on smooth tables 30 to 90 % lower). Against FLAML on the same tables the blend went from ahead on 6 and behind on 12 to ahead on 15 and
-  behind on 3. On six further tables it was no better on the whole (lower on 1, higher on 2). The network has no other dependency and is saved in the same `model.zip`; it is not tried on a table with a text
+  RMSE was lower on 19, level on 4 and higher on 2 (median -2 %; on five of them 27 to 88 %). Against FLAML on the same tables the blend went from ahead on 6 and behind on 12 to ahead on 15 and
+  behind on 3. On six further tables it was no better on the whole (lower on 1, higher on 2). The network takes time from the trees: of four tables where 60 s left it worse, one still was at 240 s. The network has no other dependency and is saved in the same `model.zip`; it is not tried on a table with a text
   column, and `export onnx` refuses a model that holds one, as it refuses a blend. Without `--ensemble` nothing changes. A `model.zip` with a network in it is read by this version on, and with ML.NET
   alone only after `NetworkTrainer.Register(mlContext)`.
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is
