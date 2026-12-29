@@ -428,6 +428,10 @@ public class EvaluationEngine
                 $"The file has no label column '{labelColumn}': there is no answer to score the model against. Columns: {string.Join(", ", named)}. " +
                 "Give the rows their known answers in that column.");
 
+        // A model trained before this was refused would still compare its answers with themselves.
+        if (LabelNameCheck.Refusal(taskType, labelColumn) is { } nameRefusal)
+            throw new InvalidOperationException(nameRefusal);
+
         // A row without an answer is not scored. The commands say how many (LabeledRows.NoteAsync); one that scores a file many
         // times would say it as often here.
         loadPath = LabeledRows.Only(loadPath, labelColumn, taskType, tempFiles);
