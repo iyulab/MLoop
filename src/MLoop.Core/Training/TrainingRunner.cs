@@ -1002,23 +1002,12 @@ public partial class TrainingRunner
             return Single(why!, weighed);
 
         // The members are fitted again on the whole partition, one after another: their estimated fit times, summed, have to fit in
-        // what is left of the time budget (the search was given a share of it for this). When they do not, the costliest is left out and the
-        // blend chosen again, as long as it still beats the best trial alone.
+        // what is left of the time budget (the search was given a share of it for this).
         var limit = TimeSpan.FromSeconds(config.TimeLimitSeconds);
-        var single = plan.BestSingleScore;
-        if (EnsembleBudget.Shortfall(plan.Members, limit - elapsed(), refit) is { } shortfall)
-        {
-            var first = plan;
-            do
-            {
-                pool.Remove(plan.Members.Where(m => !ReferenceEquals(m, refit)).MaxBy(m => m.FitSeconds)!);
-                plan = Chosen(pool).Plan;
-                if (plan is null || !(higher ? plan.Score > single : plan.Score < single))
-                    return Single(shortfall, first);
-            }
-            while (EnsembleBudget.Shortfall(plan.Members, limit - elapsed(), refit) is not null);
-            plan = plan with { BestSingleScore = single };
-        }
+        var (affordable, shortfall) = EnsembleBudget.Affordable(plan, pool, among => Chosen(among).Plan, higher, () => limit - elapsed(), refit);
+        if (affordable is null)
+            return Single(shortfall!, plan);
+        plan = affordable;
         try
         {
             var members = plan.Members.Select((trial, i) => new EnsembleMember(trial.Pipeline, plan.Counts[i],

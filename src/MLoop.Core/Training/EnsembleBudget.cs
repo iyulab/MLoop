@@ -1,4 +1,5 @@
 using MLoop.Search;
+using MLoop.Search.Ensemble;
 
 namespace MLoop.Core.Training;
 
@@ -23,5 +24,29 @@ internal static class EnsembleBudget
         return needed > left
             ? $"fitting the {members.Count} members needs about {needed.TotalSeconds:0} s and {Math.Max(left.TotalSeconds, 0):0} s of the time budget are left"
             : null;
+    }
+
+    /// <summary>
+    /// <paramref name="plan"/> when its members can be fitted in the time <paramref name="left"/>. When they cannot, the costliest to fit is left out of
+    /// <paramref name="pool"/> and <paramref name="choose"/> asked for a blend of the rest, until one fits - or, with none that still beats the best
+    /// trial alone, null and why <paramref name="plan"/> did not fit.
+    /// </summary>
+    public static (EnsemblePlan? Plan, string? Shortfall) Affordable(
+        EnsemblePlan plan, IReadOnlyList<RetainedTrial> pool, Func<IReadOnlyList<RetainedTrial>, EnsemblePlan?> choose, bool higherIsBetter,
+        Func<TimeSpan> left, RetainedTrial? fitted = null)
+    {
+        if (Shortfall(plan.Members, left(), fitted) is not { } why)
+            return (plan, null);
+        var rest = pool.ToList();
+        var smaller = plan;
+        do
+        {
+            rest.Remove(smaller.Members.Where(m => !ReferenceEquals(m, fitted)).MaxBy(m => m.FitSeconds)!);
+            if (choose(rest) is not { } next || !(higherIsBetter ? next.Score > plan.BestSingleScore : next.Score < plan.BestSingleScore))
+                return (null, why);
+            smaller = next;
+        }
+        while (Shortfall(smaller.Members, left(), fitted) is not null);
+        return (smaller with { BestSingleScore = plan.BestSingleScore }, null);
     }
 }

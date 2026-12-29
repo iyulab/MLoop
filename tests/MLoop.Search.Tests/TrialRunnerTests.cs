@@ -59,6 +59,36 @@ public sealed class TrialRunnerTests
         public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
     }
 
+    [Theory]
+    [InlineData(10, 10, null)]   // no blend: the budget is the search's
+    [InlineData(10, 58, 60)]     // a blend whose members take no time to fit: nearly all of it
+    [InlineData(10, 10, 12)]     // the search is never given less than its own budget
+    public void ASearchWithABlendAfterIt_GoesOnWhileTheBlendCouldStillBeFitted(int budget, int about, int? withBlend)
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, _) = Data(ml);
+        var time = new SteppedTime();
+        var lbfgs = CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").Single();
+        // A trial takes half a second of the search's clock.
+        var timed = lbfgs with
+        {
+            Build = (context, point, columns, settings) =>
+            {
+                time.Advance(TimeSpan.FromSeconds(0.5));
+                return lbfgs.Build(context, point, columns, settings);
+            },
+        };
+        var request = Request(ml, TimeSpan.FromSeconds(budget), candidates: [timed]) with
+        {
+            KeepOutOfFold = true, KeepTopOutOfFold = 10, BudgetWithBlend = withBlend is { } whole ? TimeSpan.FromSeconds(whole) : null,
+        };
+
+        new TrialRunner(request, sink: null, time).Run(data, new ColumnRoles("Label", [new("X", ColumnRole.Numeric), new("Z", ColumnRole.Numeric)]));
+
+        // Five members at 0.125 s each, a quarter more to be safe, and three hundredths of the whole: about a second and a half to three seconds.
+        Assert.InRange(time.Elapsed.TotalSeconds, about - 2, about + 1);
+    }
+
     private static SearchRequest Request(MLContext ml, TimeSpan budget, int? maxTrials = null, IReadOnlyList<TrainerCandidate>? candidates = null) => new(
         candidates ?? CandidateCatalog.Binary(name => name is "FastTree" or "LbfgsLogisticRegression"),
         new Auc(),
