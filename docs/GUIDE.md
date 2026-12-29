@@ -308,9 +308,9 @@ best trial alone. A regression without text columns also tries a small neural ne
 trees, and it is wrong in other places, which is what a blend gains from. When a blend scores better, the model is that blend — several models in one `model.zip`, which
 `predict`, `serve` and `evaluate` read as any other; a classifier's probabilities are calibrated on the
 blend's own out-of-fold answers. A multiclass blend averages the logarithms of the class probabilities, has to
-beat the best trial with both calibrated, and is made for at most 30 classes. When none does, or the members do not fit in the time left, the single
+beat the best trial with both calibrated, and is made for at most 30 classes. When none does, or no blend that does can be fitted in the time left, the single
 best model stands and `metadata.json` says why (`result.ensemble.skippedBecause`). A blend costs: the
-search is given 70 % of the time limit and the rest fits the members, the model file is several times
+search stops when what is left of the time limit is what fitting the members takes (after 70 % of it at the earliest), the model file is several times
 larger and a single-row request to `serve` takes several times as long (measured once: a blend of five
 members answered in about 11 ms against 2.3 ms for the single model; scoring a 200,000-row file with
 `predict` took 1.08 times as long). `mloop export onnx` writes a blend as one graph, its members (a neural network too) and their average together; as with a

@@ -47,6 +47,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`train --ensemble` uses the time limit it is given.** The search always stopped after 70 % of it, also when the members took a second or two to fit. It now goes on while
+  the members could still be fitted, does not fit its own best model a second time as a member, and stops a trial that would leave no time to fit its model again. A blend too long
+  to fit is chosen again without its costliest member, where the single best model was the answer; one whose members are all fitted is no longer given up.
 - `analyze` and `info --analyze` say when an analysis read more than 5% of a column as its median because the values are missing (outliers, feature importance).
 - A search no longer varies LightGBM's subsample fraction: it had no effect on a model, because ML.NET samples rows only when a frequency is given as well. A search of the same seed
   walks through other settings than before.
