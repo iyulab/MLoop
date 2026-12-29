@@ -61,10 +61,9 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
             ActualValue = actualValue,
             Source = source,
             Weight = weight,
-            Timestamp = DateTimeOffset.UtcNow
         };
 
-        await WriteEntryAsync(entry, cancellationToken).ConfigureAwait(false);
+        await WriteEntriesAsync([entry], cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -110,10 +109,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
         var predictions = await FindPredictionsAsync(usable.Select(u => u.Id).ToHashSet(StringComparer.Ordinal), cancellationToken)
             .ConfigureAwait(false);
 
-        // Rows are stamped one tick apart in row order, so the latest-entry-stands rule makes the last row for a
-        // prediction the one that stands (the same instant for all of them would leave the order to the sort).
-        var start = DateTimeOffset.UtcNow;
-        var byFile = new Dictionary<string, StringBuilder>(StringComparer.Ordinal);
+        var entries = new List<SerializableFeedbackEntry>();
         var recordedRows = new List<(string Id, int Row)>();
         foreach (var (row, id, actual) in usable)
         {
@@ -123,7 +119,7 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
                 continue;
             }
 
-            var entry = new SerializableFeedbackEntry
+            entries.Add(new SerializableFeedbackEntry
             {
                 PredictionId = id,
                 ModelName = prediction.ModelName,
@@ -134,17 +130,11 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
                 ActualValue = actual,
                 Source = row.Source,
                 Weight = row.Weight,
-                Timestamp = start.AddTicks(recordedRows.Count),
-            };
-            var path = GetFeedbackFilePath(entry.ModelName!, entry.Timestamp);
-            if (!byFile.TryGetValue(path, out var lines))
-                byFile[path] = lines = new StringBuilder();
-            lines.Append(JsonSerializer.Serialize(entry, _jsonOptions)).Append(Environment.NewLine);
+            });
             recordedRows.Add((id, row.Row));
         }
 
-        await LineAppend.AppendAsync(_projectRoot, LineAppend.Feedback, byFile.Select(kv => (kv.Key, kv.Value.ToString())), cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
+        await WriteEntriesAsync(entries, cancellationToken).ConfigureAwait(false);
 
         var repeats = recordedRows
             .GroupBy(r => r.Id, StringComparer.Ordinal)
@@ -333,13 +323,31 @@ public sealed class FileFeedbackCollector : IFeedbackCollector
             : null;
     }
 
-    private async Task WriteEntryAsync(SerializableFeedbackEntry entry, CancellationToken cancellationToken)
+    /// <summary>
+    /// Stamps the entries and appends them, both under the store's lock: a retraining turn's window ends at the time the turn started, and
+    /// a label stamped before that and written after it was read would be in no turn's window.
+    /// </summary>
+    private Task WriteEntriesAsync(IReadOnlyList<SerializableFeedbackEntry> entries, CancellationToken cancellationToken)
     {
-        var json = JsonSerializer.Serialize(entry, _jsonOptions);
-        var filePath = GetFeedbackFilePath(entry.ModelName!, entry.Timestamp);
+        return LineAppend.AppendAsync(_projectRoot, LineAppend.Feedback, Lines, cancellationToken: cancellationToken);
 
-        await LineAppend.AppendAsync(_projectRoot, LineAppend.Feedback, filePath, json + Environment.NewLine, cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
+        IEnumerable<(string Path, string Text)> Lines()
+        {
+            // One tick apart in the order given, so the latest-entry-stands rule makes the last entry for a prediction the one that
+            // stands (the same instant for all of them would leave the order to the sort).
+            var start = DateTimeOffset.UtcNow;
+            var byFile = new Dictionary<string, StringBuilder>(StringComparer.Ordinal);
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                entry.Timestamp = start.AddTicks(i);
+                var path = GetFeedbackFilePath(entry.ModelName!, entry.Timestamp);
+                if (!byFile.TryGetValue(path, out var lines))
+                    byFile[path] = lines = new StringBuilder();
+                lines.Append(JsonSerializer.Serialize(entry, _jsonOptions)).Append(Environment.NewLine);
+            }
+            return byFile.Select(kv => (kv.Key, kv.Value.ToString())).ToList();
+        }
     }
 
     /// <summary>

@@ -235,6 +235,8 @@ public class ServeCommand : Command
                         + (detach ? "" : $" --started-by {Environment.ProcessId}"),
                     UseShellExecute = detach,
                     CreateNoWindow = !detach,
+                    // Started through the shell on Windows, it has a console of its own: in a window, closing the window ended the server.
+                    WindowStyle = detach ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal,
                     WorkingDirectory = projectRoot
                 };
 

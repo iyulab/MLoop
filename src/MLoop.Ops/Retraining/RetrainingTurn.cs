@@ -380,6 +380,8 @@ public static class RetrainingTurn
             var since = TurnLog.WindowStart(previous);
             _changeSince = LastCompleted?.ChangeSince;
             var feedback = new FileFeedbackCollector(Root);
+            // A label being written was stamped before this turn started and belongs to this window: the next one starts after it.
+            await LineAppend.SettleAsync(Root, LineAppend.Feedback, cancellationToken);
             var all = FeedbackEntry.LatestPerPrediction(await feedback.GetFeedbackAsync(model, limit: int.MaxValue, cancellationToken: cancellationToken));
             bool InWindow(FeedbackEntry f) => (since is null || f.Timestamp > since) && f.Timestamp <= started;
             var window = all.Where(InWindow).ToList();

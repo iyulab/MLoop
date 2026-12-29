@@ -9,6 +9,7 @@ using MLoop.Core.Storage;
 using MLoop.Core.Training;
 using MLoop.Ops;
 using MLoop.Ops.FileSystem;
+using MLoop.Ops.Services;
 
 namespace MLoop.Ops.ML;
 
@@ -55,7 +56,8 @@ public class PredictionEngine
         if (trainedSchema != null)
         {
             var spelled = HeaderSpelling.AsTrained(inputDataPath, trainedSchema);
-            foreach (var warning in MLoop.Core.Prediction.ServedRowAudit.DescribeEmptyYesNo(ReadCsvRows(spelled, trainedSchema, labelColumnOverride), trainedSchema))
+            foreach (var warning in MLoop.Core.Prediction.ServedRowAudit.DescribeFile(
+                ReadCsvRows(spelled, trainedSchema, labelColumnOverride), trainedSchema, DriftEvaluator.TrainedMissingShares(modelPath)))
                 Notices.Warn(warning);
             var mappingResult = _categoricalMapper.PreprocessPredictionData(
                 spelled,

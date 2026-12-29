@@ -85,6 +85,21 @@ public sealed record DriftProfile
     public static bool HasAnswerProfile(string? task)
         => Training.TrainingRunner.IsClassification(task) || TaskTypes.Canonical(task) == "regression";
 
+    /// <summary>Share of the training rows that held no value, by column: the last bin of every profile.</summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, double> MissingShares
+    {
+        get
+        {
+            var shares = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var feature in Features)
+                shares[feature.Column] = feature.Shares.Count > 0 ? feature.Shares[^1] : 0;
+            foreach (var text in Texts ?? [])
+                shares[text.Column] = text.Length.Shares.Count > 0 ? text.Length.Shares[^1] : 0;
+            return shares;
+        }
+    }
+
     /// <summary>The feature columns of <paramref name="schema"/> a drift profile covers: numeric, categorical and boolean features. Free text is profiled apart (<see cref="TextColumnsOf"/>).</summary>
     public static IReadOnlyList<(string Column, bool Numeric)> ColumnsOf(InputSchemaInfo schema)
         => schema.Columns

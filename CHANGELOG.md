@@ -47,16 +47,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `analyze` and `info --analyze` say when an analysis read more than 5% of a column as its median because the values are missing (outliers, feature importance).
+- A search no longer varies LightGBM's subsample fraction: it had no effect on a model, because ML.NET samples rows only when a frequency is given as well. A search of the same seed
+  walks through other settings than before.
 - **`train --ensemble` on a regression also tries a small neural network (`NeuralNetwork`), and the blend chooses from each trainer's best two trials beside the best ten.** Alone the network is
   often worse than trees; it is wrong on other rows, which is what a blend gains from. Measured in 60 s with five splits, against the blend before: on 25 public regression tables not used while building it the
   RMSE was lower on 19, level on 4 and higher on 2 (median -2 %; on five of them 27 to 88 %). Against FLAML on the same tables the blend went from ahead on 6 and behind on 12 to ahead on 15 and
   behind on 3. On six further tables it was no better on the whole (lower on 1, higher on 2). The network takes time from the trees: of four tables where 60 s left it worse, one still was at 240 s. The network has no other dependency and is saved in the same `model.zip`; it is not tried on a table with a text
   column, and `export onnx` writes one as it writes a tree. Without `--ensemble` nothing changes. A `model.zip` with a network in it is read by this version on, and with ML.NET
   alone only after `NetworkTrainer.Register(mlContext)`.
-- Requires DataLens 0.30.1 (was 0.29.0).
-- `isNormal` of `analyze distribution`, and the shape `info --analyze` prints, can change for a column: the Kolmogorov-Smirnov p-value accounts for the mean and the standard deviation being taken from
-  the column itself, and passes fewer columns that are not normal.
-- `analyze` and `info --analyze` say when an analysis read more than 5% of a column as its median because the values are missing (outliers, feature importance).
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is
   fitted; every pass of a trainer over the rows split all the text again. On 1,000 long documents of 20 classes a trial took 38 s instead of 62 s (L-BFGS) and
   7 s instead of 17 s (SDCA). A trial of the same settings scores the same.
@@ -72,34 +71,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`mloop predict` with a file says when a column the model reads has no value in any row, or in far more rows than in training** (a fifth of the rows more): a sensor that stopped. The file was
+  answered with nothing said, where `--json` and `POST /predict` named the column; of 1,200 rows with one of five columns empty the model answered every one otherwise. The warning gives the share that was
+  missing in training. A few gaps are still not reported.
 - **`train --ensemble` on a binary table weighs trials of every trainer.** `FastForest` gives a score and no probability, so its trials were left out of the
   blend and of the best single score a blend has to beat: where a forest was the best trial, a blend that scored worse than it out of fold could be
   saved in its place. Such a trial now enters with the calibrated probability it would be saved with, and its member serves the same one.
 - **A regression's blend no longer answers with an astronomical number on an unusual row.** One member may be a Poisson regression, whose answer is the exponential of a
   weighted sum: on a row a little outside the training rows it can be any size, and a twentieth of it was the whole answer. A blend that led out of fold had an
-  RMSE of 10^17 on the held-out rows. A member's answer is held within the training labels' range and as much again on either side. Single models are unchanged, and a blend trained before answers as it did - train it again.
+  RMSE of 10^17 on the held-out rows. That member's answer is held within the training labels' range and as much again on either side; the others answer as they did. Single models are unchanged, and a blend trained before answers as it did - train it again.
 - **`mloop export onnx --verify` no longer refuses a regression because its answers are large.** The graph had to be within 0.0001 of the model whatever the label: a model of prices around
   30,000 was refused over a difference of 0.06, which is what two sums of the same numbers in another order differ by in single precision. The difference is measured against the size of the answers now, and
   the manifest and `--json` state it as `verification.maxRelativeDifference`. Answers below 1 are judged as before, and so are classifiers.
+- **`mloop serve --detach` opens no window on Windows.** The server in the background had a console window of its own on the desktop, and closing it ended the server.
+- **A label recorded while `mloop retrain` starts is in that turn or in the next one.** A label took its time before its line was written: a turn that started and read in between left it
+  out, and the next turn read only labels later than that. The gap was milliseconds, and longer for a file of many labels or while another process was writing. A label now takes its time as it is
+  written, and a turn waits for the labels being written before it reads.
 - **A search over long texts keeps to `--time` where LightGBM is available.** A LightGBM trial after the first went on for minutes past the budget and was then dropped: LightGBM first
   bundles the features that never occur together, which on the hundreds of thousands of features long texts make takes minutes, and nothing can stop it there. From 100,000 features the
   bundles are not made: the data set of 500 documents took 3 s instead of 115 s, and the model is the same. And from ten classes with a text column LightGBM is not started when 15 times the opening
   trial, what it took in the middle of 40 such tables, does not fit the time left. With `--time 60` on 2,000 documents of ten classes, four searches that took 100 to 679 s take 72 to 76 s.
-- **`analyze outliers` and `info --analyze` count the rows that are outliers.** The marks of the three detectors stood at other rows than the ones they had found, so the rows several of them agree on
-  were mostly missed: of 500 rows with 20 planted far from the rest it said 11, and says 30 now. `outlierCount`, `outlierPercentage` and the `high-outlier-rate` flag were wrong in earlier
-  versions too; run the analysis again where a decision rests on them. Training does not read them.
 - **The commands say what they have to say with `TERM=linux` and no terminal attached**, as in a container, a service or an agent's shell. .NET states a width of -1 there and every line was cut to
   nothing or to `…`: `mloop train` showed neither its warnings nor its metrics, and ended with exit code 0. Such an output is written 80 columns wide, as any other that is not a terminal. `--json` answers were not affected.
 - **`mloop features select --drop @notes.txt` reads the list file** also when it is all the option is given, or its first entry. The command line took an argument that starts with `@` for a file of
   further arguments: a list of two names or more was refused as "Unrecognized command or argument", and a list of one was written to `mloop.yaml` as that name. An argument that starts with `@` is
   now a value in every command.
-- **On Windows, `mloop retrain` beside a server that is answering no longer reads the prediction log or the feedback as empty.** A file the server was adding a line to at that moment could not be opened, and that was
-  taken for an empty file: the turn failed with `CSV file not found: ...kept-out.csv` (1 of 40 turns at ten requests a second), or could answer that no label had arrived and never read those labels again. The other way
-  round, answers the server gave while a turn was reading were not logged, so feedback for them was refused (2 to 8 answers in 11 of 40 turns). Every command that reads the two stores is mended with it.
-- **A prediction log, feedback file or turn record that cannot be read is an error that names it**, no longer an empty one. `mloop retrain` records a failed turn and the next one reads the same labels.
-- **Labels too few to judge are no longer lost when the next turn finds no new one.** `mloop retrain` said the next turns would read them again, and a turn with nothing new in between closed their window: with labels every
-  other day and a daily turn, a model right on 14 % of 120 labels was never judged.
-- `mloop retrain` says so when the labeled answers to decide on have lost their inputs to `logs prune`, in place of failing on a file it had not written.
 - **`promote --best` and `compare` no longer rank `image-anomaly` models by how many pictures they were trained on.** The task records no score, and the first number of a run stood in
   for one: `promote --best` put the model of the most pictures into production, `compare` recommended it, and `list` and `status` showed the count as its metric. `--best` refuses now and
   `compare` says that none of the numbers tells which model is better. An index written before is read without the counts.
@@ -137,6 +133,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop prep run --input` with a file that is not there fails in a project without `prep:` steps too** - it answered "no steps" and exit 0. A relative path is read from the
   project's root, as in the other commands.
 - An error without specific advice no longer suggests to "review the full error message above", which a program reading `--json` does not have.
+
+## [0.60.1] - 2026-12-29
+
+### Changed
+
+- Requires DataLens 0.30.1 (was 0.29.0).
+- `isNormal` of `analyze distribution`, and the shape `info --analyze` prints, can change for a column: the Kolmogorov-Smirnov p-value accounts for the mean and the standard deviation being taken from
+  the column itself, and passes fewer columns that are not normal.
+
+### Fixed
+
+- **`analyze outliers` and `info --analyze` count the rows that are outliers.** The marks of the three detectors stood at other rows than the ones they had found, so the rows several of them agree on
+  were mostly missed: of 500 rows with 20 planted far from the rest it said 11, and says 30 now. `outlierCount`, `outlierPercentage` and the `high-outlier-rate` flag were wrong in earlier
+  versions too; run the analysis again where a decision rests on them. Training does not read them.
+- **On Windows, `mloop retrain` beside a server that is answering no longer reads the prediction log or the feedback as empty.** A file the server was adding a line to at that moment could not be opened, and that was
+  taken for an empty file: the turn failed with `CSV file not found: ...kept-out.csv` (1 of 40 turns at ten requests a second), or could answer that no label had arrived and never read those labels again. The other way
+  round, answers the server gave while a turn was reading were not logged, so feedback for them was refused (2 to 8 answers in 11 of 40 turns). Every command that reads the two stores is mended with it.
+- **A prediction log, feedback file or turn record that cannot be read is an error that names it**, no longer an empty one. `mloop retrain` records a failed turn and the next one reads the same labels.
+- **Labels too few to judge are no longer lost when the next turn finds no new one.** `mloop retrain` said the next turns would read them again, and a turn with nothing new in between closed their window: with labels every
+  other day and a daily turn, a model right on 14 % of 120 labels was never judged.
+- `mloop retrain` says so when the labeled answers to decide on have lost their inputs to `logs prune`, in place of failing on a file it had not written.
 
 ## [0.60.0] - 2026-12-28
 

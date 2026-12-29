@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using MLoop.Core.Storage;
 using MLoop.DataStore.Interfaces;
 using MLoop.DataStore.Services;
 
@@ -33,6 +34,29 @@ public class FeedbackBatchTests : IDisposable
         {
             // Ignore cleanup errors
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALabelIsStampedWhenItsLineIsWritten_NotBeforeTheWaitForTheStore(bool batch)
+    {
+        var id = await Log("model", "yes");
+        var held = await ExclusiveFileLock.AcquireAsync(ExclusiveFileLock.PathFor(_testDir, LineAppend.Feedback));
+        var recording = batch
+            ? _collector.RecordFeedbackBatchAsync([new FeedbackRow(1, id, "no"), new FeedbackRow(2, id, "yes")])
+            : _collector.RecordFeedbackAsync(id, "yes");
+        await Task.Delay(300);
+        recording.IsCompleted.Should().BeFalse();
+        var released = DateTimeOffset.UtcNow;
+        held.Dispose();
+        await recording;
+
+        // A reader that asked before the line was there reads on from the time it asked: an earlier stamp would be behind it.
+        var entries = await _collector.GetFeedbackAsync("model");
+        entries.Should().HaveCount(batch ? 2 : 1);
+        entries.Should().OnlyContain(e => e.Timestamp >= released);
+        entries[0].ActualValue.ToString().Should().Be("yes");
     }
 
     [Fact]

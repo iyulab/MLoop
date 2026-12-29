@@ -65,7 +65,7 @@ public class ServedRowAuditTests
 
         var expected = $"Column 'flag' is missing from 2 of 3 row(s); it is read as \"{no}\".";
         Assert.Equal(expected, Assert.Single(ServedRowAudit.Describe(rows, schema)));
-        Assert.Equal(expected, Assert.Single(ServedRowAudit.DescribeEmptyYesNo(rows, schema)));
+        Assert.Equal(expected, Assert.Single(ServedRowAudit.DescribeFile(rows, schema)));
 
         if (values is null)
             return;
@@ -86,7 +86,8 @@ public class ServedRowAuditTests
         };
 
         Assert.EndsWith("it is read as a missing value.", Assert.Single(ServedRowAudit.Describe([Row(("flag", ""))], schema)));
-        Assert.Empty(ServedRowAudit.DescribeEmptyYesNo([Row(("flag", ""))], schema));
+        Assert.EndsWith("it is read as a missing value.", Assert.Single(ServedRowAudit.DescribeFile([Row(("flag", ""))], schema)));
+        Assert.Empty(ServedRowAudit.DescribeFile([Row(("flag", "")), Row(("flag", "yes"))], schema));
     }
 
     [Fact]
@@ -114,5 +115,52 @@ public class ServedRowAuditTests
         var warnings = ServedRowAudit.Describe([Row(("a", 1.0), ("b", 1.0), ("kind", "x"))], Schema);
 
         Assert.DoesNotContain(warnings, w => w.Contains("'id'") || w.Contains("'y'"));
+    }
+
+    private static IEnumerable<Dictionary<string, object>> File(int rows, int empty, string cell = "") =>
+        Enumerable.Range(0, rows).Select(i => Row(("a", i < empty ? cell : "1.5"), ("b", "2"), ("kind", "x")));
+
+    private static Dictionary<string, double> Trained(double a) => new() { ["a"] = a, ["b"] = 0, ["kind"] = 0 };
+
+    // A sensor that stopped: the header is there and no row has a value. The file was answered with nothing said.
+    [Theory]
+    [InlineData("")]
+    [InlineData("NA")]
+    [InlineData("NaN")]
+    public void AColumnOfAFileWithNoValueAtAll_IsNamed_WithWhatTrainingHad(string cell)
+    {
+        Assert.Equal("Column 'a' is missing from 40 of 40 row(s); it is read as a missing value.",
+            Assert.Single(ServedRowAudit.DescribeFile(File(40, 40, cell), Schema)));
+        Assert.Equal("Column 'a' is missing from 40 of 40 row(s); it is read as a missing value. In training it was missing from 3% of the rows.",
+            Assert.Single(ServedRowAudit.DescribeFile(File(40, 40, cell), Schema, Trained(0.03))));
+    }
+
+    [Theory]
+    [InlineData(100, 25, 0.0, true)]    // far more than in training
+    [InlineData(100, 25, 0.1, false)]   // a file has gaps, and so had the training table
+    [InlineData(100, 5, 0.0, false)]
+    [InlineData(4, 2, 0.0, false)]      // half of four rows is two
+    [InlineData(1, 1, 0.4, false)]      // one row without a value, where four in ten had none
+    [InlineData(10, 10, 0.4, true)]     // ten in a row
+    public void AColumnOfAFileWithSomeValues_IsNamed_WhenItIsFarFromTraining(int rows, int empty, double trained, bool said)
+        => Assert.Equal(said ? 1 : 0, ServedRowAudit.DescribeFile(File(rows, empty), Schema, Trained(trained)).Count);
+
+    [Fact]
+    public void AFileWithGaps_AndNothingKnownOfTraining_HasNothingToSay()
+        => Assert.Empty(ServedRowAudit.DescribeFile(File(100, 90), Schema));
+
+    [Fact]
+    public void ManyEmptyColumns_AreCountedAfterTheFirstFew()
+    {
+        var schema = new InputSchemaInfo
+        {
+            CapturedAt = DateTime.UtcNow,
+            Columns = [.. Enumerable.Range(0, 12).Select(i => new ColumnSchema { Name = $"c{i}", DataType = SchemaDataTypes.Numeric, Purpose = "Feature" })],
+        };
+
+        var warnings = ServedRowAudit.DescribeFile([Row(("c0", "1"))], schema);
+
+        Assert.Equal(6, warnings.Count);
+        Assert.StartsWith("6 more column(s)", warnings[^1]);
     }
 }

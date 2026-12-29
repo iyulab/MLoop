@@ -25,17 +25,37 @@ public static class LineAppend
     /// <param name="byFile">The files and what each gets.</param>
     /// <param name="flushToDisk">Waits until the system has the lines on the disk, for a record that must survive the machine going down.</param>
     /// <param name="cancellationToken">Stops the wait for the lock; a line begun is finished.</param>
-    public static async Task AppendAsync(
+    public static Task AppendAsync(
         string projectRoot, string store, IEnumerable<(string Path, string Text)> byFile, bool flushToDisk = false, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(byFile);
+        return AppendAsync(projectRoot, store, () => byFile, flushToDisk, cancellationToken);
+    }
+
+    /// <summary>
+    /// Appends what <paramref name="byFile"/> gives once the lock is held. Lines that state when they were written take the time there:
+    /// after <see cref="SettleAsync"/> a reader then has every line stamped before it asked. A time taken before the lock is as old as the
+    /// wait for it, and a reader in between never sees that line in the window its time says.
+    /// </summary>
+    public static async Task AppendAsync(
+        string projectRoot, string store, Func<IEnumerable<(string Path, string Text)>> byFile, bool flushToDisk = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(byFile);
         using var held = await ExclusiveFileLock.AcquireAsync(ExclusiveFileLock.PathFor(projectRoot, store), cancellationToken: cancellationToken)
             .ConfigureAwait(false);
-        foreach (var (path, text) in byFile)
+        foreach (var (path, text) in byFile())
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
             AppendWhole(path, text, flushToDisk);
         }
+    }
+
+    /// <summary>Waits until the appends to <paramref name="store"/> that have begun are done.</summary>
+    /// <exception cref="IOException">One of them has not ended within <see cref="ExclusiveFileLock.DefaultTimeout"/>.</exception>
+    public static async Task SettleAsync(string projectRoot, string store, CancellationToken cancellationToken = default)
+    {
+        using var held = await ExclusiveFileLock.AcquireAsync(ExclusiveFileLock.PathFor(projectRoot, store), cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>

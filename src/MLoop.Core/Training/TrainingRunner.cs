@@ -995,7 +995,8 @@ public partial class TrainingRunner
             return Single(shortfall, plan);
         try
         {
-            var members = plan.Members.Select((trial, i) => new EnsembleMember(trial.Pipeline, plan.Counts[i])).ToArray();
+            var members = plan.Members.Select((trial, i) => new EnsembleMember(trial.Pipeline, plan.Counts[i],
+                AnswersAnExponential: trial.Trial.Trainer == "LbfgsPoissonRegression")).ToArray();
             // The estimate above can be wrong; the clock is asked again after every member, and a blend that has run past the
             // time budget is given up for the single model (what is left of the members is not fitted).
             var chain = EnsembleChain.Fit(

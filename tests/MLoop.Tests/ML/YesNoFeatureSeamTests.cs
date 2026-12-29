@@ -62,6 +62,21 @@ public class YesNoFeatureSeamTests : IDisposable
         Assert.Single(served.Warnings!, Said);
     }
 
+    // The header is there and no row has a value: a file was answered with nothing said, where the serving path named the column.
+    [Fact]
+    public async Task A_number_column_with_no_value_in_the_file_is_named_with_the_share_training_had()
+    {
+        var (modelPath, schema) = await TrainAsync(WriteTable("train.csv", 300, 1));
+        var csv = WriteTable("stopped.csv", 60, 1);
+        File.WriteAllLines(csv, File.ReadAllLines(csv).Select((line, i) => i == 0 ? line : line[line.IndexOf(',')..]));
+
+        using var said = Notices.Collect();
+        await new PredictionEngine().PredictAsync(modelPath, csv, Path.Combine(_tempDir, "said.csv"), schema, CategoricalMapper.UnknownValueStrategy.Auto,
+            labelColumnOverride: "label", taskType: "binary-classification");
+
+        Assert.Single(said.Warnings, "Column 'x' is missing from 60 of 60 row(s); it is read as a missing value. In training it was missing from 0% of the rows.");
+    }
+
     private static string EmptyEveryThirdYesAndExpectNo(string csv)
     {
         var yes = 0;

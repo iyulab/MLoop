@@ -150,7 +150,7 @@ public sealed class OnnxBlendExportTests : IDisposable
             new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.FastTree("value", numberOfTrees: 10)), 2),
             new EnsembleMember(ml => Network(ml, seed: 2, layers: 1), 1),
             // Its answer is an exponential: held near the labels on the strange rows, or it would be the whole answer.
-            new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.LbfgsPoissonRegression("value")), 1),
+            new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.LbfgsPoissonRegression("value")), 1, AnswersAnExponential: true),
             // A linear model of the same shape as what stands in for a network while the rest is converted.
             new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.OnlineGradientDescent("value")), 1),
         ], data, EnsembleKind.Regression, label: "value");
@@ -165,7 +165,7 @@ public sealed class OnnxBlendExportTests : IDisposable
     public void TheWeightsAndRanges_AreReadOutOfTheLambda()
     {
         Assert.Equal([(0.4f, null), (0.6f, null)], EnsembleChain.ReadWeightedMean(EnsembleChain.WeightedMean([2, 3]))!);
-        Assert.Equal([(0.25f, (-1.5f, 1234567f)), (0.75f, (-1.5f, 1234567f))], EnsembleChain.ReadWeightedMean(EnsembleChain.WeightedMean([1, 3], (-1.5f, 1234567f)))!);
+        Assert.Equal([(0.25f, null), (0.75f, (-1.5f, 1234567f))], EnsembleChain.ReadWeightedMean(EnsembleChain.WeightedMean([1, 3], (-1.5f, 1234567f), [false, true]))!);
         Assert.Equal([(0.5f, null), (0.5f, (0f, 1f))], EnsembleChain.ReadWeightedMean("(x0, x1) => (1 * x0 + 1 * min(max(x1, 0.0), 1.0)) / 2")!);
         Assert.Null(EnsembleChain.ReadWeightedMean("(x0, x1) => (1 * x0 + 1 * x1 * x1) / 2"));
     }
