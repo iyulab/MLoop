@@ -609,6 +609,31 @@ public class AnalyzeCommandTests
         Assert.Empty(env.Flags);
     }
 
+    /// <summary>Twenty rows far from the other 480 are found: the count is of rows the detectors agree on, so a mark at another row loses them.</summary>
+    [Fact]
+    public async Task Outliers_PlantedFarFromTheRest_AreCounted()
+    {
+        var random = new Random(7);
+        double Normal() => Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());
+        var path = Path.Combine(Path.GetTempPath(), $"mloop-outliers-{Guid.NewGuid():N}.csv");
+        try
+        {
+            var rows = Enumerable.Range(0, 500).Select(i => string.Join(',', Enumerable.Range(0, 4)
+                .Select(_ => (Normal() + (i % 25 == 3 ? (random.Next(2) == 0 ? 9 : -9) : 0)).ToString("R", System.Globalization.CultureInfo.InvariantCulture))));
+            await File.WriteAllLinesAsync(path, rows.Prepend("a,b,c,d"), TestContext.Current.CancellationToken);
+
+            var result = await new DataLensAnalyzer().AnalyzeAsync(path, DataLensAnalyzer.Only(o => o.IncludeOutliers = true));
+
+            var outliers = result?.Outliers;
+            Assert.NotNull(outliers);
+            Assert.InRange(outliers.OutlierCount, 20, 50);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void MapDistribution_BothNull_AvailableEmpty()
     {
