@@ -67,14 +67,31 @@ public class ServerReadinessTests
         using var http = new HttpListener();
         http.Prefixes.Add($"http://127.0.0.1:{port}/");
         http.Start();
+        // Answers every request, as a server does: one that answers once leaves the retries without an answer when the first try
+        // is given up on, which a busy machine does.
         var serving = Task.Run(async () =>
         {
-            var context = await http.GetContextAsync();
-            context.Response.StatusCode = 200;
-            context.Response.Close();
+            while (true)
+            {
+                try
+                {
+                    var context = await http.GetContextAsync();
+                    context.Response.StatusCode = 200;
+                    context.Response.Close();
+                }
+                catch (Exception) when (!http.IsListening)
+                {
+                    return;
+                }
+                catch (HttpListenerException)
+                {
+                    // The client gave up on this request.
+                }
+            }
         });
 
         Assert.True(await ServerReadiness.WaitUntilAnsweringAsync(Process.GetCurrentProcess(), "127.0.0.1", port, TimeSpan.FromSeconds(10)));
+        http.Stop();
         await serving;
     }
 
