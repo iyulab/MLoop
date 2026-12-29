@@ -49,6 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`analyze outliers` and `info --analyze` count the rows that are outliers.** The marks of the three detectors stood at other rows than the ones they had found, so the rows several of them agree on
   were mostly missed: of 500 rows with 20 planted far from the rest it said 11, and says 30 now. `outlierCount`, `outlierPercentage` and the `high-outlier-rate` flag were wrong in earlier
   versions too; run the analysis again where a decision rests on them. Training does not read them.
+- **The commands say what they have to say with `TERM=linux` and no terminal attached**, as in a container, a service or an agent's shell. .NET states a width of -1 there and every line was cut to
+  nothing or to `…`: `mloop train` showed neither its warnings nor its metrics, and ended with exit code 0. Such an output is written 80 columns wide, as any other that is not a terminal. `--json` answers were not affected.
 - **On Windows, `mloop retrain` beside a server that is answering no longer reads the prediction log or the feedback as empty.** A file the server was adding a line to at that moment could not be opened, and that was
   taken for an empty file: the turn failed with `CSV file not found: ...kept-out.csv` (1 of 40 turns at ten requests a second), or could answer that no label had arrived and never read those labels again. The other way
   round, answers the server gave while a turn was reading were not logged, so feedback for them was refused (2 to 8 answers in 11 of 40 turns). Every command that reads the two stores is mended with it.
