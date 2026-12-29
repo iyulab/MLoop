@@ -270,6 +270,10 @@ loop and exits. It reads the labels that arrived since the last turn (record the
 probability p), goes back to the previous model or trains and promotes one that is clearly better on rows kept out of its training, and
 records every turn (`mloop retrain --history`). See [`mloop retrain`](docs/GUIDE.md#mloop-retrain).
 
+When somebody or something you trust decides today (a person, a rule, a paid LLM) and the model should take over only where it has shown that it agrees,
+[HoneAI's first-adoption example](https://github.com/iyulab/HoneAI/blob/main/examples/first-adoption/README.md) is a small .NET program for that: it puts the
+model you serve below that judge, records who gave every answer, and takes the right to decide back when the model gets worse or is replaced.
+
 ## Core Commands
 
 ```bash
@@ -582,6 +586,7 @@ mloop promote -- --lastest     # '--lastest' is the experiment id
 - **[User Guide](docs/GUIDE.md)** - Complete usage guide with concurrent job management
 - **[Using MLoop from AI agents](docs/AI-AGENTS.md)** - MCP (mloop-mcp), CLI `--json` and HTTP, and [what a program can rely on between versions](docs/AI-AGENTS.md#what-a-program-can-rely-on)
 - **[Examples](examples/)** - Sample workflows
+- **[A model below a judge you trust](https://github.com/iyulab/HoneAI#readme)** - HoneAI, on top of `mloop serve`: every decision says who gave it, and a model earns the right to decide
 - **[Job Management Scripts](examples/scripts/)** - Sequential and parallel execution tools
 
 ### Project Philosophy
