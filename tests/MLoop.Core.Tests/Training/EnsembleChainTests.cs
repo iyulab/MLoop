@@ -160,7 +160,7 @@ public sealed class EnsembleChainTests
         EnsembleMember[] members =
         [
             new(c => Features(c).Append(c.Regression.Trainers.FastTree(new Microsoft.ML.Trainers.FastTree.FastTreeRegressionTrainer.Options { LabelColumnName = "Y", NumberOfTrees = 20, NumberOfThreads = 1 })), 19),
-            new(c => Features(c).Append(c.Regression.Trainers.LbfgsPoissonRegression(labelColumnName: "Y")), 1),
+            new(c => Features(c).Append(c.Regression.Trainers.LbfgsPoissonRegression(labelColumnName: "Y")), 1, AnswersAnExponential: true),
         ];
         var past = ml.Data.LoadFromEnumerable([new RegressionRow { A = 1000, B = 500 }]);
 
@@ -175,6 +175,33 @@ public sealed class EnsembleChainTests
         var expected = Column(answers, "Member0").Zip(Column(answers, "Member1"), (a, b) => (19 * a + b) / 20 / unit);
         foreach (var (e, a) in expected.Zip(Column(held.Transform(train), "Score")))
             Assert.Equal(e, a / unit, 3);
+    }
+
+    [Fact]
+    public void ALinearMember_GoesPastTheLabels_WhenABlendHoldsAnother()
+    {
+        // The label rises with A: a row five times past the training rows has a label past them too, and the linear member is right about it.
+        var ml = new MLContext(seed: 1);
+        var rows = RegressionRows(400, 1);
+        foreach (var row in rows)
+            row.Y = 100 + 10 * row.A;
+        var train = ml.Data.LoadFromEnumerable(rows);
+        IEstimator<ITransformer> Features(MLContext c) => c.Transforms.Concatenate("Features", "A", "B");
+        EnsembleMember[] members =
+        [
+            new(c => Features(c).Append(c.Regression.Trainers.SingleThreadSdca(labelColumnName: "Y")), 3),
+            new(c => Features(c).Append(c.Regression.Trainers.LbfgsPoissonRegression(labelColumnName: "Y")), 1, AnswersAnExponential: true),
+        ];
+        var (low, high) = (rows.Min(r => r.Y), rows.Max(r => r.Y));
+        var past = ml.Data.LoadFromEnumerable([new RegressionRow { A = 5 * rows.Max(r => r.A), B = 0 }]);
+
+        var chain = EnsembleChain.Fit(ml, members, train, EnsembleKind.Regression, labelColumn: "Y");
+
+        var answers = MembersOf(chain, count: 2).Transform(past);
+        var (linear, exponential) = (Column(answers, "Member0").Single(), Column(answers, "Member1").Single());
+        var bound = high + (high - low);
+        Assert.True(linear > bound && exponential > bound, $"both members answer past {bound}: {linear}, {exponential}");
+        Assert.Equal((3 * linear + bound) / 4, Column(chain.Transform(past), "Score").Single(), 1);
     }
 
     [Fact]
@@ -308,7 +335,7 @@ public sealed class EnsembleChainTests
 
     [Fact]
     public void WeightedMean_WritesARangeWithoutAnExponent()
-        => Assert.Equal("(x0) => (2 * min(max(x0, -0.00001), 2000000000000.0)) / 2", EnsembleChain.WeightedMean([2], (-1e-5f, 2e12f)));
+        => Assert.Equal("(x0, x1) => (2 * min(max(x0, -0.00001), 2000000000000.0) + 1 * x1) / 3", EnsembleChain.WeightedMean([2, 1], (-1e-5f, 2e12f), [true, false]));
 
     [Fact]
     public void WeightedMean_PrintsIntegerCountsOnly()

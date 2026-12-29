@@ -67,7 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **A regression's blend no longer answers with an astronomical number on an unusual row.** One member may be a Poisson regression, whose answer is the exponential of a
   weighted sum: on a row a little outside the training rows it can be any size, and a twentieth of it was the whole answer. A blend that led out of fold had an
-  RMSE of 10^17 on the held-out rows. A member's answer is held within the training labels' range and as much again on either side. Single models are unchanged, and a blend trained before answers as it did - train it again.
+  RMSE of 10^17 on the held-out rows. That member's answer is held within the training labels' range and as much again on either side; the others answer as they did. Single models are unchanged, and a blend trained before answers as it did - train it again.
 - **A search over long texts keeps to `--time` where LightGBM is available.** A LightGBM trial after the first went on for minutes past the budget and was then dropped: LightGBM first
   bundles the features that never occur together, which on the hundreds of thousands of features long texts make takes minutes, and nothing can stop it there. From 100,000 features the
   bundles are not made: the data set of 500 documents took 3 s instead of 115 s, and the model is the same. And from ten classes with a text column LightGBM is not started when 15 times the opening

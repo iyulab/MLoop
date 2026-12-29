@@ -25,7 +25,11 @@ public sealed class EnsembleOverBudgetException(int fitted, int total)
 /// <summary>One member of a blend: how to build its pipeline and how often the blend counts it.</summary>
 /// <param name="Pipeline">Builds the member's whole pipeline (featurizer and trainer) in a context.</param>
 /// <param name="Count">How many times the forward selection added the member — its weight is this over the sum of all counts.</param>
-public sealed record EnsembleMember(Func<MLContext, IEstimator<ITransformer>> Pipeline, int Count);
+/// <param name="AnswersAnExponential">
+/// Whether the member answers the exponential of a weighted sum (a Poisson regression): on a row a little outside the training rows that can be any
+/// number at all, so a blend holds it near the labels. A tree never leaves them, and a linear member is right to go past them.
+/// </param>
+public sealed record EnsembleMember(Func<MLContext, IEstimator<ITransformer>> Pipeline, int Count, bool AnswersAnExponential = false);
 
 /// <summary>
 /// Fits the members of a blend (<c>ForwardSelection</c>'s counts) and joins them in <em>one</em> transformer chain that
@@ -61,9 +65,9 @@ public static class EnsembleChain
     /// <param name="kind">What the blend is of.</param>
     /// <param name="giveUp">Asked after each member is fitted; when it says so, the fit stops (<see cref="EnsembleOverBudgetException"/>) — the caller's time is up.</param>
     /// <param name="labelColumn">
-    /// A regression's label (a <c>Single</c>). With it no member's answer goes further past the labels of <paramref name="train"/> than they are
-    /// apart: a Poisson regression answers the exponential of a weighted sum, which on a row a little outside the training rows can be any
-    /// number at all, and one member's share of that is the blend's whole answer. Null: the members' answers are taken as they are.
+    /// A regression's label (a <c>Single</c>). With it a member that <see cref="EnsembleMember.AnswersAnExponential"/> goes no further past the labels
+    /// of <paramref name="train"/> than they are apart: its share of an astronomical number would be the blend's whole answer.
+    /// Null: every member's answer is taken as it is.
     /// </param>
     /// <exception cref="EnsembleOverBudgetException"><paramref name="giveUp"/> said so after a member was fitted.</exception>
     /// <exception cref="ArgumentException">No member counts, or more than <see cref="MaxMembers"/> do.</exception>
@@ -110,7 +114,9 @@ public static class EnsembleChain
 
         var counts = counted.Select(m => m.Count).ToArray();
         var withAnswers = new TransformerChain<ITransformer>(steps.ToArray()).Transform(train);
-        steps.Add(mlContext.Transforms.Expression(answer, WeightedMean(counts, kind == EnsembleKind.Regression && labelColumn is not null ? AnswerRange(train, labelColumn) : null), [.. names]).Fit(withAnswers));
+        var held = counted.Select(m => m.AnswersAnExponential).ToArray();
+        var range = kind == EnsembleKind.Regression && labelColumn is not null && held.Contains(true) ? AnswerRange(train, labelColumn) : null;
+        steps.Add(mlContext.Transforms.Expression(answer, WeightedMean(counts, range, held), [.. names]).Fit(withAnswers));
         if (kind == EnsembleKind.Binary)
         {
             var blended = new TransformerChain<ITransformer>(steps.ToArray()).Transform(train);
@@ -155,13 +161,14 @@ public static class EnsembleChain
     }
 
     /// <summary>
-    /// The lambda of a weighted mean over integer counts: <c>(a, b) =&gt; (2 * a + 3 * b) / 5</c>; with a range, of each value held inside it.
+    /// The lambda of a weighted mean over integer counts: <c>(a, b) =&gt; (2 * a + 3 * b) / 5</c>; with a range, the values
+    /// <paramref name="held"/> marks are held inside it.
     /// </summary>
-    public static string WeightedMean(IReadOnlyList<int> counts, (float Low, float High)? range = null)
+    public static string WeightedMean(IReadOnlyList<int> counts, (float Low, float High)? range = null, IReadOnlyList<bool>? held = null)
     {
         // Written out in full, whatever the culture: the expression does not read an exponent.
         static string Number(float value) => value.ToString("0.0###############", CultureInfo.InvariantCulture);
-        string Value(int i) => range is { } r ? $"min(max(x{i}, {Number(r.Low)}), {Number(r.High)})" : $"x{i}";
+        string Value(int i) => range is { } r && held?[i] == true ? $"min(max(x{i}, {Number(r.Low)}), {Number(r.High)})" : $"x{i}";
         var args = string.Join(", ", counts.Select((_, i) => $"x{i}"));
         var sum = string.Join(" + ", counts.Select((c, i) => $"{c.ToString(CultureInfo.InvariantCulture)} * {Value(i)}"));
         return $"({args}) => ({sum}) / {counts.Sum().ToString(CultureInfo.InvariantCulture)}";
