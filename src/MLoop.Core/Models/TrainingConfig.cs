@@ -284,7 +284,7 @@ public record TrainingConfig
     /// <summary>
     /// Answer with a weighted blend of the search's best few trials instead of its single best (<see cref="MLoop.Core.Training.EnsembleChain"/>),
     /// when the blend scores better out of fold; the single model stands when it does not. Off by default: a blend is several
-    /// models, so fitting, loading and scoring cost a multiple of one, and it cannot be exported to ONNX. Binary
+    /// models, so fitting, loading and scoring cost a multiple of one. Binary
     /// classification and regression only — another task ignores it.
     /// </summary>
     public bool Ensemble { get; init; }

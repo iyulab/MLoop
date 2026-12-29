@@ -34,6 +34,7 @@ public sealed class TrainEnsembleTests : IDisposable
 
     [Theory]
     [InlineData("binary-classification")]
+    [InlineData("multiclass-classification")]
     [InlineData("regression")]
     public void ABlendOnATaskItIsMadeFor_HasNoConflict_AndReachesTheTrainingConfig(string task)
     {
@@ -52,7 +53,6 @@ public sealed class TrainEnsembleTests : IDisposable
     }
 
     [Theory]
-    [InlineData("multiclass-classification")]
     [InlineData("clustering")]
     [InlineData("anomaly-detection")]
     [InlineData("forecasting")]
@@ -61,12 +61,12 @@ public sealed class TrainEnsembleTests : IDisposable
         var message = ModelTrainingConfig.EnsembleConflict(Definition(task, true));
 
         Assert.NotNull(message);
-        Assert.Contains("binary-classification or regression", message);
+        Assert.Contains("multiclass-classification or regression", message);
     }
 
     [Fact]
-    public void ABlendThatIsAlsoPortable_IsRefused()
-        => Assert.Contains("ONNX", ModelTrainingConfig.EnsembleConflict(Definition("regression", true, portable: true)));
+    public void ABlendThatIsAlsoPortable_IsNoConflict()
+        => Assert.Null(ModelTrainingConfig.EnsembleConflict(Definition("regression", true, portable: true)));
 
     [Fact]
     public void TheYamlKey_IsOneThatIsRead()
@@ -119,21 +119,25 @@ public sealed class TrainEnsembleTests : IDisposable
         Assert.True(outcome.TryGetProperty("members", out _) || outcome.TryGetProperty("skippedBecause", out _));
     }
 
-    [Theory]
-    [InlineData("--portable")]
-    public async Task Train_WithEnsembleAndAnOptionItCannotBeWith_IsRefusedBeforeTraining(string other)
+    /// <summary>A portable run keeps to what <c>export onnx</c> can write, and a blend is among it: the two
+    /// options go together, and the model that comes of them exports.</summary>
+    [Fact]
+    public async Task Train_WithEnsembleAndPortable_GivesAModelThatExports()
     {
         var (initExit, initOutput, _) = await CliRunner.RunAsync("init", "p", "--task", "binary-classification");
         Assert.True(initExit == 0, initOutput);
         Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
-        await File.WriteAllTextAsync("datasets/train.csv", Table(80));
+        await File.WriteAllTextAsync("datasets/train.csv", Table(400));
 
         var (exit, output, error) = await CliRunner.RunAsync(
-            "train", "datasets/train.csv", "--label", "y", "--time", "5", "--no-promote", "--ensemble", other);   // no search: refused before any trial
+            "train", "datasets/train.csv", "--label", "y", "--max-trials", "6", "--time", "60", "--no-promote", "--ensemble", "--portable");
+        Assert.True(exit == 0, output + error);
+        var experiment = Path.Combine("models", "default", "staging", "exp-001");
+        Assert.Contains("\"ensemble\": true", await File.ReadAllTextAsync(Path.Combine(experiment, "config.json")));
 
-        Assert.Equal(1, exit);
-        Assert.Contains("ensemble", output + error);
-        Assert.False(Directory.Exists(Path.Combine("models", "default", "staging", "exp-001")));
+        var (exportExit, exportOutput, exportError) = await CliRunner.RunAsync("export", "onnx", "exp-001");
+        Assert.True(exportExit == 0, exportOutput + exportError);
+        Assert.True(File.Exists(Path.Combine(experiment, "model.onnx")));
     }
 
     [Fact]

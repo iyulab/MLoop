@@ -138,6 +138,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`mloop export onnx` writes a blend (`--ensemble`).** The graph holds the members and the average that joins them, under the outputs a single model's graph has, for
+  binary and multiclass classification and regression; it was refused. `--ensemble` and `--portable` can be asked for together.
+- **`train --ensemble` blends multiclass models too.** The blend is the normalized weighted geometric mean of the class probabilities of up to five of the
+  search's best trials, in one `model.zip` that answers under the same class names; it is saved when it scores better out of fold than the best
+  trial with both calibrated as they are served. Made for at most 30 classes. `ensemble: true` in `mloop.yaml` and `"ensemble": true` in `POST /train` ask for it as before.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
@@ -206,6 +211,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   put in place unchecked, so a damaged file, or a page a proxy answered with instead, became the program. A file with another digest, or a
   release that states none, is refused with both values named, and the program stays as it was. (An installation as a .NET tool was not affected.)
 - **`mloop runtime install` checks the package it downloads** against the SHA-512 recorded for its version, and refuses another.
+- **`train --ensemble` on a binary table weighs trials of every trainer.** `FastForest` gives a score and no probability, so its trials were left out of the
+  blend and of the best single score a blend has to beat: where a forest was the best trial, a blend that scored worse than it out of fold could be
+  saved in its place. Such a trial now enters with the calibrated probability it would be saved with, and its member serves the same one.
 - **A clustering or anomaly detection model trained on yes/no columns, some complete and one with empty cells, can be used.** Training
   reads a complete yes/no column as a boolean and one with an empty cell as text, but without a label the saved schema recorded all of
   them as categories. With two or more complete ones, `mloop predict` then refused every file, the training file included ("Feature vector

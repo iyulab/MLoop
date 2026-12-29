@@ -51,6 +51,9 @@ public sealed class OutOfFoldScores
     /// <summary>Multiclass: each row's class probabilities, slot i the class whose label key is i + 1.</summary>
     public IReadOnlyList<float[]> ClassProbabilities => _classProbabilities;
 
+    /// <summary>Multiclass: how many classes each row has a probability for; 0 for other tasks and without rows.</summary>
+    public int Classes => _classProbabilities.Count == 0 ? 0 : _classProbabilities[0].Length;
+
     /// <summary>Multiclass: the slot of each row's true class.</summary>
     public IReadOnlyList<int> Class => _class;
 
@@ -119,20 +122,27 @@ public sealed class OutOfFoldScores
 
     /// <summary>
     /// The rows of a blend: <paramref name="reference"/>'s labels (or targets) and weights, with the blend's own answer for
-    /// every row — a probability (its <see cref="Score"/> the log-odds of it, zero where a binary evaluator splits) or
-    /// a regression's value. What a calibration of the blend is fitted on, in the shape the single trial's rows have.
+    /// every row — a probability (its <see cref="Score"/> the log-odds of it, zero where a binary evaluator splits),
+    /// a regression's value, or every class's probability. What a calibration of the blend is fitted on, in the shape the single trial's rows have.
     /// </summary>
     /// <param name="reference">Any member's rows — the truth and the weights are the same for every member.</param>
-    /// <param name="answer">The blend's answer for each row, in the rows' order.</param>
-    /// <exception cref="ArgumentException">A multiclass reference, or an answer that is not one per row.</exception>
+    /// <param name="answer">The blend's answer for each row, in the rows' order; for a multiclass model the probabilities of the classes, row after row.</param>
+    /// <exception cref="ArgumentException">An answer that is not one per row (and class).</exception>
     public static OutOfFoldScores Blended(OutOfFoldScores reference, IReadOnlyList<float> answer)
     {
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(answer);
-        if (reference.IsMulticlass)
-            throw new ArgumentException("A multiclass model's rows are not blended.", nameof(reference));
-        if (answer.Count != reference.Count)
+        if (answer.Count != reference.Count * (reference.IsMulticlass ? reference.Classes : 1))
             throw new ArgumentException("The blend must answer every row once.", nameof(answer));
+        if (reference.IsMulticlass)
+        {
+            var classes = new OutOfFoldScores(multiclass: true, hasProbability: false);
+            classes._weight.AddRange(reference._weight);
+            classes._class.AddRange(reference._class);
+            classes._classProbabilities.AddRange(Enumerable.Range(0, reference.Count)
+                .Select(r => Enumerable.Range(r * reference.Classes, reference.Classes).Select(i => answer[i]).ToArray()));
+            return classes;
+        }
         var rows = new OutOfFoldScores(multiclass: false, hasProbability: !reference.IsRegression, regression: reference.IsRegression);
         rows._weight.AddRange(reference._weight);
         if (reference.IsRegression)
