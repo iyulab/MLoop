@@ -59,6 +59,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`mloop export onnx --verify` no longer refuses a regression because its answers are large.** The graph had to be within 0.0001 of the model whatever the label: a model of prices around
+  30,000 was refused over a difference of 0.06, which is what two sums of the same numbers in another order differ by in single precision. The difference is measured against the size of the answers now, and
+  the manifest and `--json` state it as `verification.maxRelativeDifference`. Answers below 1 are judged as before, and so are classifiers.
 - **A search over long texts keeps to `--time` where LightGBM is available.** A LightGBM trial after the first went on for minutes past the budget and was then dropped: LightGBM first
   bundles the features that never occur together, which on the hundreds of thousands of features long texts make takes minutes, and nothing can stop it there. From 100,000 features the
   bundles are not made: the data set of 500 documents took 3 s instead of 115 s, and the model is the same. And from ten classes with a text column LightGBM is not started when 15 times the opening

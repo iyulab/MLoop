@@ -15,6 +15,13 @@ public sealed record OnnxVerificationResult
     /// <summary>The largest absolute difference per numeric output (<c>Score</c>, <c>Probability</c>).</summary>
     public required IReadOnlyDictionary<string, double> MaxAbsDifference { get; init; }
 
+    /// <summary>
+    /// For a model that answers a value (a regression, a ranking), what <see cref="Tolerance"/> is compared with: the largest difference as a share of
+    /// the answer it is in - of the median answer where that one is larger, and of 1 where both are smaller. A <c>Single</c> holds seven digits, so
+    /// two sums of the same numbers in another order are further apart the larger the answers are. Null for a classifier, whose outputs have one scale.
+    /// </summary>
+    public double? MaxRelativeDifference { get; init; }
+
     /// <summary>Rows whose <c>PredictedLabel</c> differs.</summary>
     public required int LabelMismatches { get; init; }
 
@@ -38,7 +45,7 @@ public sealed record OnnxVerificationResult
     public OnnxLayeredCheck? Layered { get; init; }
 
     /// <summary>Every numeric output within <see cref="Tolerance"/> and no label differs — the graph's own and, when there are layers, the rule's.</summary>
-    public bool Passed => LabelMismatches == 0 && MaxAbsDifference.Values.All(d => d <= Tolerance)
+    public bool Passed => LabelMismatches == 0 && (MaxRelativeDifference is { } share ? share <= Tolerance : MaxAbsDifference.Values.All(d => d <= Tolerance))
                           && (Layered is null || (Layered.LabelMismatches == 0 && Layered.MaxAbsDifference.Values.All(d => d <= Tolerance)));
 }
 
@@ -107,6 +114,7 @@ public static class OnnxVerification
         var byName = outputs.ToDictionary(o => o.Name, o => (NamedOnnxValue)o);
 
         var differences = new Dictionary<string, double>();
+        double? relative = null;
         var labelMismatches = 0;
         foreach (var output in export.Outputs)
         {
@@ -116,7 +124,10 @@ public static class OnnxVerification
             switch (actual.Value)
             {
                 case Tensor<float> floats when output.Column != "PredictedLabel":
-                    differences[output.Column] = MaxDifference(ExpectedFloats(expected, output.Column, rows), floats.ToArray());
+                    var (answers, graph) = (ExpectedFloats(expected, output.Column, rows), floats.ToArray());
+                    differences[output.Column] = MaxDifference(answers, graph);
+                    if (export.Outputs.Count == 1)   // a value and nothing beside it
+                        relative = MaxShare(answers, graph);
                     break;
                 case Tensor<bool> bools:
                     labelMismatches = Math.Max(labelMismatches, Mismatches(
@@ -145,6 +156,7 @@ public static class OnnxVerification
         {
             Rows = rows,
             MaxAbsDifference = differences,
+            MaxRelativeDifference = relative,
             LabelMismatches = labelMismatches,
             Tolerance = tolerance,
             Runtime = SafeVersion(),
@@ -291,6 +303,25 @@ public static class OnnxVerification
             if (float.IsNaN(expected[i]) && float.IsNaN(actual[i]))
                 continue;
             worst = Math.Max(worst, Math.Abs((double)expected[i] - actual[i]));
+        }
+        return worst;
+    }
+
+    // The largest difference as a share of the answer's size, which is at least the median's and at least 1: a row whose answer is near zero
+    // may be the difference of two large sums.
+    private static double MaxShare(float[] expected, float[] actual)
+    {
+        if (expected.Length != actual.Length)
+            return double.PositiveInfinity;
+        var sizes = expected.Where(float.IsFinite).Select(v => Math.Abs((double)v)).Order().ToArray();
+        var least = Math.Max(1, sizes.Length == 0 ? 0 : sizes[sizes.Length / 2]);
+        double worst = 0;
+        for (var i = 0; i < expected.Length; i++)
+        {
+            if (expected[i].Equals(actual[i]))
+                continue;
+            var share = Math.Abs((double)expected[i] - actual[i]) / Math.Max(least, Math.Abs((double)expected[i]));
+            worst = Math.Max(worst, double.IsNaN(share) ? double.PositiveInfinity : share);
         }
         return worst;
     }
