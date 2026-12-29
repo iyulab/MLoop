@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 
@@ -43,8 +44,8 @@ public sealed record EnsembleMember(Func<MLContext, IEstimator<ITransformer>> Pi
 /// columns under other names ahead of the first member and puts them back under their own after every member. A step that
 /// rewrites a column in place (a normalization, a one-hot or text featurization under the column's own name) would otherwise
 /// leave the next member a vector where it was fitted on a string. <c>Expression</c> has no ONNX
-/// form, so an export writes that arithmetic itself (<see cref="MLoop.Core.Export.OnnxExport"/>). The weights go in as integer counts over their sum, so
-/// no decimal is ever printed into the expression and no culture can change it.
+/// form, so an export writes that arithmetic itself (<see cref="MLoop.Core.Export.OnnxExport"/>). The weights go in as integer counts over their sum, and
+/// a range as decimals of no culture's, so none can change it.
 /// </remarks>
 public static class EnsembleChain
 {
@@ -192,5 +193,25 @@ public static class EnsembleChain
         var args = string.Join(", ", counts.Select((_, i) => $"x{i}"));
         var sum = string.Join(" + ", counts.Select((c, i) => $"{c.ToString(CultureInfo.InvariantCulture)} * {Value(i)}"));
         return $"({args}) => ({sum}) / {counts.Sum().ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    private const string NumberPattern = @"-?\d+(?:\.\d+)?";
+    private const string TermPattern = $@"(?<count>\d+) \* (?:x\d|min\(max\(x\d, (?<low>{NumberPattern})\), (?<high>{NumberPattern})\))";
+
+    /// <summary>What a lambda of <see cref="WeightedMean"/> looks like.</summary>
+    internal const string WeightedMeanPattern = $@"\(x0(?:, x\d)*\) => \((?:{TermPattern})(?: \+ {TermPattern})*\) / (?<total>\d+)";
+
+    /// <summary>The weight of each value in a lambda <see cref="WeightedMean"/> wrote, and the range it is held in; null for any other text.</summary>
+    internal static IReadOnlyList<(float Weight, (float Low, float High)? Range)>? ReadWeightedMean(string lambda)
+    {
+        if (Regex.Match(lambda, $"^{WeightedMeanPattern}$") is not { Success: true } whole)
+            return null;
+        static float Number(Group group) => float.Parse(group.Value, CultureInfo.InvariantCulture);
+        var total = Number(whole.Groups["total"]);
+        var terms = Regex.Matches(lambda[lambda.IndexOf("=>", StringComparison.Ordinal)..], TermPattern)
+            .Select(term => (Number(term.Groups["count"]) / total,
+                term.Groups["low"].Success ? (Number(term.Groups["low"]), Number(term.Groups["high"])) : ((float, float)?)null))
+            .ToArray();
+        return total > 0 ? terms : null;
     }
 }

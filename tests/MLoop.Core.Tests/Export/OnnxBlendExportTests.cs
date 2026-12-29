@@ -3,6 +3,8 @@ using Microsoft.ML;
 using Microsoft.ML.Data;
 using MLoop.Core.Export;
 using MLoop.Core.Training;
+using MLoop.Search.Candidates;
+using MLoop.Search.Networks;
 
 namespace MLoop.Core.Tests.Export;
 
@@ -59,8 +61,15 @@ public sealed class OnnxBlendExportTests : IDisposable
 
     private OnnxVerificationResult ExportAndCompare(EnsembleKind kind, string label, IDataView data, TextLoader.Options loader, params EnsembleMember[] members)
     {
+        return ExportAndCompare(EnsembleChain.Fit(_ml, members, data, kind, label: kind == EnsembleKind.Binary ? null : label), label, data, loader);
+    }
+
+    // The model saved, read back and exported; and its answers for the rows of data - or of others - beside the graph's.
+    private OnnxVerificationResult ExportAndCompare(ITransformer trained, string label, IDataView data, TextLoader.Options loader, IDataView? others = null)
+    {
         var zip = Path.Combine(_dir, "model.zip");
-        _ml.Model.Save(EnsembleChain.Fit(_ml, members, data, kind, label: kind == EnsembleKind.Multiclass ? label : null), data.Schema, zip);
+        _ml.Model.Save(trained, data.Schema, zip);
+        NetworkTrainer.Register(_ml);
         var model = _ml.Model.Load(zip, out _);
         var onnx = Path.Combine(_dir, "model.onnx");
         OnnxExportResult result;
@@ -75,7 +84,7 @@ public sealed class OnnxBlendExportTests : IDisposable
             Assert.Equal(result.Outputs.Select(o => o.Name).Order(StringComparer.Ordinal), session.OutputMetadata.Keys.Order(StringComparer.Ordinal));
             Assert.Equal(result.Inputs.Concat(result.UnusedInputs).Select(i => i.Name).Order(StringComparer.Ordinal), session.InputMetadata.Keys.Order(StringComparer.Ordinal));
         }
-        return OnnxVerification.Compare(model, data, result, onnx);
+        return OnnxVerification.Compare(model, others ?? data, result, onnx);
     }
 
     [Fact]
@@ -101,6 +110,64 @@ public sealed class OnnxBlendExportTests : IDisposable
             new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.SingleThreadSdca("value")), 4));
 
         Assert.True(result.Passed, string.Join(", ", result.MaxAbsDifference));
+    }
+
+    private static IEstimator<ITransformer> Network(MLContext ml, int seed = 1, int layers = 2)
+        => Features(ml).Append(new NetworkTrainer(ml, new TrainerColumns("value", "Features"), new NetworkOptions(24, layers, Steps: 150, Seed: seed)));
+
+    // Rows a table can hold and a training file rarely does: no number, no end, far out, and a category never seen.
+    private IDataView StrangeRows(TextLoader.Options loader)
+    {
+        var path = Path.Combine(_dir, "strange.csv");
+        string[] numbers = ["", "NaN", "1e30", "-1e30", "Infinity", "-Infinity", "0", "20", "-55.5"];
+        File.WriteAllLines(path, numbers.SelectMany(a => numbers.Select(b => $"{a},{b},{(a == b ? "green" : "red")},true,1,kind 1,1")).Prepend(Header));
+        return _ml.Data.CreateTextLoader(loader).Load(path);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void ANetworkAlone(int layers)
+    {
+        var (data, loader) = Table("value", DataKind.Single);
+        var model = Network(_ml, layers: layers).Fit(data);
+
+        var usual = ExportAndCompare(model, "value", data, loader);
+        Assert.Equal(400, usual.Rows);
+        Assert.True(usual.Passed, string.Join(", ", usual.MaxAbsDifference));
+        var strange = ExportAndCompare(model, "value", data, loader, StrangeRows(loader));
+        Assert.Equal(81, strange.Rows);
+        Assert.True(strange.Passed, string.Join(", ", strange.MaxAbsDifference));
+    }
+
+    [Fact]
+    public void ABlendWithTwoNetworks_AndMembersHeldNearTheLabels()
+    {
+        var (data, loader) = Table("value", DataKind.Single);
+        var blend = EnsembleChain.Fit(_ml,
+        [
+            new EnsembleMember(ml => Network(ml), 3),
+            new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.FastTree("value", numberOfTrees: 10)), 2),
+            new EnsembleMember(ml => Network(ml, seed: 2, layers: 1), 1),
+            // Its answer is an exponential: held near the labels on the strange rows, or it would be the whole answer.
+            new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.LbfgsPoissonRegression("value")), 1),
+            // A linear model of the same shape as what stands in for a network while the rest is converted.
+            new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.OnlineGradientDescent("value")), 1),
+        ], data, EnsembleKind.Regression, label: "value");
+
+        var usual = ExportAndCompare(blend, "value", data, loader);
+        Assert.True(usual.Passed, string.Join(", ", usual.MaxAbsDifference));
+        var strange = ExportAndCompare(blend, "value", data, loader, StrangeRows(loader));
+        Assert.True(strange.Passed, string.Join(", ", strange.MaxAbsDifference));
+    }
+
+    [Fact]
+    public void TheWeightsAndRanges_AreReadOutOfTheLambda()
+    {
+        Assert.Equal([(0.4f, null), (0.6f, null)], EnsembleChain.ReadWeightedMean(EnsembleChain.WeightedMean([2, 3]))!);
+        Assert.Equal([(0.25f, (-1.5f, 1234567f)), (0.75f, (-1.5f, 1234567f))], EnsembleChain.ReadWeightedMean(EnsembleChain.WeightedMean([1, 3], (-1.5f, 1234567f)))!);
+        Assert.Equal([(0.5f, null), (0.5f, (0f, 1f))], EnsembleChain.ReadWeightedMean("(x0, x1) => (1 * x0 + 1 * min(max(x1, 0.0), 1.0)) / 2")!);
+        Assert.Null(EnsembleChain.ReadWeightedMean("(x0, x1) => (1 * x0 + 1 * x1 * x1) / 2"));
     }
 
     [Theory]

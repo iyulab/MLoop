@@ -30,6 +30,24 @@ public sealed class NetworkTrainer(MLContext context, TrainerColumns columns, Ne
         context.ComponentCatalog.RegisterAssembly(typeof(NetworkTrainer).Assembly);
     }
 
+    /// <summary>
+    /// The net that starts at step <paramref name="at"/> of a model's steps, trained here or read back; null when none does. A net is
+    /// <see cref="StepCount"/> steps, which read <c>Features</c> and leave <c>Score</c>.
+    /// </summary>
+    public static NetworkParameters? Read(MLContext context, IReadOnlyList<ITransformer> steps, int at)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(steps);
+        if (at < 0 || at + StepCount > steps.Count || steps[at] is not CustomMappingTransformer<Nothing, NetKey> || steps[at + 2] is not CustomMappingTransformer<NetInput, NetScore>)
+            return null;
+        // The map answers its one key with the net's text.
+        var asked = steps[at + 1].Transform(context.Data.LoadFromEnumerable([new NetKey { NetworkKey = true }]));
+        return DenseNet.Read(asked.GetColumn<ReadOnlyMemory<char>>(nameof(NetInput.NetworkText)).Single().Span).Parameters();
+    }
+
+    /// <summary>How many steps of a model a net is.</summary>
+    public const int StepCount = 4;
+
     /// <inheritdoc/>
     public ITransformer Fit(IDataView input)
     {

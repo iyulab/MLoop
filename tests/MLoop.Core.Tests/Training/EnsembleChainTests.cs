@@ -165,7 +165,7 @@ public sealed class EnsembleChainTests
         var past = ml.Data.LoadFromEnumerable([new RegressionRow { A = 1000, B = 500 }]);
 
         var free = EnsembleChain.Fit(ml, members, train, EnsembleKind.Regression).Transform(past).GetColumn<float>("Score").Single();
-        var held = EnsembleChain.Fit(ml, members, train, EnsembleKind.Regression, labelColumn: "Y");
+        var held = EnsembleChain.Fit(ml, members, train, EnsembleKind.Regression, label: "Y");
 
         var (low, high) = (rows.Min(r => r.Y), rows.Max(r => r.Y));
         Assert.True(!float.IsFinite(free) || free > 100 * high, $"{free} against labels up to {high}");

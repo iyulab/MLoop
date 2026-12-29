@@ -167,7 +167,7 @@ public class EnsembleTrainingEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task ASmoothRegression_IsAnsweredWithTheNetwork_AndTheSavedModelServesAnswersButIsNotExported()
+    public async Task ASmoothRegression_IsAnsweredWithTheNetwork_AndTheSavedModelServesAnswersAndIsExported()
     {
         // A wave of two inputs: a net draws it with a curve, trees with steps.
         var csv = Path.Combine(_tempDir, "wave.csv");
@@ -215,8 +215,6 @@ public class EnsembleTrainingEngineTests : IDisposable
         // The label's own spread is about 6.
         Assert.True(result.Metrics["rmse"] < 1.5, $"rmse {result.Metrics["rmse"]}");
 
-        var mlContext = new MLContext(seed: 1);
-        var reasons = OnnxExport.FindNotExportable(ScoringModel.Load(mlContext, modelPath, _ => { }));
-        Assert.Contains(reasons, r => r.Contains("neural network", StringComparison.Ordinal));
+        Assert.Empty(OnnxExport.FindNotExportable(ScoringModel.Load(new MLContext(seed: 1), modelPath, _ => { })));
     }
 }

@@ -95,6 +95,9 @@ public static class OnnxExport
 
         if (FindNotExportable(model) is { Count: > 0 } reasons)
             throw new OnnxExportException(RefusalMessage(reasons, input, labelColumn));
+        // A neural network has no form the converter writes: it is written here, where the step that stands in for it came out.
+        var networks = OnnxNetworks.TakeOut(mlContext, model);
+        model = networks.Model;
         // The arithmetic that joins the members of a blend is a lambda, which the converter cannot write; the only lambda in an MLoop
         // model is that one, and a model with one that is not understood is refused rather than written without it.
         var blend = OnnxBlend.Read(mlContext, model, input.Schema);
@@ -141,14 +144,10 @@ public static class OnnxExport
 
         try
         {
-            if (blend is null)
-                mlContext.Model.ConvertToOnnx(model, view, destination, outputColumns);
-            else
-            {
-                using var members = new MemoryStream();
-                mlContext.Model.ConvertToOnnx(blend.Answers, view, members, blend.MemberColumns);
-                destination.Write(blend.Append(members.GetBuffer().AsSpan(0, (int)members.Length), outputColumns));
-            }
+            using var converted = new MemoryStream();
+            mlContext.Model.ConvertToOnnx(blend?.Answers ?? model, view, converted, blend?.MemberColumns ?? outputColumns);
+            var graph = networks.Write(converted.GetBuffer().AsSpan(0, (int)converted.Length));
+            destination.Write(blend?.Append(graph, outputColumns) ?? graph);
         }
         catch (Exception ex) when (ex is not OnnxExportException)
         {
@@ -205,7 +204,7 @@ public static class OnnxExport
         return $"This model cannot be exported to ONNX: {string.Join("; ", reasons)}.{which} A {wayOut}";
     }
 
-    private static IEnumerable<ITransformer> Flatten(ITransformer transformer)
+    internal static IEnumerable<ITransformer> Flatten(ITransformer transformer)
     {
         yield return transformer;
         if (transformer is IEnumerable<ITransformer> chain)

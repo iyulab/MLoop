@@ -213,7 +213,7 @@ internal static class Kernels
     private static (Vector<float> Value, Vector<float> Slope) Mish(Vector<float> x)
     {
         // Past ±20 the exponential no longer changes the answer, and unbounded it would overflow.
-        var e = Vector.Exp(Vector.Min(Vector.Max(x, new Vector<float>(-20f)), new Vector<float>(20f)));
+        var e = Vector.Exp(Vector.Min(Vector.Max(x, new Vector<float>(-NetworkParameters.WildestExponent)), new Vector<float>(NetworkParameters.WildestExponent)));
         var squared = (Vector<float>.One + e) * (Vector<float>.One + e);
         var tanh = (squared - Vector<float>.One) / (squared + Vector<float>.One);
         var sigmoid = e / (Vector<float>.One + e);

@@ -1,9 +1,12 @@
-using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Trainers;
 using MLoop.Core.Training;
 using MLoop.Search.Ensemble;
+using static MLoop.Core.Export.OnnxGraph;
 
 namespace MLoop.Core.Export;
 
@@ -13,26 +16,23 @@ namespace MLoop.Core.Export;
 /// graph as operators of the default set.
 /// </summary>
 /// <remarks>
-/// The weights are read by asking the saved lambda, not out of its text: it is run on rows whose answer tells them. A lambda that does not
-/// answer as the blend's would is not taken for one, and the model is refused as before.
+/// The weights of a mean, and the range a member's answer is held in, are read out of the saved lambda, which is then asked: it is run on rows
+/// that tell whether it answers so. A lambda that is not written as the blend's, or does not answer as it would, is not taken for one, and the
+/// model is refused as before.
 /// </remarks>
 internal sealed class OnnxBlend
 {
     private const string ExpressionTransformerTypeName = "Microsoft.ML.Transforms.ExpressionTransformer";
     private const float ProbeTolerance = 1e-5f;
 
-    private const int FloatType = 1;
-    private const int StringType = 8;
-    private const int BoolType = 9;
-    private const int IntAttribute = 2;
-
     private readonly EnsembleKind _kind;
     private readonly string[] _members;
     private readonly float[] _weights;
     private readonly ClassHead? _head;
+    private readonly (float Low, float High)?[] _ranges;
 
-    private OnnxBlend(EnsembleKind kind, ITransformer answers, string[] members, float[] weights, ClassHead? head)
-        => (_kind, Answers, _members, _weights, _head) = (kind, answers, members, weights, head);
+    private OnnxBlend(EnsembleKind kind, ITransformer answers, string[] members, float[] weights, ClassHead? head, (float Low, float High)?[]? ranges = null)
+        => (_kind, Answers, _members, _weights, _head, _ranges) = (kind, answers, members, weights, head, ranges ?? new (float, float)?[members.Length]);
 
     /// <summary>The model up to its members' answers: every step of it has an ONNX form, or none of the blend's own lacks one.</summary>
     public ITransformer Answers { get; }
@@ -83,16 +83,58 @@ internal sealed class OnnxBlend
         var members = schemas[first].Where(c => !c.IsHidden && IsMember(c.Name)).Select(c => c.Name).ToArray();
         if (members.Length is 0 or > EnsembleChain.MaxMembers)
             return null;
-        var probes = new List<float[]> { new float[EnsembleChain.MaxMembers] };
-        for (var m = 0; m < members.Length; m++)
-            probes.Add([.. Enumerable.Range(0, EnsembleChain.MaxMembers).Select(i => i == m ? 1f : 0f)]);
-        probes.Add([0.25f, 0.5f, 0.125f, 0.75f, 0.375f]);
-        var answers = Ask(mlContext, steps[first], members, probes, written!);
-        var weights = answers.Skip(1).Take(members.Length).ToArray();
-        var mixed = weights.Select((w, i) => w * probes[^1][i]).Sum();
-        if (!Near(answers[0], 0) || !Near(answers[^1], mixed) || !Near(weights.Sum(), 1))
+        if (LambdaOf(mlContext, steps[first], schemas[first]) is not { } lambda || EnsembleChain.ReadWeightedMean(lambda) is not { } terms || terms.Count != members.Length)
             return null;
-        return new OnnxBlend(kind.Value, new TransformerChain<ITransformer>([.. steps.Take(first)]), members, weights, null);
+        var weights = terms.Select(t => t.Weight).ToArray();
+        var ranges = terms.Select(t => t.Range).ToArray();
+
+        // Each member alone, all together, and - where an answer is held - each far out on either side.
+        var probes = new List<float[]> { new float[EnsembleChain.MaxMembers], new[] { 0.25f, 0.5f, 0.125f, 0.75f, 0.375f } };
+        for (var m = 0; m < members.Length; m++)
+        {
+            float[] levels = ranges[m] is { } r ? [1, r.Low - (r.High - r.Low), r.Low / 2 + r.High / 2, r.High + (r.High - r.Low)] : [1];
+            foreach (var level in levels.Where(float.IsFinite))
+                probes.Add([.. Enumerable.Range(0, EnsembleChain.MaxMembers).Select(i => i == m ? level : 0f)]);
+        }
+        var answers = Ask(mlContext, steps[first], members, probes, written!);
+        for (var i = 0; i < probes.Count; i++)
+        {
+            double mixed = 0, size = 1;
+            for (var m = 0; m < members.Length; m++)
+            {
+                var held = ranges[m] is { } r ? Math.Clamp(probes[i][m], r.Low, r.High) : probes[i][m];
+                mixed += (double)weights[m] * held;
+                size += Math.Abs((double)weights[m] * held);
+            }
+            if (!(Math.Abs(answers[i] - mixed) <= ProbeTolerance * size))
+                return null;
+        }
+        return new OnnxBlend(kind.Value, new TransformerChain<ITransformer>([.. steps.Take(first)]), members, weights, null, ranges);
+    }
+
+    // The text of a lambda. ML.NET keeps it to itself but writes it into a saved step.
+    private static string? LambdaOf(MLContext mlContext, ITransformer lambda, DataViewSchema input)
+    {
+        using var saved = new MemoryStream();
+        mlContext.Model.Save(lambda, input, saved);
+        saved.Position = 0;
+        using var zip = new ZipArchive(saved, ZipArchiveMode.Read);
+        foreach (var entry in zip.Entries)
+        {
+            using var stream = entry.Open();
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes);
+            foreach (var encoding in new[] { Encoding.UTF8, Encoding.Unicode })
+            {
+                // A two-byte text may start at an odd place.
+                for (var from = 0; from < (encoding == Encoding.Unicode ? 2 : 1) && from < bytes.Length; from++)
+                {
+                    if (Regex.Match(encoding.GetString(bytes.GetBuffer(), from, (int)bytes.Length - from), EnsembleChain.WeightedMeanPattern) is { Success: true } found)
+                        return found.Value;
+                }
+            }
+        }
+        return null;
     }
 
     // Multiclass: every member's lambda turns its probabilities into its share of their logarithm, and a linear head joins the shares.
@@ -177,25 +219,17 @@ internal sealed class OnnxBlend
     /// </summary>
     public byte[] Append(ReadOnlySpan<byte> graph, IReadOnlyList<string> outputs)
     {
-        var joined = new OnnxProtoWriter();
-        foreach (var field in Fields(graph))
+        return Rewrite(graph, body =>
         {
-            if (field.Number != 7)   // ModelProto.graph
-            {
-                joined.Raw(graph[field.Start..field.End]);
-                continue;
-            }
-            var body = graph[field.ValueStart..field.End];
             var inner = new OnnxProtoWriter();
             foreach (var part in Fields(body))
             {
-                if (part.Number != 12)   // GraphProto.output: the members' answers are now read inside the graph
-                    inner.Raw(body[part.Start..part.End]);
+                if (part.Number != GraphOutput)   // the members' answers are now read inside the graph
+                    inner.Raw(body.AsSpan(part.Start..part.End));
             }
             Join(inner, outputs);
-            joined.Message(7, inner);
-        }
-        return joined.Bytes.ToArray();
+            return inner;
+        });
     }
 
     private void Join(OnnxProtoWriter graph, IReadOnlyList<string> outputs)
@@ -204,10 +238,10 @@ internal sealed class OnnxBlend
         string Named(string name) => prefix + name;
         string Out(string column) => column + OnnxExport.OutputSuffix;
         void Node(string operation, string[] inputs, string output, (string Name, long Value)[]? attributes = null)
-            => graph.Message(1, NodeOf(operation, output, inputs, output, attributes));
+            => graph.Message(GraphNode, OnnxGraph.Node(operation, output, inputs, output, attributes));
         string Constant(string name, long[] dimensions, float[] values)
         {
-            graph.Message(5, Floats(Named(name), dimensions, values));
+            graph.Message(GraphInitializer, Floats(Named(name), dimensions, values));
             return Named(name);
         }
 
@@ -223,7 +257,14 @@ internal sealed class OnnxBlend
         }
         string Weighted(int member)
         {
-            Node("Mul", [Out(_members[member]), Constant($"weight{member}", [1], [_weights[member]])], Named($"weighted{member}"));
+            var answer = Out(_members[member]);
+            if (_ranges[member] is { } range)
+            {
+                Node("Max", [answer, Constant($"low{member}", [1], [range.Low])], Named($"above{member}"));
+                Node("Min", [Named($"above{member}"), Constant($"high{member}", [1], [range.High])], Named($"within{member}"));
+                answer = Named($"within{member}");
+            }
+            Node("Mul", [answer, Constant($"weight{member}", [1], [_weights[member]])], Named($"weighted{member}"));
             return Named($"weighted{member}");
         }
 
@@ -261,7 +302,7 @@ internal sealed class OnnxBlend
                 Node("Softmax", [Named("logits")], Out("Score"), [("axis", 1)]);
                 Node("ArgMax", [Named("logits")], Named("class"), [("axis", 1), ("keepdims", 1)]);
                 var labels = Named("classes");
-                graph.Message(5, head.Names is { } names ? Strings(labels, names) : Floats(labels, [head.Classes], head.Numbers!));
+                graph.Message(GraphInitializer, head.Names is { } names ? Strings(labels, names) : Floats(labels, [head.Classes], head.Numbers!));
                 Node("Gather", [labels, Named("class")], Out("PredictedLabel"), [("axis", 0)]);
                 break;
         }
@@ -275,7 +316,7 @@ internal sealed class OnnxBlend
                 (EnsembleKind.Multiclass, _) => (FloatType, _head!.Classes),
                 _ => (FloatType, 1),
             };
-            graph.Message(12, ValueInfo(Out(column), type, width));
+            graph.Message(GraphOutput, ValueInfo(Out(column), type, width));
         }
     }
 
@@ -331,112 +372,4 @@ internal sealed class OnnxBlend
 
     private static IEnumerable<ITransformer> Leaves(ITransformer transformer)
         => transformer is IEnumerable<ITransformer> chain ? chain.SelectMany(Leaves) : [transformer];
-
-    private readonly record struct Field(int Number, int Start, int ValueStart, int End);
-
-    // The top-level fields of a protocol-buffer message.
-    private static List<Field> Fields(ReadOnlySpan<byte> message)
-    {
-        var fields = new List<Field>();
-        var at = 0;
-        while (at < message.Length)
-        {
-            var start = at;
-            var key = Varint(message, ref at);
-            var value = at;
-            switch (key & 7)
-            {
-                case 0: Varint(message, ref at); break;
-                case 1: at += 8; break;
-                case 2:
-                    var length = Varint(message, ref at);
-                    value = at;
-                    at = checked(at + (int)length);
-                    break;
-                case 5: at += 4; break;
-                default: throw new InvalidDataException($"The converted graph has a field of an unknown wire type ({key & 7}).");
-            }
-            if (at > message.Length)
-                throw new InvalidDataException("The converted graph ends inside a field.");
-            fields.Add(new Field((int)(key >> 3), start, value, at));
-        }
-        return fields;
-    }
-
-    private static ulong Varint(ReadOnlySpan<byte> message, ref int at)
-    {
-        ulong value = 0;
-        for (var shift = 0; shift < 64; shift += 7)
-        {
-            var part = message[at++];
-            value |= (ulong)(part & 0x7F) << shift;
-            if (part < 0x80)
-                return value;
-        }
-        throw new InvalidDataException("The converted graph has a number that does not end.");
-    }
-
-    private static OnnxProtoWriter NodeOf(string operation, string name, string[] inputs, string output, (string Name, long Value)[]? attributes)
-    {
-        var node = new OnnxProtoWriter();
-        foreach (var input in inputs)
-            node.String(1, input);
-        node.String(2, output);
-        node.String(3, name);
-        node.String(4, operation);
-        foreach (var (attribute, value) in attributes ?? [])
-        {
-            var written = new OnnxProtoWriter();
-            written.String(1, attribute);
-            written.Int(3, value);
-            written.Int(20, IntAttribute);
-            node.Message(5, written);
-        }
-        return node;
-    }
-
-    private static OnnxProtoWriter Floats(string name, long[] dimensions, float[] values)
-    {
-        var tensor = new OnnxProtoWriter();
-        foreach (var dimension in dimensions)
-            tensor.Int(1, dimension);
-        tensor.Int(2, FloatType);
-        tensor.String(8, name);
-        var raw = new byte[values.Length * sizeof(float)];
-        for (var i = 0; i < values.Length; i++)
-            BinaryPrimitives.WriteSingleLittleEndian(raw.AsSpan(i * sizeof(float)), values[i]);
-        tensor.Bytes_(9, raw);
-        return tensor;
-    }
-
-    private static OnnxProtoWriter Strings(string name, string[] values)
-    {
-        var tensor = new OnnxProtoWriter();
-        tensor.Int(1, values.Length);
-        tensor.Int(2, StringType);
-        foreach (var value in values)
-            tensor.String(6, value);
-        tensor.String(8, name);
-        return tensor;
-    }
-
-    private static OnnxProtoWriter ValueInfo(string name, int type, int width)
-    {
-        var rows = new OnnxProtoWriter();
-        rows.String(2, "rows");
-        var columns = new OnnxProtoWriter();
-        columns.Int(1, width);
-        var shape = new OnnxProtoWriter();
-        shape.Message(1, rows);
-        shape.Message(1, columns);
-        var tensor = new OnnxProtoWriter();
-        tensor.Int(1, type);
-        tensor.Message(2, shape);
-        var typed = new OnnxProtoWriter();
-        typed.Message(1, tensor);
-        var info = new OnnxProtoWriter();
-        info.String(1, name);
-        info.Message(2, typed);
-        return info;
-    }
 }

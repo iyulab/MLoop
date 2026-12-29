@@ -26,7 +26,7 @@ internal sealed class DenseNet
 {
     private const int BatchRows = 256;
     private const int Shares = 4;
-    private const float Bound = 3f;
+    private const float Bound = NetworkParameters.Bound;
     private const float ScaleRate = 6f, BiasRate = 0.1f;
     private const float Momentum = 0.9f, SquareMomentum = 0.95f;
 
@@ -202,7 +202,7 @@ internal sealed class DenseNet
     {
         for (var j = 0; j < row.Length; j++)
         {
-            var z = Math.Clamp((row[j] - centre[j]) * spread[j], -1e6f, 1e6f);
+            var z = Math.Clamp((row[j] - centre[j]) * spread[j], -NetworkParameters.WildestInput, NetworkParameters.WildestInput);
             row[j] = float.IsNaN(z) ? 0 : z / MathF.Sqrt(1 + z / Bound * (z / Bound));
         }
     }
@@ -295,6 +295,20 @@ internal sealed class DenseNet
             }
         }
     }
+
+    /// <summary>What the net computes, taken apart.</summary>
+    public NetworkParameters Parameters() => new()
+    {
+        Centre = [.. _centre],
+        Spread = [.. _spread],
+        Factors = _weights[.._inputs],
+        Layers = [.. LayersOf(_inputs, _width, _layers).Select(l => new NetworkLayer(
+            l.From, l.To, _weights[l.Weights..(l.Weights + l.From * l.To)], _weights[l.Biases..(l.Biases + l.To)], l.Scale))],
+        LabelSpread = _labelSpread,
+        LabelMean = _labelMean,
+        Lowest = _lowest,
+        Highest = _highest,
+    };
 
     /// <summary>The net as text: base64 of its numbers.</summary>
     public string Write()
