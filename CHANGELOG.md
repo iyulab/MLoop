@@ -21,6 +21,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the prep steps the model was trained after: a column a step renamed or made is given as the column it comes from, whose `type` is `null` when the step made others of it.
   `[]` for `forecasting`, which predicts without a file; `null` for a model of pictures. The columns `predict` asks for were only in its refusal.
 
+- **`mloop train` says when a tenth of the rows or more are copies of another row**, the label included. Copies fall on both sides of the split, so the score is partly for rows the
+  model was trained on: 300 rows of random labels written four times over scored an AUC of 0.98 and were promoted, and got 51 % of new rows right. Rows that differ only in a column the model
+  does not read count as copies. A table whose few values repeat by themselves is not reported, nor is a run with `--split-group`. It is advice: no row is removed. Binary and multiclass
+  classification and regression.
+
+- **`mloop train` says when a quarter of the rows or more are nearly the same as others and share their label**: readings of one thing in a table with no column that names it. A set falls on
+  both sides of the split: a table of 150 things with random labels, read eight times each, scored an AUC of 1.00, and 0.52 on other things. The warning gives the size of the sets and points to `--split-group`. It is not given
+  with a split group declared, or where a column was already pointed out as the name of the things. Readings that differ about as much as the things do are not recognised.
+
+- **`mloop train` says when two numeric columns together nearly are the label** and neither is alone: their difference or ratio, and for a number their sum or product. A reading before and after the
+  outcome passed the check of single columns, and a model of a table with such a pair scored an AUC of 1.00 where it got 0.68 on rows without the later reading. The warning names the pair, what it reaches and what the
+  better column reaches alone. The thresholds are the single-column check's. It is advice: training keeps both. Tables of more than 100 numeric columns are not looked at.
+
+- **`mloop train` says when classes of a multiclass or text label differ only in letter case** (`Low`, `low`, `LOW`), with the rows of each and the command that writes them alike. Each spelling is a class of its
+  own to a trainer: a label of three classes written three ways each was trained as nine, and scored a macro accuracy of 0.26 with nothing said. It is advice: the classes are kept apart, since some
+  codes do mean two things by `a` and `A`. A binary label written this way was refused already.
+
 ### Changed
 
 - **`train --ensemble` on a regression also tries a small neural network (`NeuralNetwork`), and the blend chooses from each trainer's best two trials beside the best ten.** Alone the network is
@@ -29,6 +46,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   behind on 3. On six further tables it was no better on the whole (lower on 1, higher on 2). The network takes time from the trees: of four tables where 60 s left it worse, one still was at 240 s. The network has no other dependency and is saved in the same `model.zip`; it is not tried on a table with a text
   column, and `export onnx` refuses a model that holds one, as it refuses a blend. Without `--ensemble` nothing changes. A `model.zip` with a network in it is read by this version on, and with ML.NET
   alone only after `NetworkTrainer.Register(mlContext)`.
+- Requires DataLens 0.30.1 (was 0.29.0).
+- `isNormal` of `analyze distribution`, and the shape `info --analyze` prints, can change for a column: the Kolmogorov-Smirnov p-value accounts for the mean and the standard deviation being taken from
+  the column itself, and passes fewer columns that are not normal.
+- `analyze` and `info --analyze` say when an analysis read more than 5% of a column as its median because the values are missing (outliers, feature importance).
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is
   fitted; every pass of a trainer over the rows split all the text again. On 1,000 long documents of 20 classes a trial took 38 s instead of 62 s (L-BFGS) and
   7 s instead of 17 s (SDCA). A trial of the same settings scores the same.
@@ -51,6 +72,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bundles the features that never occur together, which on the hundreds of thousands of features long texts make takes minutes, and nothing can stop it there. From 100,000 features the
   bundles are not made: the data set of 500 documents took 3 s instead of 115 s, and the model is the same. And from ten classes with a text column LightGBM is not started when 15 times the opening
   trial, what it took in the middle of 40 such tables, does not fit the time left. With `--time 60` on 2,000 documents of ten classes, four searches that took 100 to 679 s take 72 to 76 s.
+- **`analyze outliers` and `info --analyze` count the rows that are outliers.** The marks of the three detectors stood at other rows than the ones they had found, so the rows several of them agree on
+  were mostly missed: of 500 rows with 20 planted far from the rest it said 11, and says 30 now. `outlierCount`, `outlierPercentage` and the `high-outlier-rate` flag were wrong in earlier
+  versions too; run the analysis again where a decision rests on them. Training does not read them.
+- **The commands say what they have to say with `TERM=linux` and no terminal attached**, as in a container, a service or an agent's shell. .NET states a width of -1 there and every line was cut to
+  nothing or to `…`: `mloop train` showed neither its warnings nor its metrics, and ended with exit code 0. Such an output is written 80 columns wide, as any other that is not a terminal. `--json` answers were not affected.
+- **`mloop features select --drop @notes.txt` reads the list file** also when it is all the option is given, or its first entry. The command line took an argument that starts with `@` for a file of
+  further arguments: a list of two names or more was refused as "Unrecognized command or argument", and a list of one was written to `mloop.yaml` as that name. An argument that starts with `@` is
+  now a value in every command.
 - **On Windows, `mloop retrain` beside a server that is answering no longer reads the prediction log or the feedback as empty.** A file the server was adding a line to at that moment could not be opened, and that was
   taken for an empty file: the turn failed with `CSV file not found: ...kept-out.csv` (1 of 40 turns at ten requests a second), or could answer that no label had arrived and never read those labels again. The other way
   round, answers the server gave while a turn was reading were not logged, so feedback for them was refused (2 to 8 answers in 11 of 40 turns). Every command that reads the two stores is mended with it.

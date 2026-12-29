@@ -261,6 +261,28 @@ public sealed class FeatureSelectionTests : IDisposable
         Assert.Equal(["rooms", "visits_a", "visits_b"], answer.RootElement.GetProperty("ignored").EnumerateArray().Select(e => e.GetString()));
         Assert.Contains("no_such", answer.RootElement.GetProperty("warnings")[0].GetString());
         Assert.Contains("# a note of mine", await File.ReadAllTextAsync("mloop.yaml"));
-        Assert.Equal(1, (await CliRunner.RunAsync("features", "select", "--drop", "@none.txt")).ExitCode);
+        var missing = await CliRunner.RunAsync("features", "select", "--drop", "@none.txt");
+        Assert.Equal(1, missing.ExitCode);
+        Assert.Contains("none.txt", missing.Stderr);
+        Assert.DoesNotContain("Response file", missing.Stdout + missing.Stderr);   // the parser's word for a file of its own
+    }
+
+    /// <summary>The parser took an argument starting with @ for a file of arguments: a list file given alone never reached the command.</summary>
+    [Theory]
+    [InlineData("--drop", new[] { "visits_a", "visits_b" })]
+    [InlineData("--keep", new[] { "size", "rooms" })]
+    public async Task A_list_file_alone_names_the_columns(string option, string[] ignored)
+    {
+        await RunAsync("init", "p", "--task", "regression", "--label", "y");
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        await File.WriteAllTextAsync("datasets/train.csv", Table(1, "visits_a", "visits_b"));
+        await File.WriteAllTextAsync("list.txt", "visits_a\nvisits_b\n");
+
+        var run = await CliRunner.RunAsync("features", "select", option, "@list.txt", "--json");
+
+        Assert.Equal(0, run.ExitCode);
+        using var answer = JsonDocument.Parse(run.Stdout);
+        Assert.Equal(["@list.txt"], answer.RootElement.GetProperty("features").GetProperty(option[2..]).EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(ignored, answer.RootElement.GetProperty("ignored").EnumerateArray().Select(e => e.GetString()));
     }
 }

@@ -57,10 +57,10 @@ public sealed class JsonOutputScope : IDisposable
 
         _stdout = new ObservingWriter(_previousOut);
         Console.SetOut(_stdout);
-        AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+        AnsiConsole.Console = ConsoleWidth.OrDefault(AnsiConsole.Create(new AnsiConsoleSettings
         {
             Out = new AnsiConsoleOutput(Console.Error)
-        });
+        }));
 
         Current = this;
     }
