@@ -199,6 +199,41 @@ public sealed class RetrainingTurnTests : IDisposable
         Assert.True(Directory.Exists(production));
     }
 
+    [Fact]
+    public async Task A_label_being_written_when_the_turn_starts_is_read_by_it()
+    {
+        var context = Context();
+        await context.Store.SaveAsync("default", new ExperimentData
+        {
+            ModelName = "default",
+            ExperimentId = "exp-001",
+            Timestamp = DateTime.UtcNow,
+            Status = "Completed",
+            Task = "binary-classification",
+            Config = new ExperimentConfig { DataFile = "train.csv", LabelColumn = "y", Metric = "accuracy", TimeLimitSeconds = 60, TestSplit = 0.2 },
+            Metrics = new Dictionary<string, double> { ["accuracy"] = 0.9 },
+        });
+        var production = Path.Combine(_root, "models", "default", "production");
+        Directory.CreateDirectory(production);
+        File.WriteAllText(Path.Combine(production, ExperimentLayout.MetadataFileName),
+            """{"modelName":"default","experimentId":"exp-001","task":"binary-classification","labelColumn":"y","metrics":{"accuracy":0.9}}""");
+
+        var held = await ExclusiveFileLock.AcquireAsync(ExclusiveFileLock.PathFor(_root, LineAppend.Feedback));
+        var stamped = DateTimeOffset.UtcNow;
+        await Task.Delay(20);
+        var turn = RetrainingTurn.RunAsync(context);
+        await Task.Delay(500);
+        var day = Path.Combine(_root, ".mloop", "feedback", "default", TimestampKeys.Day(stamped) + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(day)!);
+        await File.AppendAllTextAsync(day,
+            $$"""{"predictionId":"p-1","modelName":"default","experimentId":"exp-001","predictedValue":"1","actualValue":"1","timestamp":"{{stamped:O}}"}""" + "\n");
+        held.Dispose();
+        var record = await turn;
+
+        Assert.True(record.StartedAt > stamped);
+        Assert.Equal((TurnOutcomes.Kept, 1), (record.Outcome, record.Evidence?.LabeledRows));
+    }
+
     private TurnContext Context()
     {
         var fileSystem = new FileSystemManager();
