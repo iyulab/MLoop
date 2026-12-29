@@ -40,9 +40,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Requires DataLens 0.30.1 (was 0.29.0).
-- `isNormal` of `analyze distribution`, and the shape `info --analyze` prints, can change for a column: the Kolmogorov-Smirnov p-value accounts for the mean and the standard deviation being taken from
-  the column itself, and passes fewer columns that are not normal.
 - `analyze` and `info --analyze` say when an analysis read more than 5% of a column as its median because the values are missing (outliers, feature importance).
 - A search no longer varies LightGBM's subsample fraction: it had no effect on a model, because ML.NET samples rows only when a frequency is given as well. A search of the same seed
   walks through other settings than before.
@@ -80,21 +77,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bundles the features that never occur together, which on the hundreds of thousands of features long texts make takes minutes, and nothing can stop it there. From 100,000 features the
   bundles are not made: the data set of 500 documents took 3 s instead of 115 s, and the model is the same. And from ten classes with a text column LightGBM is not started when 15 times the opening
   trial, what it took in the middle of 40 such tables, does not fit the time left. With `--time 60` on 2,000 documents of ten classes, four searches that took 100 to 679 s take 72 to 76 s.
-- **`analyze outliers` and `info --analyze` count the rows that are outliers.** The marks of the three detectors stood at other rows than the ones they had found, so the rows several of them agree on
-  were mostly missed: of 500 rows with 20 planted far from the rest it said 11, and says 30 now. `outlierCount`, `outlierPercentage` and the `high-outlier-rate` flag were wrong in earlier
-  versions too; run the analysis again where a decision rests on them. Training does not read them.
 - **The commands say what they have to say with `TERM=linux` and no terminal attached**, as in a container, a service or an agent's shell. .NET states a width of -1 there and every line was cut to
   nothing or to `…`: `mloop train` showed neither its warnings nor its metrics, and ended with exit code 0. Such an output is written 80 columns wide, as any other that is not a terminal. `--json` answers were not affected.
 - **`mloop features select --drop @notes.txt` reads the list file** also when it is all the option is given, or its first entry. The command line took an argument that starts with `@` for a file of
   further arguments: a list of two names or more was refused as "Unrecognized command or argument", and a list of one was written to `mloop.yaml` as that name. An argument that starts with `@` is
   now a value in every command.
-- **On Windows, `mloop retrain` beside a server that is answering no longer reads the prediction log or the feedback as empty.** A file the server was adding a line to at that moment could not be opened, and that was
-  taken for an empty file: the turn failed with `CSV file not found: ...kept-out.csv` (1 of 40 turns at ten requests a second), or could answer that no label had arrived and never read those labels again. The other way
-  round, answers the server gave while a turn was reading were not logged, so feedback for them was refused (2 to 8 answers in 11 of 40 turns). Every command that reads the two stores is mended with it.
-- **A prediction log, feedback file or turn record that cannot be read is an error that names it**, no longer an empty one. `mloop retrain` records a failed turn and the next one reads the same labels.
-- **Labels too few to judge are no longer lost when the next turn finds no new one.** `mloop retrain` said the next turns would read them again, and a turn with nothing new in between closed their window: with labels every
-  other day and a daily turn, a model right on 14 % of 120 labels was never judged.
-- `mloop retrain` says so when the labeled answers to decide on have lost their inputs to `logs prune`, in place of failing on a file it had not written.
 - **`promote --best` and `compare` no longer rank `image-anomaly` models by how many pictures they were trained on.** The task records no score, and the first number of a run stood in
   for one: `promote --best` put the model of the most pictures into production, `compare` recommended it, and `list` and `status` showed the count as its metric. `--best` refuses now and
   `compare` says that none of the numbers tells which model is better. An index written before is read without the counts.
@@ -132,6 +119,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop prep run --input` with a file that is not there fails in a project without `prep:` steps too** - it answered "no steps" and exit 0. A relative path is read from the
   project's root, as in the other commands.
 - An error without specific advice no longer suggests to "review the full error message above", which a program reading `--json` does not have.
+
+## [0.60.1] - 2026-12-29
+
+### Changed
+
+- Requires DataLens 0.30.1 (was 0.29.0).
+- `isNormal` of `analyze distribution`, and the shape `info --analyze` prints, can change for a column: the Kolmogorov-Smirnov p-value accounts for the mean and the standard deviation being taken from
+  the column itself, and passes fewer columns that are not normal.
+
+### Fixed
+
+- **`analyze outliers` and `info --analyze` count the rows that are outliers.** The marks of the three detectors stood at other rows than the ones they had found, so the rows several of them agree on
+  were mostly missed: of 500 rows with 20 planted far from the rest it said 11, and says 30 now. `outlierCount`, `outlierPercentage` and the `high-outlier-rate` flag were wrong in earlier
+  versions too; run the analysis again where a decision rests on them. Training does not read them.
+- **On Windows, `mloop retrain` beside a server that is answering no longer reads the prediction log or the feedback as empty.** A file the server was adding a line to at that moment could not be opened, and that was
+  taken for an empty file: the turn failed with `CSV file not found: ...kept-out.csv` (1 of 40 turns at ten requests a second), or could answer that no label had arrived and never read those labels again. The other way
+  round, answers the server gave while a turn was reading were not logged, so feedback for them was refused (2 to 8 answers in 11 of 40 turns). Every command that reads the two stores is mended with it.
+- **A prediction log, feedback file or turn record that cannot be read is an error that names it**, no longer an empty one. `mloop retrain` records a failed turn and the next one reads the same labels.
+- **Labels too few to judge are no longer lost when the next turn finds no new one.** `mloop retrain` said the next turns would read them again, and a turn with nothing new in between closed their window: with labels every
+  other day and a daily turn, a model right on 14 % of 120 labels was never judged.
+- `mloop retrain` says so when the labeled answers to decide on have lost their inputs to `logs prune`, in place of failing on a file it had not written.
 
 ## [0.60.0] - 2026-12-28
 
