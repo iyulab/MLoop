@@ -2,6 +2,7 @@ using System.Text.Json;
 using DataLens.Analyzers;
 using DataLens.Models;
 using MLoop.CLI.Commands;
+using MLoop.CLI.Infrastructure.ML;
 using Xunit;
 
 namespace MLoop.Tests.Commands;
