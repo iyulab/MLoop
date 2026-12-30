@@ -141,6 +141,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A table anomaly model trained or evaluated with labels reports `auc`.** Training and `mloop evaluate` read the label in a type the measure does not take and
+  dropped the failure without a word, so a table with labels never had an `auc` and the promotion gate nothing to judge. Labels `1`, `yes` and `true` are
+  anomalies; a label with one class, or with other words, is said to measure nothing and `auc` is left out. A production model recorded without an `auc` is
+  replaced by the first candidate past the gate, and a label named `Score` or `PredictedLabel` is refused for this task as it is for the others.
+- **`mloop evaluate` takes the training file when a `prep:` step renames the label.** It said that the file lacked the label, looking for the new name only. The notes on
+  rows without a label, `--slice-by`, `threshold`, `calibrate` and `POST /evaluate` find it too, and `explain` no longer shuffles the label under its old name.
 - **`train --ensemble` on a binary table weighs trials of every trainer.** `FastForest` gives a score and no probability, so its trials were left out of the
   blend and of the best single score a blend has to beat: where a forest was the best trial, a blend that scored worse than it out of fold could be
   saved in its place. Such a trial now enters with the calibrated probability it would be saved with, and its member serves the same one.
