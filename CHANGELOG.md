@@ -276,6 +276,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   their most common class (and their class shares, for `log_loss`) for a classification, weighted as the model's metrics are. `mloop train` prints the
   better one under its table; `train --json`, `compare --json`, `GET /jobs/{id}`, `GET /experiments/{id}` and `report.md` carry them. An error such
   as an `rmse` of 12 had nothing beside it to say whether it is small.
+- **A regression judged by `mae` whose labels are mostly 0 is told so before training.** Half or more of the labels at 0 make 0 their median, the
+  answer absolute error is least for: answering 0 to every row is then what a model has to beat, and a model of amounts scores worse than it - the
+  promotion gate refused such models with no word on why. Training warns, on every surface, and names `metric: rmse` for amounts
+  (`ZeroHeavyLabel`). `mloop analyze profile` says it before a model is trained (`zero-heavy-label: <column> (…)`): for the label of a model in
+  `mloop.yaml` judged that way, and for a label given with `--label` alone when it holds more than two different numbers.
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
   makes them missing - for the label, the `filter-rows` step that leaves those rows out.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the

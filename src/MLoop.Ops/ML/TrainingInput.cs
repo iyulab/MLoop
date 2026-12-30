@@ -273,6 +273,13 @@ public static class TrainingInput
         return null;
     }
 
+    /// <summary>The cells of the label column of <paramref name="dataFile"/>, one a row, as they are written; none when the file has no such column.</summary>
+    public static IEnumerable<string> LabelCells(string dataFile, string label)
+    {
+        var at = HeaderColumns(dataFile)?.ToList().IndexOf(label) ?? -1;
+        return at < 0 ? [] : TableRows.ReadRecords(dataFile).Select(r => at < r.Length ? r[at].Trim() : "");
+    }
+
     /// <summary>The different values of the label column of <paramref name="dataFile"/>, as they are written; an empty cell is one of them, as it is for the search (a run leaves such rows out first, unless it is told not to).</summary>
     public static IReadOnlyCollection<string> LabelValues(string dataFile, string label)
     {
