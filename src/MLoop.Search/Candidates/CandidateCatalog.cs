@@ -431,18 +431,24 @@ public static class CandidateCatalog
         SearchDimension.Integer("Steps", 200, 10_000, logBase: true, defaultValue: 300),
     ]);
 
-    // What the method's authors and the libraries that have it start from: trees grown until they are done.
+    // What the method's authors and the libraries that have it start from: a hundred trees grown until they are done, or as far as the space lets them.
     private static IReadOnlyDictionary<string, double> ExtraTreesDefaults { get; } = new Dictionary<string, double>
     {
         ["NumberOfTrees"] = 100,
-        ["NumberOfLeaves"] = 32768,
+        ["NumberOfLeaves"] = MostExtraTreesLeaves,
         ["FeatureFraction"] = 1,
     };
 
+    /// <summary>
+    /// The most leaves of an extra tree. On 37,000 rows a hundred trees grown out were 0.6 % better than ones of this size, and 30 MB of model file instead of 9
+    /// that took three times as long to save and to load.
+    /// </summary>
+    private const int MostExtraTreesLeaves = 10_000;
+
     /// <summary>Extra trees. A share of the features small enough to be none is one feature.</summary>
     public static SearchSpace ExtraTreesSpace { get; } = new([
-        SearchDimension.Integer("NumberOfTrees", 4, 512, logBase: true, defaultValue: 4),
-        SearchDimension.Integer("NumberOfLeaves", 4, 32768, logBase: true, defaultValue: 4),
+        SearchDimension.Integer("NumberOfTrees", 4, 256, logBase: true, defaultValue: 4),
+        SearchDimension.Integer("NumberOfLeaves", 4, MostExtraTreesLeaves, logBase: true, defaultValue: 4),
         SearchDimension.Double("FeatureFraction", 0.01, 1, logBase: true, defaultValue: 1),
     ]);
 
