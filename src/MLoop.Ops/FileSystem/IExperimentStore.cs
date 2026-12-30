@@ -194,6 +194,9 @@ public record ExperimentConfig
     /// <summary>The column whose values were held out whole (<c>--split-group</c>); null when the rows were split one by one.</summary>
     public string? SplitGroup { get; init; }
 
+    /// <summary>The column by whose time the latest rows were held out (<c>--split-time</c>); null when the split did not look at time.</summary>
+    public string? SplitTime { get; init; }
+
     /// <summary>
     /// The group (ranking) and user and item (recommendation) columns: the model turns each into a key by its own name, so
     /// none of them is a slot of the merged feature vector - a numeric group id read as a feature widens the vector and the
@@ -213,6 +216,10 @@ public record ExperimentConfig
     // Asked to answer with a blend of the best trials (TrainingConfig.Ensemble). Absent when false; what the run came to is in Result.Ensemble.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Ensemble { get; init; }
+
+    // How a table of many series was turned into the rows the model forecasts from (TrainingConfig.Panel). Absent for every other model.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MLoop.Core.Forecasting.PanelRecipe? Panel { get; init; }
 
     // The seed and threads MLoop's own trainer search ran with — enough to repeat it. Absent when
     // AutoML searched, or the task runs no search.
@@ -243,6 +250,10 @@ public class ExperimentResult
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? TestRows { get; init; }
+
+    /// <summary>The periods trained and tested on, when the rows were split by time. Absent otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MLoop.Core.Models.TestPeriod? TestPeriod { get; init; }
 
     /// <summary>
     /// What answers that read no feature — the training rows' mean, median or most common class — score on the same test rows, by the names of
@@ -345,6 +356,9 @@ public class ExperimentSummary
     /// model has not seen and one on more rows of the groups it has are not one scale either.
     /// </summary>
     public string? SplitGroup { get; set; }
+
+    /// <summary>The column by whose time the latest rows were held out (<see cref="ExperimentConfig.SplitTime"/>), null when the split did not look at time.</summary>
+    public string? SplitTime { get; set; }
 }
 
 /// <summary>
@@ -354,9 +368,9 @@ public class ExperimentIndex
 {
     /// <summary>
     /// The index format this build writes. 2: every entry records <see cref="ExperimentSummary.WeightColumn"/>.
-    /// 3: and <see cref="ExperimentSummary.SplitGroup"/>. 4: no count of pictures stands as the score of an <c>image-anomaly</c> run.
+    /// 3: and <see cref="ExperimentSummary.SplitGroup"/>. 4: no count of pictures stands as the score of an <c>image-anomaly</c> run. 5: and <see cref="ExperimentSummary.SplitTime"/>.
     /// </summary>
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     /// <summary>
     /// Format of this index; 0 when the file predates the field.

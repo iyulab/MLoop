@@ -32,6 +32,9 @@ public class TrainingResult
     /// <summary>The rows of the held-out partition <see cref="Metrics"/> were measured on; null where the task path keeps none.</summary>
     public long? TestRows { get; init; }
 
+    /// <summary>The periods trained and tested on, when the rows were split by time; null otherwise.</summary>
+    public TestPeriod? TestPeriod { get; init; }
+
     /// <summary>What answers that read no feature score on the same test rows (<see cref="ConstantAnswer"/>). Null for a task that has none.</summary>
     public IReadOnlyList<ConstantAnswer>? Baseline { get; init; }
 

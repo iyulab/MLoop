@@ -186,6 +186,8 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #   --present-rule <rule>       How the answer is decided today, e.g. "ng if pressure / temperature > 0.27":
 #                               scored beside the model on the held-out rows, and a model that is not
 #                               clearly better is not promoted (binary, regression). Same as `present_rule:`
+#   --split-time <column>       Column that says when a row is from: the latest rows are tested on
+#                               (binary, multiclass, regression); never a feature. Same as `split_time:`
 #   --portable                  Train only with steps ONNX can express, so `mloop export onnx`
 #                               works (binary, multiclass, regression). Same as `portable: true`
 #   --ensemble                  Answer with a weighted blend of the search's best trials when it
@@ -343,13 +345,37 @@ neither the labels nor the score. MLoop has no survival task. A binary label wit
 watched at least that long or whose event came earlier, is a question it can be asked, though leaving out the rows watched for less makes
 the event look more frequent than it is.
 
-It does not order rows by time: when the next rows will come from a drifting process, test on the latest
-ones with `mloop evaluate`.
+It does not order rows by time: when the model will be asked about later rows, split by time instead.
 
 A score on unseen groups and a score on unseen rows answer different questions. As with weights, training
 does not promote a model over a production model tested the other way, `promote --best` does not choose
 between the two kinds, and `mloop compare` warns and carries `splitsDiffer` and each experiment's
 `splitGroup` in `--json`. Score both on one file of new groups with `mloop evaluate` to compare them.
+
+**Split by time** (`--split-time <column>`, or `split_time: <column>` under the model in `mloop.yaml`):
+for a model that will be asked about a later period than the one it is trained on — sales of next month,
+the next weeks of a machine. Split row by row, a tested day has the days around it in training, and the
+model is scored on filling it in. With this declared, the latest rows (the share `test_split` asks for)
+are tested on and the search compares models on the latest fifth of the rest; rows of one time are never
+on both sides. The share is of the rows, so a busier period counts for more time.
+
+The column holds dates (`2024-01-15`, `2024-01-15 09:30`) or numbers that grow with time (a year, a step,
+a Unix time), in every row; a date with its day first (`31/12/2023`) is not guessed at and is refused. It is
+never a feature: every time the model will be asked about is past the ones it has seen. Parts that come round
+again are — make them with the `extract-date` prep step, without `remove_original`. Training says so when a model
+reads parts of a date and its rows are split without looking at time.
+
+Training names the two periods, and `testPeriod` carries them in the `result` event of `train --json` and
+in the experiment's `metadata.json` and `GET /experiments/{id}` (`column`, `trainFrom`, `trainTo`, `testFrom`, `testTo`, `testTimes`). Read
+them beside the score: one tested on two months says little about three years ahead. One later period is also one
+draw: a quiet or a turbulent one moves the score either way. The saved model was trained on the rows before
+the cut, so it has not seen the latest ones, and on a process that drifts it can answer worse than a model
+trained on every period - what the split gives is a score to judge by, not a better model.
+
+It applies to binary-classification, multiclass-classification and regression, and not together with `split_group`.
+Forecasting and time-series anomaly detection hold out the end of their series already. A two-class label needs
+both classes in each period. `POST /train` takes `"splitTime"`. Scores by time are kept apart from the others
+as scores by group are, with `splitTime` beside `splitGroup` in `--json`.
 
 **Portable training** (`--portable`, or `portable: true` under the model in `mloop.yaml`) trains with
 steps an ONNX runtime computes exactly, so `mloop export onnx` can export the model. The difference
@@ -939,6 +965,20 @@ training row has gives the class shares no `log_loss`.
 The answers know no more of the test rows than the model does, so their R² is usually below 0, the score of the test rows' own mean. How far
 below says how much the label moved between the rows trained on and the rows tested on.
 
+#### What a score is read against
+
+A regression or a classification of a table also records what answers that read no feature score on the rows the model was tested on, as
+`baseline`: each has the `answer`, the `value` for a regression, and its `metrics` under the names the model's have. The answers are taken
+from the training rows — `mean` and `median` of the label, its `latest` level when the rows are split by time (the mean label of the latest
+time trained on), or `most_common_class` and, for a multiclass `log_loss`, `class_shares` — and count
+rows by the weight column when there is one. `mloop train` prints the better one by the run's metric under its table (an answer that does not
+rank has no `auc`, so its accuracy is said), and the result event of `train --json`, `compare --json`, `GET /jobs/{id}`,
+`GET /experiments/{id}` and the experiment's `report.md` carry them all. A metric that is undefined for an answer is left out: a class no
+training row has gives the class shares no `log_loss`.
+
+The answers know no more of the test rows than the model does, so their R² is usually below 0, the score of the test rows' own mean. How far
+below says how much the label moved between the rows trained on and the rows tested on.
+
 #### A project's own gate policy
 
 The fixed gate asks whether a model learned anything. A project can add its own rules under the
@@ -1470,6 +1510,60 @@ forecast forward. `POST /predict` takes an empty JSON object (`{}`) for a foreca
 request are not read, and `warnings` says so (only `horizon` can be set) — and answers the horizon's steps, each with `score`, `scoreLowerBound` and `scoreUpperBound`. `horizon` is fixed when the model is trained. `mloop evaluate` takes a
 file whose last `horizon` rows are the values that followed: they are scored against the forecast made before them, and
 two forecasters are compared (`evaluate --against`, a project `gate:`) on the squared error of those same steps.
+
+**Many series (`panel-forecasting`).** A table of many series — a shop's sales a day, for every shop — is one model, not one forecaster a
+series. `panel:` names the columns that name a series (`series`), the dates (`time`), the steps of one season (`season`, 7 unset) and the columns
+whose values are known for the dates forecast (`known_ahead`, such as a planned promotion); every other column is not read. Training reads the table
+into one row a series, a forecast origin and a step ahead (origins a season apart, back from the end): what is known at the origin — the value a
+season before the target, the last value, means over the last 4 and 13 seasons, their spread — the calendar of the target date, and the known-ahead
+cells of the target date, with the series' name, level and size. `long_season` (unset: none) adds the values one and two longer seasons
+before the target: 364 for the year of daily data, a whole number of weeks so that a Monday is set against a Monday. Set it when the season of the year differs from series to
+series and compare it with the model without (`mloop evaluate <history.csv> --against`): 112 days ahead it lowered the error by a third on generated tables
+where it differs, and elsewhere changed it by -13 % to +14 %; training says when the table is long enough to try, `0` answers no ([benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md)). A history to forecast from then has to reach that far back, and so do rows before the period tested (or `refit: true`): a longer season the model would not learn from is refused. The label is learned against the series' level, the mean of its last season at the origin: `label_form: scaled`
+(unset) learns the value less the level over the series' size (the mean of its absolute values over the last 13 seasons, and at least a
+quarter of that over its whole history up to the origin, so that a series starting again after a long stop does not outweigh the others), so a small series counts
+as much as a large one; `difference` learns the value less the level in the series' unit, `ratio` the value over the level (refused for a series whose
+level is 0 or less). The model's metrics are in the label's unit: with `scaled` an `mae` of 0.1 is a tenth of a series' size. One
+regression learns from every series at once, so a series learns from the others' seasons. The latest origins are held out, by their date, from the
+test split and the search alike, and a row whose target date falls in the period held out is trained on in neither part. The model kept is the one
+measured that way, so its metrics are its own, and it has not learned the latest dates: with a horizon that is long against the table, the rows held out are a third or
+more of it. `refit: true` under `panel:` fits its settings again on every row once it is measured, the latest dates included, and keeps that model; on generated tables that
+changed the error by -6 % to +3 %, and by up to +17 % where the history was under five times the horizon ([benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md)). The metrics and the width of the band then stay those of the model that had not seen the period tested;
+`testPeriod.refitThrough` (in `train --json`, the experiment and its report) is the last date the kept one learned. The fit comes after the time budget. It is not made for
+a blend, nor when a fit on every row would take too much of the time budget, so that the model kept is one of a sample (a search on a sample alone does not prevent it), and a fit that does not reproduce the validated score is given up with a warning.
+
+`mloop predict history.csv` takes the series' values up to the day the forecast starts from — the last date any series has a value at — and the
+rows of the dates after it with their known-ahead cells and no value. It answers `series, date, forecast, lower, upper`, `horizon` steps for each series.
+With `--json` it answers the same as `predictions` of `series`, `date`, `score`, `scoreLowerBound` and `scoreUpperBound`. `POST /predict` takes the history as
+its rows — `[{"date": "2024-05-01", "shop": "a", "sales": 12, "promo": 0}, …]`, the dates to forecast without `sales` — and answers alike; a history the
+forecast cannot start from is a `400` that names the series and the date. Such forecasts are not logged (`--log` is refused): no row sent has an answer of its own.
+`mloop evaluate <history.csv>` (and `POST /evaluate`) holds out the last `horizon` dates of a history, forecasts them from the date before, and scores them in the
+series' own unit: `mae`, `rmse`, `wape` (the summed error over the summed values), `mase` (each series' error over that of repeating its last season, averaged
+over the series; 1 is as good as repeating) and `interval_coverage` (the share of values inside the band, which aims at 0.9). Give it dates the model was not trained on: on dates
+a refit model learned, a warning says so. The
+training run's own metrics are in the unit of the label it learned, so they are not shown beside these. `--against` pairs the two models by series, one scaled
+error each, since the dates of one series miss together; they may differ in `label_form`, `long_season`, `refit` and the columns known ahead, not in series, dates, horizon or season.
+`--weight` and `--slice-by` are refused. Automatic promotion makes the same comparison on the history `data.test` names, when its last `horizon` dates
+come after every date the new model was trained on and it has at least 10 series; otherwise the recorded scores decide, except after a change of `label_form` or
+`horizon`: those scores are in different units, and the model stays in staging until it is promoted explicitly.
+
+```yaml
+models:
+  default:
+    task: panel-forecasting
+    label: sales
+    horizon: 14
+    panel:
+      series: [shop]
+      time: date
+      known_ahead: [promo]
+```
+
+On generated tables of 30 series over two years, forecast 14 days ahead from four later days (three seeds each,
+[benchmarks/panel-forecasting](../benchmarks/panel-forecasting/README.md)), the absolute error summed over days and series was, as a share of the
+values, 1.7 % on series whose level drifts (each series' mean of its last 7 days: 2.3 %), 7.5 % on series that grow by shares (18.0 %), 12.4 % on
+series whose sizes lie up to four orders apart (20.5 %) and 36.7 % on small counts (42.8 %). On series that are mostly zeros no form was of use:
+the error was larger than that of answering zero.
 
 **Table anomaly (`anomaly-detection`).** The model learns what the rows of a table look like (their columns standardized, then the few
 directions that carry 90 % of the variance) and scores a row by how far it lies from what those directions rebuild: `anomalyScore` is that squared

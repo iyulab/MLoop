@@ -47,9 +47,10 @@ public class CsvSplitter
     /// <param name="groupColumn">
     /// The column whose values must not be on both sides (<see cref="GroupedParts"/>); the classes are then spread as evenly as whole groups allow.
     /// </param>
+    /// <param name="timeColumn">The column by whose time the latest rows are the test rows (<see cref="TimedSplit"/>), whatever their classes.</param>
     /// <returns>Paths to train and test split files</returns>
     public SplitResult StratifiedSplit(string dataFile, string labelColumn, double testFraction, int seed = 42,
-        string? outputDirectory = null, string? groupColumn = null)
+        string? outputDirectory = null, string? groupColumn = null, string? timeColumn = null)
     {
         // Flatten multiline quoted fields before line-by-line processing
         dataFile = CsvDataLoader.FlattenMultiLineQuotedFields(dataFile, Notices.Narrate);
@@ -73,9 +74,14 @@ public class CsvSplitter
         if (groupIndex == -1 && !string.IsNullOrEmpty(groupColumn))
             throw new InvalidOperationException($"Split group column '{groupColumn}' not found in CSV header");
 
+        var timeIndex = string.IsNullOrEmpty(timeColumn) ? -1 : Array.IndexOf(columns, timeColumn);
+        if (timeIndex == -1 && !string.IsNullOrEmpty(timeColumn))
+            throw new InvalidOperationException($"Split time column '{timeColumn}' not found in CSV header");
+        var keyIndex = groupIndex >= 0 ? groupIndex : timeIndex;
+
         // Group rows by class label
         var classBuckets = new Dictionary<string, List<string>>();
-        var dealt = new List<(string Row, string Label, string Group)>();
+        var dealt = new List<(string Row, string Label, string Key)>();
         for (int i = 1; i < allLines.Length; i++)
         {
             var row = allLines[i];
@@ -84,9 +90,9 @@ public class CsvSplitter
             var fields = CsvFieldParser.ParseFields(row);
             var label = labelIndex < fields.Length ? fields[labelIndex].Trim() : "";
 
-            if (groupIndex >= 0)
+            if (keyIndex >= 0)
             {
-                dealt.Add((row, label, groupIndex < fields.Length ? fields[groupIndex].Trim() : ""));
+                dealt.Add((row, label, keyIndex < fields.Length ? fields[keyIndex].Trim() : ""));
                 continue;
             }
 
@@ -121,11 +127,15 @@ public class CsvSplitter
             perClass[label] = (shuffled.Count - testCount, testCount);
         }
 
-        if (groupIndex >= 0)
+        if (keyIndex >= 0)
         {
-            if (GroupedSplit.Refusal(groupColumn!, [.. dealt.Select(d => d.Group)], [.. dealt.Select(d => d.Label)]) is { } refusal)
+            string[] rowKeys = [.. dealt.Select(d => d.Key)];
+            string[] labels = [.. dealt.Select(d => d.Label)];
+            if ((groupIndex >= 0 ? GroupedSplit.Refusal(groupColumn!, rowKeys, labels) : TimedSplit.Refusal(timeColumn!, rowKeys, labels, testFraction)) is { } refusal)
                 throw new InvalidOperationException(refusal);
-            var parts = GroupedParts.Assign([.. dealt.Select(d => d.Label)], [.. dealt.Select(d => d.Group)], [1 - testFraction, testFraction], seed);
+            var parts = groupIndex >= 0
+                ? GroupedParts.Assign(labels, rowKeys, [1 - testFraction, testFraction], seed)
+                : TimedSplit.Parts(rowKeys, testFraction);
             for (var i = 0; i < dealt.Count; i++)
             {
                 var (row, label, _) = dealt[i];

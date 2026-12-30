@@ -406,6 +406,12 @@ public class PredictionService
     /// </summary>
     private static void RejectRowBasedForecasting(string taskType)
     {
+        if (Models.TaskTypes.Canonical(taskType) == Forecasting.PanelRows.Task)
+        {
+            throw new ArgumentException(
+                "A model of many series answers the rows made from each series' history (PanelRows.ForecastRows), as the regression it was trained by: " +
+                "ask it with 'mloop predict <history.csv>' or POST /predict, which make them.");
+        }
         if (Models.TaskTypes.Canonical(taskType) == "forecasting")
         {
             throw new ArgumentException(

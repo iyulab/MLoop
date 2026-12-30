@@ -61,9 +61,48 @@ public static class ModelTrainingConfig
             SplitGroup = string.IsNullOrWhiteSpace(definition.SplitGroup) ? null : definition.SplitGroup.Trim(),
             PresentRule = string.IsNullOrWhiteSpace(definition.PresentRule) ? null : definition.PresentRule.Trim(),
             Event = definition.Event,
+            SplitTime = string.IsNullOrWhiteSpace(definition.SplitTime) ? null : definition.SplitTime.Trim(),
             Portable = definition.Portable == true,
             Ensemble = definition.Ensemble == true,
+            Panel = PanelOf(definition),
         };
+
+    /// <summary>
+    /// The recipe of a <c>panel-forecasting</c> model's rows, or null for another task.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A panel model without series, dates or horizon, or with a label form that is none of the three.</exception>
+    public static MLoop.Core.Forecasting.PanelRecipe? PanelOf(ModelDefinition definition)
+    {
+        if (!string.Equals(MLoop.Core.Models.TaskTypes.Canonical(definition.Task), MLoop.Core.Forecasting.PanelRows.Task, StringComparison.Ordinal))
+            return null;
+        return PanelConflict(definition) is { } conflict
+            ? throw new InvalidOperationException(conflict)
+            : new MLoop.Core.Forecasting.PanelRecipe(
+                [.. definition.Panel!.Series!.Select(s => s.Trim())], definition.Panel.Time!.Trim(), definition.Label, definition.Horizon!.Value,
+                definition.Panel.Season ?? 7, [.. (definition.Panel.KnownAhead ?? []).Select(k => k.Trim())],
+                Enum.Parse<MLoop.Core.Forecasting.PanelLabelForm>(definition.Panel.LabelForm?.Trim() ?? "scaled", ignoreCase: true),
+                definition.Panel.LongSeason, definition.Panel.Refit == true);
+    }
+
+    /// <summary>What a <c>panel-forecasting</c> model's definition lacks, or null.</summary>
+    public static string? PanelConflict(ModelDefinition definition)
+    {
+        if (!string.Equals(MLoop.Core.Models.TaskTypes.Canonical(definition.Task), MLoop.Core.Forecasting.PanelRows.Task, StringComparison.Ordinal))
+            return definition.Panel is null ? null : $"panel: applies to {MLoop.Core.Forecasting.PanelRows.Task}, not {definition.Task}.";
+        if (definition.Panel?.Series is not { Count: > 0 } || definition.Panel.Series.Any(string.IsNullOrWhiteSpace))
+            return "A panel-forecasting model names the columns of its series: panel: { series: [shop] }.";
+        if (string.IsNullOrWhiteSpace(definition.Panel.Time))
+            return "A panel-forecasting model names the column of its dates: panel: { time: date }.";
+        if (definition.Horizon is not > 0)
+            return "A panel-forecasting model says how many steps ahead it forecasts: horizon: 14.";
+        if (definition.Panel.Season is <= 0)
+            return "panel.season is the steps of one season and is above 0.";
+        if (definition.Panel.LabelForm is { } form && !Enum.TryParse<MLoop.Core.Forecasting.PanelLabelForm>(form.Trim(), ignoreCase: true, out _))
+            return $"panel.label_form '{form}' is none of scaled, difference, ratio.";
+        if (definition.Panel.LongSeason is { } around and not 0 && (around <= (definition.Panel.Season ?? 7) || around % (definition.Panel.Season ?? 7) != 0))
+            return $"panel.long_season is a whole number of seasons of {definition.Panel.Season ?? 7} steps, more than one (364 for the year of daily data), or 0 for none.";
+        return null;
+    }
 
     /// <summary>
     /// Why <paramref name="definition"/> cannot be trained as a blend, or <c>null</c>. A setting that silently did nothing would leave
@@ -279,5 +318,45 @@ public static class ModelTrainingConfig
             && !string.Equals(declared.Value.Type, "ignore", StringComparison.OrdinalIgnoreCase))
             return $"split group '{group}' is also declared as a {declared.Value.Type} column in mloop.yaml; the group is never a feature — the model is scored on groups it has not seen.";
         return null;
+    }
+
+    /// <summary>
+    /// Why the rows cannot be split by the time column in <paramref name="definition"/>, or <c>null</c>. A declaration that silently did nothing
+    /// would report the score of a split by row as that of a later period.
+    /// </summary>
+    public static string? SplitTimeConflict(ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var time = definition.SplitTime?.Trim();
+        if (string.IsNullOrEmpty(time))
+            return null;
+        if (MLoop.Core.Training.TrainingRunner.IsTimeSeriesTask(definition.Task))
+            return $"split time '{time}': {definition.Task} already holds out the end of the series; leave split_time unset.";
+        if (!RowWeights.Supports(definition.Task))
+            return $"split time '{time}': splitting by time applies to binary-classification, multiclass-classification and regression, not '{definition.Task}'.";
+        if (definition.SplitGroup?.Trim() is { Length: > 0 } group)
+            return $"split time '{time}' and split group '{group}' are both set: the rows are held out by one of them. Keep the one that says what the model will be asked about — a later time, or a new {group}.";
+        if (string.Equals(time, definition.Label, StringComparison.OrdinalIgnoreCase))
+            return $"split time '{time}' is the label column; the time must be a column of its own.";
+        if (string.Equals(time, definition.Weight?.Trim(), StringComparison.OrdinalIgnoreCase))
+            return $"split time '{time}' is also the weight column; a column has one of the two roles.";
+        if (definition.Columns?.FirstOrDefault(c => string.Equals(c.Key.Trim(), time, StringComparison.OrdinalIgnoreCase)) is { Key: not null } declared
+            && !string.Equals(declared.Value.Type, "ignore", StringComparison.OrdinalIgnoreCase))
+            return $"split time '{time}' is also declared as a {declared.Value.Type} column in mloop.yaml; the time itself is never a feature — the model is asked about times past the ones it has seen. Make a feature of its parts with the prep step extract-date.";
+        return null;
+    }
+
+    /// <summary>
+    /// What to say of a model whose prep makes features of a date while its rows are split without looking at time, or <c>null</c>. Not a
+    /// refusal: such a model may be meant for filling in the period it was trained on.
+    /// </summary>
+    public static string? TimeNotice(ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (!RowWeights.Supports(definition.Task) || !string.IsNullOrWhiteSpace(definition.SplitTime) || !string.IsNullOrWhiteSpace(definition.SplitGroup)
+            || definition.Prep?.FirstOrDefault(s => MLoop.Core.Preprocessing.PrepStepRules.Canonical(s.Type) == "extract-date" && !string.IsNullOrWhiteSpace(s.Column)) is not { } step)
+            return null;
+        return $"The model reads parts of the date '{step.Column}', and is tested on rows drawn from the same period it is trained on. If it will be asked about later dates, "
+            + $"that score is too good: hold out the latest rows instead, with --split-time {step.Column} (split_time in mloop.yaml).";
     }
 }

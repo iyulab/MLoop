@@ -24,7 +24,7 @@ public class TrainIntakeApiTests : IClassFixture<TestWebApplicationFactory>
 
     private string WriteTable()
     {
-        var path = Path.Combine(_factory.TestProjectRoot, "datasets", "intake.csv");
+        var path = Path.Combine(_factory.TestProjectRoot, "datasets", $"intake-{Guid.NewGuid():N}.csv");
         File.WriteAllText(path, "x,y\n" + string.Join('\n', Enumerable.Range(0, 40).Select(i => $"{i},{i * 2}")) + "\n");
         return path;
     }
@@ -45,7 +45,7 @@ public class TrainIntakeApiTests : IClassFixture<TestWebApplicationFactory>
 
         var job = await JobWait.UntilDoneAsync(_client, jobId);
         job.GetProperty("status").GetString().Should().Be("Failed", job.GetRawText());
-        job.GetProperty("statusMessage").GetString().Should().Contain("Label column 'zz' not found in intake.csv. Available columns: x, y.")
+        job.GetProperty("statusMessage").GetString().Should().Contain($"Label column 'zz' not found in {Path.GetFileName(data)}. Available columns: x, y.")
             .And.Contain("`labelColumn`");
     }
 
@@ -105,16 +105,16 @@ public class TrainIntakeApiTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task AJobAnswers_InThePathsOfTheProject_NotOfTheHost()
     {
-        WriteTable();
+        var file = "datasets/" + Path.GetFileName(WriteTable());
 
-        var accepted = await _client.PostAsJsonAsync("/train", new { dataFile = "datasets/intake.csv", labelColumn = "y", task = "regression", promote = false });
+        var accepted = await _client.PostAsJsonAsync("/train", new { dataFile = file, labelColumn = "y", task = "regression", promote = false });
         accepted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var jobId = JsonDocument.Parse(await accepted.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
 
         var text = await (await _client.GetAsync($"/jobs/{jobId}")).Content.ReadAsStringAsync();
         var job = JsonDocument.Parse(text).RootElement;
 
-        job.GetProperty("dataFile").GetString()!.Replace('\\', '/').Should().Be("datasets/intake.csv");
+        job.GetProperty("dataFile").GetString()!.Replace('\\', '/').Should().Be(file);
         text.Should().NotContain(_factory.TestProjectRoot, "the answer names the project's paths, not the host's directories");
         (await (await _client.GetAsync("/jobs")).Content.ReadAsStringAsync()).Should().NotContain(_factory.TestProjectRoot);
     }

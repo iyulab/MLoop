@@ -90,7 +90,7 @@ public record TrainingConfig
     /// Key: column name, Value: type string (text, categorical, numeric, ignore)
     /// </summary>
     /// <remarks>
-    /// Includes <see cref="WeightColumn"/> and <see cref="SplitGroup"/> as <c>ignore</c>: a weight is not a feature, and every path
+    /// Includes <see cref="WeightColumn"/>, <see cref="SplitGroup"/>, <see cref="SplitTime"/> and <see cref="LabelTime"/> as <c>ignore</c>: a weight is not a feature, and every path
     /// that keeps a column out of the features (the saved schema, AutoML's column information) reads
     /// this one map. It is also in <see cref="ClaimedColumns"/>, so no exclusion heuristic removes it from the data. A weight that leaked into the features would let the model
     /// learn the sampling — a 1/π weight correlates with the label wherever the sampling did. Which group a row belongs to is as
@@ -100,7 +100,7 @@ public record TrainingConfig
     {
         get
         {
-            string[] roles = [.. new[] { WeightColumn, SplitGroup }.OfType<string>().Where(c => c.Length > 0), .. Event?.ColumnsBeside(LabelColumn) ?? []];
+            string[] roles = [.. new[] { WeightColumn, SplitGroup, SplitTime, LabelTime }.OfType<string>().Where(c => c.Length > 0), .. Event?.ColumnsBeside(LabelColumn) ?? []];
             if (roles.Length == 0)
                 return _columnOverrides;
             var merged = _columnOverrides is null
@@ -147,6 +147,32 @@ public record TrainingConfig
 
     /// <summary>The columns that say whether an event has happened and how long each row was watched; null when none are declared. Never features.</summary>
     public EventDeclaration? Event { get; init; }
+
+    /// <summary>
+    /// The column that says when a row is from. The latest times are tested on, and the search validates its trials on the latest of the rest
+    /// (<see cref="MLoop.Search.Validation.TimedParts"/>), so the reported score is for a later period than the one trained on. Null does not look at
+    /// time. Never a feature: every time the model will be asked about is past the ones it has seen. Not together with <see cref="SplitGroup"/>.
+    /// </summary>
+    public string? SplitTime { get; init; }
+
+    /// <summary>
+    /// With <see cref="SplitTime"/>: the column that says when a row's label is known, when that is later than the row's time — a row that
+    /// forecasts from one day what happens on a later one. A row whose label is known in the period tested on, or in the one a trial is
+    /// validated on, is not trained on there: it would have learned the answer. Null: a label is known at its row's time. Never a feature.
+    /// </summary>
+    public string? LabelTime { get; init; }
+
+    /// <summary>
+    /// With <see cref="SplitTime"/>: once the model is measured on the latest times, fit its pipeline again on every row, those times included, and
+    /// keep that one. The metrics and the interval widths stay those of the model that had not seen the period tested. A blend is not fitted again.
+    /// </summary>
+    public bool RefitOnEveryRow { get; init; }
+
+    /// <summary>
+    /// How a table of many series is turned into the rows a regression forecasts from (<c>panel-forecasting</c>). Training reads
+    /// <see cref="DataFile"/> by it into those rows before anything else, and the experiment records it, so a forecast builds its rows alike.
+    /// </summary>
+    public Forecasting.PanelRecipe? Panel { get; init; }
 
     /// <summary>
     /// prep 통계 변환을 ML.NET AutoML에 fold-내 fit으로 위임하기 위한 pre-featurizer.
@@ -325,9 +351,9 @@ public record TrainingConfig
     /// </summary>
     public int? Epochs { get; init; }
 
-    /// <summary>The columns beside the label that this run reads as something other than a feature: the ranking group, the recommendation user and item, the row weight, the split group, the event and its time.</summary>
+    /// <summary>The columns beside the label that this run reads as something other than a feature: the ranking group, the recommendation user and item, the row weight, the column the rows are split by, the time a label is known, the event and its time.</summary>
     public IReadOnlyList<string> RoleColumns =>
-        [.. new[] { GroupColumn, UserColumn, ItemColumn, WeightColumn, SplitGroup }.OfType<string>().Where(column => column.Length > 0), .. Event?.ColumnsBeside(LabelColumn) ?? []];
+        [.. new[] { GroupColumn, UserColumn, ItemColumn, WeightColumn, SplitGroup, SplitTime, LabelTime }.OfType<string>().Where(column => column.Length > 0), .. Event?.ColumnsBeside(LabelColumn) ?? []];
 
     /// <summary>
     /// Columns this run has claimed for a purpose of its own — the ranking group, the recommendation

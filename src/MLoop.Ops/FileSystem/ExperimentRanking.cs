@@ -22,7 +22,7 @@ public static class ExperimentRanking
                 : -e.BestMetric.Value;
 
     /// <summary>
-    /// What a recorded metric value is a measurement of: the metric, the row weighting and the group held out whole. Two values
+    /// What a recorded metric value is a measurement of: the metric, the row weighting and what was held out. Two values
     /// compare only when all agree — a metric weighted toward rare, re-checked cases and an
     /// unweighted one of the same name describe different distributions, and a score on groups the model has not seen is for another
     /// case than one on more rows of the groups it has.
@@ -32,11 +32,11 @@ public static class ExperimentRanking
         public static Measurement Of(ExperimentSummary e) => new(
             (e.MetricName ?? string.Empty).ToLowerInvariant(),
             Weighting.Of(e.WeightColumn),
-            HeldOut.By(e.SplitGroup));
+            HeldOut.By(e.SplitGroup, e.SplitTime));
 
         /// <summary>"auc" or "auc, weighted by 'w'" — names the scale a value is on.</summary>
         public override string ToString()
-            => string.Join(", ", new[] { Metric, Weighting.Column is null ? "" : $"{Weighting}", HeldOut.Group is null ? "" : $"{HeldOut}" }.Where(p => p.Length > 0));
+            => string.Join(", ", new[] { Metric, Weighting.Column is null ? "" : $"{Weighting}", HeldOut.IsByRow ? "" : $"{HeldOut}" }.Where(p => p.Length > 0));
     }
 
     /// <summary>

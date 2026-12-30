@@ -22,6 +22,12 @@ public record PredictionRow
     /// <summary>The SHA-256 of the picture this row answers, sent by its contents (<c>POST /predict</c>); <c>null</c> otherwise.</summary>
     public string? ImageSha256 { get; init; }
 
+    /// <summary>The series a forecast of many series is of (<c>panel-forecasting</c>); null for every other model.</summary>
+    public string? Series { get; init; }
+
+    /// <summary>The date that forecast is for, as <c>yyyy-MM-dd</c> (with the time when the series' dates carry one).</summary>
+    public string? Date { get; init; }
+
     public string? PredictedLabel { get; init; }
     public Dictionary<string, double>? Probabilities { get; init; }
     public double? Score { get; init; }

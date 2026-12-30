@@ -307,7 +307,7 @@ public static class StatusCommand
     }
 
     private static bool NeedsMetricNote(ModelStatusRow row)
-        => row.BestMetric.HasValue && (row.ExperimentsNotCompared > 0 || row.BestMeasurement?.Weighting.Column is not null || row.BestMeasurement?.HeldOut.Group is not null);
+        => row.BestMetric.HasValue && (row.ExperimentsNotCompared > 0 || row.BestMeasurement?.Weighting.Column is not null || row.BestMeasurement?.HeldOut.IsByRow == false);
 
     /// <summary>What the best-metric cell measured, when the cell alone does not say it.</summary>
     internal static string MetricNote(ModelStatusRow row)

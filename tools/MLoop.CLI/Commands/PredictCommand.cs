@@ -261,6 +261,9 @@ public static partial class PredictCommand
             var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, preserveColumns, interval, _) = model;
             // Every answer below is given only if production did not move while this run read it (ProductionMoved).
             bool productionMoved() => ProductionMoved(model);
+            // A model of many series answers the rows made from a history as the regression it was trained by.
+            if (model.Panel is not null)
+                taskType = "regression";
 
             if (topClasses is not null && !TopClasses.Applies(taskType))
             {
@@ -340,6 +343,25 @@ public static partial class PredictCommand
             // Resolve output path (Convention: predictions/<model>-predictions-<timestamp>.csv)
             var resolvedOutputPath = await ResolveOutputPathAsync(output, projectRoot, resolvedModelName, fileSystem);
 
+            // Many series: the file is their history, and the model answers rows made from it at its last date, one a series and a step.
+            string? panelRows = null;
+            IReadOnlyList<string[]> forecastRows = [];
+            if (model.Panel is { } panel)
+            {
+                // What is logged is a row and its answer, for feedback to name: a forecast's input is its series' whole history.
+                if (logPredictions)
+                {
+                    ErrorConsole.Error("--log does not apply to a forecast of many series: its input is their history, not a row for each answer.", "Run it again without --log.");
+                    return 1;
+                }
+                panelRows = Path.Combine(Path.GetTempPath(), "mloop-panel-" + Guid.NewGuid().ToString("N") + ".csv");
+                (var origin, forecastRows) = MLoop.Core.Forecasting.PanelRows.ForecastRows(
+                    MLoop.Core.Forecasting.PanelRows.Read(await ScoringTable.OpenAsync(resolvedDataFile, model.TaskType, WarningConsole.WarnText, records), panel), panel);
+                MLoop.Core.Forecasting.PanelRows.Write(panelRows, panel, forecastRows);
+                AnsiConsole.MarkupLine($"[green]>[/] Forecasting {panel.Horizon} steps after {origin}: {forecastRows.Count:N0} rows of series and steps");
+                resolvedDataFile = panelRows;
+            }
+
             // Any format as a table, UTF-8, flattened, validated against the training schema, preprocessed.
             var preparedRows = await PrepareRowsAsync(
                 resolvedDataFile, records, resolvedModelName, experimentId, taskType, trainedSchema, fileSystem, projectDiscovery);
@@ -383,7 +405,7 @@ public static partial class PredictCommand
             if (json)
                 return OutputBesideJsonRefused(output)
                     ? 1
-                    : await PredictAsJsonAsync(resolvedDataFile, model, logPredictions, projectRoot, resolvedModelName, strategy, topClasses);
+                    : await PredictAsJsonAsync(resolvedDataFile, model, logPredictions, projectRoot, resolvedModelName, strategy, forecastRows, topClasses);
 
             // A row with nothing to answer from is refused here as it is for --json and the server, before anything is written.
             if (trainedSchema != null && taskType != null
@@ -436,8 +458,15 @@ public static partial class PredictCommand
                     $"[yellow]![/] The first {notJudged} of {predictedCount} rows were not judged: the detector needs a window of earlier points before it can say whether a point belongs to the series, so their verdict is empty. Send the series with at least {notJudged} earlier rows in front of the ones you ask about.");
             }
 
+            // The regression's answers are written against each series' level: read back as the series' values, by series and date.
+            if (model.Panel is { } readBack && panelRows is not null)
+            {
+                MLoop.Core.Forecasting.PanelRows.ReadBackForecasts(resolvedOutputPath, readBack, forecastRows);
+                File.Delete(panelRows);
+            }
+
             // Merge original features with predictions if requested
-            if (includeFeatures)
+            if (includeFeatures && model.Panel is null)
             {
                 MergeInputWithPredictions(resolvedDataFile, resolvedOutputPath, trainedSchema, taskType);
                 AnsiConsole.MarkupLine("[green]>[/] Original features included in output");

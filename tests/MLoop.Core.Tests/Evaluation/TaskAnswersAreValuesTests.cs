@@ -13,6 +13,7 @@ public class TaskAnswersAreValuesTests
     [InlineData("regression")]
     [InlineData("sentence-similarity")]
     [InlineData("forecasting")]
+    [InlineData("panel-forecasting")]
     [InlineData("recommendation")]
     [InlineData("ranking")]
     [InlineData("image-anomaly")]
@@ -43,7 +44,7 @@ public class TaskAnswersAreValuesTests
         // Read over the task vocabulary itself: a misspelled entry in the set would match no task and silently keep the old reading, and
         // a task added to the vocabulary is placed on one side or the other here on purpose.
         Assert.Equal(
-            ["regression", "ranking", "forecasting", "image-anomaly", "sentence-similarity", "recommendation"],
+            ["regression", "ranking", "forecasting", "panel-forecasting", "image-anomaly", "sentence-similarity", "recommendation"],
             MLoop.Core.Models.TaskTypes.All.Where(TaskMetadata.AnswersAreValues).ToList());
     }
 }

@@ -100,6 +100,8 @@ internal static class ExperimentReport
             Row(sb, "Weight", config.WeightColumn);
         if (!string.IsNullOrEmpty(config.SplitGroup))
             Row(sb, "Split by", $"{config.SplitGroup} (its values are held out whole)");
+        if (!string.IsNullOrEmpty(config.SplitTime))
+            Row(sb, "Split by", $"{config.SplitTime} (the latest rows are held out)");
         foreach (var encoded in experiment.TextEncodings?.Columns ?? [])
         {
             var e = encoded.Encoder;
@@ -213,6 +215,12 @@ internal static class ExperimentReport
         if (!string.IsNullOrEmpty(experiment.Config?.SplitGroup))
         {
             sb.AppendLine($"The test rows are of values of `{experiment.Config.SplitGroup}` the model was not trained on.");
+            sb.AppendLine();
+        }
+        if (experiment.Result?.TestPeriod is { } period)
+        {
+            sb.AppendLine($"Trained on `{period.Column}` {period.TrainFrom} to {period.TrainTo}, tested on {period.TestFrom} to {period.TestTo}." +
+                (period.RefitThrough is { } through ? $" The kept model was then fitted again on every row, up to {through}: the metrics are of the one before that." : ""));
             sb.AppendLine();
         }
         if (experiment.Result?.PresentRule is { } presentRule)

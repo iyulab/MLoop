@@ -25,6 +25,9 @@ public sealed class FoldPlan
     /// <summary>The holdout's share at and above the threshold: one in ten rows.</summary>
     public const int HoldoutParts = 10;
 
+    /// <summary>The fold of a row that is neither fitted on nor validated on in any part (<see cref="TimedParts.Overlapping"/>).</summary>
+    public const int Unused = -1;
+
     private FoldPlan(int[] foldOf, int parts, IReadOnlyList<int> validated, int[]? holdoutSliceOf)
     {
         FoldOf = foldOf;
@@ -77,10 +80,15 @@ public sealed class FoldPlan
     /// <param name="seed">The seed of the assignment.</param>
     /// <param name="folds">The folds averaged below the holdout's threshold.</param>
     /// <param name="groups">The rows' group keys (<see cref="GroupedParts.Keys"/>), when no group may be on both sides of a fold.</param>
-    internal static FoldPlan ForKeys(IReadOnlyList<string> keys, bool stratify, int seed, int folds = DefaultFolds, IReadOnlyList<string>? groups = null)
+    /// <param name="times">The rows' places in time (<see cref="TimedParts.Read(IReadOnlyList{string})"/>), when the latest rows are to validate what the earlier ones trained.</param>
+    /// <param name="labelTimes">With <paramref name="times"/>, in the same order: when each row's label is known; a row known in the validated period is fitted on in no part.</param>
+    internal static FoldPlan ForKeys(IReadOnlyList<string> keys, bool stratify, int seed, int folds = DefaultFolds, IReadOnlyList<string>? groups = null,
+        IReadOnlyList<int>? times = null, IReadOnlyList<int>? labelTimes = null)
     {
         if (folds < 2)
             throw new ArgumentOutOfRangeException(nameof(folds), "At least two folds.");
+        if (times is not null)
+            return ForTimes(keys, stratify, times, labelTimes, seed);
         if (groups is not null)
             return ForGroups(stratify ? keys : null, groups, seed, folds);
         var holdout = keys.Count >= HoldoutThreshold;
@@ -108,6 +116,19 @@ public sealed class FoldPlan
             throw new ArgumentException("The training rows are of one group: there is no other to validate on.", nameof(groups));
         var parts = Math.Min(folds, count);
         return new FoldPlan(GroupedParts.Assign(keys, groups, Even(parts), seed), parts, [.. Enumerable.Range(0, parts)], null);
+    }
+
+    // One cut whatever the size of the table: folds averaged would train on rows after the ones they are scored on. The slices its
+    // standard error is measured over are random shares of the held-out rows, as a holdout's are.
+    // A row whose label is only known in the validated period is fitted on in neither part (Unused).
+    private static FoldPlan ForTimes(IReadOnlyList<string> keys, bool stratify, IReadOnlyList<int> times, IReadOnlyList<int>? labelTimes, int seed)
+    {
+        var held = TimedParts.Latest(times, 1.0 / TimedParts.ValidationParts);
+        var overlapping = labelTimes is null ? null : TimedParts.Overlapping(times, labelTimes, held);
+        if (overlapping is not null && Enumerable.Range(0, held.Length).All(i => held[i] || overlapping[i]))
+            throw new ArgumentException("Every row before the validated period has its label known within it: there is nothing to fit on.", nameof(labelTimes));
+        var (sliceOf, _) = Deal([.. keys.Where((_, i) => held[i])], stratify, Validator.HoldoutSlices, seed);
+        return new FoldPlan([.. held.Select((h, i) => h ? 0 : overlapping?[i] == true ? Unused : 1)], TimedParts.ValidationParts, [0], sliceOf);
     }
 
     private static double[] Even(int parts) => [.. Enumerable.Repeat(1.0 / parts, parts)];

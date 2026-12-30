@@ -22,8 +22,8 @@ public enum PairedVerdict
 /// loss, their difference (candidate − baseline, so negative favors the candidate), and a 95% paired
 /// bootstrap interval for it.
 /// </summary>
-/// <param name="Measure">What a row's loss is — <see cref="PairedComparison.ErrorRate"/> or <see cref="PairedComparison.SquaredError"/>.</param>
-/// <param name="Rows">Rows both models answered with a usable label and a positive weight.</param>
+/// <param name="Measure">What a row's loss is — <see cref="PairedComparison.ErrorRate"/>, <see cref="PairedComparison.SquaredError"/>, or <see cref="Forecasting.PanelScores.ScaledError"/> of a series.</param>
+/// <param name="Rows">Rows both models answered with a usable label and a positive weight; for forecasts of many series, the series.</param>
 /// <param name="Candidate">The candidate's weighted mean loss.</param>
 /// <param name="Baseline">The baseline's weighted mean loss.</param>
 /// <param name="Difference">Candidate − baseline; negative favors the candidate.</param>

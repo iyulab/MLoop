@@ -39,6 +39,7 @@ public sealed record ExperimentDetailResponse(
     ExperimentResultView? Result,
     Dictionary<string, double>? Metrics,
     MLoop.Core.Models.ValidatedScore? Validated = null,
+    MLoop.Core.Models.TestPeriod? TestPeriod = null,
     IReadOnlyList<MLoop.Core.Models.ConstantAnswer>? Baseline = null,
     PresentRuleComparison? PresentRule = null);
 
@@ -54,7 +55,8 @@ public sealed record ExperimentConfigView(
     string? GroupColumn,
     bool HasSchema,
     string? InputContract = null,
-    string? SplitGroup = null);
+    string? SplitGroup = null,
+    string? SplitTime = null);
 
 /// <summary>What a finished training run found.</summary>
 public sealed record ExperimentResultView(string BestTrainer, double TrainingTimeSeconds);

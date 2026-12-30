@@ -54,6 +54,8 @@ public class EvaluationEngine
         MLoop.Core.Metrics.MetricEngine? metricScripts = null,
         bool withInterval = false)
     {
+        if (string.Equals(MLoop.Core.Models.TaskTypes.Canonical(taskType), MLoop.Core.Forecasting.PanelRows.Task, StringComparison.Ordinal))
+            throw new NotSupportedException($"A model of many series is scored on a history, not on rows: {nameof(PanelEvaluation)}.{nameof(PanelEvaluation.Evaluate)}.");
         if (!string.IsNullOrEmpty(weightColumn) && !RowWeights.Supports(taskType))
             throw new NotSupportedException(
                 $"Weighted evaluation (weight '{weightColumn}') applies to binary-classification, multiclass-classification and regression, not '{taskType}'.");

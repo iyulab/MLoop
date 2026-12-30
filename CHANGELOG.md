@@ -233,6 +233,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   an amount in the row.
 - **A metric script reads out-of-fold answers: `ctx.OutOfFold`.** The kept model's answers on the training rows, each by a model fitted without that
   row, with their own `Labels`, `Scores` and `Column(name)` - in binary, multiclass and regression training; `null` in `evaluate`.
+- **The task `panel-forecasting` forecasts many series with one model.** `panel: {series, time, season, long_season, known_ahead, label_form, refit}` and `horizon` say how a
+  table of many series is read into rows of one series, one forecast origin and one step ahead, built from nothing after the origin, whose label is
+  learned against the series' level and size (`label_form: scaled`; `difference` and `ratio` are the others); one regression is trained on those rows, split by origin,
+  and the model measured is the one kept (`refit: true` fits it again on every row once measured; `testPeriod.refitThrough` is then the last date learned, and an evaluation on dates up to it warns).
+  `long_season` is read only when asked for; training says when a daily table is long enough to try the year, and refuses it when only the period tested reaches that far back. A series'
+  size is at least a quarter of its mean over its whole history, so that one starting again after a long stop does not outweigh the others; one with nothing but zeros so far is not
+  learned from and is forecast as zero. The experiment records the recipe (`config.panel`),
+  and `mloop predict <history.csv>` builds the rows of the last date with a value and answers `series, date, forecast, lower, upper`; `--json` and
+  `POST /predict`, whose rows are then the history, answer the same as `series`, `date`, `score` and its band. `mloop evaluate` and
+  `POST /evaluate` score the last `horizon` dates of a history in the series' own unit (`mae`, `rmse`, `wape`, `mase`, `interval_coverage`), and `--against`
+  pairs two such models by series, as automatic promotion does on the history `data.test` names. Without such a history, a model whose `label_form` or
+  `horizon` differs from production's is not promoted on recorded scores, which are then in different units. `predict` refuses a history
+  in which a series has no value on the day the forecast starts from, or no known-ahead cell on a date forecast. Before, `forecasting` read one series a model, which learned from that
+  series' history only.
+- **`TrainingConfig.LabelTime`: rows whose label is known later than their own time.** With `SplitTime`, a row before the tested (or validated) period whose label
+  is known inside it is trained on in neither part — a row that forecasts from one day what happens a week later would otherwise have learned the answer.
+  `SearchRequest.LabelTime` does the same for the search's folds (`FoldPlan.Unused`).
+- **A run records what an answer that reads no feature scores on its test rows** (`baseline`): the training rows' mean and median for a regression,
+  their most common class (and their class shares, for `log_loss`) for a classification, weighted as the model's metrics are. `mloop train` prints the
+  better one under its table; `train --json`, `compare --json`, `GET /jobs/{id}`, `GET /experiments/{id}` and `report.md` carry them. An error such
+  as an `rmse` of 12 had nothing beside it to say whether it is small.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
@@ -281,6 +302,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Scores on unseen groups are not compared with scores on unseen rows: training keeps a production model tested the other way and says so,
   `promote --best` refuses to choose between the two, `compare` warns. `compare --json` carries `splitsDiffer` and
   `experiments[].splitGroup`; `GET /experiments/{id}` (`config`) and training jobs carry `splitGroup`.
+- **Split by time: `mloop train --split-time <column>`, `split_time:` in `mloop.yaml`, `"splitTime"` for `POST /train`.** A model that will be asked about
+  later dates is tested, split by row, on days whose neighbours it was trained on, and the score does not hold on the next period. With the
+  column declared, the latest rows are tested on, every row of one time goes to one side, and the search chooses its model on the latest of
+  the rows left. The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
+  periods, and the `result` event of `train --json` and the experiment's `metadata.json` carry them as `testPeriod`, as does `GET /experiments/{id}`. Binary and multiclass classification and regression; not
+  together with `split_group`. A cell that is no time, or a period that holds one class of two, is refused before an experiment is made.
+  A `mloop retrain` turn splits its training by the time too when the answers were logged with the column; when they were not, it tests on the rows it keeps for
+  its decision and says so.
+- Training says so when `extract-date` makes features of a date and the rows are split without looking at time.
+- Scores on later rows are kept apart from scores by row as those on unseen groups are; `compare --json` and the HTTP answers that carry `splitGroup` carry `splitTime`.
 
 ### Changed
 
@@ -296,6 +327,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   row (`held-out-losses.json`), and when both models held out the same rows the promotion pairs them — by `auc` or `auprc` when the binary models
   were chosen by it, else by wrong answers or squared errors; a smaller gain stays in staging, with the numbers. Where the rows differ the recorded scores still decide, and the run says the difference may be chance.
   `promote --history` keeps what decided (`comparison`, new in `--json` and `GET /promotions`).
+  Experiments recorded without a baseline are judged as before. A regression split by time is also held to the level of the latest rows trained on:
+  where the label drifts, a model better than the mean of the whole past can be worse than answering that nothing will change.
 - Requires DataLens 0.28 and FilePrepper 0.18.
 - **A first trial longer than `--time` is said while the run can still be stopped.** The probe of a large table that forecasts it says so before the
   search starts, and on any table a warning comes the moment the first trial passes `--time` without finishing. On 32,000 rows of 303 classes and
@@ -341,6 +374,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   put in place unchecked, so a damaged file, or a page a proxy answered with instead, became the program. A file with another digest, or a
   release that states none, is refused with both values named, and the program stays as it was. (An installation as a .NET tool was not affected.)
 - **`mloop runtime install` checks the package it downloads** against the SHA-512 recorded for its version, and refuses another.
+- **The best trial of a search is no longer given up because the rows it was not validated on are harder.** The model fitted again on the whole
+  training partition has to reproduce the score that chose it, and was scored on every row it learned; it is now scored on the rows of that score. With one
+  part held out — the latest period, when the rows are split by time — the two are different rows: a trial with an error of 0.15 on the latest period was
+  replaced by one with 0.26, since the periods before it were harder.
+- **A classification of many rare classes is no longer called near random for its macro accuracy alone.** The diagnostics after training read the score
+  against always answering the most common class, and say which of the two a low average over classes is: a model that learned nothing, or one that
+  answers most rows right and misses classes with few rows. A regression's are read against the mean the same way.
 - **A clustering or anomaly detection model trained on yes/no columns, some complete and one with empty cells, can be used.** Training
   reads a complete yes/no column as a boolean and one with an empty cell as text, but without a label the saved schema recorded all of
   them as categories. With two or more complete ones, `mloop predict` then refused every file, the training file included ("Feature vector

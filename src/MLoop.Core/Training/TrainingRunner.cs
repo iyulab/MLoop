@@ -297,6 +297,7 @@ public partial class TrainingRunner
 
         // Load and split data
         IDataView trainSet, testSet;
+        IDataView? wholeTable = null;
         var isTimeSeriesTask = IsTimeSeriesTask(config.Task);
 
         // Collect columns that must be preserved as individual columns (not merged into Features vector)
@@ -313,6 +314,10 @@ public partial class TrainingRunner
         if (!string.IsNullOrEmpty(config.WeightColumn)) preserveColumns.Add(config.WeightColumn);
         if (!string.IsNullOrEmpty(config.SplitGroup) && !RowWeights.Supports(config.Task))
             throw new InvalidOperationException($"Splitting by the groups of '{config.SplitGroup}' applies to binary-classification, multiclass-classification and regression, not '{config.Task}'.");
+        if (!string.IsNullOrEmpty(config.SplitTime) && !RowWeights.Supports(config.Task))
+            throw new InvalidOperationException($"Splitting by the time in '{config.SplitTime}' applies to binary-classification, multiclass-classification and regression, not '{config.Task}'.");
+        if (!string.IsNullOrEmpty(config.SplitTime) && !string.IsNullOrEmpty(config.SplitGroup))
+            throw new InvalidOperationException($"The rows are split by the groups of '{config.SplitGroup}' or by the time in '{config.SplitTime}', not by both.");
         // A column declared `ignore` is kept out of the features by its role, and a role names a column of the
         // loaded view. A numeric one is inside the merged Features vector — no column of its name — so the
         // model read it, while the saved schema (which marks it Exclude) had evaluate and predict drop it
@@ -325,8 +330,9 @@ public partial class TrainingRunner
         // Columns declared `categorical` or `text` are read as text (IDataProvider.LoadData, columnKinds).
         var declaredKinds = DeclaredTextKinds(config.ColumnOverrides);
         // A group is told by its name: read as a number, the lots 100000001 and 100000002 are one value of a Single.
-        if (!string.IsNullOrEmpty(config.SplitGroup))
-            declaredKinds = new Dictionary<string, DataKind>(declaredKinds ?? new Dictionary<string, DataKind>(), StringComparer.OrdinalIgnoreCase) { [config.SplitGroup] = DataKind.String };
+        // A time is kept as it is written for the same reason: a Single has no room for a Unix time's seconds.
+        if ((string.IsNullOrEmpty(config.SplitGroup) ? config.SplitTime : config.SplitGroup) is { Length: > 0 } splitColumn)
+            declaredKinds = new Dictionary<string, DataKind>(declaredKinds ?? new Dictionary<string, DataKind>(), StringComparer.OrdinalIgnoreCase) { [splitColumn] = DataKind.String };
 
         // Directory-based tasks (image classification) need a different loader than the
         // injected CSV loader. The factory keeps the tabular path byte-for-byte unchanged.
@@ -372,18 +378,22 @@ public partial class TrainingRunner
             // featurization by construction. The exclusion set still flows through so the saved
             // schema predict replays describes exactly what was fitted.
             var dataView = loader.LoadDataWithColumnKinds(config.DataFile, config.LabelColumn, config.Task, preserve, config.FeatureExclusions, config.LabelKind, declaredKinds);
+            wholeTable = dataView;
             // A ranking is judged per query, so a query is held out whole: a split by row leaves the held-out documents of a
             // query whose other documents were trained on, and the reported ranking score is for queries the model has seen.
             (trainSet, testSet) = GroupedSplit.Applies(config.Task, config.GroupColumn, dataView)
                 ? GroupedSplit.Of(_mlContext, dataView, config.GroupColumn!, config.TestSplit)
                 : !string.IsNullOrEmpty(config.SplitGroup)
                     ? SplitByGroup(dataView, config)
+                : !string.IsNullOrEmpty(config.SplitTime)
+                    ? SplitByTime(dataView, config)
                     : loader.SplitData(dataView, config.TestSplit);
             mergedColumnGroups = loader.GetMergedColumnGroups();
         }
 
         if (!string.IsNullOrEmpty(config.SplitGroup))
             SayGroups(trainSet, testSet, config);
+        var testPeriod = string.IsNullOrEmpty(config.SplitTime) || ReferenceEquals(trainSet, testSet) ? null : SayPeriods(trainSet, testSet, config);
 
         // A label the model's own answer takes the place of is compared with itself: every model scores perfectly.
         if (LabelNameCheck.Refusal(config.Task, config.LabelColumn) is { } nameRefusal)
@@ -476,6 +486,24 @@ public partial class TrainingRunner
                 $"test split has too few samples (near-zero variance). Recorded as worst-case so they cannot be " +
                 $"mistaken for a good model: {string.Join(", ", undefinedMetrics)}. Provide more data for reliable metrics.");
 
+        // Measured on the latest times without having seen them; what forecasts from here on has learned them too.
+        if (config.RefitOnEveryRow && testPeriod is not null && wholeTable is not null)
+        {
+            var (again, why) = result.FitOn is { } fitOn
+                ? await Task.Run(() => fitOn(wholeTable, cancellationToken), cancellationToken).ConfigureAwait(false)
+                : (null, "it is a blend of several");
+            if (result.FitOn is null)
+                _logger.Info($"Not fitted again on every row: {why}. The model learned nothing after {testPeriod.TrainTo}.");
+            else if (again is null)
+                _logger.Warning($"The model was not fitted again on every row ({why}); the one measured, which learned nothing after {testPeriod.TrainTo}, is kept.");
+            else
+            {
+                testPeriod = testPeriod with { RefitThrough = TimedSplit.Latest(GroupedParts.Keys(wholeTable, config.LabelTime ?? config.SplitTime!)) };
+                result = result with { Model = again };
+                _logger.Info($"Fitted again on every row, up to {testPeriod.RefitThrough}: the metrics are of the model before that.");
+            }
+        }
+
         // Capture input schema from training data for prediction use.
         // `with` rather than a hand-written copy: this rewrap used to list every property, so each
         // field added to TrainedModel was silently dropped here until someone noticed — the σ(x)
@@ -493,7 +521,9 @@ public partial class TrainingRunner
         {
             EvaluationData = result.EvaluationData ?? testSet,
             TextEncodings = textEncodings,
-            Baseline = Evaluation.ConstantAnswers.Of(trainSet, testSet, config.Task, config.LabelColumn, config.WeightColumn, result.Metrics.Keys),
+            TestPeriod = testPeriod,
+            Baseline = Evaluation.ConstantAnswers.Of(trainSet, testSet, config.Task, config.LabelColumn, config.WeightColumn, result.Metrics.Keys,
+                testPeriod is null ? null : config.SplitTime),
             EvaluationFile = result.EvaluationData is not null || DataLoaderFactory.IsDirectoryBased(config.Task) ? null
                 : string.IsNullOrEmpty(config.TestDataFile) ? new Metrics.ScoredFile(() => config.DataFile, () => Metrics.ScoredFile.IdsOf(heldOut))
                 : new Metrics.ScoredFile(() => config.TestDataFile),
@@ -515,6 +545,30 @@ public partial class TrainingRunner
             throw new InvalidOperationException(refusal);
         return GroupedSplit.Dealt(_mlContext, data, config.SplitGroup!, classColumn, config.TestSplit);
     }
+
+    private (IDataView Train, IDataView Test) SplitByTime(IDataView data, TrainingConfig config)
+    {
+        if (TimedSplit.Refusal(config.SplitTime!, GroupedParts.Keys(data, config.SplitTime!),
+                IsClassification(config.Task) ? FoldPlan.LabelKeys(data, config.LabelColumn) : null, config.TestSplit) is { } refusal)
+            throw new InvalidOperationException(refusal);
+        return TimedSplit.Of(_mlContext, data, config.SplitTime!, config.TestSplit, config.LabelTime);
+    }
+
+    private TestPeriod SayPeriods(IDataView trainSet, IDataView testSet, TrainingConfig config)
+    {
+        var (train, test) = (GroupedParts.Keys(trainSet, config.SplitTime!), GroupedParts.Keys(testSet, config.SplitTime!));
+        var period = TimedSplit.Describe(config.SplitTime!, train, test);
+        _logger.Info($"Split by the time in '{period.Column}': {period.TrainFrom} to {period.TrainTo} to train on ({train.Length} rows), {period.TestFrom} to {period.TestTo} to test on ({test.Length} rows)");
+        if (period.TestTimes < TimedSplit.FewTestTimes)
+            _logger.Warning($"The test rows are of {period.TestTimes} time(s) of '{period.Column}': the score says how the model does then, and another moment could score quite differently. A larger --test-split tests on a longer period.");
+        if (IsClassification(config.Task)
+            && FoldPlan.LabelKeys(testSet, config.LabelColumn).Except(FoldPlan.LabelKeys(trainSet, config.LabelColumn)).ToList() is { Count: > 0 } unseen)
+            _logger.Warning($"No training row is of class {Named(unseen)}: it is first found in the period tested on, so the model cannot answer it.");
+        return period;
+    }
+
+    private static string Named(List<string> classes)
+        => string.Join(", ", classes.Take(5).Select(c => $"'{c}'")) + (classes.Count > 5 ? $" and {classes.Count - 5} more" : "");
 
     private void SayGroups(IDataView trainSet, IDataView testSet, TrainingConfig config)
     {
@@ -539,7 +593,6 @@ public partial class TrainingRunner
         if (untested.Count > 0)
             _logger.Warning($"No test row is of class {Named(untested)}: it is found in too few values of '{config.SplitGroup}', so the score says nothing about it.");
 
-        static string Named(List<string> classes) => string.Join(", ", classes.Take(5).Select(c => $"'{c}'")) + (classes.Count > 5 ? $" and {classes.Count - 5} more" : "");
     }
 
     /// <summary>
@@ -921,7 +974,9 @@ public partial class TrainingRunner
                     _logger.Warning(forecast);
             },
             FirstTrialPastBudget: trainer => _logger.Warning(FirstTrialPastBudgetNotice(trainer, config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1))),
-            Fixed: config.Fixed is { } again ? PointOf(candidates[0], again) : null);
+            Fixed: config.Fixed is { } again ? PointOf(candidates[0], again) : null,
+            Time: string.IsNullOrEmpty(config.SplitTime) ? null : config.SplitTime,
+            LabelTime: string.IsNullOrEmpty(config.SplitTime) || string.IsNullOrEmpty(config.LabelTime) ? null : config.LabelTime);
 
         SearchResult search;
         try
@@ -993,7 +1048,12 @@ public partial class TrainingRunner
             Trials = records,
             RankingMetric = metric,
             ValidationScore = search.BestValidation.Mean.TryGetValue(metric, out var validation) ? validation : null,
-            Search = request.Settings
+            Search = request.Settings,
+            FitOn = ensemble?.Model is not null || search.FitOn is not { } fitOn ? null : (rows, cancel) =>
+            {
+                var (fitted, why) = fitOn(portableText?.Transform(rows) ?? rows, cancel);
+                return (fitted is null ? null : PortableTextFeaturizer.Prepend(portableText, fitted), why);
+            },
         };
     }
 
@@ -3108,6 +3168,12 @@ public record TrainedModel
     /// 6,000 rows and another on 240).
     /// </summary>
     public long? TestRows { get; init; }
+
+    /// <summary>Fits the kept pipeline on other rows, or answers why not (<see cref="SearchResult.FitOn"/>). Null for a blend and on a path without the search.</summary>
+    internal Func<IDataView, CancellationToken, (ITransformer? Model, string? Why)>? FitOn { get; init; }
+
+    /// <summary>The periods trained and tested on, when the rows were split by time (<see cref="TrainingConfig.SplitTime"/>).</summary>
+    public TestPeriod? TestPeriod { get; init; }
 
     /// <summary>What answers that read no feature score on the same test rows (<see cref="ConstantAnswer"/>). Null for a task that has none.</summary>
     public IReadOnlyList<ConstantAnswer>? Baseline { get; init; }

@@ -34,6 +34,7 @@ public static class MetricDirection
             || lower.Contains("rmse")
             || lower.Contains("loss")
             || lower.Contains("mape")
+            || lower is "wape" or "mase"
             || lower == CalibrationError.MetricName
             || lower == "average_distance"
             || lower == "davies_bouldin_index";

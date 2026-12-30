@@ -127,6 +127,13 @@ public class ModelDefinition
     public MLoop.Core.Models.EventDeclaration? Event { get; set; }
 
     /// <summary>
+    /// Column that says when a row is from — dates, or numbers that grow with time. The latest rows are held out, from the test split and
+    /// from the search's validation alike, so the scores are for a period after the one trained on. Never used as a feature. Not together with
+    /// <see cref="SplitGroup"/>. Supported for binary-classification, multiclass-classification and regression.
+    /// </summary>
+    public string? SplitTime { get; set; }
+
+    /// <summary>
     /// The image encoder a model reads its pictures through (an installed encoder's id): an <c>image-anomaly</c> model embeds its
     /// images with it (unset: the only image encoder installed), and an <c>image-classification</c> model given one is a linear
     /// head on its vectors instead of a TensorFlow transfer-learning model (unset: TensorFlow).
@@ -163,6 +170,11 @@ public class ModelDefinition
     /// Required for forecasting task.
     /// </summary>
     public int? Horizon { get; set; }
+
+    /// <summary>
+    /// How a <c>panel-forecasting</c> model reads its table of many series (<see cref="PanelDefinition"/>); <see cref="Horizon"/> says how far ahead.
+    /// </summary>
+    public PanelDefinition? Panel { get; set; }
 
     /// <summary>
     /// SSA window size (0 or null = auto: a quarter of series_length, at most <c>ForecastingWindow.MaximumDefault</c>).
@@ -203,6 +215,36 @@ public class ModelDefinition
     /// promotion — on top of the fixed quality gate. <c>null</c> applies the fixed gate alone.
     /// </summary>
     public GatePolicy? Gate { get; set; }
+}
+
+/// <summary>
+/// The <c>panel:</c> of a <c>panel-forecasting</c> model: which columns name a series, which holds the dates, which values are known ahead.
+/// </summary>
+public class PanelDefinition
+{
+    /// <summary>The columns that name a series together (a shop, or a shop and an item).</summary>
+    public List<string>? Series { get; set; }
+
+    /// <summary>The column of the dates.</summary>
+    public string? Time { get; set; }
+
+    /// <summary>The steps of one season (7 for days of a week). Unset: 7.</summary>
+    public int? Season { get; set; }
+
+    /// <summary>Columns whose values are known for the dates forecast — a planned promotion, a price. Every other column is not read.</summary>
+    public List<string>? KnownAhead { get; set; }
+
+    /// <summary>How the label is learned: <c>scaled</c> (unset: the difference from the series' level over the series' size), <c>difference</c> from the level, or <c>ratio</c> to it.</summary>
+    public string? LabelForm { get; set; }
+
+    /// <summary>
+    /// The steps of a longer season around <see cref="Season"/>, a whole number of them: the year of daily data is 364, 52 weeks.
+    /// The values one and two of them before the date forecast are then read too. Unset or 0: none.
+    /// </summary>
+    public int? LongSeason { get; set; }
+
+    /// <summary>Whether the model, once measured on the latest dates, is fitted again on all of them. Unset: no, the model that was measured is kept, and its metrics are its own.</summary>
+    public bool? Refit { get; set; }
 }
 
 /// <summary>

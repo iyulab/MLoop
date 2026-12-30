@@ -729,6 +729,7 @@ See the Extensibility section of the MLoop guide (docs/GUIDE.md).
         var taskSpecificFields = task switch
         {
             "forecasting" => "\n    horizon: 10",
+            "panel-forecasting" => "\n    horizon: 14\n    panel:\n      series: [store]   # the columns that name a series\n      time: date        # the column of the dates\n      # known_ahead: [promo]   # columns known for the dates forecast",
             "ranking" => "\n    group_column: query_id",
             "recommendation" => "\n    user_column: user_id\n    item_column: item_id",
             "clustering" => "\n    # num_clusters: auto",

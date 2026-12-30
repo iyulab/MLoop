@@ -269,7 +269,7 @@ public static class PredictEndpoint
                     // model stored a band at train time (regression only, primary 90% level). Heteroscedastic
                     // models also carry a sibling σ-model (residual-model.zip) for per-row widths — load it through
                     // the same cache so the band narrows/widens per prediction.
-                    var band = RegressionInterval.FromMetrics(taskType, record?.Metrics);
+                    var band = RegressionInterval.FromMetrics(record?.Config?.Panel is null ? taskType : "regression", record?.Metrics);
                     ITransformer? residual = null;
                     if (band?.IsHeteroscedastic == true)
                     {
@@ -338,6 +338,24 @@ public static class PredictEndpoint
                     logger.LogWarning("'{ModelName}' ({ExperimentId}) was trained on values that preprocessing scripts changed ({Scripts}); the server does not "
                         + "run them, so send rows with the values the scripts give", modelName, answeringId, string.Join(", ", scripts.Select(s => s.Name)));
 
+                // Many series: the rows sent are their history, and the model answers the rows made from it at its last date with a value,
+                // one a series and a step, as the regression it was trained by. Not logged: no row sent has an answer of its own.
+                var panel = expData.Config?.Panel;
+                IReadOnlyList<string[]> historyRows = [];
+                if (panel is not null)
+                {
+                    try
+                    {
+                        (_, historyRows) = MLoop.Core.Forecasting.PanelRows.ForecastRows(MLoop.Core.Forecasting.PanelRows.FromRows(rows, panel), panel);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        throw new ArgumentException(ex.Message, ex);
+                    }
+                    rows = MLoop.Core.Forecasting.PanelRows.ByColumn(panel, historyRows);
+                    taskType = "regression";
+                }
+
                 // Run prediction through shared PredictionService
                 var labelColumn = expData?.Config?.LabelColumn;
                 var predictionService = new PredictionService(mlContext);
@@ -356,9 +374,9 @@ public static class PredictEndpoint
                 // Served predictions are logged like `mloop predict --log`, so logs, feedback and the
                 // retraining triggers see the traffic the model actually answers. Each row carries the id it
                 // was logged under — the id feedback names. A failure to log never fails the prediction.
-                var predictions = result.Rows;
+                var predictions = panel is null ? result.Rows : MLoop.Core.Forecasting.PanelRows.ReadBack(panel, historyRows, result.Rows);
                 var warnings = prepNotes.Count > 0 ? [.. prepNotes, .. result.Warnings ?? []] : result.Warnings;
-                if (configuration.GetValue("Serve:LogPredictions", true) && predictions.Count == rows.Length)
+                if (panel is null && configuration.GetValue("Serve:LogPredictions", true) && predictions.Count == rows.Length)
                 {
                     try
                     {
@@ -384,7 +402,7 @@ public static class PredictEndpoint
                     answeringId,
                     answering.Sha256,
                     DateTime.UtcNow,
-                    result.TaskType,
+                    panel is null ? result.TaskType : MLoop.Core.Forecasting.PanelRows.Task,
                     predictions,
                     warnings,
                     contract));

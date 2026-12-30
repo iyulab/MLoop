@@ -41,6 +41,7 @@ public static class TaskTypes
         "ranking",
         // Time series (Microsoft.ML.TimeSeries)
         "forecasting",
+        "panel-forecasting",
         "time-series-anomaly",
         // Deep learning (Microsoft.ML.Vision / TorchSharp)
         "image-classification",

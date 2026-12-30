@@ -303,7 +303,8 @@ public class TrainingEngine : ITrainingEngine
                 ExperimentId = experimentId,
                 Timestamp = DateTime.UtcNow,
                 Status = "completed",
-                Task = config.Task,
+                // A model of many series is recorded as the task it was declared as; its rows are a regression's (Config.Panel).
+                Task = config.Panel is null ? config.Task : MLoop.Core.Forecasting.PanelRows.Task,
                 Config = new ExperimentConfig
                 {
                     DataFile = originalDataFile, // Store original path, not converted temp file
@@ -321,8 +322,10 @@ public class TrainingEngine : ITrainingEngine
                     ItemColumn = config.ItemColumn,
                     WeightColumn = config.WeightColumn,
                     SplitGroup = config.SplitGroup,
+                    SplitTime = config.SplitTime,
                     Portable = config.Portable,
                     InputContract = config.InputContract,
+                    Panel = config.Panel,
                     Ensemble = config.Ensemble,
                     Search = trained.Search
                 },
@@ -333,6 +336,7 @@ public class TrainingEngine : ITrainingEngine
                     TrainingTimeSeconds = stopwatch.Elapsed.TotalSeconds,
                     Ensemble = trained.Ensemble,
                     TestRows = trained.TestRows,
+                    TestPeriod = trained.TestPeriod,
                     Baseline = trained.Baseline,
                     Validated = validated,
                     PresentRule = presentRule
@@ -367,6 +371,7 @@ public class TrainingEngine : ITrainingEngine
                 Schema = inputSchema ?? trained.Schema,
                 RowCount = trained.RowCount,
                 TestRows = trained.TestRows,
+                TestPeriod = trained.TestPeriod,
                 Baseline = trained.Baseline,
                 Validated = validated,
                 PresentRule = presentRule,
@@ -384,7 +389,8 @@ public class TrainingEngine : ITrainingEngine
                 ExperimentId = experimentId,
                 Timestamp = DateTime.UtcNow,
                 Status = "failed",
-                Task = config.Task,
+                // A model of many series is recorded as the task it was declared as; its rows are a regression's (Config.Panel).
+                Task = config.Panel is null ? config.Task : MLoop.Core.Forecasting.PanelRows.Task,
                 Config = new ExperimentConfig
                 {
                     DataFile = originalDataFile, // Store original path, not converted temp file
@@ -401,8 +407,10 @@ public class TrainingEngine : ITrainingEngine
                     ItemColumn = config.ItemColumn,
                     WeightColumn = config.WeightColumn,
                     SplitGroup = config.SplitGroup,
+                    SplitTime = config.SplitTime,
                     Portable = config.Portable,
                     InputContract = config.InputContract,
+                    Panel = config.Panel,
                     Ensemble = config.Ensemble
                 },
                 Result = new ExperimentResult
@@ -480,7 +488,7 @@ public class TrainingEngine : ITrainingEngine
         if (removed.Count > 0) parts.Add("excluded from the features — " + string.Join("; ", removed));
         if (ignored.Count > 0) parts.Add("declared `type: ignore` — " + string.Join(", ", ignored));
         if (indexColumns.Count > 0) parts.Add("left out as the table's row index — " + string.Join(", ", indexColumns));
-        var why = parts.Count > 0 ? string.Join(", and ", parts) : "given another role (weight, split group, group, user or item)";
+        var why = parts.Count > 0 ? string.Join(", and ", parts) : "given another role (weight, split group, split time, group, user or item)";
         return "No column is left to train on: every column except the label was " + why
             + ". To keep a column as a feature, declare how it is read under the model's `columns:` in mloop.yaml "
             + "(`type: text`, `categorical` or `numeric`) — a declared column is never excluded"
@@ -577,6 +585,8 @@ public class TrainingEngine : ITrainingEngine
         && string.IsNullOrEmpty(config.TestDataFile)
         // Rows split by their group are dealt by TrainingRunner, which spreads the classes over the sides too.
         && string.IsNullOrEmpty(config.SplitGroup)
+        // And the latest rows are the test rows whatever their classes: a stratified draw would be from every period.
+        && string.IsNullOrEmpty(config.SplitTime)
         && !string.IsNullOrEmpty(config.LabelColumn)
         // "Can I stratify on a class column" — classification, minus the tasks whose labels are
         // directory names. text-classification reads a CSV like the other two and had been left
@@ -690,6 +700,48 @@ public class TrainingEngine : ITrainingEngine
         var originalDataFile = config.DataFile;
         string dataFilePath = config.DataFile;
         InputSchemaInfo? inputSchema;
+
+        if (config.Panel is { } panel)
+        {
+            // Many series: the table is read into one row a series, an origin and a step, and trained on as a regression of those rows.
+            // The rows are split by their origin, and a row whose target date falls in the period tested or validated on is in neither part.
+            input.StratifiedSplitDirectory = Path.Combine(Path.GetTempPath(), "mloop-panel-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(input.StratifiedSplitDirectory);
+            var table = MLoop.Core.Forecasting.PanelRows.Read(dataFilePath, panel);
+            var origins = MLoop.Core.Forecasting.PanelRows.TrainingOrigins(table, panel);
+            if (panel.LongSeason is > 0 and var around && origins.LastOrDefault(-1) < around - 1)
+                throw new InvalidOperationException($"No forecast origin of '{Path.GetFileName(originalDataFile)}' has {around} dates up to it (panel.long_season) and {panel.Horizon} after it (horizon): " +
+                    "nothing could be learned from the longer season. Leave long_season out, or give a longer table.");
+            var rowsPath = Path.Combine(input.StratifiedSplitDirectory, "rows.csv");
+            var stepOf = origins.ToDictionary(origin => MLoop.Core.Forecasting.PanelRows.Format(table.DateOf(origin)), StringComparer.Ordinal);
+            var originAt = MLoop.Core.Forecasting.PanelRows.Columns(panel).ToList().IndexOf(MLoop.Core.Forecasting.PanelRows.OriginColumn);
+            var rowOrigins = new List<int>();
+            var rows = MLoop.Core.Forecasting.PanelRows.Write(rowsPath, panel,
+                MLoop.Core.Forecasting.PanelRows.Build(table, panel, origins, withLabel: true).Select(row =>
+                {
+                    rowOrigins.Add(stepOf[row[originAt]]);
+                    return row;
+                }));
+            if (rows == 0)
+                throw new InvalidOperationException($"No series of '{Path.GetFileName(originalDataFile)}' is long enough for a forecast {panel.Horizon} steps ahead with a season of {panel.Season}, or all of them are zero throughout.");
+            var learned = MLoop.Core.Forecasting.PanelRows.LastOriginLearned(panel, rowOrigins, config.TestSplit);
+            if (panel.LongSeason is > 0 and var back && learned < back - 1)
+                throw new InvalidOperationException($"Only the period tested has {back} dates before it (panel.long_season) in '{Path.GetFileName(originalDataFile)}', and the model does not learn that period: " +
+                    "nothing would be learned from the longer season. Leave long_season out, give a longer table, or set panel.refit: true to fit the model again on every row once it is measured.");
+            Notices.Narrate($"[Info] {table.Names.Count} series, {origins.Count} forecast origins a season apart, {rows:N0} rows of one origin and one step ahead (horizon {panel.Horizon}, {(panel.LongSeason is > 0 ? $"longer season {panel.LongSeason}, " : "")}labels as {panel.Form.ToString().ToLowerInvariant()}).");
+            if (MLoop.Core.Forecasting.PanelRows.LongSeasonNotice(table, panel, learned) is { } yearBack)
+                Notices.Narrate($"[Info] {yearBack}");
+            config = config with
+            {
+                Task = "regression",
+                DataFile = rowsPath,
+                LabelColumn = MLoop.Core.Forecasting.PanelRows.LabelColumn,
+                SplitTime = MLoop.Core.Forecasting.PanelRows.OriginColumn,
+                LabelTime = MLoop.Core.Forecasting.PanelRows.TargetColumn,
+                RefitOnEveryRow = panel.Refit,
+            };
+            dataFilePath = rowsPath;
+        }
 
         if (DataLoaderFactory.IsDirectoryBased(config.Task))
         {
@@ -924,7 +976,7 @@ public class TrainingEngine : ITrainingEngine
             // Capture input schema before training (using enhanced detection).
             // Deliberately from the full dataset, not the train split — the schema must describe
             // every category the model may be asked to predict on.
-            inputSchema = CaptureInputSchemaEnhanced(dataFilePath, config.LabelColumn, config.Task, config.ColumnOverrides, featureExclusions, config.CategoryColumns, config.WeightColumn, config.SplitGroup);
+            inputSchema = CaptureInputSchemaEnhanced(dataFilePath, config.LabelColumn, config.Task, config.ColumnOverrides, featureExclusions, config.CategoryColumns, config.WeightColumn, config.SplitGroup, config.SplitTime);
 
             // The label's type, decided from the whole file once — the schema just captured is what
             // evaluate and predict will load it as, so both partitions are loaded the same way.
@@ -1336,7 +1388,7 @@ public class TrainingEngine : ITrainingEngine
 
     private InputSchemaInfo? CaptureInputSchemaEnhanced(string dataFile, string labelColumn, string? taskType = null, Dictionary<string, string>? columnOverrides = null,
         IReadOnlyList<ExcludedColumn>? featureExclusions = null, IReadOnlyCollection<string>? categoryColumns = null,
-        string? weightColumn = null, string? splitGroup = null)
+        string? weightColumn = null, string? splitGroup = null, string? splitTime = null)
     {
         try
         {
@@ -1484,7 +1536,8 @@ public class TrainingEngine : ITrainingEngine
                         // it came from mloop.yaml or --weight; name it for what it is, not where it was not.
                         var origin = string.Equals(colName, weightColumn, StringComparison.OrdinalIgnoreCase)
                             ? "weight column"
-                            : string.Equals(colName, splitGroup, StringComparison.OrdinalIgnoreCase) ? "split group" : "mloop.yaml";
+                            : string.Equals(colName, splitGroup, StringComparison.OrdinalIgnoreCase) ? "split group"
+                            : string.Equals(colName, splitTime, StringComparison.OrdinalIgnoreCase) ? "split time" : "mloop.yaml";
                         Notices.Narrate($"[Info] Column '{colName}' overridden: {originalType}/{originalPurpose} → {dataType}/{purpose} ({origin})");
                     }
                 }

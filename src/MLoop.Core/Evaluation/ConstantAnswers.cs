@@ -12,10 +12,12 @@ public static class ConstantAnswers
     /// <summary>
     /// The constant answers of a regression or a classification of a table, taken from <paramref name="train"/> and scored on
     /// <paramref name="test"/> by the metrics named in <paramref name="reported"/>; rows count by <paramref name="weightColumn"/> in both when one
-    /// is given. <c>null</c> for another task, or when nothing could be scored.
+    /// is given. A regression split by the time in <paramref name="timeColumn"/> is also answered with its latest level. <c>null</c> for another
+    /// task, or when nothing could be scored.
     /// </summary>
     public static IReadOnlyList<ConstantAnswer>? Of(
-        IDataView train, IDataView test, string task, string labelColumn, string? weightColumn, IReadOnlyCollection<string> reported)
+        IDataView train, IDataView test, string task, string labelColumn, string? weightColumn, IReadOnlyCollection<string> reported,
+        string? timeColumn = null)
     {
         ArgumentNullException.ThrowIfNull(train);
         ArgumentNullException.ThrowIfNull(test);
@@ -23,7 +25,8 @@ public static class ConstantAnswers
         var weight = string.IsNullOrEmpty(weightColumn) ? null : weightColumn;
         var answers = task.ToLowerInvariant() switch
         {
-            "regression" => Numbers(Labels(train, labelColumn), Weights(train, weight), Labels(test, labelColumn), Weights(test, weight)),
+            "regression" => Numbers(Labels(train, labelColumn), Weights(train, weight), Labels(test, labelColumn), Weights(test, weight),
+                string.IsNullOrEmpty(timeColumn) ? null : TimedParts.Read(GroupedParts.Keys(train, timeColumn)).Order),
             "binary-classification" => Classes(Keys(train, labelColumn), Weights(train, weight), Keys(test, labelColumn), Weights(test, weight), "accuracy"),
             "multiclass-classification" => Classes(Keys(train, labelColumn), Weights(train, weight), Keys(test, labelColumn), Weights(test, weight), "micro_accuracy"),
             _ => [],
@@ -44,7 +47,8 @@ public static class ConstantAnswers
         return scored.Count == 0 ? null : MetricDirection.IsLowerBetter(metric) ? scored.MinBy(a => a.Score) : scored.MaxBy(a => a.Score);
     }
 
-    internal static IReadOnlyList<ConstantAnswer> Numbers(double[] train, double[]? trainWeights, double[] test, double[]? testWeights)
+    internal static IReadOnlyList<ConstantAnswer> Numbers(
+        double[] train, double[]? trainWeights, double[] test, double[]? testWeights, int[]? times = null)
     {
         var known = Counted(train, trainWeights, double.IsFinite).OrderBy(r => r.Item).ToList();
         var asked = Counted(test, testWeights, double.IsFinite).ToList();
@@ -52,7 +56,19 @@ public static class ConstantAnswers
             return [];
 
         var total = known.Sum(r => r.Weight);
-        return [Scored(ConstantAnswer.Mean, known.Sum(r => r.Item * r.Weight) / total), Scored(ConstantAnswer.Median, Middle())];
+        List<ConstantAnswer> answers = [Scored(ConstantAnswer.Mean, known.Sum(r => r.Item * r.Weight) / total), Scored(ConstantAnswer.Median, Middle())];
+        if (times is not null && Latest() is { } level)
+            answers.Add(Scored(ConstantAnswer.Latest, level));
+        return answers;
+
+        // The latest time that has a label: the last rows of a table may wait for theirs.
+        double? Latest()
+        {
+            var counted = Enumerable.Range(0, train.Length).Where(i => double.IsFinite(train[i]) && (trainWeights?[i] ?? 1) > 0).ToList();
+            var last = counted.Max(i => times[i]);
+            var rows = counted.Where(i => times[i] == last).Select(i => (Item: train[i], Weight: trainWeights?[i] ?? 1)).ToList();
+            return rows.Sum(r => r.Item * r.Weight) / rows.Sum(r => r.Weight);
+        }
 
         // The middle of the two middle rows when the weight divides evenly between them, as a median of an even count is.
         double Middle()

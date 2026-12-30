@@ -48,7 +48,7 @@ public static partial class TrainCommand
     private static async Task<TrainSetup?> ResolveSetupAsync(
         string? modelName, string? label, string? task, int? time, int? maxTrials, string? trainers, int? epochs, string? metric, double? testSplit,
         string? groupColumn, string? weight, string? balance, bool portable, bool ensemble, string? encoder, int? bankSize,
-        string? userColumn, string? itemColumn, string? splitGroup, string? presentRule, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
+        string? userColumn, string? itemColumn, string? splitGroup, string? presentRule, string? splitTime, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
     {
         // Find project root
         string projectRoot;
@@ -124,6 +124,8 @@ public static partial class TrainCommand
             effectiveDefinition.SplitGroup = splitGroup.Trim();
         if (!string.IsNullOrWhiteSpace(presentRule))
             effectiveDefinition.PresentRule = presentRule.Trim();
+        if (!string.IsNullOrWhiteSpace(splitTime))
+            effectiveDefinition.SplitTime = splitTime.Trim();
         if ((ModelTrainingConfig.MaxTrialsConflict(effectiveDefinition)
              ?? ModelTrainingConfig.TrainersConflict(effectiveDefinition)
              ?? ModelTrainingConfig.TestSplitConflict(effectiveDefinition)
@@ -133,11 +135,15 @@ public static partial class TrainCommand
              ?? TrainingInput.BalanceConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.WeightConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.SplitGroupConflict(effectiveDefinition) ?? ModelTrainingConfig.EventConflict(effectiveDefinition)
-             ?? ModelTrainingConfig.PresentRuleConflict(effectiveDefinition)) is { } weightError)
+             ?? ModelTrainingConfig.PresentRuleConflict(effectiveDefinition)
+             ?? ModelTrainingConfig.SplitTimeConflict(effectiveDefinition)
+             ?? ModelTrainingConfig.PanelConflict(effectiveDefinition)) is { } weightError)
         {
             ErrorConsole.Error(Markup.Escape(weightError));
             return null;
         }
+        if (ModelTrainingConfig.TimeNotice(effectiveDefinition) is { } timeNotice)
+            WarningConsole.Warn(timeNotice);
 
         if (!string.IsNullOrWhiteSpace(encoder))
             effectiveDefinition.Encoder = encoder;
@@ -282,7 +288,7 @@ public static partial class TrainCommand
                 var mergedPath = CsvMerger.MergedPath(projectRoot, modelName);
                 Directory.CreateDirectory(Path.GetDirectoryName(mergedPath)!);
                 var merge = await TrainingDataFiles.MergeAsync(
-                    resolvedPaths, effectiveDefinition.Weight, effectiveDefinition.SplitGroup, mergedPath, records);
+                    resolvedPaths, effectiveDefinition.Weight, effectiveDefinition.SplitGroup ?? effectiveDefinition.SplitTime, mergedPath, records);
                 if (merge.Path is null)
                 {
                     ErrorConsole.Error(Markup.Escape(merge.Error!), Markup.Escape(merge.Guidance!));
@@ -548,6 +554,21 @@ public static partial class TrainCommand
             return PreparedData.Exit(1);
         }
 
+        var splitTimeRefusal = TrainingInput.SplitTimeRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile);
+        if (splitTimeRefusal is not null && heldOut is not null)
+        {
+            // A retraining turn's rows are answers as they were asked for, and a question need not carry the time: the turn's own rows are the test then.
+            Notices.Warn($"Not split by the time in '{effectiveDefinition.SplitTime}': {splitTimeRefusal.Message} The model is tested on the rows set apart for the decision instead.");
+            // Still no feature: the answers do not carry it.
+            effectiveDefinition.Columns = new Dictionary<string, ColumnOverride>(effectiveDefinition.Columns ?? []) { [effectiveDefinition.SplitTime!] = new() { Type = "ignore" } };
+            effectiveDefinition.SplitTime = null;
+        }
+        else if (splitTimeRefusal is not null)
+        {
+            ShowRefusal(splitTimeRefusal);
+            return PreparedData.Exit(1);
+        }
+
         if (TrainingInput.DuplicateColumnRefusal(resolvedDataFile, effectiveDefinition.Task, reportedAs: namedDataFile) is { } duplicateRefusal)
         {
             ErrorConsole.Error(Markup.Escape(duplicateRefusal), TrainingInput.DuplicateColumnGuidance);
@@ -743,7 +764,7 @@ public static partial class TrainCommand
         if (!string.IsNullOrEmpty(balance) && isClassificationTask && !string.IsNullOrEmpty(effectiveDefinition.Label))
         {
             var balanced = TrainingInput.Balance(resolvedDataFile, effectiveDefinition.Label, balance,
-                effectiveDefinition.Training?.TestSplit ?? ConfigDefaults.DefaultTestSplit, effectiveDefinition.SplitGroup);
+                effectiveDefinition.Training?.TestSplit ?? ConfigDefaults.DefaultTestSplit, effectiveDefinition.SplitGroup, effectiveDefinition.SplitTime);
             var balanceResult = balanced.Result;
 
             if (balanced.Split is { } splitResult)
@@ -751,7 +772,7 @@ public static partial class TrainCommand
                 AnsiConsole.WriteLine();
                 AnsiConsole.Write(new Rule("[blue]Pre-Balance Split[/]").LeftJustified());
                 AnsiConsole.WriteLine();
-                AnsiConsole.MarkupLine($"[green]✓[/] Stratified split: train={splitResult.TrainRows}, test={splitResult.TestRows}");
+                AnsiConsole.MarkupLine($"[green]✓[/] {(string.IsNullOrEmpty(effectiveDefinition.SplitTime) ? "Stratified split" : "Split by time")}: train={splitResult.TrainRows}, test={splitResult.TestRows}");
                 AnsiConsole.MarkupLine("[grey]  Test set is isolated from balancing to prevent data leakage.[/]");
                 AnsiConsole.WriteLine();
 
@@ -786,8 +807,9 @@ public static partial class TrainCommand
         }
 
         // Rows the caller set apart are the test rows. Not where the data file went through scripts of the project's own, which the held-out
-        // rows did not, nor where the project holds whole groups out: the split is then made here as for any training.
-        if (heldOut is not null && testDataFile is null && string.IsNullOrEmpty(effectiveDefinition.SplitGroup) && !preprocessingEngine.HasPreprocessingScripts())
+        // rows did not, nor where the project holds whole groups or the latest rows out: the split is then made here as for any training.
+        if (heldOut is not null && testDataFile is null && string.IsNullOrEmpty(effectiveDefinition.SplitGroup) && string.IsNullOrEmpty(effectiveDefinition.SplitTime)
+            && !preprocessingEngine.HasPreprocessingScripts())
             testDataFile = await HeldOutRows.ForTrainingAsync(heldOut, resolvedDataFile, appliedPrepSteps, effectiveDefinition.Label, effectiveDefinition.Weight, effectiveDefinition.Task);
 
         return new PreparedData(resolvedDataFile, testDataFile, allDataFilesUsed, preFeaturizer, preFeaturizerColumns, appliedPrepSteps, scriptsThatChangedValues, null);

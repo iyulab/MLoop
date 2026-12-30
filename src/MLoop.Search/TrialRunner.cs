@@ -62,6 +62,15 @@ namespace MLoop.Search;
 /// The hyperparameters to train instead of searching: one trial of the one candidate at this point, validated and refit as a search's best is.
 /// When it fails there is no model — other hyperparameters would be another training than the one asked for. Null: a search.
 /// </param>
+/// <param name="Time">
+/// The column that says when a row is from: trials are validated on the latest rows and fitted on those before (<see cref="TimedParts"/>). Never a
+/// feature, as <paramref name="Group"/>, and not together with it.
+/// </param>
+/// <param name="LabelTime">
+/// With <paramref name="Time"/>: the column that says when a row's label is known, when that is later than the row's own time — a row that
+/// forecasts from one day what happens a week later. A row whose label is known in the validated period is not fitted on (<see cref="TimedParts.Overlapping"/>).
+/// Never a feature. Null: a row's label is known at its time.
+/// </param>
 public sealed record SearchRequest(
     IReadOnlyList<TrainerCandidate> Candidates,
     IMetricPolicy Metric,
@@ -80,7 +89,9 @@ public sealed record SearchRequest(
     TimeSpan? BudgetWithBlend = null,
     Action<SamplingOutcome>? Probed = null,
     Action<string>? FirstTrialPastBudget = null,
-    SearchPoint? Fixed = null);
+    SearchPoint? Fixed = null,
+    string? Time = null,
+    string? LabelTime = null);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -116,8 +127,12 @@ public sealed record RetainedTrial(
 /// <param name="RefitSeconds">How long fitting the model took once the trials were done: the refit of the chosen trial, scoring it on the rows it learned, and any refit that stood in.</param>
 /// <param name="RefitRows">How many rows the model was fitted on.</param>
 /// <param name="RefitNotReproduced">
-/// True when the refit of the trial the search chose scored far below its validated score on the rows it learned, so
+/// True when the refit of the trial the search chose scored far below its validated score on the very rows of that score, which it had learned, so
 /// <paramref name="Best"/> is the trial whose refit stands in (<see cref="FallbackReason"/> says which and why).
+/// </param>
+/// <param name="FitOn">
+/// Fits <see cref="Best"/>'s pipeline on other rows of the same columns — more of them than the partition it was searched on, once it has been
+/// measured. Answers no model, and why, when the fit fails or does not reproduce the validated score on the rows of that score.
 /// </param>
 public sealed record SearchResult(
     IReadOnlyList<TrialResult> Trials,
@@ -132,7 +147,8 @@ public sealed record SearchResult(
     SamplingOutcome? Sampling = null,
     bool RefitNotReproduced = false,
     double RefitSeconds = 0,
-    int RefitRows = 0)
+    int RefitRows = 0,
+    Func<IDataView, CancellationToken, (ITransformer? Model, string? Why)>? FitOn = null)
 {
     /// <summary>
     /// The row of the training partition each of <see cref="OutOfFold"/>'s rows is, by position; null without them. The same for every
@@ -268,6 +284,10 @@ public sealed class TrialRunner
         ArgumentOutOfRangeException.ThrowIfNegative(request.KeepTopOutOfFold);
         if (request.KeepTopOutOfFold > 0 && !request.KeepOutOfFold)
             throw new ArgumentException("Keeping the best trials' answers needs the answers kept (KeepOutOfFold).", nameof(request));
+        if (request.Group is not null && request.Time is not null)
+            throw new ArgumentException("The folds follow the groups or the time, not both.", nameof(request));
+        if (request.LabelTime is not null && request.Time is null)
+            throw new ArgumentException("A label time is read against the rows' time: it needs Time.", nameof(request));
         _sink = sink;
     }
 
@@ -279,7 +299,7 @@ public sealed class TrialRunner
         var clock = new SearchClock(_time);
         var settings = _request.Settings;
         var keys = FoldPlan.LabelKeys(train, roles.Label);
-        var groups = _request.Group is { } group ? GroupedParts.Keys(train, group) : null;
+        var ties = TiesOf(train);
         // Every fold of every trial reads the training rows several times, and from a file each read parses them again — measured, a
         // linear or SDCA trial of a few seconds took a fifth of that once the rows were in memory, and sixteen public tables made 28 %
         // more trials in the same minute. Kept in memory when they fit (about four bytes a numeric cell, a kilobyte a text one); a table past the limit is
@@ -304,14 +324,14 @@ public sealed class TrialRunner
         // more than the search can spend, the search runs on a sample (SearchSample). Below the threshold none of this runs.
         var searchTrain = train;
         var searchKeys = (IReadOnlyList<string>)keys;
-        var searchGroups = groups;
+        var searchTies = ties;
         SamplingOutcome? sampling = null;
         int[]? sampledRows = null;   // the partition's row at each place of the sample
         if (_request.SampleLargeTables && keys.Length >= SearchSample.ProbeRows)
         {
-            var probe = ProbeSeconds(train, roles, keys, groups, schemas, classes, withMissingValues, columns, trainInMemory, clock, cancellationToken);
+            var probe = ProbeSeconds(train, roles, keys, ties, schemas, classes, withMissingValues, columns, trainInMemory, clock, cancellationToken);
             var probeSeconds = probe?.Seconds;
-            var folds = groups is not null && !FoldPlan.ForKeys(keys, _request.Stratify, settings.Seed, groups: groups).IsHoldout;
+            var folds = ties.SameShapeAtAnySize(keys, _request.Stratify, settings.Seed);
             // A probe cut short says even the smallest sample's first trial is over the allowance: the search runs on that sample.
             var searchRows = probe is not { } timed ? keys.Length
                 : timed.Cut ? Math.Min(SearchSample.ProbeSample, keys.Length)
@@ -323,14 +343,14 @@ public sealed class TrialRunner
                     cache: trainInMemory ? searchRows * SearchSample.CopyBelow <= keys.Length : KeepsRowsInMemory(searchRows, train.Schema.Count, textColumns));
                 searchKeys = [.. keys.Where((_, i) => keep[i])];
                 sampledRows = [.. Enumerable.Range(0, keys.Length).Where(i => keep[i])];
-                searchGroups = searchGroups?.Where((_, i) => keep[i]).ToArray();
+                searchTies = ties.Kept(keep);
             }
             sampling = new SamplingOutcome(keys.Length, searchRows, keys.Length, probeSeconds ?? 0,
                 probe is { } measured ? SearchSample.FirstTrialSeconds(searchRows, measured.Seconds, SearchSample.ProbeSample, folds) : null,
                 probe?.Cut ?? false);
             _request.Probed?.Invoke(sampling);
         }
-        var plan = FoldPlan.ForKeys(searchKeys, _request.Stratify, settings.Seed, groups: searchGroups);
+        var plan = searchTies.Plan(searchKeys, _request.Stratify, settings.Seed);
         // What a refit of the winner costs against the fit the trial measured: on all the rows, the sample's fit scaled by the rows.
         var scale = (double)keys.Length / searchKeys.Count;
 
@@ -529,7 +549,10 @@ public sealed class TrialRunner
         // them. That the two agree is an assumption, and a solver whose result moves with the row count breaks it (a linear
         // model scored 0.97 on 80-row folds and 0.67 on the 120 rows it was then fitted on, its own training rows). The refit is
         // scored on the rows it learned: one that falls far short of the validated score did not reproduce what chose it, and
-        // the next-best trial's refit stands in, as long as the time allows.
+        // the next-best trial's refit stands in, as long as the time allows. It is scored on the rows the trial was validated on — every
+        // row, over the folds; with a held-out part, that part alone. The other rows may be harder or easier (the periods before the
+        // latest one, when the rows are split by time), and their score is not one to set beside the validated one.
+        var validatedRows = plan.IsHoldout ? ValidatedRows(searchTrain, plan) : refitData;
         string? fallback = null;
         var notReproduced = false;
         ITransformer? model = null;
@@ -570,7 +593,7 @@ public sealed class TrialRunner
             }
             lastRefitSeconds = (clock.Elapsed - attemptStarted).TotalSeconds;
 
-            var learned = ScoreOn(fitted, refitData);
+            var learned = ScoreOn(fitted, validatedRows);
             if (attempt == 0 && learned is { } first)
                 winnerLearned = first;
             if (Reproduces(candidate, learned))
@@ -604,7 +627,9 @@ public sealed class TrialRunner
             : null;
         return new SearchResult(trials, used.Trial, used.Score, model, fallback, plan, top.Trial, used.OutOfFold, retained,
             sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced,
-            RefitSeconds: (clock.Elapsed - refitStarted).TotalSeconds, RefitRows: refitRows)
+            RefitSeconds: (clock.Elapsed - refitStarted).TotalSeconds, RefitRows: refitRows, FitOn: (rows, cancel) => refitRows < keys.Length
+                ? (null, "a fit on all of them would take more of the time budget than it may")
+                : FitOn(used, rows, validatedRows, cancel))
         {
             OutOfFoldRows = used.OutOfFold is { } answers ? RowsOf(answers) : null,
         };
@@ -616,15 +641,49 @@ public sealed class TrialRunner
         }
     }
 
+    private (ITransformer? Model, string? Why) FitOn(Scored trial, IDataView rows, IDataView validatedRows, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var context = new MLContext(_request.Settings.Seed);
+            using var stop = FitCancellation.Register(context, cancellationToken);
+            var fitted = trial.Pipeline(context).Fit(rows);
+            var learned = ScoreOn(fitted, validatedRows);
+            return Reproduces(trial, learned)
+                ? (fitted, null)
+                : (null, $"it scored {Format(learned!.Value)} on the rows it learned, against {Format(trial.Value)} validated");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return (null, ex.GetBaseException().Message);
+        }
+    }
+
+    // The groups or the times of the rows, and the times their labels are known.
+    private RowTies TiesOf(IDataView train)
+    {
+        if (_request.Time is not { } time)
+            return new RowTies(_request.Group is { } group ? GroupedParts.Keys(train, group) : null, null);
+        if (_request.LabelTime is not { } labelTime)
+            return new RowTies(null, TimedParts.Read(GroupedParts.Keys(train, time)).Order ?? throw new ArgumentException($"Column '{time}' holds a cell that is no time.", nameof(train)));
+        var (times, labelTimes, problem) = TimedParts.Read(GroupedParts.Keys(train, time), GroupedParts.Keys(train, labelTime));
+        return problem is { } p
+            ? throw new ArgumentException($"Row {p.Row} of '{time}' or '{labelTime}' holds '{p.Cell}', which is no time like the others.", nameof(train))
+            : new RowTies(null, times, labelTimes);
+    }
+
     // How many trials beyond the chosen one may be refit when a refit does not reproduce its validated score, and how far past the
     // budget the search may run to do it (the refits it reserved time for are the first; each further one needs the time of the last).
     private const int RefitAlternatives = 3;
     private const double RefitOverrun = 1.5;
 
-    // A refit is scored on the rows it learned and may fall short of the validated score by this many standard errors, or this
+    // A refit is scored on the rows its trial was validated on, which it has learned, and may fall short of the validated score by this many standard errors, or this
     // share of the score, whichever is wider — a model scored on its own rows does not usually do worse than on rows it never saw.
     private const double RefitSlackErrors = 4;
     private const double RefitSlackShare = 0.1;
+
+    private static IDataView ValidatedRows(IDataView rows, FoldPlan plan)
+        => new MLContext().Data.FilterRowsByColumn(new HoldoutView(rows, plan.FoldOf, plan.Validated[0]), HoldoutView.ColumnName, 0.5, 1.5);
 
     // The request's metric of the model on the rows, or null when it has none to judge by.
     private double? ScoreOn(ITransformer model, IDataView rows)
@@ -642,7 +701,7 @@ public sealed class TrialRunner
         }
     }
 
-    // Whether a refit's score on the rows it learned is close enough to the trial's validated score. No score to judge by: it is.
+    // Whether a refit's score on the validated rows, which it learned, is close enough to the trial's validated score. No score to judge by: it is.
     private bool Reproduces(Scored trial, double? learned)
     {
         var error = trial.Score.StandardError is { } errors && errors.TryGetValue(_request.Metric.Name, out var se) && double.IsFinite(se) ? se : 0;
@@ -722,7 +781,7 @@ public sealed class TrialRunner
     // is stopped at SearchSample.ProbeCutShare of the allowance for a first trial — a table so wide or a trainer so slow that 10,000 rows
     // already pass the allowance would otherwise spend the budget on measuring it — and reports that it was cut.
     private (double Seconds, bool Cut)? ProbeSeconds(
-        IDataView train, ColumnRoles roles, string[] keys, string[]? groups, List<(string Id, TrainerCandidate Candidate)> schemas, int classes,
+        IDataView train, ColumnRoles roles, string[] keys, RowTies ties, List<(string Id, TrainerCandidate Candidate)> schemas, int classes,
         IReadOnlySet<string> withMissingValues, TrainerColumns columns, bool trainInMemory, SearchClock clock, CancellationToken cancellationToken)
     {
         var settings = _request.Settings;
@@ -732,7 +791,7 @@ public sealed class TrialRunner
         try
         {
             var data = SearchSample.Rows(new MLContext(settings.Seed), train, keep, cache: !trainInMemory);
-            var probePlan = FoldPlan.ForKeys(probeKeys, _request.Stratify, settings.Seed, groups: groups?.Where((_, i) => keep[i]).ToArray());
+            var probePlan = ties.Kept(keep).Plan(probeKeys, _request.Stratify, settings.Seed);
             var withText = roles.Of(ColumnRole.Text).Count > 0;
             var first = new EciSchemaProposer([.. schemas.Select(s => (s.Id, s.Candidate.CostFor(classes, withText)))], settings.Seed).Propose();
             var schema = schemas.First(s => s.Id == first);

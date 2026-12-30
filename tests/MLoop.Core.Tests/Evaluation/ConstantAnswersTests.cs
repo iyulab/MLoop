@@ -12,6 +12,8 @@ public class ConstantAnswersTests
 
     private sealed class Number { public float Label { get; set; } public float Weight { get; set; } = 1; }
 
+    private sealed class Dated { public string Month { get; set; } = ""; public float Label { get; set; } public float Weight { get; set; } = 1; }
+
     private sealed class Word { public string Label { get; set; } = ""; public float Weight { get; set; } = 1; }
 
     private sealed class Flag { public bool Label { get; set; } }
@@ -40,6 +42,25 @@ public class ConstantAnswersTests
         // The test rows' own mean is not known beforehand: R² 0 is out of reach of a constant when the label has moved.
         var answers = ConstantAnswers.Of(Numbers(1, 2, 3), Numbers(11, 12, 13), "regression", "Label", null, RegressionMetrics)!;
         Assert.True(answers[0].Metrics["r_squared"] < -100);
+    }
+
+    [Fact]
+    public void ARunSplitByTime_IsAlsoAnsweredWithTheLatestLevel()
+    {
+        // Not in the order of time; the latest month's third row has no label and the fourth no weight.
+        var train = _ml.Data.LoadFromEnumerable(new[]
+        {
+            new Dated { Month = "2024-03-01", Label = 30 }, new Dated { Month = "2024-01-01", Label = 2 }, new Dated { Month = "2024-03-01", Label = 34 },
+            new Dated { Month = "2024-03-01", Label = float.NaN }, new Dated { Month = "2024-03-01", Label = 900, Weight = 0 }, new Dated { Month = "2024-02-01", Label = 10 },
+        });
+        var test = _ml.Data.LoadFromEnumerable(new[] { new Dated { Month = "2024-04-01", Label = 36 }, new Dated { Month = "2024-05-01", Label = 40 } });
+
+        var answers = ConstantAnswers.Of(train, test, "regression", "Label", "Weight", RegressionMetrics, "Month")!;
+
+        Assert.Equal([ConstantAnswer.Mean, ConstantAnswer.Median, ConstantAnswer.Latest], answers.Select(a => a.Answer));
+        Assert.Equal(32, answers[2].Value!.Value, 9);
+        Assert.Equal(6, answers[2].Metrics["mae"], 9);
+        Assert.Equal(ConstantAnswer.Latest, ConstantAnswers.Best(answers, "r_squared")!.Value.Answer.Answer);
     }
 
     [Fact]
