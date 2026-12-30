@@ -348,6 +348,10 @@ public partial class TrainingRunner
         if (!string.IsNullOrEmpty(config.SplitGroup))
             SayGroups(trainSet, testSet, config);
 
+        // A label the model's own answer takes the place of is compared with itself: every model scores perfectly.
+        if (LabelNameCheck.Refusal(config.Task, config.LabelColumn) is { } nameRefusal)
+            throw new InvalidOperationException(nameRefusal);
+
         // A number-valued label that the loader read as text fails every trainer the same opaque way; say which values did it, now.
         if (NumericLabelCheck.Refusal(trainSet, config.Task, config.LabelColumn) is { } labelRefusal)
             throw new InvalidOperationException(labelRefusal);
