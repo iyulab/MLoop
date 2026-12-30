@@ -1,0 +1,135 @@
+[
+ {
+  "id": 344,
+  "name": "mv",
+  "task": "regression",
+  "target": "y",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 546,
+  "name": "sensory",
+  "task": "regression",
+  "target": "Score",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 41539,
+  "name": "rainfall_bangladesh",
+  "task": "regression",
+  "target": "Rainfall",
+  "openml_licence": "CC0 1.0"
+ },
+ {
+  "id": 41700,
+  "name": "CPMP-2015-regression",
+  "task": "regression",
+  "target": "runtime",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 41704,
+  "name": "ASP-POTASSCO-regression",
+  "task": "regression",
+  "target": "runtime",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 42495,
+  "name": "delays_zurich_transport",
+  "task": "regression",
+  "target": "delay",
+  "openml_licence": "CCZero"
+ },
+ {
+  "id": 42545,
+  "name": "stock_fardamento02",
+  "task": "regression",
+  "target": "qts",
+  "openml_licence": "CC0"
+ },
+ {
+  "id": 46148,
+  "name": "cost",
+  "task": "regression",
+  "target": "time",
+  "openml_licence": "Publicly available"
+ },
+ {
+  "id": 46297,
+  "name": "seoul_bike_sharing_demand",
+  "task": "regression",
+  "target": "13",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46772,
+  "name": "munich-rent-index-1999",
+  "task": "regression",
+  "target": "rent",
+  "openml_licence": "CC0: Public Domain"
+ },
+ {
+  "id": 47176,
+  "name": "cat_adoption",
+  "task": "regression",
+  "target": "time",
+  "openml_licence": "MIT"
+ },
+ {
+  "id": 47247,
+  "name": "basildon-house-prices-2025",
+  "task": "regression",
+  "target": "price_gbp",
+  "openml_licence": "CC BY"
+ },
+ {
+  "id": 47248,
+  "name": "essex-house-prices-2025",
+  "task": "regression",
+  "target": "price_gbp",
+  "openml_licence": "CC BY"
+ },
+ {
+  "id": 47287,
+  "name": "medicaid-dental-paid-by-state-2018-2024",
+  "task": "regression",
+  "target": "paid_per_line_wavg_usd",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 48248,
+  "name": "food_calorie_searches_36_languages",
+  "task": "regression",
+  "target": "avg_monthly_searches",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 48266,
+  "name": "pak_cities",
+  "task": "regression",
+  "target": "log_population",
+  "openml_licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)"
+ },
+ {
+  "id": 48267,
+  "name": "pak_crops",
+  "task": "regression",
+  "target": "yield_kg_per_ha",
+  "openml_licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)"
+ },
+ {
+  "id": 48270,
+  "name": "pak_earthquakes",
+  "task": "regression",
+  "target": "mag",
+  "openml_licence": "Public Domain (U.S. Geological Survey)"
+ },
+ {
+  "id": 48766,
+  "name": "CS2-Skin-Float-Premiums",
+  "task": "regression",
+  "target": "premium_pct",
+  "openml_licence": "CC BY 4.0"
+ }
+]
