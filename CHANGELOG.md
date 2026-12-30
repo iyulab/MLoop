@@ -6,6 +6,165 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`mloop export onnx` writes a blend (`--ensemble`).** The graph holds the members and the average that joins them, under the outputs a single model's graph has, for
+  binary and multiclass classification and regression; it was refused. A small neural network is written too, alone or as a member, as operators of ONNX's default set: missing and
+  infinite cells and values far outside the training rows are answered as the model answers them. `--ensemble` and `--portable` can be asked for together.
+- **`train --ensemble` blends multiclass models too.** The blend is the normalized weighted geometric mean of the class probabilities of up to five of the
+  search's best trials, in one `model.zip` that answers under the same class names; it is saved when it scores better out of fold than the best
+  trial with both calibrated as they are served. Made for at most 30 classes. `ensemble: true` in `mloop.yaml` and `"ensemble": true` in `POST /train` ask for it as before.
+- **Two image classifiers are compared picture by picture.** `mloop evaluate <folder> --against <experiment|production>` and `POST /evaluate` with
+  `against` pair the two models' answers on one folder, with the 95% interval of the difference, where they gave the metrics alone. The gate rule
+  `better_than_production` judges a picture model on a folder of labeled pictures, where it refused every one. What each model answers for a single
+  picture is `POST /predict?experiment=`. A training run does not compare picture models by itself: it cannot tell a folder's pictures from the ones
+  it was trained on.
+- **`mloop train --settings-from <experiment>|production` trains an earlier run's trainer and hyperparameters without searching, and `mloop retrain --no-search`
+  does so with those of the model in production.** The run is one validated trial and its refit; the promotion is decided as before. Refused, before the data is
+  read, when the earlier run's trials are gone, when it was another task's, or together with an option that only a search reads.
+- **`mloop train --trainers a,b` (`training.trainers` in `mloop.yaml`) searches among the trainers named.** Where a table's good trainer is known, as when it
+  is trained again every month, the search need not pay for the others: one trainer and a small `--max-trials` are a few fits. A name the task does not have
+  is refused with those it has, before anything is trained; so is the option on a task that searches no trainers.
+- **`mloop train --present-rule "ng if pressure / temperature > 0.27"`** (`present_rule:` in `mloop.yaml`) scores the way an answer is decided today beside the model, on
+  the rows held out of its training, and compares the two row by row. A model that is not clearly better does not pass the quality gate. For a regression the rule is the
+  expression that gives the number. The `result` event of `--json` has the comparison as `presentRule`; `POST /train` takes the rule as `"presentRule"`,
+  and `GET /jobs/{id}` and `GET /experiments/{id}` answer with the comparison under the same name.
+- **`mloop prep plan --set` declares every step type**: `--operator`, `--value`, `--format`, `--expression`, `--map`, `--window`, `--time-column` and `--count` give what a
+  `filter-rows`, `parse-datetime`, `add-column`, `rename-columns`, `rolling`, `resample` or `sample` step needs. Each step in `--json` has its options as `details`.
+- **`filter-rows` compares dates**: `operator: gte` with `value: "2026-08-01"` keeps the rows from that day on. A date is written year first; before, only a number was taken.
+- **A metric script reads the columns of the rows it scores: `ctx.Column("region")`.** Any column of the file, whether the model reads it or not, as text
+  and in the order of `Predictions` - in training and in `evaluate` - so a script can measure a segment by itself, or weigh an error by
+  an amount in the row.
+- **A metric script reads out-of-fold answers: `ctx.OutOfFold`.** The kept model's answers on the training rows, each by a model fitted without that
+  row, with their own `Labels`, `Scores` and `Column(name)` - in binary, multiclass and regression training; `null` in `evaluate`.
+- **The task `panel-forecasting` forecasts many series with one model.** `panel: {series, time, season, long_season, known_ahead, label_form, refit}` and `horizon` say how a
+  table of many series is read into rows of one series, one forecast origin and one step ahead, built from nothing after the origin, whose label is
+  learned against the series' level and size (`label_form: scaled`; `difference` and `ratio` are the others); one regression is trained on those rows, split by origin,
+  and the model measured is the one kept (`refit: true` fits it again on every row once measured; `testPeriod.refitThrough` is then the last date learned, and an evaluation on dates up to it warns).
+  `long_season` is read only when asked for; training says when a daily table is long enough to try the year, and refuses it when only the period tested reaches that far back. A series'
+  size is at least a quarter of its mean over its whole history, so that one starting again after a long stop does not outweigh the others; one with nothing but zeros so far is not
+  learned from and is forecast as zero. The experiment records the recipe (`config.panel`),
+  and `mloop predict <history.csv>` builds the rows of the last date with a value and answers `series, date, forecast, lower, upper`; `--json` and
+  `POST /predict`, whose rows are then the history, answer the same as `series`, `date`, `score` and its band. `mloop evaluate` and
+  `POST /evaluate` score the last `horizon` dates of a history in the series' own unit (`mae`, `rmse`, `wape`, `mase`, `interval_coverage`), and `--against`
+  pairs two such models by series, as automatic promotion does on the history `data.test` names. Without such a history, a model whose `label_form` or
+  `horizon` differs from production's is not promoted on recorded scores, which are then in different units. `predict` refuses a history
+  in which a series has no value on the day the forecast starts from, or no known-ahead cell on a date forecast. Before, `forecasting` read one series a model, which learned from that
+  series' history only.
+- **`TrainingConfig.LabelTime`: rows whose label is known later than their own time.** With `SplitTime`, a row before the tested (or validated) period whose label
+  is known inside it is trained on in neither part — a row that forecasts from one day what happens a week later would otherwise have learned the answer.
+  `SearchRequest.LabelTime` does the same for the search's folds (`FoldPlan.Unused`).
+- **A run records what an answer that reads no feature scores on its test rows** (`baseline`): the training rows' mean and median for a regression,
+  their most common class (and their class shares, for `log_loss`) for a classification, weighted as the model's metrics are. `mloop train` prints the
+  better one under its table; `train --json`, `compare --json`, `GET /jobs/{id}`, `GET /experiments/{id}` and `report.md` carry them. An error such
+  as an `rmse` of 12 had nothing beside it to say whether it is small.
+- **`mloop train --refit-full`, `refit_full:` in `mloop.yaml`, `"refitFull"` for `POST /train`: the saved model is fitted again on every row once it is
+  measured.** The rows held out to measure a model were lost to it. With the option the same trainer, settings and featurization are fitted once
+  more on all of them. The metrics stay those of the model fitted without the held-out rows - `train`, `list`, `compare` and `report.md` say so,
+  and `refit` in `metadata.json`, `train --json`, `compare --json`, `GET /jobs/{id}` and `GET /experiments/{id}` (`refitRows` in `list --json`) has the
+  rows the saved model learned - and so do its calibration, its prediction intervals and the gate. A fit that fails or does not reproduce
+  the validated score leaves the measured model, with a warning. Binary and multiclass classification and regression.
+- **A classifier's answer can list fewer classes**: `POST /predict?topClasses=<n>` and `mloop predict --json --top-classes <n>` keep each row's
+  `n` most probable classes, the predicted label always among them; `0` leaves `probabilities` out. A label of a few hundred classes
+  answered every row with all of them, about 10 KB a row.
+- **A regression judged by `mae` whose labels are mostly 0 is told so before training.** Half or more of the labels at 0 make 0 their median, the
+  answer absolute error is least for: answering 0 to every row is then what a model has to beat, and a model of amounts scores worse than it - the
+  promotion gate refused such models with no word on why. Training warns, on every surface, and names `metric: rmse` for amounts
+  (`ZeroHeavyLabel`). `mloop analyze profile` says it before a model is trained (`zero-heavy-label: <column> (…)`): for the label of a model in
+  `mloop.yaml` judged that way, and for a label given with `--label` alone when it holds more than two different numbers.
+- **The prep step `join-aggregate` adds columns from another table of the project** - a customer's orders, a machine's readings - aggregated by a key:
+  `file`, `on` and `aggregates` (`amount:sum:total`). The table is read again wherever the model is used, `serve` included, so rows are sent with the key
+  alone; a table that is no longer the one training read is said, and one that is missing is refused.
+  `mloop prep plan --set join-aggregate --file datasets/orders.csv --on customer --aggregates amount:sum:total,amount:mean`.
+- **`event:` in `mloop.yaml` declares that some rows were still being watched** - customers who have not left, machines that have not failed: `column` says whether
+  it has happened, `time` how long the row was watched. Neither is a feature any longer, and training on such a table warns that it takes the time so
+  far for the time it took. Labels and scores do not change.
+- **Releases carry an archive that needs no .NET**: `mloop-<platform>-self-contained` is a folder with mloop, the server and the .NET runtime, for a machine
+  that takes only the files brought to it. `mloop serve` works from it, which the one-file binary does not hold. `mloop update --json` names such a copy `self-contained`.
+- **Split by time: `mloop train --split-time <column>`, `split_time:` in `mloop.yaml`, `"splitTime"` for `POST /train`.** A model that will be asked about
+  later dates is tested, split by row, on days whose neighbours it was trained on, and the score does not hold on the next period. With the
+  column declared, the latest rows are tested on, every row of one time goes to one side, and the search chooses its model on the latest of
+  the rows left. The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
+  periods, and the `result` event of `train --json` and the experiment's `metadata.json` carry them as `testPeriod`, as does `GET /experiments/{id}`. Binary and multiclass classification and regression; not
+  together with `split_group`. A cell that is no time, or a period that holds one class of two, is refused before an experiment is made.
+  A `mloop retrain` turn splits its training by the time too when the answers were logged with the column; when they were not, it tests on the rows it keeps for
+  its decision and says so.
+- **A regression can learn the logarithm of its label: `mloop train --label-transform log`, `label_transform: log` in `mloop.yaml`, `"labelTransform"` for
+  `POST /train`.** On a label whose sizes lie orders of magnitude apart the large rows decide what is learned, and the small ones are answered badly as a
+  share of their size. Predictions, their intervals and the error metrics stay in the label's own unit wherever the model is read. Every label must be above zero - a row that
+  is not is named and the run refused - and the model cannot be exported to ONNX. An answer is nearer a median than a mean, so a sum of answers comes out low.
+  A prediction's interval is a factor around the answer, not a distance: the same share of a small value as of a large one, and never below zero. `metrics` has it as
+  `interval_log_half_width_<level>`, `norm_interval_log_q_<level>`, `interval_log_beta` and `interval_log_residual_std`, in place of the names without `log`.
+- **Regression reports `mape`** (0.1 is ten per cent) in training and `evaluate`, weighted when the run is, and `--metric mape` ranks trials by it. It is left out when a label is
+  zero, and refused as the metric then.
+- Training says so when `extract-date` makes features of a date and the rows are split without looking at time.
+- Scores on later rows are kept apart from scores by row as those on unseen groups are; `compare --json` and the HTTP answers that carry `splitGroup` carry `splitTime`.
+
+### Changed
+
+- **`train --ensemble` on a regression also tries extra trees (`ExtraTrees`)**, a forest whose every tree reads all the rows and draws its thresholds at random. ML.NET has no such
+  trainer; it is MLoop's own. The forest is part of the one `model.zip`, reads a missing value as one above every threshold, and is written by `mloop export onnx`. A tree has at most
+  10,000 leaves and a forest 256 trees, which keeps the model file in the tens of megabytes. Not tried on a table with a text column, nor without `--ensemble`.
+- **`train --ensemble` uses the time limit it is given.** The search always stopped after 70 % of it, also when the members took a second or two to fit. It now goes on while
+  the members could still be fitted, does not fit its own best model a second time as a member, and stops a trial that would leave no time to fit its model again. A blend too long
+  to fit is chosen again without its costliest member, where the single best model was the answer; one whose members are all fitted is no longer given up.
+- **A text column is read by its runs of one and two characters too**, beside its words and its runs of three, which were all it was read by. Most short Korean words are one or two syllables and
+  were seen only inside a longer run. A model trained on text is up to half as large again, and a fit on long documents takes 1.5 to 2 times as long. Models trained before answer as they did.
+- **Breaking: the quality gate holds a model to what an answer that reads no feature scores on the same test rows** (`baseline`), in place of R² 0 and
+  the most common class's share of the whole table. Where the label moves between the rows trained on and those tested on, as with groups held out
+  whole, R² 0 asked for the test rows' own mean, and a model much better than any constant was kept in staging. Error metrics and a multiclass
+  `log_loss` are held to it too: a model with a larger `mae` than the training rows' median passed when its R² was above 0, and nothing held `log_loss`.
+  Experiments recorded without a baseline are judged as before. A regression split by time is also held to the level of the latest rows trained on:
+  where the label drifts, a model better than the mean of the whole past can be worse than answering that nothing will change.
+- **Training again on the same file replaces production only when the new model is clearly better.** With no weighted feedback and no `data.test`, the recorded
+  scores decided, so a retrained model could go in for one held-out row more. Each run now records how its model did on every held-out
+  row (`held-out-losses.json`), and when both models held out the same rows the promotion pairs them — by `auc` or `auprc` when the binary models
+  were chosen by it, else by wrong answers or squared errors; a smaller gain stays in staging, with the numbers. Where the rows differ the recorded scores still decide, and the run says the difference may be chance.
+  `promote --history` keeps what decided (`comparison`, new in `--json` and `GET /promotions`).
+- **Training starts sooner on a long table.** The checks before the search each read the whole file, made a string of every cell, and the one that decides which columns are
+  left out wrote the table again for every kind of column it dropped. They now look at the cells where they stand in the line, decide the columns in one file, and count the
+  values of text columns only: on 400,000 rows and 37 columns the checks took 16 s instead of 62, with the same answers.
+- **A regression's test rows are scored fewer times after the search.** When they do not fit in memory, its metrics and interval widths each scored them again; the label
+  and the score alone are now kept, which fit.
+- **A first trial longer than `--time` is said while the run can still be stopped.** The probe of a large table that forecasts it says so before the
+  search starts, and on any table a warning comes the moment the first trial passes `--time` without finishing. On 32,000 rows of 303 classes and
+  `--time 600` that trial took 2,300 s, and the only sign was a warning at the end. The warning at the end now also says how long the fit of the
+  chosen model on all the rows took after the trial — about as long again, the rest of the run's time — and no longer says the class count matters
+  only for one-versus-all trainers.
+- **A regression optimized for `mae` also tries its best settings fitted for the absolute error.** The trainers minimize the squared error whatever
+  the metric, so a few rows with labels far from the rest decided what a model asked for the smallest mean absolute error learned. Up to five of
+  the best trials are now fitted once more, each row weighted by one over its error, in at most a quarter of the time budget and beyond
+  `--max-trials`; they are trials like the others (`AbsoluteError: true` among their parameters) and one becomes the model only when it scores better.
+- **Two models of a regression optimized for `mae` are compared by the absolute error** — by `evaluate --against`, a `better_than_production` gate, and
+  what decides whether a new model replaces production. They were compared by the squared error, so a model clearly better at the metric it was
+  trained for could be refused for a few large errors. `measure` in `--json` is then `absolute_error`.
+
+### Fixed
+
+- **`train --ensemble` on a binary table weighs trials of every trainer.** `FastForest` gives a score and no probability, so its trials were left out of the
+  blend and of the best single score a blend has to beat: where a forest was the best trial, a blend that scored worse than it out of fold could be
+  saved in its place. Such a trial now enters with the calibrated probability it would be saved with, and its member serves the same one.
+- **A paired comparison counts a row of a class a multiclass model was never trained on as one it gets wrong.** Such rows were left out for both
+  models, so a candidate that had learned a new class gained nothing by it against the model that cannot answer it, in `evaluate --against`, the
+  gate and promotion alike.
+- **`mloop evaluate` warns when the file is the one the training data was prepared from.** After a `prep:` step or a merge of several files, the model was trained on
+  a prepared copy, and evaluating on the original file gave no "trained on this file" warning: the overstated metrics read as a measurement on unseen rows.
+  `POST /evaluate` answers with the same warning. Experiments recorded before this version do not have the original file's fingerprint and are not warned about.
+- **A prep step without a `type` is refused with how to write one.** `- filter-rows:` in place of `- type: filter-rows` made `validate`, `train` and `prep plan` end with
+  "Object reference not set to an instance of an object".
+- **`mloop prep plan --set` refuses a step that cannot run.** `--set filter-rows --columns month` was written without its operator and value and answered as a success;
+  the next `mloop train` failed. `drop-duplicates --columns` looked at whole rows, not at those columns.
+- **`mloop update` of a release binary says when GitHub limits the requests of its network address**, instead of an HTTP 403 without a reason.
+- **The best trial of a search is no longer given up because the rows it was not validated on are harder.** The model fitted again on the whole
+  training partition has to reproduce the score that chose it, and was scored on every row it learned; it is now scored on the rows of that score. With one
+  part held out — the latest period, when the rows are split by time — the two are different rows: a trial with an error of 0.15 on the latest period was
+  replaced by one with 0.26, since the periods before it were harder.
+- **A classification of many rare classes is no longer called near random for its macro accuracy alone.** The diagnostics after training read the score
+  against always answering the most common class, and say which of the two a low average over classes is: a model that learned nothing, or one that
+  answers most rows right and misses classes with few rows. A regression's are read against the mean the same way.
+
+## [0.61.0] - 2027-01-04
+
 ### Breaking for readers
 
 - `POST /predict` with pictures and `POST /embed` refuse a field they do not take, as every other endpoint does, naming it. A misspelt `scoreTreshold` was ignored and the answer came at the default, and
@@ -26,12 +185,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Scoring a file after a `rolling` step says which first rows read a shorter window.** `mloop predict` and `mloop evaluate` warn that the first
   `window_size - 1` rows' rolling columns read fewer rows than the window - right for a file that starts a series, wrong for one that continues earlier
   rows, which the file cannot tell - and how to give those rows. The rows are answered as before. `ScoringPrep.Apply` takes the `notes` to fill.
-- **`mloop export onnx` writes a blend (`--ensemble`).** The graph holds the members and the average that joins them, under the outputs a single model's graph has, for
-  binary and multiclass classification and regression; it was refused. A small neural network is written too, alone or as a member, as operators of ONNX's default set: missing and
-  infinite cells and values far outside the training rows are answered as the model answers them. `--ensemble` and `--portable` can be asked for together.
-- **`train --ensemble` blends multiclass models too.** The blend is the normalized weighted geometric mean of the class probabilities of up to five of the
-  search's best trials, in one `model.zip` that answers under the same class names; it is saved when it scores better out of fold than the best
-  trial with both calibrated as they are served. Made for at most 30 classes. `ensemble: true` in `mloop.yaml` and `"ensemble": true` in `POST /train` ask for it as before.
 
 - **`mloop list --json` and `GET /experiments` say which columns a file needs for a prediction** (`experiments[].inputColumns`: `name`, `type`). They are the names the file has before
   the prep steps the model was trained after: a column a step renamed or made is given as the column it comes from, whose `type` is `null` when the step made others of it.
@@ -65,12 +218,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Breaking: a `prep:` that leaves a column made of the label is refused** by `train`, `validate` and `prep run`: a `rolling` window over the label, which holds the
   row's own answer, or an `add-column` that copies it. Such a model scored well on a table of noise, was promoted, and then refused every file to predict, which has no
   answers to make the column of. A column that a later step removes, or makes the label, is taken.
-- **`train --ensemble` on a regression also tries extra trees (`ExtraTrees`)**, a forest whose every tree reads all the rows and draws its thresholds at random. ML.NET has no such
-  trainer; it is MLoop's own. The forest is part of the one `model.zip`, reads a missing value as one above every threshold, and is written by `mloop export onnx`. A tree has at most
-  10,000 leaves and a forest 256 trees, which keeps the model file in the tens of megabytes. Not tried on a table with a text column, nor without `--ensemble`.
-- **`train --ensemble` uses the time limit it is given.** The search always stopped after 70 % of it, also when the members took a second or two to fit. It now goes on while
-  the members could still be fitted, does not fit its own best model a second time as a member, and stops a trial that would leave no time to fit its model again. A blend too long
-  to fit is chosen again without its costliest member, where the single best model was the answer; one whose members are all fitted is no longer given up.
 - `analyze` and `info --analyze` say when an analysis read more than 5% of a column as its median because the values are missing (outliers, feature importance).
 - A search no longer varies LightGBM's subsample fraction: it had no effect on a model, because ML.NET samples rows only when a frequency is given as well. A search of the same seed
   walks through other settings than before.
@@ -78,13 +225,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   often worse than trees; it is wrong on other rows, which is what a blend gains from. Measured in 60 s with five splits, against the blend before: on 25 public regression tables not used while building it the
   RMSE was lower on 19, level on 4 and higher on 2 (median -2 %; on five of them 27 to 88 %). Against FLAML on the same tables the blend went from ahead on 6 and behind on 12 to ahead on 15 and
   behind on 3. On six further tables it was no better on the whole (lower on 1, higher on 2). The network takes time from the trees: of four tables where 60 s left it worse, one still was at 240 s. The network has no other dependency and is saved in the same `model.zip`; it is not tried on a table with a text
-  column, and `export onnx` writes one as it writes a tree. Without `--ensemble` nothing changes. A `model.zip` with a network in it is read by this version on, and with ML.NET
+  column, and `export onnx` refuses a model that holds one, as it refuses a blend. Without `--ensemble` nothing changes. A `model.zip` with a network in it is read by this version on, and with ML.NET
   alone only after `NetworkTrainer.Register(mlContext)`.
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is
   fitted; every pass of a trainer over the rows split all the text again. On 1,000 long documents of 20 classes a trial took 38 s instead of 62 s (L-BFGS) and
   7 s instead of 17 s (SDCA). A trial of the same settings scores the same.
-- **A text column is read by its runs of one and two characters too**, beside its words and its runs of three, which were all it was read by. Most short Korean words are one or two syllables and
-  were seen only inside a longer run. A model trained on text is up to half as large again, and a fit on long documents takes 1.5 to 2 times as long. Models trained before answer as they did.
 - **A search on a label of fifty classes or more with a text column opens with the trainer measured cheapest there, SDCA maximum entropy.** The
   proposer went on from costs measured on two classes, and the first trial runs to its end whatever `--time` says. On 260 classes and 4,000 rows one
   fit took 6 s with it, 18 s with LightGBM, which opened before, and 119 s with L-BFGS maximum entropy, which opened where LightGBM has no build. In a
@@ -116,9 +261,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop predict` with a file says when a column the model reads has no value in any row, or in far more rows than in training** (a fifth of the rows more): a sensor that stopped. The file was
   answered with nothing said, where `--json` and `POST /predict` named the column; of 1,200 rows with one of five columns empty the model answered every one otherwise. The warning gives the share that was
   missing in training. A few gaps are still not reported.
-- **`train --ensemble` on a binary table weighs trials of every trainer.** `FastForest` gives a score and no probability, so its trials were left out of the
-  blend and of the best single score a blend has to beat: where a forest was the best trial, a blend that scored worse than it out of fold could be
-  saved in its place. Such a trial now enters with the calibrated probability it would be saved with, and its member serves the same one.
 - **A regression's blend no longer answers with an astronomical number on an unusual row.** One member may be a Poisson regression, whose answer is the exponential of a
   weighted sum: on a row a little outside the training rows it can be any size, and a twentieth of it was the whole answer. A blend that led out of fold had an
   RMSE of 10^17 on the held-out rows. That member's answer is held within the training labels' range and as much again on either side; the others answer as they did. Single models are unchanged, and a blend trained before answers as it did - train it again.
@@ -210,56 +352,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **Two image classifiers are compared picture by picture.** `mloop evaluate <folder> --against <experiment|production>` and `POST /evaluate` with
-  `against` pair the two models' answers on one folder, with the 95% interval of the difference, where they gave the metrics alone. The gate rule
-  `better_than_production` judges a picture model on a folder of labeled pictures, where it refused every one. What each model answers for a single
-  picture is `POST /predict?experiment=`. A training run does not compare picture models by itself: it cannot tell a folder's pictures from the ones
-  it was trained on.
-- **`mloop train --settings-from <experiment>|production` trains an earlier run's trainer and hyperparameters without searching, and `mloop retrain --no-search`
-  does so with those of the model in production.** The run is one validated trial and its refit; the promotion is decided as before. Refused, before the data is
-  read, when the earlier run's trials are gone, when it was another task's, or together with an option that only a search reads.
-- **`mloop train --trainers a,b` (`training.trainers` in `mloop.yaml`) searches among the trainers named.** Where a table's good trainer is known, as when it
-  is trained again every month, the search need not pay for the others: one trainer and a small `--max-trials` are a few fits. A name the task does not have
-  is refused with those it has, before anything is trained; so is the option on a task that searches no trainers.
-- **`mloop train --present-rule "ng if pressure / temperature > 0.27"`** (`present_rule:` in `mloop.yaml`) scores the way an answer is decided today beside the model, on
-  the rows held out of its training, and compares the two row by row. A model that is not clearly better does not pass the quality gate. For a regression the rule is the
-  expression that gives the number. The `result` event of `--json` has the comparison as `presentRule`; `POST /train` takes the rule as `"presentRule"`,
-  and `GET /jobs/{id}` and `GET /experiments/{id}` answer with the comparison under the same name.
-- **`mloop prep plan --set` declares every step type**: `--operator`, `--value`, `--format`, `--expression`, `--map`, `--window`, `--time-column` and `--count` give what a
-  `filter-rows`, `parse-datetime`, `add-column`, `rename-columns`, `rolling`, `resample` or `sample` step needs. Each step in `--json` has its options as `details`.
-- **`filter-rows` compares dates**: `operator: gte` with `value: "2026-08-01"` keeps the rows from that day on. A date is written year first; before, only a number was taken.
-- **A metric script reads the columns of the rows it scores: `ctx.Column("region")`.** Any column of the file, whether the model reads it or not, as text
-  and in the order of `Predictions` - in training and in `evaluate` - so a script can measure a segment by itself, or weigh an error by
-  an amount in the row.
-- **A metric script reads out-of-fold answers: `ctx.OutOfFold`.** The kept model's answers on the training rows, each by a model fitted without that
-  row, with their own `Labels`, `Scores` and `Column(name)` - in binary, multiclass and regression training; `null` in `evaluate`.
-- **The task `panel-forecasting` forecasts many series with one model.** `panel: {series, time, season, long_season, known_ahead, label_form, refit}` and `horizon` say how a
-  table of many series is read into rows of one series, one forecast origin and one step ahead, built from nothing after the origin, whose label is
-  learned against the series' level and size (`label_form: scaled`; `difference` and `ratio` are the others); one regression is trained on those rows, split by origin,
-  and the model measured is the one kept (`refit: true` fits it again on every row once measured; `testPeriod.refitThrough` is then the last date learned, and an evaluation on dates up to it warns).
-  `long_season` is read only when asked for; training says when a daily table is long enough to try the year, and refuses it when only the period tested reaches that far back. A series'
-  size is at least a quarter of its mean over its whole history, so that one starting again after a long stop does not outweigh the others; one with nothing but zeros so far is not
-  learned from and is forecast as zero. The experiment records the recipe (`config.panel`),
-  and `mloop predict <history.csv>` builds the rows of the last date with a value and answers `series, date, forecast, lower, upper`; `--json` and
-  `POST /predict`, whose rows are then the history, answer the same as `series`, `date`, `score` and its band. `mloop evaluate` and
-  `POST /evaluate` score the last `horizon` dates of a history in the series' own unit (`mae`, `rmse`, `wape`, `mase`, `interval_coverage`), and `--against`
-  pairs two such models by series, as automatic promotion does on the history `data.test` names. Without such a history, a model whose `label_form` or
-  `horizon` differs from production's is not promoted on recorded scores, which are then in different units. `predict` refuses a history
-  in which a series has no value on the day the forecast starts from, or no known-ahead cell on a date forecast. Before, `forecasting` read one series a model, which learned from that
-  series' history only.
-- **`TrainingConfig.LabelTime`: rows whose label is known later than their own time.** With `SplitTime`, a row before the tested (or validated) period whose label
-  is known inside it is trained on in neither part — a row that forecasts from one day what happens a week later would otherwise have learned the answer.
-  `SearchRequest.LabelTime` does the same for the search's folds (`FoldPlan.Unused`).
-- **A run records what an answer that reads no feature scores on its test rows** (`baseline`): the training rows' mean and median for a regression,
-  their most common class (and their class shares, for `log_loss`) for a classification, weighted as the model's metrics are. `mloop train` prints the
-  better one under its table; `train --json`, `compare --json`, `GET /jobs/{id}`, `GET /experiments/{id}` and `report.md` carry them. An error such
-  as an `rmse` of 12 had nothing beside it to say whether it is small.
-- **`mloop train --refit-full`, `refit_full:` in `mloop.yaml`, `"refitFull"` for `POST /train`: the saved model is fitted again on every row once it is
-  measured.** The rows held out to measure a model were lost to it. With the option the same trainer, settings and featurization are fitted once
-  more on all of them. The metrics stay those of the model fitted without the held-out rows - `train`, `list`, `compare` and `report.md` say so,
-  and `refit` in `metadata.json`, `train --json`, `compare --json`, `GET /jobs/{id}` and `GET /experiments/{id}` (`refitRows` in `list --json`) has the
-  rows the saved model learned - and so do its calibration, its prediction intervals and the gate. A fit that fails or does not reproduce
-  the validated score leaves the measured model, with a warning. Binary and multiclass classification and regression.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
@@ -269,18 +361,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   turn's name. Table models that answer a class or a number. The loop the guide described before — `trigger check`, `sample create`,
   `train` on the training file and the sample — did not recover from a change in how the answers depend on the inputs: the original
   file outweighed the new rows, and every labeled row went into training, leaving none to compare the models on.
-- **A classifier's answer can list fewer classes**: `POST /predict?topClasses=<n>` and `mloop predict --json --top-classes <n>` keep each row's
-  `n` most probable classes, the predicted label always among them; `0` leaves `probabilities` out. A label of a few hundred classes
-  answered every row with all of them, about 10 KB a row.
-- **A run records what an answer that reads no feature scores on its test rows** (`baseline`): the training rows' mean and median for a regression,
-  their most common class (and their class shares, for `log_loss`) for a classification, weighted as the model's metrics are. `mloop train` prints the
-  better one under its table; `train --json`, `compare --json`, `GET /jobs/{id}`, `GET /experiments/{id}` and `report.md` carry them. An error such
-  as an `rmse` of 12 had nothing beside it to say whether it is small.
-- **A regression judged by `mae` whose labels are mostly 0 is told so before training.** Half or more of the labels at 0 make 0 their median, the
-  answer absolute error is least for: answering 0 to every row is then what a model has to beat, and a model of amounts scores worse than it - the
-  promotion gate refused such models with no word on why. Training warns, on every surface, and names `metric: rmse` for amounts
-  (`ZeroHeavyLabel`). `mloop analyze profile` says it before a model is trained (`zero-heavy-label: <column> (…)`): for the label of a model in
-  `mloop.yaml` judged that way, and for a label given with `--label` alone when it holds more than two different numbers.
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
   makes them missing - for the label, the `filter-rows` step that leaves those rows out.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the
@@ -296,15 +376,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
   column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one;
   a column has a step for each text it writes, and a cell named anew is taken out of the step that had it.
-- **The prep step `join-aggregate` adds columns from another table of the project** - a customer's orders, a machine's readings - aggregated by a key:
-  `file`, `on` and `aggregates` (`amount:sum:total`). The table is read again wherever the model is used, `serve` included, so rows are sent with the key
-  alone; a table that is no longer the one training read is said, and one that is missing is refused.
-  `mloop prep plan --set join-aggregate --file datasets/orders.csv --on customer --aggregates amount:sum:total,amount:mean`.
-- **`event:` in `mloop.yaml` declares that some rows were still being watched** - customers who have not left, machines that have not failed: `column` says whether
-  it has happened, `time` how long the row was watched. Neither is a feature any longer, and training on such a table warns that it takes the time so
-  far for the time it took. Labels and scores do not change.
-- **Releases carry an archive that needs no .NET**: `mloop-<platform>-self-contained` is a folder with mloop, the server and the .NET runtime, for a machine
-  that takes only the files brought to it. `mloop serve` works from it, which the one-file binary does not hold. `mloop update --json` names such a copy `self-contained`.
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
 - **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has
@@ -315,63 +386,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Scores on unseen groups are not compared with scores on unseen rows: training keeps a production model tested the other way and says so,
   `promote --best` refuses to choose between the two, `compare` warns. `compare --json` carries `splitsDiffer` and
   `experiments[].splitGroup`; `GET /experiments/{id}` (`config`) and training jobs carry `splitGroup`.
-- **Split by time: `mloop train --split-time <column>`, `split_time:` in `mloop.yaml`, `"splitTime"` for `POST /train`.** A model that will be asked about
-  later dates is tested, split by row, on days whose neighbours it was trained on, and the score does not hold on the next period. With the
-  column declared, the latest rows are tested on, every row of one time goes to one side, and the search chooses its model on the latest of
-  the rows left. The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
-  periods, and the `result` event of `train --json` and the experiment's `metadata.json` carry them as `testPeriod`, as does `GET /experiments/{id}`. Binary and multiclass classification and regression; not
-  together with `split_group`. A cell that is no time, or a period that holds one class of two, is refused before an experiment is made.
-  A `mloop retrain` turn splits its training by the time too when the answers were logged with the column; when they were not, it tests on the rows it keeps for
-  its decision and says so.
-- **A regression can learn the logarithm of its label: `mloop train --label-transform log`, `label_transform: log` in `mloop.yaml`, `"labelTransform"` for
-  `POST /train`.** On a label whose sizes lie orders of magnitude apart the large rows decide what is learned, and the small ones are answered badly as a
-  share of their size. Predictions, their intervals and the error metrics stay in the label's own unit wherever the model is read. Every label must be above zero - a row that
-  is not is named and the run refused - and the model cannot be exported to ONNX. An answer is nearer a median than a mean, so a sum of answers comes out low.
-  A prediction's interval is a factor around the answer, not a distance: the same share of a small value as of a large one, and never below zero. `metrics` has it as
-  `interval_log_half_width_<level>`, `norm_interval_log_q_<level>`, `interval_log_beta` and `interval_log_residual_std`, in place of the names without `log`.
-- **Regression reports `mape`** (0.1 is ten per cent) in training and `evaluate`, weighted when the run is, and `--metric mape` ranks trials by it. It is left out when a label is
-  zero, and refused as the metric then.
-- Training says so when `extract-date` makes features of a date and the rows are split without looking at time.
-- Scores on later rows are kept apart from scores by row as those on unseen groups are; `compare --json` and the HTTP answers that carry `splitGroup` carry `splitTime`.
 
 ### Changed
 
 - Requires DataLens 0.29 (with UInsight 0.44) and FilePrepper 0.18. The scores of `mloop analyze importance` differ from before: a score is the fall of a
   ridge regression whose penalty is chosen on the table by cross-validation.
-- **Breaking: the quality gate holds a model to what an answer that reads no feature scores on the same test rows** (`baseline`), in place of R² 0 and
-  the most common class's share of the whole table. Where the label moves between the rows trained on and those tested on, as with groups held out
-  whole, R² 0 asked for the test rows' own mean, and a model much better than any constant was kept in staging. Error metrics and a multiclass
-  `log_loss` are held to it too: a model with a larger `mae` than the training rows' median passed when its R² was above 0, and nothing held `log_loss`.
-  Experiments recorded without a baseline are judged as before.
-- **Training again on the same file replaces production only when the new model is clearly better.** With no weighted feedback and no `data.test`, the recorded
-  scores decided, so a retrained model could go in for one held-out row more. Each run now records how its model did on every held-out
-  row (`held-out-losses.json`), and when both models held out the same rows the promotion pairs them — by `auc` or `auprc` when the binary models
-  were chosen by it, else by wrong answers or squared errors; a smaller gain stays in staging, with the numbers. Where the rows differ the recorded scores still decide, and the run says the difference may be chance.
-  `promote --history` keeps what decided (`comparison`, new in `--json` and `GET /promotions`).
-  Experiments recorded without a baseline are judged as before. A regression split by time is also held to the level of the latest rows trained on:
-  where the label drifts, a model better than the mean of the whole past can be worse than answering that nothing will change.
-- **Training starts sooner on a long table.** The checks before the search each read the whole file, made a string of every cell, and the one that decides which columns are
-  left out wrote the table again for every kind of column it dropped. They now look at the cells where they stand in the line, decide the columns in one file, and count the
-  values of text columns only: on 400,000 rows and 37 columns the checks took 16 s instead of 62, with the same answers.
-- **A regression's test rows are scored fewer times after the search.** When they do not fit in memory, its metrics and interval widths each scored them again; the label
-  and the score alone are now kept, which fit.
-- Requires DataLens 0.28 and FilePrepper 0.18.
-- **A first trial longer than `--time` is said while the run can still be stopped.** The probe of a large table that forecasts it says so before the
-  search starts, and on any table a warning comes the moment the first trial passes `--time` without finishing. On 32,000 rows of 303 classes and
-  `--time 600` that trial took 2,300 s, and the only sign was a warning at the end. The warning at the end now also says how long the fit of the
-  chosen model on all the rows took after the trial — about as long again, the rest of the run's time — and no longer says the class count matters
-  only for one-versus-all trainers.
 - **`analyze importance` ranks features that nearly determine one another by each column's own correlation with a numeric label.** On a
   table with, say, a total beside its parts, permutation importance put columns that say nothing about the label first, with scores in
   the hundreds. Such a table is now ranked by `spearman`, and the flag `permutation-importance-withheld` says why. `--json` carries
   `data.metric`, what a permutation score is a fall of (`r2`).
-- **A regression optimized for `mae` also tries its best settings fitted for the absolute error.** The trainers minimize the squared error whatever
-  the metric, so a few rows with labels far from the rest decided what a model asked for the smallest mean absolute error learned. Up to five of
-  the best trials are now fitted once more, each row weighted by one over its error, in at most a quarter of the time budget and beyond
-  `--max-trials`; they are trials like the others (`AbsoluteError: true` among their parameters) and one becomes the model only when it scores better.
-- **Two models of a regression optimized for `mae` are compared by the absolute error** — by `evaluate --against`, a `better_than_production` gate, and
-  what decides whether a new model replaces production. They were compared by the squared error, so a model clearly better at the metric it was
-  trained for could be refused for a few large errors. `measure` in `--json` is then `absolute_error`.
 - **`mloop features select` writes `features:`** where it wrote `type: ignore` under `columns:`, which is still read. `--keep` no longer needs the training data,
   nor fixes "all others" to the columns it had that day. In `--json`, `features` is the selection in force and `ignored` the columns it comes to.
 - **The warning that one column alone predicts the label names `--split-group` when that column names things.** The other reading of such a
@@ -383,21 +406,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `POST /predict` that overlapped while the runtime was being loaded could fail, one of them with a `500` (`Operations that change non-concurrent
   collections must have exclusive access`). The first one loads it now and the others wait for it. The same holds for ONNX Runtime and the encoders of
   `POST /embed`.
-- **A paired comparison counts a row of a class a multiclass model was never trained on as one it gets wrong.** Such rows were left out for both
-  models, so a candidate that had learned a new class gained nothing by it against the model that cannot answer it, in `evaluate --against`, the
-  gate and promotion alike.
 - **`mloop evaluate` says when rows are of a class the model was never trained on.** The metrics and the confusion counts of a multiclass or picture
   model leave such rows out, so a model that knows three classes was measured at an accuracy of 1 on a file a quarter of which was a fourth one,
   with nothing said. A warning now gives the count and the names, in `--json` and `POST /evaluate` as `warnings`, and for the model named by
   `--against` too. The metrics are as they were.
-- **`mloop evaluate` warns when the file is the one the training data was prepared from.** After a `prep:` step or a merge of several files, the model was trained on
-  a prepared copy, and evaluating on the original file gave no "trained on this file" warning: the overstated metrics read as a measurement on unseen rows.
-  `POST /evaluate` answers with the same warning. Experiments recorded before this version do not have the original file's fingerprint and are not warned about.
-- **A prep step without a `type` is refused with how to write one.** `- filter-rows:` in place of `- type: filter-rows` made `validate`, `train` and `prep plan` end with
-  "Object reference not set to an instance of an object".
-- **`mloop prep plan --set` refuses a step that cannot run.** `--set filter-rows --columns month` was written without its operator and value and answered as a success;
-  the next `mloop train` failed. `drop-duplicates --columns` looked at whole rows, not at those columns.
-- **`mloop update` of a release binary says when GitHub limits the requests of its network address**, instead of an HTTP 403 without a reason.
 - **`mloop evaluate` of a ranking file refuses rows whose query it cannot read.** A model trained on numeric query ids read `1,001` or `q7` as no id
   at all, and rows without an id were scored as one query - a whole file of them as a single list, whose NDCG was 1 for any model. The message says
   how many rows and which column. (`POST /evaluate` answers 400.)
@@ -408,13 +420,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   put in place unchecked, so a damaged file, or a page a proxy answered with instead, became the program. A file with another digest, or a
   release that states none, is refused with both values named, and the program stays as it was. (An installation as a .NET tool was not affected.)
 - **`mloop runtime install` checks the package it downloads** against the SHA-512 recorded for its version, and refuses another.
-- **The best trial of a search is no longer given up because the rows it was not validated on are harder.** The model fitted again on the whole
-  training partition has to reproduce the score that chose it, and was scored on every row it learned; it is now scored on the rows of that score. With one
-  part held out — the latest period, when the rows are split by time — the two are different rows: a trial with an error of 0.15 on the latest period was
-  replaced by one with 0.26, since the periods before it were harder.
-- **A classification of many rare classes is no longer called near random for its macro accuracy alone.** The diagnostics after training read the score
-  against always answering the most common class, and say which of the two a low average over classes is: a model that learned nothing, or one that
-  answers most rows right and misses classes with few rows. A regression's are read against the mean the same way.
 - **A clustering or anomaly detection model trained on yes/no columns, some complete and one with empty cells, can be used.** Training
   reads a complete yes/no column as a boolean and one with an empty cell as text, but without a label the saved schema recorded all of
   them as categories. With two or more complete ones, `mloop predict` then refused every file, the training file included ("Feature vector
@@ -444,9 +449,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A promotion stopped right after it changed production is in the history.** The history file is written after the new model is in place; a
   process killed between the two left a change of production that `promote --history`, `rollback` and `GET /promotions` did not know. The
   entry is now part of what is put in place (`production/promotion.json`) and is read from there until the file has it.
-- **A classification of many rare classes is no longer called near random for its macro accuracy alone.** The diagnostics after training read the score
-  against always answering the most common class, and say which of the two a low average over classes is: a model that learned nothing, or one that
-  answers most rows right and misses classes with few rows. A regression's are read against the mean the same way.
 - **The search's first SDCA trial reads the weak columns of a wide table.** A weight stays at zero until its column says more than L1 times L2,
   and from an L1 of 1 most did: on 60 columns of which 20 carry a little signal, two were read and the trial scored an AUC of 0.65 where 0.77 was within
   reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.
