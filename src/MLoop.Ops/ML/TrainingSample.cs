@@ -89,16 +89,12 @@ public static class TrainingSample
             // Stratified: proportional sampling per class
             var ratio = (double)maxRows / totalRows;
             var groups = new Dictionary<string, List<int>>();
-            int scanIdx = 0;
-
-            pipeline.FilterRows(row =>
+            foreach (var (index, label) in pipeline.GetColumn(labelColumn).Index())
             {
-                var key = row.GetValueOrDefault(labelColumn, "");
-                if (!groups.ContainsKey(key))
-                    groups[key] = [];
-                groups[key].Add(scanIdx++);
-                return true;
-            });
+                if (!groups.TryGetValue(label, out var members))
+                    groups.Add(label, members = []);
+                members.Add(index);
+            }
 
             var selected = new HashSet<int>();
             foreach (var group in groups.Values)

@@ -321,17 +321,14 @@ public class DataPipelineExecutor
             if (string.IsNullOrEmpty(stratifyColumn))
                 throw new InvalidOperationException("sample step with stratified method requires 'column' parameter");
 
-            // Two-pass: first collect group info via FilterRows side-effect, then sample
+            // Two passes: the rows of each group first, then the sample of them.
             var groups = new Dictionary<string, List<int>>();
-            int scanIndex = 0;
-            pipeline.FilterRows(row =>
+            foreach (var (index, group) in pipeline.GetColumn(stratifyColumn).Index())
             {
-                var key = row.GetValueOrDefault(stratifyColumn, "");
-                if (!groups.ContainsKey(key))
-                    groups[key] = [];
-                groups[key].Add(scanIndex++);
-                return true; // Keep all rows in scan pass
-            });
+                if (!groups.TryGetValue(group, out var members))
+                    groups.Add(group, members = []);
+                members.Add(index);
+            }
 
             // Select indices proportionally from each group
             var ratio = (double)count / totalRows;
