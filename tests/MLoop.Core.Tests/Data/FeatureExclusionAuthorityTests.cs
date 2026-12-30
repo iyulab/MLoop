@@ -82,6 +82,52 @@ public class FeatureExclusionAuthorityTests : IDisposable
         Assert.DoesNotContain(excluded, c => c.Name == "label");
     }
 
+    /// <summary>
+    /// The decision asks the rules over one file; a load without a decision removes the columns rule by rule, each over what the last one
+    /// left. Both must end at the same columns, a table that a rule leaves with one column included (its blank line is then a row).
+    /// </summary>
+    [Theory]
+    [InlineData("list,when,empty,same,code,kept,label")]
+    [InlineData("list,when,empty,same,code,label")]
+    [InlineData("empty,same,label")]
+    [InlineData("when,same")]
+    [InlineData("same,same,kept,label")]
+    public void DetermineExcludedColumns_DropsWhatTheRemovalChainDrops(string header)
+    {
+        var names = header.Split(',');
+        var lines = new List<string> { header };
+        for (int i = 0; i < 60; i++)
+        {
+            lines.Add(string.Join(',', names.Select(name => name switch
+            {
+                "list" => "\"[1, 2]\"",
+                "when" => $"2024-01-{(i % 28) + 1:D2}",
+                "empty" => i == 7 ? "x" : "",
+                "same" => "k",
+                "code" => $"id{i}",
+                _ => (i % 7).ToString(),
+            })));
+            if (i == 30)
+                lines.Add("");
+        }
+        var csvPath = CreateCsv("chain.csv", lines);
+        var decidedSaid = new List<string>();
+        var chainSaid = new List<string>();
+
+        var decided = CsvDataLoader.DetermineExcludedColumns(csvPath, "label", decidedSaid.Add);
+
+        var path = CsvDataLoader.RemoveStructuredColumns(csvPath, "label", log: chainSaid.Add);
+        path = CsvDataLoader.RemoveDateTimeColumns(path, "label", chainSaid.Add);
+        path = CsvDataLoader.RemoveSparseColumns(path, "label", log: chainSaid.Add);
+        path = CsvDataLoader.RemoveConstantColumns(path, "label", chainSaid.Add);
+        path = CsvDataLoader.RemoveIdentifierColumns(path, "label", log: chainSaid.Add);
+        var left = File.ReadLines(path).First().Split(',');
+
+        Assert.NotEmpty(decided);
+        Assert.Equal(names.Except(left), decided.Select(c => c.Name).Distinct().OrderBy(name => Array.IndexOf(names, name)));
+        Assert.Equal(chainSaid, decidedSaid);
+    }
+
     [Fact]
     public void DetermineExcludedColumns_ListInEveryRow_IsStructured_NotTextNorIdentifier()
     {

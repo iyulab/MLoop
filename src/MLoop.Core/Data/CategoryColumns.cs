@@ -87,43 +87,54 @@ public static class CategoryColumns
         var candidates = Enumerable.Range(0, header.Length)
             .Where(i => !skipped.Contains(header[i].Trim()))
             .ToArray();
-        var stats = candidates.ToDictionary(i => i, _ => new ColumnStats());
+
+        // Which candidates hold text is asked first, so the values of a column of numbers are never collected.
+        var numbers = new List<int>(candidates);
+        var cells = new CsvCells();
+        while (numbers.Count > 0 && reader.ReadLine() is { } line)
+        {
+            cells.Read(line);
+            numbers.RemoveAll(i => i < cells.Count && cells[i].Trim() is { IsEmpty: false } value
+                && !Training.NumericLabelCheck.ReadsAsNumberOrMissing(value));
+        }
+
+        var stats = candidates.Except(numbers).ToDictionary(i => i, _ => new ColumnStats());
+        if (stats.Count == 0)
+            return [];
 
         var rows = 0;
-        string? line;
-        while ((line = reader.ReadLine()) != null)
+        using var again = new StreamReader(csvPath, encoding, detectEncodingFromByteOrderMarks: true);
+        again.ReadLine(); // the header
+        while (again.ReadLine() is { } line)
         {
             if (line.Length == 0)
                 continue;
             rows++;
-            var fields = CsvFieldParser.ParseFields(line);
-            foreach (var i in candidates)
+            cells.Read(line);
+            foreach (var (i, s) in stats)
             {
-                if (i >= fields.Length)
+                if (i >= cells.Count)
                     continue;
-                var value = fields[i].Trim();
-                if (value.Length == 0)
+                var value = cells[i].Trim();
+                if (value.IsEmpty)
                     continue;
-                var s = stats[i];
                 s.Filled++;
-                if (!s.HasText && !Training.NumericLabelCheck.ReadsAsNumberOrMissing(value))
-                    s.HasText = true;
                 if (s.Sample.Count < TextLikeness.SampleSize)
-                    s.Sample.Add(value);
+                    s.Sample.Add(value.ToString());
                 if (s.Distinct.Count < DistinctCountCap)
-                    s.Distinct.Add(value);
+                    s.Distinct.GetAlternateLookup<ReadOnlySpan<char>>().Add(value);
             }
         }
 
-        return candidates
-            .Where(i => stats[i].HasText && IsCategory(stats[i].Sample, stats[i].Distinct.Count, stats[i].Filled, rows))
-            .Select(i => header[i].Trim())
+        return stats
+            .Where(column => IsCategory(column.Value.Sample, column.Value.Distinct.Count, column.Value.Filled, rows))
+            .OrderBy(column => column.Key)
+            .Select(column => header[column.Key].Trim())
             .ToList();
     }
 
     private sealed class ColumnStats
     {
-        public bool HasText;
         public int Filled;
         public readonly List<string> Sample = [];
         public readonly HashSet<string> Distinct = new(StringComparer.Ordinal);

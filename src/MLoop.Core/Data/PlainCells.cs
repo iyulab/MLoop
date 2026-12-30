@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
@@ -128,6 +129,9 @@ public static class PlainCells
         return result;
     }
 
+    private static readonly SearchValues<char> QuoteOrWhiteSpace = SearchValues.Create(
+        [.. Enumerable.Range(0, char.MaxValue + 1).Select(c => (char)c).Where(c => c == '"' || char.IsWhiteSpace(c))]);
+
     private static bool IsNote(string line) => line.AsSpan().TrimStart() is ['/', '/', ..];
 
     /// <summary>
@@ -145,6 +149,10 @@ public static class PlainCells
     /// <summary>How many cells a line has (as <see cref="CsvFieldParser.ParseFields"/> splits it), and whether white space stands at an end of one.</summary>
     private static (int Cells, bool Padded) Inspect(string line)
     {
+        // No quote and no white space: every comma is a separator, and nothing is padded.
+        if (line.AsSpan().IndexOfAny(QuoteOrWhiteSpace) < 0)
+            return (line.AsSpan().Count(',') + 1, false);
+
         var cells = 1;
         var padded = line.Length > 0 && (char.IsWhiteSpace(line[0]) || char.IsWhiteSpace(line[^1]));
         var inQuotes = false;

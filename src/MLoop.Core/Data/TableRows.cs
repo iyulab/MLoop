@@ -38,6 +38,38 @@ public static class TableRows
     }
 
     /// <summary>
+    /// The header and at most <paramref name="capacity"/> of its records, each equally likely to be among them (reservoir sampling, the same
+    /// ones for the same <paramref name="seed"/>). A record shorter than the header is not counted. The capacity is asked for once the
+    /// header is read. Only the records taken are made into strings, so a long table costs little more than reading it.
+    /// </summary>
+    public static (string[]? Header, List<string[]> Records) Sample(string path, Func<string[], int> capacity, int seed)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(capacity);
+        var records = new List<string[]>();
+        using var reader = new StreamReader(path, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        using var csv = CsvReader.Create(reader, CsvDialect.Reader(hasHeader: false, trim: true));
+        if (!csv.Read())
+            return (null, records);
+
+        var header = CsvDialect.Record(csv);
+        var most = capacity(header);
+        var random = new Random(seed);
+        var seen = 0;
+        while (csv.Read())
+        {
+            if (csv.FieldCount < header.Length)
+                continue;
+            seen++;
+            if (records.Count < most)
+                records.Add(CsvDialect.Record(csv));
+            else if (random.Next(seen) is var at && at < most)
+                records[at] = CsvDialect.Record(csv);
+        }
+        return (header, records);
+    }
+
+    /// <summary>
     /// The records of a table file, counted by reading it as CSV: a quoted field that holds line breaks is one record, a blank line
     /// is none. Where the lines are not yet folded (<see cref="IsRow"/> sees lines), a count of lines is more than the table holds.
     /// </summary>

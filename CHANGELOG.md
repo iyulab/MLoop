@@ -345,6 +345,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `promote --history` keeps what decided (`comparison`, new in `--json` and `GET /promotions`).
   Experiments recorded without a baseline are judged as before. A regression split by time is also held to the level of the latest rows trained on:
   where the label drifts, a model better than the mean of the whole past can be worse than answering that nothing will change.
+- **Training starts sooner on a long table.** The checks before the search each read the whole file, made a string of every cell, and the one that decides which columns are
+  left out wrote the table again for every kind of column it dropped. They now look at the cells where they stand in the line, decide the columns in one file, and count the
+  values of text columns only: on 400,000 rows and 37 columns the checks took 16 s instead of 62, with the same answers.
+- **A regression's test rows are scored fewer times after the search.** When they do not fit in memory, its metrics and interval widths each scored them again; the label
+  and the score alone are now kept, which fit.
 - Requires DataLens 0.28 and FilePrepper 0.18.
 - **A first trial longer than `--time` is said while the run can still be stopped.** The probe of a large table that forecasts it says so before the
   search starts, and on any table a warning comes the moment the first trial passes `--time` without finishing. On 32,000 rows of 303 classes and
