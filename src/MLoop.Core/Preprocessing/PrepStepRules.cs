@@ -167,6 +167,64 @@ public static class PrepStepRules
             : null;
 
     /// <summary>
+    /// Why <paramref name="steps"/> together cannot be declared for a model that learns <paramref name="label"/>, or <c>null</c>: a step makes a
+    /// column of the label (a <c>rolling</c> window over it, which holds the row's own answer, or an <c>add-column</c> that copies it) and
+    /// the column is still there after the last step. A model learns the answer from it, scores well, and then cannot score a row whose
+    /// answer is not known yet. A column that is removed again, or that becomes the label, is no feature.
+    /// </summary>
+    public static string? LabelProblem(IReadOnlyList<PrepStep> steps, string? label)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        if (string.IsNullOrEmpty(label))
+            return null;
+
+        static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        static IReadOnlyList<string> Columns(PrepStep step) => step.Columns is { Count: > 0 } columns ? columns : [step.Column ?? ""];
+
+        // What the label is called in the file, before the steps.
+        var original = label;
+        foreach (var step in steps.Reverse())
+        {
+            original = Canonical(step.Type) switch
+            {
+                "rename-columns" => step.Mapping?.FirstOrDefault(m => Same(m.Value, original)).Key,
+                "rolling" => Columns(step).FirstOrDefault(c => Same(DataPipelineExecutor.RollingColumn(step, c), original)),
+                _ => null,
+            } ?? original;
+        }
+
+        // The columns that hold the answer after each step, with the step that made them; none made the label itself.
+        var answers = new Dictionary<string, PrepStep?>(StringComparer.OrdinalIgnoreCase) { [original] = null };
+        foreach (var step in steps)
+        {
+            switch (Canonical(step.Type))
+            {
+                case "rolling":
+                    foreach (var column in Columns(step).Where(answers.ContainsKey).ToList())
+                        answers[DataPipelineExecutor.RollingColumn(step, column)] = step;
+                    break;
+                case "add-column" when step.Column is { Length: > 0 } made && DataPipelineExecutor.ColumnsRead(step).Any(answers.ContainsKey):
+                    answers[made] = step;
+                    break;
+                case "remove-columns":
+                    foreach (var column in Columns(step))
+                        answers.Remove(column);
+                    break;
+                case "rename-columns":
+                    var renamed = (step.Mapping ?? []).Where(m => answers.ContainsKey(m.Key)).Select(m => (m.Key, m.Value, By: answers[m.Key])).ToList();
+                    renamed.ForEach(m => answers.Remove(m.Key));
+                    renamed.ForEach(m => answers[m.Value] = m.By);
+                    break;
+            }
+        }
+
+        return answers.Where(a => a.Value is not null && !Same(a.Key, label))
+            .Select(a => $"'{a.Value!.Type}' makes '{a.Key}' from the label column '{label}': the model would read the answer it is asked for, and rows scored later " +
+                "do not have it. Remove the column again with 'remove-columns', or give the data a column made of earlier rows only")
+            .FirstOrDefault();
+    }
+
+    /// <summary>
     /// What <paramref name="step"/> lacks for its type, one message each (empty when it has what it
     /// needs or its type is unknown — <see cref="UnknownType"/> reports that).
     /// </summary>

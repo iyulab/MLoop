@@ -2725,6 +2725,9 @@ The label column is refused: leave rows with an unknown answer out with `filter-
 `prep plan --set` keeps one step of a type for the same columns, and of `replace-values` one for each `--to`: setting `98` to missing and then `x` to `other`
 leaves both. A cell has one replacement, so a value given again with another `--to` leaves the step it was in.
 
+A column made of the label is refused too - a `rolling` window over it, which holds the row's own answer, or an `add-column` that copies it - unless
+a later step removes it or makes it the label: the model would learn the answer from it, and the rows it scores later do not have one.
+
 ```yaml
 prep:
   - type: replace-values      # no `to`: the cell becomes missing

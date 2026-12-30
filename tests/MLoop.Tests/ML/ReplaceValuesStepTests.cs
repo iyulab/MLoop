@@ -74,4 +74,31 @@ public sealed class ReplaceValuesStepTests : IDisposable
             Assert.Contains("does not change the label", run.Stdout + run.Stderr, StringComparison.Ordinal);
         }
     }
+
+    [Fact]
+    public async Task A_window_over_the_label_is_refused_where_it_is_checked_and_where_it_is_used()
+    {
+        Assert.Equal(0, (await CliRunner.RunAsync("init", "p", "--task", "regression", "--label", "y")).ExitCode);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        File.WriteAllLines("datasets/train.csv", ["x,y", .. Enumerable.Range(0, 100).Select(i => $"{i % 7},{i % 5}")]);
+        File.WriteAllText("mloop.yaml", """
+            project: p
+            models:
+              default:
+                task: regression
+                label: y
+                prep:
+                  - type: rolling
+                    columns: [y]
+                    window_size: 2
+            """);
+
+        foreach (var command in new string[][] { ["validate"], ["prep", "run", "--dry-run"], ["train", "datasets/train.csv", "--time", "10", "--max-trials", "1"] })
+        {
+            var run = await CliRunner.RunAsync(command);
+            Assert.NotEqual(0, run.ExitCode);
+            Assert.Contains("y_rolling", run.Stdout + run.Stderr, StringComparison.Ordinal);
+        }
+        Assert.False(Directory.Exists(Path.Combine("models", "default", "staging", "exp-001")));
+    }
 }
