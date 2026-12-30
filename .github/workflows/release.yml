@@ -138,6 +138,14 @@ jobs:
       if: matrix.rid == 'linux-x64'
       run: scripts/release-binary-scripts-check.sh ./publish/mloop
 
+    - name: Publish with the runtime and the server
+      run: scripts/publish-self-contained.sh ${{ matrix.rid }} ./self-contained/mloop
+
+    # In a container with neither .NET nor a network: what the runner has installed cannot stand in for what is missing.
+    - name: Check that it runs on a machine without .NET
+      if: matrix.rid == 'linux-x64'
+      run: scripts/release-self-contained-check.sh --container ./self-contained/mloop
+
     - name: Rename binary
       run: |
         RID="${{ matrix.rid }}"
@@ -145,6 +153,12 @@ jobs:
           mv ./publish/mloop.exe "./publish/mloop-${RID}.exe"
         else
           mv ./publish/mloop "./publish/mloop-${RID}"
+        fi
+        cd self-contained
+        if [[ "$RID" == win-* ]]; then
+          zip -qr "../publish/mloop-${RID}-self-contained.zip" mloop
+        else
+          tar -czf "../publish/mloop-${RID}-self-contained.tar.gz" mloop
         fi
 
     - name: Upload binary artifact
@@ -201,11 +215,11 @@ jobs:
         mloop update    # Self-update to latest version
         ```
 
-        | Platform | Download |
-        |----------|----------|
-        | Windows x64 | `mloop-win-x64.exe` |
-        | Linux x64 | `mloop-linux-x64` |
-        | macOS x64 | `mloop-osx-x64` |
+        | Platform | Binary (needs .NET 10) | Folder with the runtime and `mloop serve` |
+        |----------|----------|----------|
+        | Windows x64 | `mloop-win-x64.exe` | `mloop-win-x64-self-contained.zip` |
+        | Linux x64 | `mloop-linux-x64` | `mloop-linux-x64-self-contained.tar.gz` |
+        | macOS x64 | `mloop-osx-x64` | `mloop-osx-x64-self-contained.tar.gz` |
 
         ## Checksums
         NOTES

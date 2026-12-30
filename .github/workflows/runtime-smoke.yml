@@ -11,6 +11,8 @@ name: Runtime smoke
 # The `text-lifecycle` jobs walk each deep-learning text task (NER, question answering, sentence similarity) through the
 # model's operating life with the real CLI (scripts/text-task-lifecycle.py) on the runner itself. Each task trains two or
 # three models for a fixed number of epochs, so each has a job of its own instead of lengthening the one above.
+# `self-contained` makes the release archive that carries .NET and the server, and trains and serves with it in a container that has neither
+# .NET nor a network - what the release itself checks, seen before the release day.
 on:
   schedule:
     - cron: '0 4 * * 0'
@@ -19,7 +21,7 @@ on:
       runtime:
         description: 'Which runtime to drive'
         type: choice
-        options: [both, tf, torch, text, anomaly, lifecycle]
+        options: [both, tf, torch, text, anomaly, lifecycle, self-contained]
         default: both
 
 concurrency:
@@ -32,7 +34,7 @@ env:
 
 jobs:
   smoke:
-    if: ${{ inputs.runtime != 'lifecycle' }}
+    if: ${{ inputs.runtime != 'lifecycle' && inputs.runtime != 'self-contained' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
@@ -90,3 +92,23 @@ jobs:
     - name: Show the checks
       if: always()
       run: cat "$RUNNER_TEMP/lifecycle/${{ matrix.task }}/summary.json" || echo 'no summary was written'
+
+  self-contained:
+    if: ${{ !inputs.runtime || inputs.runtime == 'both' || inputs.runtime == 'self-contained' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        global-json-file: global.json
+
+    - name: Publish with the runtime and the server
+      run: scripts/publish-self-contained.sh linux-x64 ./self-contained/mloop
+
+    - name: Run it without .NET
+      run: scripts/release-self-contained-check.sh --container ./self-contained/mloop

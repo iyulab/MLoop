@@ -1,3 +1,4 @@
+using MLoop.CLI.Commands;
 using MLoop.CLI.Infrastructure.Update;
 
 namespace MLoop.Tests.Infrastructure.Update;
@@ -61,5 +62,29 @@ public class InstallDetectorTests
         Assert.Equal(InstallMethod.LocalTool, InstallDetector.Detect(package, singleFile: false, []).Method);
         Assert.Equal(InstallMethod.StandaloneBinary, InstallDetector.Detect(folder, singleFile: true, []).Method);
         Assert.Equal(InstallMethod.SourceBuild, InstallDetector.Detect(folder, singleFile: false, []).Method);
+    }
+
+    [Fact]
+    public void AFolderThatCarriesTheRuntime_IsKnown_AndItsServerRunsWithoutDotnet()
+    {
+        var folder = Directory.CreateTempSubdirectory("mloop-carried-").FullName;
+        try
+        {
+            var api = Path.Combine(folder, "MLoop.API.dll");
+            var program = Path.Combine(folder, OperatingSystem.IsWindows() ? "MLoop.API.exe" : "MLoop.API");
+            File.WriteAllText(program, "");
+            Assert.Equal(("dotnet", api), (ServeCommand.HowToRun(api).Program, ServeCommand.HowToRun(api).Arguments.Single()));
+
+            File.WriteAllText(Path.Combine(folder, "libhostfxr.so"), "");
+
+            var installation = InstallDetector.Detect(folder + Path.DirectorySeparatorChar, singleFile: false, []);
+            Assert.Equal((InstallMethod.SelfContained, "self-contained", null), (installation.Method, installation.Name, installation.UpdateCommand));
+            Assert.Equal(program, ServeCommand.HowToRun(api).Program);
+            Assert.Empty(ServeCommand.HowToRun(api).Arguments);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
     }
 }

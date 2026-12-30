@@ -292,6 +292,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`event:` in `mloop.yaml` declares that some rows were still being watched** - customers who have not left, machines that have not failed: `column` says whether
   it has happened, `time` how long the row was watched. Neither is a feature any longer, and training on such a table warns that it takes the time so
   far for the time it took. Labels and scores do not change.
+- **Releases carry an archive that needs no .NET**: `mloop-<platform>-self-contained` is a folder with mloop, the server and the .NET runtime, for a machine
+  that takes only the files brought to it. `mloop serve` works from it, which the one-file binary does not hold. `mloop update --json` names such a copy `self-contained`.
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
 - **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has
@@ -372,6 +374,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   "Object reference not set to an instance of an object".
 - **`mloop prep plan --set` refuses a step that cannot run.** `--set filter-rows --columns month` was written without its operator and value and answered as a success;
   the next `mloop train` failed. `drop-duplicates --columns` looked at whole rows, not at those columns.
+- **`mloop update` of a release binary says when GitHub limits the requests of its network address**, instead of an HTTP 403 without a reason.
 - **`mloop evaluate` of a ranking file refuses rows whose query it cannot read.** A model trained on numeric query ids read `1,001` or `q7` as no id
   at all, and rows without an id were scored as one query - a whole file of them as a single list, whose NDCG was 1 for any model. The message says
   how many rows and which column. (`POST /evaluate` answers 400.)
