@@ -76,6 +76,41 @@ public class DataPipelineExecutorTests : IDisposable
         Assert.Equal(4, lines.Length); // header + 3 unique rows
     }
 
+    [Theory]
+    [InlineData("a>b,b>a", "b,a,y")]
+    [InlineData("a>b,b>c", "b,c,y")]
+    [InlineData("b>c,a>b", "b,c,y")]
+    [InlineData("a>a,b>c", "a,c,y")]
+    public async Task ExecuteAsync_RenameColumns_ChangesTheNamesAtOnce_AndEveryColumnKeepsItsValues(string mapping, string header)
+    {
+        var input = Path.Combine(_tempDirectory, "in.csv");
+        var output = Path.Combine(_tempDirectory, "out.csv");
+        await File.WriteAllTextAsync(input, "a,b,y\n1,10,100\n2,20,200\n");
+
+        await _executor.ExecuteAsync(input, [Renaming(mapping)], output);
+
+        Assert.Equal([header, "1,10,100", "2,20,200"], (await File.ReadAllLinesAsync(output)).Select(l => l.TrimStart('\uFEFF')));
+    }
+
+    [Theory]
+    [InlineData("a>b", "the data has a column 'b'")]
+    [InlineData("a>c,b>c", "'a' and 'b'")]
+    public async Task ExecuteAsync_RenameColumns_RefusesANameThatIsTaken(string mapping, string said)
+    {
+        var input = Path.Combine(_tempDirectory, "in.csv");
+        await File.WriteAllTextAsync(input, "a,b,y\n1,10,100\n");
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => _executor.ExecuteAsync(input, [Renaming(mapping)], Path.Combine(_tempDirectory, "out.csv")));
+
+        Assert.Contains(said, refused.Message, StringComparison.Ordinal);
+    }
+
+    private static PrepStep Renaming(string mapping) => new()
+    {
+        Type = "rename-columns",
+        Mapping = mapping.Split(',').Select(m => m.Split('>')).ToDictionary(m => m[0], m => m[1]),
+    };
+
     [Fact]
     public async Task ExecuteAsync_WithRenameColumns_RenamesCorrectly()
     {

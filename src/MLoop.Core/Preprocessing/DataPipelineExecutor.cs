@@ -117,11 +117,25 @@ public class DataPipelineExecutor
             throw new InvalidOperationException("rename-columns step requires 'mapping' parameter");
         }
 
-        foreach (var (oldName, newName) in step.Mapping)
-        {
-            pipeline.RenameColumn(oldName, newName);
-        }
+        // The names change at once: in {a: b, b: c} the first b is the column the second entry speaks of, whichever entry comes first. One
+        // after the other, a took the place of b before b had moved, and the values of b were gone.
+        var renames = step.Mapping.Where(m => m.Key != m.Value).ToList();
+        var moving = renames.Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
+        if (renames.GroupBy(m => m.Value, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            throw new InvalidOperationException($"rename-columns gives the name '{twice.Key}' to {string.Join(" and ", twice.Select(m => $"'{m.Key}'"))}: each column needs a name of its own.");
+        if (renames.FirstOrDefault(m => !moving.Contains(m.Value) && pipeline.ColumnNames.Contains(m.Key, StringComparer.Ordinal) && pipeline.ColumnNames.Contains(m.Value, StringComparer.Ordinal)) is { Key: { } renamed, Value: { } taken })
+            throw new InvalidOperationException($"rename-columns cannot rename '{renamed}' to '{taken}': the data has a column '{taken}'. Rename or remove that column first.");
+
+        var exchanged = renames.Any(m => moving.Contains(m.Value));
+        if (exchanged)
+            foreach (var (oldName, _) in renames)
+                pipeline.RenameColumn(oldName, Between(oldName));
+        foreach (var (oldName, newName) in renames)
+            pipeline.RenameColumn(exchanged ? Between(oldName) : oldName, newName);
         return pipeline;
+
+        // No header has a control character in it: it is read as text of one line.
+        static string Between(string name) => "\u0001" + name;
     }
 
     private static DataPipeline ApplyReplaceValues(DataPipeline pipeline, PrepStep step)
