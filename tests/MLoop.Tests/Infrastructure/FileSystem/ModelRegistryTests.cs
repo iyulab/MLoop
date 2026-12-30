@@ -161,6 +161,29 @@ public class ModelRegistryTests : IDisposable
         Assert.False(await _modelRegistry.ShouldPromoteAsync(DefaultModelName, exp, "rmse", CancellationToken.None));
     }
 
+    [Theory]
+    // The label moved between the rows trained on and the later ones tested on: no constant known beforehand reaches R² 0.
+    [InlineData("r_squared", -3.0, -8.0, true)]
+    [InlineData("r_squared", -8.0, -8.0, false)]
+    [InlineData("r_squared", 0.1, 0.2, false)]
+    [InlineData("mae", 9.0, 10.0, true)]
+    [InlineData("mae", 10.0, 10.0, false)]
+    public async Task ShouldPromoteAsync_ARecordedBaseline_IsWhatTheModelIsHeldTo(string metric, double score, double constant, bool promoted)
+    {
+        var metrics = new Dictionary<string, double> { ["r_squared"] = -5.0 };
+        metrics[metric] = score;
+        var exp = await CreateDummyExperimentAsync(DefaultModelName, "exp-001", metrics,
+            baseline: [new ConstantAnswer(ConstantAnswer.Mean, 4, new Dictionary<string, double> { [metric] = constant })]);
+
+        Assert.Equal(promoted, await _modelRegistry.ShouldPromoteAsync(DefaultModelName, exp, metric, CancellationToken.None));
+
+        var refusal = ModelRegistry.QualityGateRefusal(await _experimentStore.LoadAsync(DefaultModelName, exp, CancellationToken.None), metric);
+        if (promoted)
+            Assert.Null(refusal);
+        else
+            Assert.Contains("what answering every test row with the training rows' mean scores", refusal);
+    }
+
     [Fact]
     public async Task ShouldPromoteAsync_ErrorMetricModelBetterThanTheMean_IsPromoted()
     {
@@ -962,7 +985,8 @@ public class ModelRegistryTests : IDisposable
         Dictionary<string, double> metrics,
         string task = "regression",
         string metricConfig = "",
-        int? classCount = null)
+        int? classCount = null,
+        IReadOnlyList<ConstantAnswer>? baseline = null)
     {
         // Create experiment directory
         var experimentPath = _experimentStore.GetExperimentPath(modelName, experimentId);
@@ -1002,6 +1026,7 @@ public class ModelRegistryTests : IDisposable
                 TestSplit = 0.2,
                 InputSchema = inputSchema
             },
+            Result = baseline is null ? null : new ExperimentResult { BestTrainer = "FastTree", TrainingTimeSeconds = 1, Baseline = baseline },
             Metrics = metrics
         };
 

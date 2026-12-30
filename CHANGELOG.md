@@ -227,6 +227,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A classifier's answer can list fewer classes**: `POST /predict?topClasses=<n>` and `mloop predict --json --top-classes <n>` keep each row's
   `n` most probable classes, the predicted label always among them; `0` leaves `probabilities` out. A label of a few hundred classes
   answered every row with all of them, about 10 KB a row.
+- **A run records what an answer that reads no feature scores on its test rows** (`baseline`): the training rows' mean and median for a regression,
+  their most common class (and their class shares, for `log_loss`) for a classification, weighted as the model's metrics are. `mloop train` prints the
+  better one under its table; `train --json`, `compare --json`, `GET /jobs/{id}`, `GET /experiments/{id}` and `report.md` carry them. An error such
+  as an `rmse` of 12 had nothing beside it to say whether it is small.
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
   makes them missing - for the label, the `filter-rows` step that leaves those rows out.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the
@@ -257,6 +261,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Requires DataLens 0.29 (with UInsight 0.44) and FilePrepper 0.18. The scores of `mloop analyze importance` differ from before: a score is the fall of a
   ridge regression whose penalty is chosen on the table by cross-validation.
+- **Breaking: the quality gate holds a model to what an answer that reads no feature scores on the same test rows** (`baseline`), in place of R² 0 and
+  the most common class's share of the whole table. Where the label moves between the rows trained on and those tested on, as with groups held out
+  whole, R² 0 asked for the test rows' own mean, and a model much better than any constant was kept in staging. Error metrics and a multiclass
+  `log_loss` are held to it too: a model with a larger `mae` than the training rows' median passed when its R² was above 0, and nothing held `log_loss`.
+  Experiments recorded without a baseline are judged as before.
 - Requires DataLens 0.28 and FilePrepper 0.18.
 - **A first trial longer than `--time` is said while the run can still be stopped.** The probe of a large table that forecasts it says so before the
   search starts, and on any table a warning comes the moment the first trial passes `--time` without finishing. On 32,000 rows of 303 classes and
@@ -324,6 +333,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A promotion stopped right after it changed production is in the history.** The history file is written after the new model is in place; a
   process killed between the two left a change of production that `promote --history`, `rollback` and `GET /promotions` did not know. The
   entry is now part of what is put in place (`production/promotion.json`) and is read from there until the file has it.
+- **A classification of many rare classes is no longer called near random for its macro accuracy alone.** The diagnostics after training read the score
+  against always answering the most common class, and say which of the two a low average over classes is: a model that learned nothing, or one that
+  answers most rows right and misses classes with few rows. A regression's are read against the mean the same way.
 - **The search's first SDCA trial reads the weak columns of a wide table.** A weight stays at zero until its column says more than L1 times L2,
   and from an L1 of 1 most did: on 60 columns of which 20 carry a little signal, two were read and the trial scored an AUC of 0.65 where 0.77 was within
   reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.

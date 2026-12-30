@@ -326,6 +326,7 @@ public class TrainingEngine : ITrainingEngine
                     TrainingTimeSeconds = stopwatch.Elapsed.TotalSeconds,
                     Ensemble = trained.Ensemble,
                     TestRows = trained.TestRows,
+                    Baseline = trained.Baseline,
                     Validated = validated
                 },
                 Metrics = trained.Metrics,
@@ -335,7 +336,7 @@ public class TrainingEngine : ITrainingEngine
                 // train` prints after it, recorded here so the experiment holds both.
                 TextEncodings = trained.TextEncodings,
                 Warnings = [.. warnings.Warnings.Concat(new MLoop.Core.Diagnostics.PerformanceDiagnostics()
-                    .Analyze(config.Task, trained.Metrics, rowCount: (int)Math.Min(trained.RowCount, int.MaxValue)).Warnings)
+                    .Analyze(config.Task, trained.Metrics, rowCount: (int)Math.Min(trained.RowCount, int.MaxValue), baseline: trained.Baseline).Warnings)
                     .Distinct(StringComparer.Ordinal)]
             };
 
@@ -358,6 +359,7 @@ public class TrainingEngine : ITrainingEngine
                 Schema = inputSchema ?? trained.Schema,
                 RowCount = trained.RowCount,
                 TestRows = trained.TestRows,
+                Baseline = trained.Baseline,
                 Validated = validated,
                 HookRefusal = hookRefusal
             };

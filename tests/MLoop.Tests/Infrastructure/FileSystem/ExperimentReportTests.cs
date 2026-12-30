@@ -29,7 +29,8 @@ public class ExperimentReportTests
         InputSchemaInfo? schema = null,
         TrainerDescriptor? trainer = null,
         string dataFile = "/proj/datasets/train.csv",
-        EnsembleOutcome? ensemble = null) =>
+        EnsembleOutcome? ensemble = null,
+        IReadOnlyList<ConstantAnswer>? baseline = null) =>
         new()
         {
             ModelName = "churn",
@@ -51,7 +52,8 @@ public class ExperimentReportTests
                 BestTrainer = (trainer ?? TrainerDescriptor.Of("ReplaceMissingValues=>Concatenate=>LightGbmBinary")).Display,
                 Trainer = trainer ?? TrainerDescriptor.Of("ReplaceMissingValues=>Concatenate=>LightGbmBinary"),
                 TrainingTimeSeconds = 91.37,
-                Ensemble = ensemble
+                Ensemble = ensemble,
+                Baseline = baseline,
             },
             Metrics = new Dictionary<string, double> { ["auc"] = 0.91234, ["accuracy"] = 0.85 },
             Trials = trials ?? [],
@@ -85,6 +87,15 @@ public class ExperimentReportTests
         Assert.Contains("## Ensemble", page);
         Assert.Contains("the single best model stands: no blend of the best trials scores better", page);
         Assert.DoesNotContain("| Trainer | Count | Weight |", page);
+    }
+
+    [Fact]
+    public void TheScoresOfAnswersThatReadNoFeature_StandUnderTheMetrics()
+    {
+        var run = Completed(baseline: [new ConstantAnswer(ConstantAnswer.Mean, 4, new Dictionary<string, double> { ["rmse"] = 12.5, ["mae"] = 9.25 })]);
+
+        Assert.Contains("- the training rows' mean: mae 9.2500, rmse 12.5000", ExperimentReport.Render(run, null, Root, Version));
+        Assert.DoesNotContain("reads no feature", ExperimentReport.Render(Completed(), null, Root, Version));
     }
 
     [Fact]

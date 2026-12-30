@@ -66,6 +66,8 @@ mloop train datasets/train.csv --label price --time 60
 # validated the kept model at, with how far that could move on other rows. The table is one split: on a
 # few hundred rows it can sit well away from the validated score, and the standard error says by how much to trust either.
 # (`--json`: `validated` on the result event; the experiment's report.md: "Validated on the training rows")
+# "Answering every row with the training rows' mean: R SQUARED -0.0021" — what an answer that reads no feature scores on
+# the same held-out rows, which the table is read against (`--json`: `baseline`; see "What a score is read against")
 
 # 3. Make predictions
 mloop predict
@@ -813,8 +815,9 @@ mloop promote --best --decide-only --json   # Report which experiment would be p
 ```
 
 `promote` applies the quality gate training applies before it promotes. A model no better than a
-trivial baseline — at or below the floor for its metric (AUC 0.5, the accuracy of always answering
-the most common class, R² 0), or a binary model that answers one class for every row and ranks no
+trivial baseline — no better by its metric than the best answer that reads no feature scored on the same test rows
+(`baseline`, see "What a score is read against"; an accuracy must also beat guessing one class in N), or, where none was recorded or scored by that metric, at or below its
+fixed floor (AUC 0.5, the accuracy of always answering the most common class, R² 0) — or a binary model that answers one class for every row and ranks no
 better than chance (AUC 0.5 or below, or no AUC) — is refused with the reason, and the command exits
 1. `--force` promotes it anyway and prints the reason as a warning. `--best` picks the best
 experiment the gate accepts (with `--force`, the best of all of them), and `mloop train` says why it
@@ -832,7 +835,7 @@ This applies when the project's metric is a ranking one (`auc`, `auprc` — and 
 class sits on the floor of `accuracy` (the share of the most common class) and of `f1_score` (0), and
 is refused on that metric as before.
 
-The gate's floor for `accuracy` is a point estimate (the share of the most common class), so a model a few points above it on a few hundred held-out rows passes the gate yet cannot be told from chance. `train` warns and `qualityWarning` carries the same sentence when the margin is under two standard errors of a proportion measured on the experiment's held-out rows (recorded as `result.testRows` in `metadata.json`); the model is still promoted — the warning is information, not a refusal.
+The gate's floor for `accuracy` is a point estimate (what always answering the most common class scores), so a model a few points above it on a few hundred held-out rows passes the gate yet cannot be told from chance. `train` warns and `qualityWarning` carries the same sentence when the margin is under two standard errors of a proportion measured on the experiment's held-out rows (recorded as `result.testRows` in `metadata.json`); the model is still promoted — the warning is information, not a refusal.
 
 `mloop list --json` carries each experiment's `metrics`, the gate's verdict as `qualityGate` (`null`
 when it passes) and `qualityWarning` (`null` unless the gate passed it with the warning above).
@@ -862,6 +865,19 @@ Rows the new model was trained on are left out, recognised by their input values
 holds this very feedback, so it is the answers labeled since that judge. When the new model's training file can no longer be
 read, or neither source has enough rows, the recorded scores decide. They also decide for forecasting, for image classification
 (the pictures of a folder cannot be told from the ones a model was trained on) and for tasks `mloop evaluate --against` cannot pair. Rows that exist but cannot be scored keep production in place.
+
+#### What a score is read against
+
+A regression or a classification of a table also records what answers that read no feature score on the rows the model was tested on, as
+`baseline`: each has the `answer`, the `value` for a regression, and its `metrics` under the names the model's have. The answers are taken
+from the training rows — `mean` and `median` of the label, or `most_common_class` and, for a multiclass `log_loss`, `class_shares` — and count
+rows by the weight column when there is one. `mloop train` prints the better one by the run's metric under its table (an answer that does not
+rank has no `auc`, so its accuracy is said), and the result event of `train --json`, `compare --json`, `GET /jobs/{id}`,
+`GET /experiments/{id}` and the experiment's `report.md` carry them all. A metric that is undefined for an answer is left out: a class no
+training row has gives the class shares no `log_loss`.
+
+The answers know no more of the test rows than the model does, so their R² is usually below 0, the score of the test rows' own mean. How far
+below says how much the label moved between the rows trained on and the rows tested on.
 
 #### A project's own gate policy
 

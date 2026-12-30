@@ -57,5 +57,11 @@ public class ValidatedScoreApiTests : IClassFixture<TestWebApplicationFactory>
         var experimentId = job.GetProperty("experimentId").GetString();
         var experiment = JsonDocument.Parse(await _client.GetStringAsync($"/experiments/{experimentId}?name=validated")).RootElement;
         experiment.GetProperty("validated").GetRawText().Should().Be(validated.GetRawText(), "the job and the experiment say the same thing");
+
+        var baseline = job.GetProperty("baseline");
+        baseline.EnumerateArray().Select(a => a.GetProperty("answer").GetString()).Should().Equal("mean", "median");
+        baseline[0].GetProperty("metrics").GetProperty("rmse").GetDouble().Should().BeGreaterThan(job.GetProperty("metrics").GetProperty("rmse").GetDouble(),
+            "the label follows a feature the mean does not read");
+        experiment.GetProperty("baseline").GetRawText().Should().Be(baseline.GetRawText(), "it is read back from the experiment's record");
     }
 }
