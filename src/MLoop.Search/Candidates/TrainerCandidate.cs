@@ -45,6 +45,36 @@ public sealed record TrainerCandidate(
     /// <summary>Whether the trainer is tried on a table with a text column: text makes tens of thousands of features, more than a small network can learn from.</summary>
     public bool ReadsText { get; init; } = true;
 
+    /// <summary>
+    /// Whether the trainer can send any set of a category's values one way at a split. Otherwise a split sets one value apart from all the others, and a
+    /// category of many values takes a tree many splits to read.
+    /// </summary>
+    public bool CanSplitCategoriesIntoSets { get; init; }
+
+    /// <summary>The hyperparameter a candidate gets on a table with a category column (<see cref="ForCategories"/>), and its two values.</summary>
+    internal const string CategoricalSplit = "CategoricalSplit";
+    internal const string IntoSets = "sets";
+    internal const string OneValue = "one-value";
+
+    /// <summary>
+    /// The candidate for a table with a category column: whether a split divides the values into two sets is searched with the rest, and every starting point
+    /// is tried with sets, the last one without them as well. Neither way is the better one on every table: on public tables the same trees erred up to a third less
+    /// with sets, and on one of few rows a value half as much again.
+    /// </summary>
+    internal TrainerCandidate ForCategories()
+    {
+        if (!CanSplitCategoriesIntoSets)
+            return this;
+        var ways = SearchDimension.Choice(CategoricalSplit, [IntoSets, OneValue]);
+        IReadOnlyDictionary<string, double> With(IReadOnlyDictionary<string, double> point, string way)
+            => new Dictionary<string, double>(point, StringComparer.Ordinal) { [CategoricalSplit] = ways.IndexOf(way) };
+        return this with
+        {
+            Space = new SearchSpace([.. Space.Dimensions, ways]),
+            StartingPoints = [.. StartingPoints.Select(p => With(p, IntoSets)), .. StartingPoints.TakeLast(1).Select(p => With(p, OneValue))],
+        };
+    }
+
     /// <summary>The classes from which a table with a text column is searched by <see cref="ManyClassTextCost"/> where LightGBM has no build.</summary>
     public const int ManyClasses = 50;
 
