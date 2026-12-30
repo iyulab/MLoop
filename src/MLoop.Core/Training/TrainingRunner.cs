@@ -264,7 +264,8 @@ public partial class TrainingRunner
     {
         try
         {
-            return candidate.Space.PointRecorded(recorded.Params ?? new Dictionary<string, string>());
+            return candidate.Space.PointRecorded((recorded.Params ?? new Dictionary<string, string>())
+                .Where(p => p.Key != TrialRunner.AbsoluteErrorParameter).ToDictionary(p => p.Key, p => p.Value));
         }
         catch (ArgumentException ex)
         {
@@ -1004,7 +1005,10 @@ public partial class TrainingRunner
             Time: string.IsNullOrEmpty(config.SplitTime) ? null : config.SplitTime,
             LabelTime: string.IsNullOrEmpty(config.SplitTime) || string.IsNullOrEmpty(config.LabelTime) ? null : config.LabelTime,
             Learned: learnsLog ? LogLabel.Column : null,
-            Answer: learnsLog ? LogLabel.Answer : null);
+            Answer: learnsLog ? LogLabel.Answer : null,
+            // Recorded settings say themselves whether they were fitted for the absolute error.
+            TryAbsoluteErrorFit: config.Fixed is null && IsRegression(config) && string.Equals(metric, "mae", StringComparison.OrdinalIgnoreCase),
+            FixedAbsoluteError: config.Fixed?.Params?.ContainsKey(TrialRunner.AbsoluteErrorParameter) == true);
 
         SearchResult search;
         try

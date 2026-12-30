@@ -29,7 +29,7 @@ public enum PresentRuleVerdict
 /// </summary>
 /// <param name="Rule">The rule, as declared.</param>
 /// <param name="Verdict">Which of the two is better.</param>
-/// <param name="Measure">What a row's loss is: <c>error_rate</c>, or <c>squared_error</c> for a regression.</param>
+/// <param name="Measure">What a row's loss is: <c>error_rate</c>, or <c>squared_error</c> for a regression (<c>absolute_error</c> for one optimized for <c>mae</c>).</param>
 /// <param name="Rows">The held-out rows both answer.</param>
 /// <param name="Model">The model's mean loss there.</param>
 /// <param name="Present">The rule's mean loss there.</param>
@@ -56,7 +56,8 @@ public sealed record PresentRuleComparison(
     /// <param name="labelColumn">The label.</param>
     /// <param name="weightColumn">The column the run weighted its rows by.</param>
     /// <param name="file">The file the scored rows were read from.</param>
-    public static PresentRuleComparison Of(string rule, IDataView scored, string task, string labelColumn, string? weightColumn, ScoredFile file)
+    /// <param name="metric">The metric the run chose its model by, which decides a regression's loss.</param>
+    public static PresentRuleComparison Of(string rule, IDataView scored, string task, string labelColumn, string? weightColumn, ScoredFile file, string? metric = null)
     {
         ArgumentNullException.ThrowIfNull(scored);
         ArgumentNullException.ThrowIfNull(file);
@@ -65,7 +66,7 @@ public sealed record PresentRuleComparison(
         var columns = new Data.CsvHelperImpl().ReadHeadersAsync(file.Path()).GetAwaiter().GetResult();
         if (present.Problem(columns) is { } missing)
             return None(rule, missing);
-        if (PairedComparison.MeasureOf(task) is not { } measure || PairedComparison.RowLosses(scored, task, labelColumn) is not { } model
+        if (PairedComparison.MeasureOf(task, metric) is not { } measure || PairedComparison.RowLosses(scored, task, labelColumn, metric) is not { } model
             || CustomMetricInputs.Of(scored, task, labelColumn) is not { } inputs || inputs.Scanned != model.Length)
             return None(rule, "the model's answers could not be read row by row");
 
@@ -76,7 +77,7 @@ public sealed record PresentRuleComparison(
         var answered = present.Losses(rows, read(labelColumn));
         var losses = Enumerable.Repeat(double.NaN, model.Length).ToArray();
         for (var i = 0; i < answered.Length; i++)
-            losses[inputs.Rows[i]] = answered[i];
+            losses[inputs.Rows[i]] = measure == PairedComparison.AbsoluteError ? Math.Sqrt(answered[i]) : answered[i];
 
         var weights = string.IsNullOrEmpty(weightColumn) ? null : Data.RowWeights.Read(scored, weightColumn);
         var paired = PairedComparison.Compare(measure, model, losses, weights);

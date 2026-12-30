@@ -1069,7 +1069,8 @@ public class TrainingEngine : ITrainingEngine
             return PresentRuleComparison.None(rule, "the run held out no rows");
         try
         {
-            return PresentRuleComparison.Of(rule, trained.ScoringModel(_mlContext).Transform(heldOut), config.Task, config.LabelColumn, config.WeightColumn, file);
+            return PresentRuleComparison.Of(rule, trained.ScoringModel(_mlContext).Transform(heldOut), config.Task, config.LabelColumn, config.WeightColumn, file,
+                MetricPolicy.ResolveCanonicalMetricKey(config.CanonicalMetric, config.Task, trained.Metrics.Keys));
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {

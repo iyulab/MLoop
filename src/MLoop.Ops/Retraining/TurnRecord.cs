@@ -85,7 +85,7 @@ public sealed record TurnTraining(string Recipe, string? ExperimentId, int Rows,
 /// <param name="Baseline">The model in production.</param>
 /// <param name="Rows">The rows compared on.</param>
 /// <param name="RowsFrom">Which rows: the labeled answers kept out of training since the change, or those of this turn's window.</param>
-/// <param name="Measure"><c>error_rate</c> or <c>squared_error</c> — what a row's loss is.</param>
+/// <param name="Measure"><c>error_rate</c>, <c>squared_error</c> or <c>absolute_error</c> — what a row's loss is.</param>
 /// <param name="CandidateLoss">The candidate's mean loss on the rows (weighted).</param>
 /// <param name="BaselineLoss">The baseline's.</param>
 /// <param name="Difference">Candidate − baseline; negative favours the candidate.</param>

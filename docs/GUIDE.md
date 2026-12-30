@@ -126,7 +126,10 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               one on macro accuracy). Case and
 #                               separators do not matter (F1Score, f1-score and f1_score are one
 #                               name); an unknown name, or one the task cannot optimize, is
-#                               refused before training starts
+#                               refused before training starts. A regression optimized for `mae` also
+#                               tries its best trials fitted for the absolute error (the trainers
+#                               minimize the squared one): the trials with AbsoluteError=true, at most
+#                               five beyond --max-trials
 #   --test-split <0-1>          Test split fraction (default: 0.2)
 
 # Time budget:
@@ -1860,7 +1863,8 @@ defined there and is shown as `-`. More than 50 values is refused. `--json` adds
 
 `--against <experiment|production>` scores a second model on the same rows, with the same weights,
 and compares the two. Its metrics go beside the candidate's, and — for a classifier, of pictures too, or a regressor —
-the two are paired row by row: each row's loss (a wrong class counts 1 — so does any answer about a class the model was never trained on — or the squared error) under
+the two are paired row by row: each row's loss (a wrong class counts 1 — so does any answer about a class the model was never trained on;
+a value its squared error, or its absolute error when the experiment was optimized for `mae`) under
 both models, the weighted mean of each, their difference (candidate − baseline, so negative favors
 the candidate) and a 95% paired bootstrap interval for it. Two models' metrics on one sample say how
 good each is there; the interval says whether the gap between them is more than which rows happened

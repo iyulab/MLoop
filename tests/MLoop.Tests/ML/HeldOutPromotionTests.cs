@@ -57,7 +57,7 @@ public class HeldOutPromotionTests : IDisposable
 
     // Without `strong` a model is left with little to go on; with it, it is plainly better on the very same rows.
     private async Task<TrainingResult> TrainAsync(
-        string task, string data, bool strong, double split = 0.2, string? weight = null, string? group = null, string? metric = null)
+        string task, string data, bool strong, double split = 0.2, string? weight = null, string? group = null, string? metric = null, TrainerDescriptor? settings = null)
         => await new TrainingEngine(_files, _store).TrainAsync(new TrainingConfig
         {
             ModelName = "default",
@@ -70,6 +70,7 @@ public class HeldOutPromotionTests : IDisposable
             Metric = metric ?? (task == "regression" ? "r_squared" : "accuracy"),
             WeightColumn = weight,
             SplitGroup = group,
+            Fixed = settings,
             ColumnOverrides = strong ? null : new Dictionary<string, string> { ["strong"] = "ignore" },
         }, null, TestContext.Current.CancellationToken);
 
@@ -168,6 +169,50 @@ public class HeldOutPromotionTests : IDisposable
         var decision = await _registry.DecideAsync("default", better.ExperimentId, metric, TestContext.Current.CancellationToken);
         Assert.True(decision.Promote, decision.KeptReason);
         Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"1 - auc {1 - better.Metrics["auc"]:0.0000} vs {1 - first.Metrics["auc"]:0.0000}"), decision.SameRows);
+    }
+
+    /// <summary>What the candidate was optimized for decides the error the two are compared by, whatever production was optimized for.</summary>
+    [Fact]
+    public async Task ARegressionOptimizedForMae_IsComparedByTheAbsoluteError()
+    {
+        const string task = "regression";
+        var data = Write(task);
+        var first = await TrainAsync(task, data, strong: false);
+        await _registry.PromoteAsync("default", first.ExperimentId, TestContext.Current.CancellationToken);
+
+        var better = await TrainAsync(task, data, strong: true, metric: "mae");
+        var decision = await _registry.DecideAsync("default", better.ExperimentId, "mae", TestContext.Current.CancellationToken);
+        Assert.True(decision.Promote, decision.KeptReason);
+        Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"absolute_error {better.Metrics["mae"]:0.0000} vs {first.Metrics["mae"]:0.0000}"), decision.SameRows);
+
+        await _registry.PromoteAsync("default", better.ExperimentId, TestContext.Current.CancellationToken);
+        var back = await _registry.DecideAsync("default", first.ExperimentId, "r_squared", TestContext.Current.CancellationToken);
+        Assert.False(back.Promote);
+        Assert.Contains("squared_error", back.SameRows);
+    }
+
+    /// <summary>The settings a run recorded with a fit for the absolute error are trained again as that fit: one trial, the same model.</summary>
+    [Fact]
+    public async Task SettingsFittedForTheAbsoluteError_AreTrainedAgainSo()
+    {
+        const string task = "regression";
+        var random = new Random(4);
+        var data = Path.Combine(_root, "far.csv");
+        File.WriteAllLines(data, Enumerable.Range(0, 600).Select(i =>
+        {
+            var x = random.NextDouble();
+            return FormattableString.Invariant($"{x:F4},{random.NextDouble():F4},{(i % 20 == 0 ? 100 : x):F4}");
+        }).Prepend("strong,weak,y"));
+        var first = await TrainAsync(task, data, strong: true, metric: "mae");
+        var (settings, _, refusal) = await RecordedSettings.OfAsync(_store, _registry, "default", first.ExperimentId, task, TestContext.Current.CancellationToken);
+        Assert.True(settings is not null, refusal);
+        Assert.Contains("AbsoluteError", settings.Params!.Keys);
+
+        var again = await TrainAsync(task, data, strong: true, metric: "mae", settings: settings);
+
+        var trial = Assert.Single(File.ReadLines(Path.Combine(_store.GetExperimentPath("default", again.ExperimentId), "trials.ndjson")), l => l.Length > 0);
+        Assert.Contains("AbsoluteError", trial);
+        Assert.Equal(first.Metrics["mae"], again.Metrics["mae"], 6);
     }
 
     [Fact]

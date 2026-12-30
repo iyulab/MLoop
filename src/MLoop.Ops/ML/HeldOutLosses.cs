@@ -18,11 +18,11 @@ namespace MLoop.Ops.ML;
 /// (<see cref="PairedComparison"/>) instead of setting one recorded score against the other, whose difference may be a single row.
 /// Of the data it holds the label's class at most, never another column's value.
 /// </summary>
-/// <param name="Measure">What a row's loss is (<see cref="PairedComparison.MeasureOf"/>).</param>
+/// <param name="Measure">What the run's model is compared by (<see cref="PairedComparison.MeasureOf"/>).</param>
 /// <param name="Rows">Identifies the held-out rows and their order: equal for two runs only when the rows are the same.</param>
 /// <param name="Calibrated">Whether a calibration fitted in training was part of the model that was scored.</param>
 /// <param name="Misses">A classifier's losses, a character a row: <c>1</c> a wrong class, <c>0</c> the right one, <c>-</c> no answer.</param>
-/// <param name="SquaredErrors">A regressor's losses; null for a row without an answer.</param>
+/// <param name="SquaredErrors">A regressor's squared errors, whatever it is compared by, so that it can be set against a run compared by another; null for a row without an answer.</param>
 /// <param name="Weights">What each row counts for, when the run was weighted.</param>
 /// <param name="Ranking">
 /// The metric of the rows' order the run chose its binary model by (<c>auc</c>, <c>auprc</c>); two runs with the same one are compared by it.
@@ -64,7 +64,7 @@ public sealed record HeldOutLosses(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(scored);
-        if (file is null || PairedComparison.MeasureOf(task) is not { } measure
+        if (file is null || PairedComparison.MeasureOf(task, metric) is not { } measure
             || await IdentityAsync(file, dataFileHash, cancellationToken) is not { } rows
             || PairedComparison.RowLosses(scored, task, labelColumn) is not { Length: > 0 } losses)
             return null;
@@ -141,8 +141,10 @@ public sealed record HeldOutLosses(
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(baseline);
-        var (c, b) = (candidate.Losses(), baseline.Losses());
-        if (candidate.Measure != baseline.Measure || candidate.Rows != baseline.Rows || c.Length != b.Length
+        // Two regressions are compared by what the candidate was optimized for, as everywhere: both records hold the errors for either.
+        var absolute = candidate is { Measure: PairedComparison.AbsoluteError, SquaredErrors: not null } && baseline.SquaredErrors is not null;
+        var (c, b) = absolute ? (Array.ConvertAll(candidate.Losses(), Math.Sqrt), Array.ConvertAll(baseline.Losses(), Math.Sqrt)) : (candidate.Losses(), baseline.Losses());
+        if ((candidate.Measure != baseline.Measure && (candidate.SquaredErrors is null || baseline.SquaredErrors is null)) || candidate.Rows != baseline.Rows || c.Length != b.Length
             || (candidate.Weights is null) != (baseline.Weights is null) || (candidate.Weights is not null && candidate.Weights.Length != c.Length))
             return null;
         var weights = candidate.Weights is { } w ? Array.ConvertAll(w, v => (double)v) : null;

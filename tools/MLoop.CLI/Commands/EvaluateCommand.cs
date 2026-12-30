@@ -419,6 +419,7 @@ public static partial class EvaluateCommand
             var (over, measure) = p.Measure switch
             {
                 PairedComparison.ErrorRate => ("rows", "error rate"),
+                PairedComparison.AbsoluteError => ("rows", "absolute error"),
                 MLoop.Core.Forecasting.PanelScores.ScaledError => ("series", "scaled error"),
                 _ => ("rows", "squared error"),
             };
