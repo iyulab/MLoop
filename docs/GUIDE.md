@@ -305,7 +305,8 @@ regression; the experiment records `portable: true`.
 and multiclass classification and regression) keeps the out-of-fold answers of the search's best ten trials, and of the
 best two of each trainer, and looks for a weighted average of up to five of them that scores better, on the run's metric, than the
 best trial alone. A regression without text columns also tries a small neural network (`NeuralNetwork`): alone it is often worse than
-trees, and it is wrong in other places, which is what a blend gains from. When a blend scores better, the model is that blend — several models in one `model.zip`, which
+trees, and it is wrong in other places, which is what a blend gains from; and extra trees (`ExtraTrees`), a forest whose splits are drawn at random,
+which is often the better model where the answer changes smoothly with the columns. When a blend scores better, the model is that blend — several models in one `model.zip`, which
 `predict`, `serve` and `evaluate` read as any other; a classifier's probabilities are calibrated on the
 blend's own out-of-fold answers. A multiclass blend averages the logarithms of the class probabilities, has to
 beat the best trial with both calibrated, and is made for at most 30 classes. When none does, or no blend that does can be fitted in the time left, the single
@@ -313,7 +314,7 @@ best model stands and `metadata.json` says why (`result.ensemble.skippedBecause`
 search stops when what is left of the time limit is what fitting the members takes (after 70 % of it at the earliest), the model file is several times
 larger and a single-row request to `serve` takes several times as long (measured once: a blend of five
 members answered in about 11 ms against 2.3 ms for the single model; scoring a 200,000-row file with
-`predict` took 1.08 times as long). `mloop export onnx` writes a blend as one graph, its members (a neural network too) and their average together; as with a
+`predict` took 1.08 times as long). `mloop export onnx` writes a blend as one graph, its members (a neural network and extra trees too) and their average together; as with a
 single model, a column of free text needs `--portable`, which combines with `--ensemble`. `POST /train` takes `"ensemble": true` for the same
 request (absent: `mloop.yaml` decides; refused with 400 for another task). The experiment records
 `ensemble: true` in `config.json` and, under `result.ensemble` in `metadata.json`, the members, their

@@ -47,6 +47,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`train --ensemble` on a regression also tries extra trees (`ExtraTrees`)**, a forest whose every tree reads all the rows and draws its thresholds at random. ML.NET has no such
+  trainer; it is MLoop's own. The forest is part of the one `model.zip`, reads a missing value as one above every threshold, and is written by `mloop export onnx`. A tree has at most
+  10,000 leaves and a forest 256 trees, which keeps the model file in the tens of megabytes. Not tried on a table with a text column, nor without `--ensemble`.
 - **`train --ensemble` uses the time limit it is given.** The search always stopped after 70 % of it, also when the members took a second or two to fit. It now goes on while
   the members could still be fitted, does not fit its own best model a second time as a member, and stops a trial that would leave no time to fit its model again. A blend too long
   to fit is chosen again without its costliest member, where the single best model was the answer; one whose members are all fitted is no longer given up.
