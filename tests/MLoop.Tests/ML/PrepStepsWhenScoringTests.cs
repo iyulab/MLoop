@@ -87,6 +87,44 @@ public sealed class PrepStepsWhenScoringTests : IDisposable
         Assert.NotEqual(0, (await CliRunner.RunAsync("validate")).ExitCode);
     }
 
+    /// <summary>The label itself may be a column a step renames: the file training took is a file every scoring command takes.</summary>
+    [Fact]
+    public async Task A_label_renamed_by_a_step_is_found_in_the_file_as_it_was()
+    {
+        Directory.SetCurrentDirectory(_tempDir);
+        Assert.Equal(0, (await CliRunner.RunAsync("init", "p", "--task", "binary-classification")).ExitCode);
+        Directory.SetCurrentDirectory(Path.Combine(_tempDir, "p"));
+        var random = new Random(5);
+        string[] Rows(int count, int unlabeled) => ["a,b,target", .. Enumerable.Range(0, count).Select(i =>
+        {
+            var (a, b) = (random.NextDouble(), random.NextDouble());
+            return string.Create(CultureInfo.InvariantCulture, $"{a:F4},{b:F4},{(i < unlabeled ? "" : a + 0.3 * random.NextDouble() > 0.65 ? "1" : "0")}");
+        })];
+        File.WriteAllLines("datasets/train.csv", Rows(300, 0));
+        File.WriteAllLines("datasets/held.csv", Rows(120, 3));
+        var yaml = File.ReadAllText("mloop.yaml");
+        File.WriteAllText("mloop.yaml", yaml.Insert(yaml.IndexOf("    task: binary-classification", StringComparison.Ordinal),
+            "    prep:\n      - type: rename-columns\n        mapping: {target: y}\n").Replace("label: Label", "label: y", StringComparison.Ordinal));
+        var train = await CliRunner.RunAsync("train", "datasets/train.csv", "--label", "y", "--time", "15", "--max-trials", "3");
+        Assert.True(train.ExitCode == 0, train.Stdout + train.Stderr);
+
+        var evaluated = await JsonAsync("evaluate", "exp-001", "datasets/held.csv");
+        Assert.True(evaluated.GetProperty("testMetrics").GetProperty("auc").GetDouble() > 0.8);
+        Assert.Contains(evaluated.GetProperty("warnings").EnumerateArray(), w => w.GetString()!.StartsWith("3 row(s) have no value in the label column", StringComparison.Ordinal));
+        // Neither shuffled nor listed as a column that was not: it is the answer.
+        var explained = await JsonAsync("explain", "exp-001", "--data", "datasets/held.csv", "--repeats", "2");
+        Assert.Equal(["a", "b"], explained.GetProperty("features").EnumerateArray().Select(f => f.GetProperty("column").GetString()).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain("target", explained.GetRawText(), StringComparison.Ordinal);
+        await JsonAsync("threshold", "exp-001", "--data", "datasets/held.csv", "--precision", "0.7");
+        await JsonAsync("threshold", "exp-001", "--clear");
+        await JsonAsync("calibrate", "exp-001", "--data", "datasets/held.csv");
+
+        File.WriteAllLines("datasets/bare.csv", ["a,b", "0.1,0.2"]);
+        var refused = await CliRunner.RunAsync("evaluate", "exp-001", "datasets/bare.csv");
+        Assert.NotEqual(0, refused.ExitCode);
+        Assert.Contains("has no column 'y'", string.Join(' ', (refused.Stdout + refused.Stderr).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Every_command_that_scores_prepares_the_rows_as_training_did()
     {

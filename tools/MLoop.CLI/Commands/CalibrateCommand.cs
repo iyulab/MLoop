@@ -135,7 +135,7 @@ public static class CalibrateCommand
             var (weightColumn, weightWarning) = ModelComparison.ResolveWeight(weight, experiment, dataPath);
             if (weightWarning is not null)
                 WarningConsole.Warn(Markup.Escape(weightWarning));
-            if (await LabeledRows.NoteAsync(dataPath, experiment.Config.LabelColumn, experiment.Task) is { } unlabeled)
+            if (await LabeledRows.NoteAsync(dataPath, experiment.Config.LabelColumn, experiment.Task, experiment.Config.InputSchema) is { } unlabeled)
                 WarningConsole.Warn(Markup.Escape(unlabeled));
             foreach (var note in SchemaValidator.ReadingNotes(dataPath, experiment.Config.InputSchema))
                 WarningConsole.Warn(Markup.Escape(note));

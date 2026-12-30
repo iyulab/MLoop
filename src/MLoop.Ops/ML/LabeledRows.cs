@@ -1,4 +1,6 @@
 using MLoop.Core.Data;
+using MLoop.Core.Models;
+using MLoop.Core.Preprocessing;
 using MLoop.Core.Training;
 
 namespace MLoop.Ops.ML;
@@ -10,21 +12,24 @@ namespace MLoop.Ops.ML;
 /// </summary>
 public static class LabeledRows
 {
-    /// <summary>How many rows of <paramref name="csvPath"/> have an empty label; 0 for a task whose rows are kept without one.</summary>
-    public static async Task<int> CountUnlabeledAsync(string csvPath, string? labelColumn, string? task, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// How many rows of <paramref name="csvPath"/> have an empty label; 0 for a task whose rows are kept without one. With the model's
+    /// <paramref name="schema"/>, a file whose label a <c>prep:</c> step renames is read by the name it has there.
+    /// </summary>
+    public static async Task<int> CountUnlabeledAsync(
+        string csvPath, string? labelColumn, string? task, InputSchemaInfo? schema = null, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(labelColumn) || !TrainingInput.DropsMissingLabelsByDefault(task))
             return 0;
         // The file may write the label's name in another letter case; the model is scored against it all the same.
-        var header = SchemaValidator.HeaderOf(csvPath) ?? [];
-        var asWritten = header.Contains(labelColumn) ? labelColumn
-            : header.LastOrDefault(name => CanonicalText.Nfc(name).Equals(CanonicalText.Nfc(labelColumn), StringComparison.OrdinalIgnoreCase)) ?? labelColumn;
+        var asWritten = ScoringPrep.ColumnIn(schema, SchemaValidator.HeaderOf(csvPath) ?? [], labelColumn) ?? labelColumn;
         return (await Handler().AnalyzeLabelColumnAsync(csvPath, asWritten, cancellationToken).ConfigureAwait(false)).MissingCount;
     }
 
     /// <summary>What a command that scores <paramref name="csvPath"/> says about the rows it leaves out, or <c>null</c> when there are none.</summary>
-    public static async Task<string?> NoteAsync(string csvPath, string? labelColumn, string? task, CancellationToken cancellationToken = default)
-        => await CountUnlabeledAsync(csvPath, labelColumn, task, cancellationToken).ConfigureAwait(false) is > 0 and var unlabeled
+    public static async Task<string?> NoteAsync(
+        string csvPath, string? labelColumn, string? task, InputSchemaInfo? schema = null, CancellationToken cancellationToken = default)
+        => await CountUnlabeledAsync(csvPath, labelColumn, task, schema, cancellationToken).ConfigureAwait(false) is > 0 and var unlabeled
             ? $"{unlabeled} row(s) have no value in the label column '{labelColumn}' and are left out: there is no answer to score them against."
             : null;
 

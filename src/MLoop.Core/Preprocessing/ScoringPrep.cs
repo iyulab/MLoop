@@ -155,7 +155,45 @@ public static class ScoringPrep
     public static IReadOnlyList<(string Name, string? DataType)> InputColumns(InputSchemaInfo schema)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        var needed = schema.Columns.Where(c => c.Purpose == "Feature").Select(c => (c.Name, DataType: (string?)c.DataType)).ToList();
+        return TracedBack(schema, schema.Columns.Where(c => c.Purpose == "Feature").Select(c => (c.Name, (string?)c.DataType)));
+    }
+
+    /// <summary>
+    /// Whether rows with the columns <paramref name="header"/> have the column <paramref name="name"/> once the steps of <paramref name="schema"/> are
+    /// applied to them: under its own name, or as the columns a step makes it from.
+    /// </summary>
+    public static bool WillHave(InputSchemaInfo? schema, IEnumerable<string> header, string name)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        ArgumentNullException.ThrowIfNull(name);
+        var there = header.Select(h => CanonicalText.Nfc(h.Trim())).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return there.Contains(CanonicalText.Nfc(name.Trim()))
+            || schema is not null && TracedBack(schema, [(name, null)]).All(c => there.Contains(CanonicalText.Nfc(c.Name.Trim())));
+    }
+
+    /// <summary>
+    /// The column of <paramref name="header"/> that holds the values of <paramref name="name"/>, as the header writes it: the column of that name, whatever
+    /// its case or Unicode form, or the one a step of <paramref name="schema"/> renames to it; null when there is none.
+    /// </summary>
+    public static string? ColumnIn(InputSchemaInfo? schema, IEnumerable<string> header, string name)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        ArgumentNullException.ThrowIfNull(name);
+        var columns = header.ToList();
+        string? Here(string wanted) => columns.LastOrDefault(h => h == wanted)
+            ?? columns.LastOrDefault(h => string.Equals(CanonicalText.Nfc(h.Trim()), CanonicalText.Nfc(wanted.Trim()), StringComparison.OrdinalIgnoreCase));
+        if (Here(name) is { } own)
+            return own;
+        foreach (var step in ToApply(schema).AsEnumerable().Reverse())
+            if (PrepStepRules.Canonical(step.Type) == "rename-columns" && MadeFrom(step, name)?.First() is { } before)
+                name = before;
+        return Here(name);
+    }
+
+    // The columns of the unprepared file that the given ones are made from.
+    private static List<(string Name, string? DataType)> TracedBack(InputSchemaInfo schema, IEnumerable<(string Name, string? DataType)> columns)
+    {
+        var needed = columns.ToList();
         foreach (var step in ToApply(schema).AsEnumerable().Reverse())
             needed = [.. needed.SelectMany(c => MadeFrom(step, c.Name) is { } from
                     ? from.Select(name => (Name: name, DataType: PrepStepRules.Canonical(step.Type) == "rename-columns" ? c.DataType : null))

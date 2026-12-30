@@ -95,10 +95,11 @@ public static class ModelExplanation
 
         var (header, rows) = await ReadAsync(dataFile, cancellationToken).ConfigureAwait(false);
         var label = experiment.Config.LabelColumn;
-        if (!header.Any(h => h.Equals(label, StringComparison.OrdinalIgnoreCase)))
+        // Under its own name, or as the file has it before the prep steps rename it.
+        if (ScoringPrep.ColumnIn(experiment.Config.InputSchema, header, label) is not { } labelHere)
             throw new ArgumentException($"'{reportedAs ?? dataFile}' has no label column '{label}' — the score of a model needs the answers. Columns: {string.Join(", ", header)}.");
         // Before the sample is drawn and the columns are shuffled: a row that is not scored would still lend its values to the others.
-        var labelIndex = Array.FindIndex(header, h => h.Equals(label, StringComparison.OrdinalIgnoreCase));
+        var labelIndex = Array.IndexOf(header, labelHere);
         rows = [.. rows.Where(r => labelIndex < r.Length && !string.IsNullOrWhiteSpace(r[labelIndex]))];
         if (rows.Count < 2)
             throw new ArgumentException($"'{reportedAs ?? dataFile}' has {rows.Count} labeled row(s); importance needs a labeled file with at least two. " +
@@ -204,7 +205,7 @@ public static class ModelExplanation
     private static List<(string Column, int Index)> FeatureColumns(
         IReadOnlyList<string> header, ExperimentData experiment, string? weightColumn, out List<string> notShuffled)
     {
-        var structural = new[] { experiment.Config.LabelColumn, WeightIsAFeature(experiment, weightColumn) ? null : weightColumn, experiment.Config.GroupColumn, experiment.Config.UserColumn, experiment.Config.ItemColumn }
+        var structural = new[] { experiment.Config.LabelColumn, ScoringPrep.ColumnIn(experiment.Config.InputSchema, header, experiment.Config.LabelColumn), WeightIsAFeature(experiment, weightColumn) ? null : weightColumn, experiment.Config.GroupColumn, experiment.Config.UserColumn, experiment.Config.ItemColumn }
             .Where(c => !string.IsNullOrWhiteSpace(c)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var read = experiment.Config.InputSchema?.Columns
             .Where(c => c.Purpose == "Feature").Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);

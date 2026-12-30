@@ -453,7 +453,7 @@ public static class ExperimentEndpoints
                     (weightColumn, var weightWarning) = ModelComparison.ResolveWeight(request.Weight, experiment, resolvedTestPath);
                     if (weightWarning is not null)
                         warnings.Add(weightWarning);
-                    if (await LabeledRows.NoteAsync(resolvedTestPath, experiment.Config.LabelColumn, experiment.Task, ct) is { } unlabeled)
+                    if (await LabeledRows.NoteAsync(resolvedTestPath, experiment.Config.LabelColumn, experiment.Task, experiment.Config.InputSchema, ct) is { } unlabeled)
                         warnings.Add(unlabeled);
                 }
 

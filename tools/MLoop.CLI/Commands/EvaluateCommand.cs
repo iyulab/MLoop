@@ -269,7 +269,7 @@ public static partial class EvaluateCommand
             if (weightWarning is not null)
                 WarningConsole.Warn(Markup.Escape(weightWarning));
             if (!isDirectoryBased
-                && await LabeledRows.NoteAsync(resolvedTestDataFile, experimentData!.Config.LabelColumn, experimentData.Task) is { } unlabeled)
+                && await LabeledRows.NoteAsync(resolvedTestDataFile, experimentData!.Config.LabelColumn, experimentData.Task, experimentData.Config.InputSchema) is { } unlabeled)
                 WarningConsole.Warn(Markup.Escape(unlabeled));
 
             // Perform evaluation with progress indicator

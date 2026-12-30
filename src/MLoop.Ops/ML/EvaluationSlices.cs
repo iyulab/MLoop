@@ -34,7 +34,7 @@ public static class EvaluationSlices
             foreach (var part in parts)
             {
                 // The rows its metrics are of: one without a label is not scored.
-                var rows = part.Rows - await LabeledRows.CountUnlabeledAsync(part.Path, experiment.Config.LabelColumn, experiment.Task, cancellationToken);
+                var rows = part.Rows - await LabeledRows.CountUnlabeledAsync(part.Path, experiment.Config.LabelColumn, experiment.Task, experiment.Config.InputSchema, cancellationToken);
                 try
                 {
                     var evaluation = await engine.EvaluateAsync(

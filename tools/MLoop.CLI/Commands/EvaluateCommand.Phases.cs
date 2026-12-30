@@ -205,7 +205,7 @@ public static partial class EvaluateCommand
         var label = experimentData!.Config.LabelColumn;
         if (MLoop.Core.Training.TrainingRunner.LabelColumnMustBeNamed(experimentData.Task) && !string.IsNullOrWhiteSpace(label)
             && SchemaValidator.HeaderOf(EncodingDetector.ConvertToUtf8WithBom(resolvedTestDataFile).convertedPath) is { } header
-            && !header.Any(name => string.Equals(CanonicalText.Nfc(name), CanonicalText.Nfc(label), StringComparison.OrdinalIgnoreCase)))
+            && !MLoop.Core.Preprocessing.ScoringPrep.WillHave(experimentData.Config.InputSchema, header, label))
         {
             ErrorConsole.Error(
                 $"{shownAs} has no column '{label}', the label {resolvedExperimentId} was trained to answer: evaluate scores each row's answer against its label.",
