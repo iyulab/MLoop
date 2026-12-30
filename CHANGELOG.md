@@ -310,6 +310,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   together with `split_group`. A cell that is no time, or a period that holds one class of two, is refused before an experiment is made.
   A `mloop retrain` turn splits its training by the time too when the answers were logged with the column; when they were not, it tests on the rows it keeps for
   its decision and says so.
+- **A regression can learn the logarithm of its label: `mloop train --label-transform log`, `label_transform: log` in `mloop.yaml`, `"labelTransform"` for
+  `POST /train`.** On a label whose sizes lie orders of magnitude apart the large rows decide what is learned, and the small ones are answered badly as a
+  share of their size. Predictions, their intervals and the error metrics stay in the label's own unit wherever the model is read. Every label must be above zero - a row that
+  is not is named and the run refused - and the model cannot be exported to ONNX. An answer is nearer a median than a mean, so a sum of answers comes out low.
+  A prediction's interval is a factor around the answer, not a distance: the same share of a small value as of a large one, and never below zero. `metrics` has it as
+  `interval_log_half_width_<level>`, `norm_interval_log_q_<level>`, `interval_log_beta` and `interval_log_residual_std`, in place of the names without `log`.
+- **Regression reports `mape`** (0.1 is ten per cent) in training and `evaluate`, weighted when the run is, and `--metric mape` ranks trials by it. It is left out when a label is
+  zero, and refused as the metric then.
 - Training says so when `extract-date` makes features of a date and the rows are split without looking at time.
 - Scores on later rows are kept apart from scores by row as those on unseen groups are; `compare --json` and the HTTP answers that carry `splitGroup` carry `splitTime`.
 

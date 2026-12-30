@@ -297,6 +297,8 @@ public static class ValidateCommand
             errors.Add(new ValidationError($"{prefix}.split_time", splitTimeProblem));
         if (MLoop.Ops.Configuration.ModelTrainingConfig.PanelConflict(model) is { } panelProblem)
             errors.Add(new ValidationError($"{prefix}.panel", panelProblem));
+        if (MLoop.Ops.Configuration.ModelTrainingConfig.LabelTransformConflict(model) is { } labelTransformProblem)
+            errors.Add(new ValidationError($"{prefix}.label_transform", labelTransformProblem));
         if (taskName.Equals("forecasting", StringComparison.OrdinalIgnoreCase) && (model.Horizon ?? 0) <= 0)
         {
             errors.Add(new ValidationError($"{prefix}.horizon",

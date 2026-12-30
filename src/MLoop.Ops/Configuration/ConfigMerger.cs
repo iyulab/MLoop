@@ -93,6 +93,7 @@ public class ConfigMerger
             PresentRule = baseDefinition?.PresentRule,
             Event = baseDefinition?.Event,
             SplitTime = baseDefinition?.SplitTime,
+            LabelTransform = baseDefinition?.LabelTransform,
             Encoder = baseDefinition?.Encoder,
             BankSize = baseDefinition?.BankSize,
             Portable = baseDefinition?.Portable,

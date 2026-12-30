@@ -319,6 +319,31 @@ public class PredictionServiceTests : IDisposable
     }
 
     [Fact]
+    public void RegressionInterval_FromMetrics_OfAModelThatLearnedTheLogarithm_IsAFactorAroundTheScore()
+    {
+        var metrics = new Dictionary<string, double>
+        {
+            ["residual_std"] = 400,
+            ["interval_log_residual_std"] = 0.3,
+            ["interval_log_half_width_90"] = Math.Log(2),
+            ["norm_interval_log_q_90"] = 2,
+            ["interval_log_beta"] = 0.5,
+        };
+
+        var interval = RegressionInterval.FromMetrics("regression", metrics)!;
+
+        Assert.True(interval is { Ratio: true, IsHeteroscedastic: true, ResidualStd: 0.3 });
+        var (lower, upper) = interval.Around(10);
+        Assert.Equal((5, 20), (Math.Round(lower, 9), Math.Round(upper, 9)));
+        (lower, upper) = interval.Around(10, sigmaRaw: 1);   // 2 * (1 + 0.5)
+        Assert.Equal(Math.Exp(3), upper / 10, 9);
+        Assert.Equal(Math.Exp(-3), lower / 10, 9);
+        Assert.True(float.IsFinite((float)interval.Around(1e30, sigmaRaw: 1000).Upper));
+        // The names are not those of a width in the label's unit, which a version that knows no factor would take them for.
+        Assert.DoesNotContain("interval_half_width_90", metrics.Keys);
+    }
+
+    [Fact]
     public void RegressionInterval_FromMetrics_NonRegressionOrNoBand_ReturnsNull()
     {
         var bandMetrics = new Dictionary<string, double> { ["interval_half_width_90"] = 1.5 };

@@ -64,9 +64,14 @@ public static class OnnxExport
     // with an internal KeyNotFoundException that names neither the transform nor the column.
     private static readonly (string TypeName, string Reason)[] NotExportable =
     [
-        ("Microsoft.ML.Transforms.Text.TextFeaturizingEstimator+Transformer",
-            "it featurizes a string column as free text (ML.NET FeaturizeText), which has no ONNX form"),
+        ("Microsoft.ML.Transforms.Text.TextFeaturizingEstimator+Transformer", FreeTextReason),
     ];
+
+    private const string FreeTextReason = "it featurizes a string column as free text (ML.NET FeaturizeText), which has no ONNX form";
+
+    // The step that undoes the logarithm a regression learned (LogLabel) runs a lambda, as the joining steps of a blend do; only those are written (OnnxBlend).
+    private const string LogLabelReason =
+        "it learned the logarithm of its label, and the step that puts its answers back in the label's unit has no ONNX form; train it without label_transform";
 
     /// <summary>
     /// Converts <paramref name="model"/> to ONNX and writes it to <paramref name="destination"/>.
@@ -98,8 +103,8 @@ public static class OnnxExport
         // A neural network and a forest of extra trees have no form the converter writes: each is written here, where the step that stands in for it came out.
         var own = OnnxRowModels.TakeOut(mlContext, model);
         model = own.Model;
-        // The arithmetic that joins the members of a blend is a lambda, which the converter cannot write; the only lambda in an MLoop
-        // model is that one, and a model with one that is not understood is refused rather than written without it.
+        // The arithmetic that joins the members of a blend is a lambda, which the converter cannot write; the only other lambda an MLoop
+        // model holds was refused above, and a model with one that is not understood is refused rather than written without it.
         var blend = OnnxBlend.Read(mlContext, model, input.Schema);
         if (blend is null && Flatten(model).Any(OnnxBlend.IsLambda))
             throw new OnnxExportException("This model cannot be exported to ONNX: it runs a lambda (ML.NET Expression) that is not the weighted average of an ensemble.");
@@ -183,13 +188,22 @@ public static class OnnxExport
     /// </summary>
     public static IReadOnlyList<string> FindNotExportable(ITransformer model)
     {
-        var typeNames = Flatten(model).Select(step => step.GetType())
+        var steps = Flatten(model).ToList();
+        var typeNames = steps.Select(step => step.GetType())
             .Select(type => (type.IsGenericType ? type.GetGenericTypeDefinition() : type).FullName).ToHashSet(StringComparer.Ordinal);
-        return [.. NotExportable.Where(entry => typeNames.Contains(entry.TypeName)).Select(entry => entry.Reason)];
+        List<string> reasons = [.. NotExportable.Where(entry => typeNames.Contains(entry.TypeName)).Select(entry => entry.Reason)];
+        // A model of a logarithm ends in the lambda that undoes it, and so does each member of a blend of such models; a blend itself ends in the
+        // step that drops its members' answers.
+        if (steps.OfType<IEnumerable<ITransformer>>().Any(chain => chain.LastOrDefault() is { } last && OnnxBlend.IsLambda(last)))
+            reasons.Add(LogLabelReason);
+        return reasons;
     }
 
     private static string RefusalMessage(IReadOnlyList<string> reasons, IDataView input, string? labelColumn)
     {
+        if (!reasons.Contains(FreeTextReason))
+            return $"This model cannot be exported to ONNX: {string.Join(", and ", reasons)}.";
+
         var stringColumns = input.Schema
             .Where(c => !c.IsHidden && c.Type is TextDataViewType
                         && !string.Equals(c.Name, labelColumn, StringComparison.OrdinalIgnoreCase))

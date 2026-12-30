@@ -71,6 +71,11 @@ namespace MLoop.Search;
 /// forecasts from one day what happens a week later. A row whose label is known in the validated period is not fitted on (<see cref="TimedParts.Overlapping"/>).
 /// Never a feature. Null: a row's label is known at its time.
 /// </param>
+/// <param name="Learned">
+/// The column the trainers learn in the label's place - a transformation of it, made ahead of the search. Folds, scores and the answers kept still
+/// read the label, so <paramref name="Answer"/> has to undo it. Null: the label itself.
+/// </param>
+/// <param name="Answer">A step after the trainer that rewrites its <c>Score</c>; part of every trial's pipeline and of the refit model.</param>
 public sealed record SearchRequest(
     IReadOnlyList<TrainerCandidate> Candidates,
     IMetricPolicy Metric,
@@ -91,7 +96,9 @@ public sealed record SearchRequest(
     Action<string>? FirstTrialPastBudget = null,
     SearchPoint? Fixed = null,
     string? Time = null,
-    string? LabelTime = null);
+    string? LabelTime = null,
+    string? Learned = null,
+    Func<MLContext, IEstimator<ITransformer>>? Answer = null);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -308,7 +315,7 @@ public sealed class TrialRunner
         var trainInMemory = KeepsRowsInMemory(keys.Length, train.Schema.Count, textColumns);
         if (trainInMemory)
             train = RowCache.Of(new MLContext(settings.Seed), train);
-        var columns = new TrainerColumns(roles.Label, "Features", _request.Weight);
+        var columns = new TrainerColumns(_request.Learned ?? roles.Label, "Features", _request.Weight);
         var withMissingValues = Featurizer.ColumnsWithMissingValues(train, roles);
 
         var candidates = textColumns > 0 && _request.Candidates.Any(c => c.ReadsText) ? _request.Candidates.Where(c => c.ReadsText) : _request.Candidates;
@@ -772,7 +779,9 @@ public sealed class TrialRunner
         var trainer = candidate.Build(context, TrainerCandidate.FittedToRows(point, rows), columns, _request.Settings);
         // Text is featurized again on every pass of the trainer unless the features are kept: measured on 1,000 long documents of 20 classes,
         // an L-BFGS trial took 62 s without and 38 s with, an SDCA trial 17 s and 7 s, with the same scores.
-        return roles.Of(ColumnRole.Text).Any(c => c != roles.Label) ? new FeaturesInMemory(context, featurized, trainer, columns, rows) : featurized.Append(trainer);
+        IEstimator<ITransformer> trained = roles.Of(ColumnRole.Text).Any(c => c != roles.Label)
+            ? new FeaturesInMemory(context, featurized, trainer, columns, rows) : featurized.Append(trainer);
+        return _request.Answer is { } answer ? trained.Append(answer(context)) : trained;
     }
 
     // The search's own first trial — the cheapest schema at its starting setting — on a stratified sample of SearchSample.ProbeSample rows,

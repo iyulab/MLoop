@@ -266,6 +266,12 @@ public static class WeightedMetrics
     public static Dictionary<string, double>? Regression(IDataView predictions, string labelColumn, string weightColumn)
         => ReadRegression(predictions, labelColumn, weightColumn)?.Compute();
 
+    /// <summary>
+    /// The mean absolute error as a share of the label (0.1 is ten per cent) over scored rows, or <c>null</c> when a label is zero or there is no row to score.
+    /// </summary>
+    public static double? MeanAbsolutePercentageError(IDataView predictions, string labelColumn)
+        => ReadRegression(predictions, labelColumn, weightColumn: null)?.Compute()?.TryGetValue("mape", out var mape) == true ? mape : null;
+
     /// <summary>The scored rows behind <see cref="Regression"/>, or <c>null</c> when the columns it needs are missing.</summary>
     public static IMetricRows? ReadRegression(IDataView predictions, string labelColumn, string? weightColumn)
     {
@@ -316,7 +322,8 @@ public static class WeightedMetrics
                 return null;
 
             var mean = sumY / total;
-            double sse = 0, sst = 0, sae = 0;
+            double sse = 0, sst = 0, sae = 0, ratios = 0;
+            var ratio = true;   // no row's label is zero, which an error is no share of
             for (var i = 0; i < y.Length; i++)
             {
                 if (!(w[i] > 0) || !double.IsFinite(y[i]) || !double.IsFinite(s[i]))
@@ -324,6 +331,10 @@ public static class WeightedMetrics
                 sse += w[i] * (y[i] - s[i]) * (y[i] - s[i]);
                 sst += w[i] * (y[i] - mean) * (y[i] - mean);
                 sae += w[i] * Math.Abs(y[i] - s[i]);
+                if (y[i] == 0)
+                    ratio = false;
+                else
+                    ratios += w[i] * Math.Abs((y[i] - s[i]) / y[i]);
             }
             var mse = sse / total;
             var metrics = new Dictionary<string, double>
@@ -332,6 +343,8 @@ public static class WeightedMetrics
                 ["rmse"] = Math.Sqrt(mse),
                 ["mae"] = sae / total,
             };
+            if (ratio)
+                metrics["mape"] = ratios / total;
             // ML.NET reports R² 0 for a constant label; undefined here, and left out like any 0/0.
             if (sst > 0)
                 metrics["r_squared"] = 1 - sse / sst;

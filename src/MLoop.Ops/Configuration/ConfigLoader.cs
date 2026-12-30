@@ -356,7 +356,8 @@ public class ConfigLoader
             var read = Deserializer().Deserialize<MLoopConfig>(yaml);
             return read?.Models.TryGetValue(modelName, out var model) == true
                    && model.Task == intended.Task && model.Label == intended.Label && model.GroupColumn == intended.GroupColumn
-                   && model.SplitGroup == intended.SplitGroup && model.SplitTime == intended.SplitTime && model.PresentRule == intended.PresentRule;
+                   && model.SplitGroup == intended.SplitGroup && model.SplitTime == intended.SplitTime && model.LabelTransform == intended.LabelTransform
+                   && model.PresentRule == intended.PresentRule;
         }
         catch (YamlDotNet.Core.YamlException)
         {

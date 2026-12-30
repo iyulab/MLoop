@@ -67,6 +67,7 @@ public class TrainingJobStore
             SplitGroup = request.SplitGroup,
             PresentRule = request.PresentRule,
             SplitTime = request.SplitTime,
+            LabelTransform = request.LabelTransform,
             Balance = request.Balance,
             Promote = request.Promote,
             RequestedBy = requestedBy,
@@ -304,6 +305,7 @@ public class TrainingJob
     /// <summary>The rule the request asked to score beside the model; <see cref="RuleComparison"/> is what came of it.</summary>
     public string? PresentRule { get; set; }
     public string? SplitTime { get; set; }
+    public string? LabelTransform { get; set; }
     public string? Balance { get; set; }
     /// <summary>Whether the job may promote its experiment; <c>false</c> is <c>--no-promote</c>.</summary>
     public bool Promote { get; init; } = true;
@@ -394,6 +396,10 @@ public class TrainingJob
 /// The column that says when a row is from, as <c>mloop train --split-time</c>: the latest rows are held out, so the reported metrics are for a
 /// period after the one trained on. Not together with <paramref name="SplitGroup"/>. Absent leaves it to mloop.yaml.
 /// </param>
+/// <param name="LabelTransform">
+/// What a regression learns in the label's place, as <c>mloop train --label-transform</c>: <c>log</c>, with answers and metrics still in the label's
+/// unit. Absent leaves it to mloop.yaml.
+/// </param>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public record TrainingJobRequest(
     string? DataFile,
@@ -416,7 +422,8 @@ public record TrainingJobRequest(
     string? InputContract = null,
     string? SplitGroup = null,
     string? PresentRule = null,
-    string? SplitTime = null)
+    string? SplitTime = null,
+    string? LabelTransform = null)
 {
     /// <summary>The model the job trains into — a method, not a property: a property would be a field of the request body
     /// (the schema listed <c>modelName</c> as an input the binder then ignored): the name through the model-name gate - it becomes a directory, and a name with

@@ -215,7 +215,8 @@ public class EvaluationEngineTests : IDisposable
         Assert.Contains("rmse", metrics.Keys);
         Assert.Contains("mae", metrics.Keys);
         Assert.Contains("mse", metrics.Keys);
-        Assert.Equal(4, metrics.Count);
+        Assert.Contains("mape", metrics.Keys);
+        Assert.Equal(5, metrics.Count);
     }
 
     [Fact]
@@ -330,7 +331,8 @@ public class EvaluationEngineTests : IDisposable
         // Act + Assert: label is found, metrics returned (pre-fix this threw "label not found").
         var metrics = (await _engine.EvaluateAsync(modelPath, testCsv, korLabel, "regression")).Metrics;
         Assert.Contains("r_squared", metrics.Keys);
-        Assert.Equal(4, metrics.Count);
+        Assert.Contains("mape", metrics.Keys);
+        Assert.Equal(5, metrics.Count);
     }
 
     [Fact]

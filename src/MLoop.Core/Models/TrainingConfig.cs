@@ -155,6 +155,9 @@ public record TrainingConfig
     /// </summary>
     public string? SplitTime { get; init; }
 
+    /// <summary>What a regression learns in the label's place: <c>log</c> (<see cref="MLoop.Core.Training.LogLabel"/>), or null for the label itself. Answers and metrics are in the label's unit either way.</summary>
+    public string? LabelTransform { get; init; }
+
     /// <summary>
     /// With <see cref="SplitTime"/>: the column that says when a row's label is known, when that is later than the row's time — a row that
     /// forecasts from one day what happens on a later one. A row whose label is known in the period tested on, or in the one a trial is

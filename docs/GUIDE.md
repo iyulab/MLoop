@@ -188,6 +188,8 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               clearly better is not promoted (binary, regression). Same as `present_rule:`
 #   --split-time <column>       Column that says when a row is from: the latest rows are tested on
 #                               (binary, multiclass, regression); never a feature. Same as `split_time:`
+#   --label-transform log       Learn the logarithm of the label (regression; every label above zero);
+#                               answers and metrics stay in its own unit. Same as `label_transform: log`
 #   --portable                  Train only with steps ONNX can express, so `mloop export onnx`
 #                               works (binary, multiclass, regression). Same as `portable: true`
 #   --ensemble                  Answer with a weighted blend of the search's best trials when it
@@ -376,6 +378,21 @@ It applies to binary-classification, multiclass-classification and regression, a
 Forecasting and time-series anomaly detection hold out the end of their series already. A two-class label needs
 both classes in each period. `POST /train` takes `"splitTime"`. Scores by time are kept apart from the others
 as scores by group are, with `splitTime` beside `splitGroup` in `--json`.
+
+**Learning the logarithm of the label** (`--label-transform log`, or `label_transform: log` under the model in `mloop.yaml`) is for a
+regression whose label spans orders of magnitude and whose error matters as a share of the value - sales of small and large shops, prices,
+durations. Trained on the label itself, the large rows decide what is learned and the small ones can be answered many times over. Predictions,
+their intervals and the error metrics stay in the label's own unit, so the experiment compares with the others as it is. Judge it by `mape` (below), and rank
+the trials by it with `--metric mape`: `r_squared` and `rmse` are decided by the large rows again.
+
+- Every label must be above zero; a row that is not is named and the run refused before it starts.
+- An answer is nearer the median than the mean of what could happen, so a **sum** of answers comes out low. Where totals matter, train on the label itself.
+- A prediction's interval is a factor around the answer (from the answer divided by 1.3 to the answer times 1.3, say), so it is as wide as the value is large and never
+  reaches zero. The run's numbers for it are logarithms, under names of their own: `interval_log_half_width_90` of 0.26 is a factor of 1.3.
+- The model cannot be exported to ONNX, so it is refused together with `portable`. `POST /train` takes `"labelTransform"`.
+
+**`mape`** is the mean absolute error as a share of the label: 0.1 is ten per cent. Training and `evaluate` report it for a regression, weighted
+when the run is. A label of zero has no such share, so it is left out then, and refused as `--metric`.
 
 **Portable training** (`--portable`, or `portable: true` under the model in `mloop.yaml`) trains with
 steps an ONNX runtime computes exactly, so `mloop export onnx` can export the model. The difference
