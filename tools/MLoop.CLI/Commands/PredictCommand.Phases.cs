@@ -400,9 +400,12 @@ public static partial class PredictCommand
         };
         try
         {
-            var prepared = ScoringPrep.Apply(resolvedDataFile, schema, taskType);
+            var notes = new List<string>();
+            var prepared = ScoringPrep.Apply(resolvedDataFile, schema, taskType, notes: notes);
             if (prepared != resolvedDataFile)
                 AnsiConsole.MarkupLine("[green]>[/] Prepared as the training data was (prep steps)");
+            foreach (var note in notes)
+                WarningConsole.WarnText(note);
             resolvedDataFile = prepared;
         }
         catch (InvalidDataException ex)

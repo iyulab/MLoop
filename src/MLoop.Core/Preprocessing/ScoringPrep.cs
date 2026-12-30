@@ -27,8 +27,14 @@ public static class ScoringPrep
     /// <paramref name="csvPath"/> with the training steps of <paramref name="schema"/> applied: a temporary copy, or the same path when there is
     /// nothing to apply. A column in <paramref name="keepColumns"/> (a weight, a slice) is not removed.
     /// </summary>
+    /// <param name="csvPath">The rows to prepare.</param>
+    /// <param name="schema">The schema whose steps are applied.</param>
+    /// <param name="task">The model's task.</param>
+    /// <param name="keepColumns">Columns no step removes.</param>
+    /// <param name="notes">What the caller is to say about the rows prepared: a <c>rolling</c> window over the first rows of the file reads fewer
+    /// rows than it did in training when the file continues earlier rows, which nothing here can tell — the rows are answered all the same.</param>
     /// <exception cref="InvalidDataException">A step cannot be applied to these rows, or the file was scaled already.</exception>
-    public static string Apply(string csvPath, InputSchemaInfo? schema, string? task, IReadOnlyCollection<string>? keepColumns = null)
+    public static string Apply(string csvPath, InputSchemaInfo? schema, string? task, IReadOnlyCollection<string>? keepColumns = null, ICollection<string>? notes = null)
     {
         if (PreparedFiles.Refusal(csvPath, schema) is { } scaledAlready)
             throw new InvalidDataException(scaledAlready);
@@ -51,6 +57,8 @@ public static class ScoringPrep
                     if (PrepStepRules.Canonical(fitting.Type) == "normalize" && fitting.Scale is null)
                         throw new InvalidDataException(
                             $"The rows cannot be prepared as the training rows were: the scale its prep step '{step.Type}' had in training is not recorded with the model. Train it again.");
+                    if (notes is not null && ShortWindows(fitting, pipeline.RowCount) is { } shortWindows)
+                        notes.Add(shortWindows);
                     pipeline = Run(pipeline, fitting);
                     applied = true;
                 }
@@ -250,6 +258,16 @@ public static class ScoringPrep
             throw new InvalidDataException(
                 $"The rows cannot be prepared as the training rows were: the prep step '{step.Type}' failed ({ex.Message.TrimEnd('.')}). Give the data as it is before preparation.", ex);
         }
+    }
+
+    // The first rows of a file have fewer rows before them than a rolling window reads: right for the start of a series, wrong for a file that continues one.
+    private static string? ShortWindows(PrepStep step, int rows)
+    {
+        if (PrepStepRules.Canonical(step.Type) != "rolling" || step.WindowSize <= 1 || rows == 0)
+            return null;
+        var made = string.Join(", ", ColumnsOf(step).Select(c => DataPipelineExecutor.RollingColumn(step, c)));
+        return $"The first {Math.Min(step.WindowSize - 1, rows)} rows' {made} read fewer than {step.WindowSize} rows: the prep step 'rolling' reaches back only " +
+            $"within the file. If the file continues earlier rows, put the {step.WindowSize - 1} rows before it in front of it.";
     }
 
     private static bool ReadsOtherRows(PrepStep step, DataPipeline rows)
