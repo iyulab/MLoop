@@ -1,0 +1,261 @@
+[
+ {
+  "id": 44956,
+  "name": "abalone",
+  "task": "regression",
+  "target": "rings",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 44958,
+  "name": "auction_verification",
+  "task": "regression",
+  "target": "verification.time",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 44966,
+  "name": "solar_flare",
+  "task": "regression",
+  "target": "c_class_flares",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 44974,
+  "name": "video_transcoding",
+  "task": "regression",
+  "target": "utime",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 44984,
+  "name": "cps88wages",
+  "task": "regression",
+  "target": "wage",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 44989,
+  "name": "kings_county",
+  "task": "regression",
+  "target": "price",
+  "openml_licence": "CC 0: Public Domain"
+ },
+ {
+  "id": 44990,
+  "name": "brazilian_houses",
+  "task": "regression",
+  "target": "total",
+  "openml_licence": "CC 0: Public Domain"
+ },
+ {
+  "id": 44992,
+  "name": "fps_benchmark",
+  "task": "regression",
+  "target": "FPS",
+  "openml_licence": "CC BY"
+ },
+ {
+  "id": 44993,
+  "name": "health_insurance",
+  "task": "regression",
+  "target": "whrswk",
+  "openml_licence": "GPL (>= 2)"
+ },
+ {
+  "id": 45012,
+  "name": "fifa",
+  "task": "regression",
+  "target": "wage_eur",
+  "openml_licence": "CC0: Public Domain"
+ },
+ {
+  "id": 41021,
+  "name": "Moneyball",
+  "task": "regression",
+  "target": "RS",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 44962,
+  "name": "forest_fires",
+  "task": "regression",
+  "target": "area",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 44967,
+  "name": "student_performance_por",
+  "task": "regression",
+  "target": "G3",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46904,
+  "name": "airfoil_self_noise",
+  "task": "regression",
+  "target": "scaled-sound-pressure",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46964,
+  "name": "wine_quality",
+  "task": "regression",
+  "target": "median_wine_quality",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46923,
+  "name": "diamonds",
+  "task": "regression",
+  "target": "price",
+  "openml_licence": "MIT License"
+ },
+ {
+  "id": 46907,
+  "name": "Another-Dataset-on-used-Fiat-500",
+  "task": "regression",
+  "target": "price",
+  "openml_licence": "CC0 1.0"
+ },
+ {
+  "id": 46928,
+  "name": "Food_Delivery_Time",
+  "task": "regression",
+  "target": "Time_taken(min)",
+  "openml_licence": "Database Contents License (DbCL) v1.0"
+ },
+ {
+  "id": 46931,
+  "name": "healthcare_insurance_expenses",
+  "task": "regression",
+  "target": "charges",
+  "openml_licence": "Database Contents License (DbCL) v1.0"
+ },
+ {
+  "id": 541,
+  "name": "socmob",
+  "task": "regression",
+  "target": "counts_for_sons_current_occupation",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 41980,
+  "name": "SAT11-HAND-runtime-regression",
+  "task": "regression",
+  "target": "runtime",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 531,
+  "name": "boston",
+  "task": "regression",
+  "target": "MEDV",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 42563,
+  "name": "house_prices_nominal",
+  "task": "regression",
+  "target": "SalePrice",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 43071,
+  "name": "MIP-2016-regression",
+  "task": "regression",
+  "target": "PAR10",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 42570,
+  "name": "Mercedes_Benz_Greener_Manufacturing",
+  "task": "regression",
+  "target": "y",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 44055,
+  "name": "analcatdata_supreme",
+  "task": "regression",
+  "target": "Log_exposure",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 44056,
+  "name": "visualizing_soil",
+  "task": "regression",
+  "target": "track",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 44063,
+  "name": "Bike_Sharing_Demand",
+  "task": "regression",
+  "target": "count",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 44069,
+  "name": "SGEMM_GPU_kernel_performance",
+  "task": "regression",
+  "target": "Run1",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 45043,
+  "name": "seattlecrime6",
+  "task": "regression",
+  "target": "ReportedTime",
+  "openml_licence": "CC0"
+ },
+ {
+  "id": 534,
+  "name": "cps_85_wages",
+  "task": "regression",
+  "target": "WAGE",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 42125,
+  "name": "employee_salaries",
+  "task": "regression",
+  "target": "current_annual_salary",
+  "openml_licence": "Public Domain (CC0)"
+ },
+ {
+  "id": 43250,
+  "name": "18ProductivityPrediction",
+  "task": "regression",
+  "target": "actual_productivity",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 43927,
+  "name": "avocado_sales",
+  "task": "regression",
+  "target": "AveragePrice",
+  "openml_licence": "public"
+ },
+ {
+  "id": 43939,
+  "name": "california_housing",
+  "task": "regression",
+  "target": "median_house_value",
+  "openml_licence": "public"
+ },
+ {
+  "id": 46284,
+  "name": "bengaluru_real_estate_price",
+  "task": "regression",
+  "target": "price",
+  "openml_licence": "CC0: Public Domain"
+ },
+ {
+  "id": 46285,
+  "name": "beijing_pm",
+  "task": "regression",
+  "target": "pm2.5",
+  "openml_licence": "CC BY 4.0"
+ }
+]

@@ -1627,8 +1627,8 @@ public partial class TrainingRunner
 
     /// <summary>
     /// Which regression trainers can learn this label: a Poisson regression is of counts, and ML.NET refuses a label below zero - every trial of it
-    /// failed, and took its turn of the budget. The small network is tried where a blend is asked for: what it adds is to be wrong elsewhere than
-    /// the trees, and, like a blend, a model with one in it is not written as ONNX.
+    /// failed, and took its turn of the budget. The small network and the extra trees are tried where a blend is asked for: what they add is to be wrong
+    /// elsewhere than boosted trees.
     /// </summary>
     internal static Func<string, bool> RegressionTrainers(IDataView trainSet, string labelColumn, bool forABlend = false)
     {
