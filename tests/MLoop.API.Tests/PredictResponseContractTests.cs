@@ -431,6 +431,55 @@ public class PredictResponseContractTests : IClassFixture<TestWebApplicationFact
         }
     }
 
+    [Fact]
+    public async Task TopClasses_keeps_the_most_probable_classes_and_zero_leaves_them_out()
+    {
+        var modelName = SeedMulticlassProductionModel();
+        var rows = new[] { new { X1 = 1.0, X2 = 1.0 }, new { X1 = 9.0, X2 = 9.0 } };
+
+        async Task<JsonElement> PredictAsync(string query)
+        {
+            var response = await _client.PostAsJsonAsync($"/predict?name={modelName}{query}", rows);
+            var raw = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, raw);
+            return JsonSerializer.Deserialize<JsonElement>(raw).GetProperty("predictions");
+        }
+
+        var all = await PredictAsync("");
+        var one = await PredictAsync("&topClasses=1");
+        var none = await PredictAsync("&topClasses=0");
+
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var label = all[i].GetProperty("predictedLabel").GetString()!;
+            var confidence = all[i].GetProperty("confidence").GetDouble();
+
+            var kept = one[i].GetProperty("probabilities").EnumerateObject().ToList();
+            kept.Should().ContainSingle().Which.Name.Should().Be(label);
+            kept[0].Value.GetDouble().Should().Be(all[i].GetProperty("probabilities").GetProperty(label).GetDouble());
+            one[i].GetProperty("confidence").GetDouble().Should().Be(confidence);
+
+            none[i].TryGetProperty("probabilities", out _).Should().BeFalse("0 leaves the class probabilities out");
+            none[i].GetProperty("predictedLabel").GetString().Should().Be(label);
+            none[i].GetProperty("confidence").GetDouble().Should().Be(confidence);
+        }
+
+        var refused = await _client.PostAsJsonAsync($"/predict?name={modelName}&topClasses=-1", rows);
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("topClasses must be a whole number from 0");
+    }
+
+    [Fact]
+    public async Task TopClasses_for_a_model_without_class_probabilities_is_refused()
+    {
+        var modelName = SeedRegressionProductionModel();
+
+        var response = await _client.PostAsJsonAsync($"/predict?name={modelName}&topClasses=3", new[] { new { X1 = 4.0, X2 = 3.0 } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("topClasses applies to a classifier's class probabilities");
+    }
+
     // POST /predict takes an image model's images by their contents, as POST /embed does. What it refuses, it refuses
     // before any model work: too many, one that cannot be decoded (named by position), a body that is not JSON — and
     // images sent to a model that does not read images.

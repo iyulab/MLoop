@@ -224,6 +224,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   turn's name. Table models that answer a class or a number. The loop the guide described before — `trigger check`, `sample create`,
   `train` on the training file and the sample — did not recover from a change in how the answers depend on the inputs: the original
   file outweighed the new rows, and every labeled row went into training, leaving none to compare the models on.
+- **A classifier's answer can list fewer classes**: `POST /predict?topClasses=<n>` and `mloop predict --json --top-classes <n>` keep each row's
+  `n` most probable classes, the predicted label always among them; `0` leaves `probabilities` out. A label of a few hundred classes
+  answered every row with all of them, about 10 KB a row.
 - **`mloop analyze profile` names numbers that may stand for "unknown"** (`unknown-code-candidate`, and `unknownCodes` of a column in `--json`), with the `replace-values` step that
   makes them missing - for the label, the `filter-rows` step that leaves those rows out.
 - **`mloop explain --group name=columns` shuffles columns together** and reports the fall for the group: alike columns each fall the score by little, as the

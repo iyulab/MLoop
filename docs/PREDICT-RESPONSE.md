@@ -101,6 +101,12 @@ it:
 
 Key **order** is the trainer's, not sorted, and carries no meaning. Do not index into the object.
 
+**Fewer classes on request.** `POST /predict?topClasses=<n>` and `mloop predict --json --top-classes <n>` keep only each row's
+`n` most probable classes, the predicted label always among them (a tie at the cut keeps it); `0` leaves `probabilities` out,
+and `predictedLabel` and `confidence` stay. The classes kept carry their own probabilities, so they no longer sum to 1. A model
+of a few hundred classes answers each row with about 10 KB of probabilities otherwise. A model without class probabilities
+refuses the option (`400`, exit 1), as does anything but a whole number from 0. The log keeps the full answer.
+
 Binary classification returns both classes even though the model computes one number, so
 `max(probabilities)` is a correct confidence for a negative prediction too — a confident `NG`
 (P(`OK`) ≈ 0.02) reads as 0.98, not 0.02.
