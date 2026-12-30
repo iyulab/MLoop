@@ -89,6 +89,13 @@ public static class SearchSample
     }
 
     /// <summary>
+    /// How long the first trial on <paramref name="searchRows"/> rows is predicted to take, from a probe that took
+    /// <paramref name="probeSeconds"/> on <paramref name="probeRows"/> rows — a floor when the probe was stopped before it finished.
+    /// </summary>
+    public static double FirstTrialSeconds(long searchRows, double probeSeconds, int probeRows, bool folds = false)
+        => SecondsPerFittedRow(probeSeconds, probeRows) * FittedRows(searchRows, folds);
+
+    /// <summary>
     /// Whether a refit on all <paramref name="rows"/> rows is made, given that a refit on the <paramref name="sampleRows"/>-row sample took
     /// <paramref name="sampleRefitSeconds"/>: its linear prediction is no more than <see cref="RefitShare"/> of the budget.
     /// </summary>
