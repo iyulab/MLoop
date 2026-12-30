@@ -56,6 +56,47 @@ public static class PrepStepClassifier
         "whole file before the train/test split — the evaluation keeps a leak.";
 
     /// <summary>
+    /// Whether step <paramref name="index"/> of <paramref name="steps"/> is fitted inside training rather than applied to the file: a statistical step,
+    /// for a task that fits them, whose columns no later step of the file reads. Fitted inside training it would run after that step, not before
+    /// it as declared.
+    /// </summary>
+    public static bool IsFittedInTraining(IReadOnlyList<PrepStep> steps, int index, bool supportsPreFeaturizer) =>
+        supportsPreFeaturizer && Classify(steps[index]) == PrepCategory.PreFeaturizer && ReadLaterBy(steps, index) is null;
+
+    /// <summary>The warning for step <paramref name="index"/> of <paramref name="steps"/> when the evaluation keeps a leak of it; null when it does not.</summary>
+    public static string? LeakageWarning(IReadOnlyList<PrepStep> steps, int index, bool supportsPreFeaturizer)
+    {
+        var step = steps[index];
+        return Classify(step) switch
+        {
+            PrepCategory.UnsupportedLeakageWarn => LeakageWarning(step),
+            PrepCategory.PreFeaturizer when !supportsPreFeaturizer => UnsupportedTaskLeakageWarning(step),
+            PrepCategory.PreFeaturizer when ReadLaterBy(steps, index) is { } reader =>
+                $"prep '{step.Type}'({step.Method}) is applied to the whole file before the train/test split, because the later step '{reader.Type}' " +
+                "reads its column — the evaluation keeps a leak. Declared after that step it is fitted on the training rows only.",
+            _ => null
+        };
+    }
+
+    /// <summary>The first later step applied to the file that reads or writes a column of step <paramref name="index"/>.</summary>
+    private static PrepStep? ReadLaterBy(IReadOnlyList<PrepStep> steps, int index)
+    {
+        // From the last step back: a statistical step that stays in the file for a later one is itself read after those before it.
+        var readers = new PrepStep?[steps.Count];
+        for (var i = steps.Count - 1; i >= index; i--)
+        {
+            var columns = ScoringPrep.ColumnsOf(steps[i]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            readers[i] = Enumerable.Range(i + 1, steps.Count - i - 1)
+                .Where(later => (Classify(steps[later]) != PrepCategory.PreFeaturizer || readers[later] is not null)
+                    // Which rows are alike, or of one class, is the same before and after the values are scaled or filled.
+                    && PrepStepRules.Canonical(steps[later].Type) is not ("sample" or "drop-duplicates")
+                    && ScoringPrep.Sources(steps[later]).Concat(ScoringPrep.ColumnsOf(steps[later])).Any(columns.Contains))
+                .Select(later => steps[later]).FirstOrDefault();
+        }
+        return readers[index];
+    }
+
+    /// <summary>
     /// Classifies a preparation step into PreFeaturizer, CsvStage, or UnsupportedLeakageWarn category.
     /// </summary>
     public static PrepCategory Classify(PrepStep step)

@@ -76,7 +76,11 @@ public class SchemaValidator
                 }
                 try
                 {
-                    return ValidateWithSavedSchema(savedSchema, preparedPath, shownAs ?? Path.GetFileName(inputDataPath));
+                    var validated = ValidateWithSavedSchema(savedSchema, preparedPath, shownAs ?? Path.GetFileName(inputDataPath));
+                    // Beside a refusal it is what to do about it: a column the file lacks may be one a script makes.
+                    if (MLoop.Core.Preprocessing.PreprocessScripts.Note(inputDataPath, savedSchema) is { } scripts)
+                        (validated.IsValid ? validated.Warnings : validated.Suggestions).Add(scripts);
+                    return validated;
                 }
                 finally
                 {
@@ -293,10 +297,10 @@ public class SchemaValidator
 
     /// <summary>
     /// What a command that scores <paramref name="dataPath"/> without validating it first says about cells the model reads as missing,
-    /// since they are not of the type their column was trained as. Empty where the experiment recorded no schema, or the file is one the
-    /// scoring itself refuses.
+    /// since they are not of the type their column was trained as, and about scripts that changed the training values. Empty where the experiment
+    /// recorded no schema, or the file is one the scoring itself refuses.
     /// </summary>
-    public static IReadOnlyList<string> UnreadableCellNotes(string dataPath, InputSchemaInfo? savedSchema)
+    public static IReadOnlyList<string> ReadingNotes(string dataPath, InputSchemaInfo? savedSchema)
     {
         if (savedSchema is null)
             return [];
@@ -313,7 +317,10 @@ public class SchemaValidator
         }
         try
         {
-            return HeaderOf(prepared) is { } header ? ColumnsWhoseValuesNoLongerReadAsTheirTrainedType(savedSchema, header, prepared) : [];
+            List<string> notes = HeaderOf(prepared) is { } header ? ColumnsWhoseValuesNoLongerReadAsTheirTrainedType(savedSchema, header, prepared) : [];
+            if (MLoop.Core.Preprocessing.PreprocessScripts.Note(dataPath, savedSchema) is { } scripts)
+                notes.Add(scripts);
+            return notes;
         }
         finally
         {

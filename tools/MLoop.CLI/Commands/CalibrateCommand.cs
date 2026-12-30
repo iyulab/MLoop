@@ -137,8 +137,8 @@ public static class CalibrateCommand
                 WarningConsole.Warn(Markup.Escape(weightWarning));
             if (await LabeledRows.NoteAsync(dataPath, experiment.Config.LabelColumn, experiment.Task) is { } unlabeled)
                 WarningConsole.Warn(Markup.Escape(unlabeled));
-            foreach (var unreadable in SchemaValidator.UnreadableCellNotes(dataPath, experiment.Config.InputSchema))
-                WarningConsole.Warn(Markup.Escape(unreadable));
+            foreach (var note in SchemaValidator.ReadingNotes(dataPath, experiment.Config.InputSchema))
+                WarningConsole.Warn(Markup.Escape(note));
 
             // The model's own probabilities: a calibration already beside it is what is being replaced.
             var engine = new EvaluationEngine();

@@ -2352,7 +2352,8 @@ Two files land in the experiment's directory (or `--output`):
   columns arrive merged into one `float32` vector (`Features`), a string column as a `string` tensor.
   Its outputs are the prediction columns with `.output` appended (`PredictedLabel.output`,
   `Score.output`, `Probability.output`).
-- `model.onnx.json` — the manifest: for each input, the data columns that fill it in slot order;
+- `model.onnx.json` — the manifest: for each input, the data columns that fill it in slot order; the `prep:` steps to apply to a row before the graph
+  reads it (`prepSteps`, where a `normalize` carries the `scale` it had in training: `from` the column's smallest and largest number `to` what they became, linear between and beyond);
   the outputs; the classes and how to read the answer (`label.decision`); the experiment's metrics and
   weight column; SHA-256 of the graph and of the `model.zip` it came from; and, when you gave any with
   `--annotation key=value`, an `annotations` object of them — opaque text mloop does not read (for
@@ -2750,15 +2751,15 @@ prep:
 The **Leakage** column says where a step runs. A statistic learned from the data (`normalize`, `scale`,
 `fill-missing:mean`) is fitted inside training on the training rows only, when the task supports it
 (`✓ fold-safe`); otherwise it is applied to the whole file before the train/test split and the evaluation
-keeps a leak (`⚠ leak`). Steps that learn nothing (renames, filters, date parts) run on the CSV
+keeps a leak (`⚠ leak`). Steps run in the order they are declared: when a later step of the file reads the column (a filter, a rename, a
+copy), the statistic is applied to the file before it (`⚠ leak (order)`) — declare it after that step to have it fitted inside training. Steps that learn nothing (renames, filters, date parts) run on the CSV
 (`ℹ csv-stage`). `POST /train` refuses a model whose `prep:` it would have to skip.
 
 **When the model is used**, the same steps are applied to the rows it scores, by every command and by the server: give the data as it is before
-preparation, not the output of `prep run`. The experiment records the steps it was trained after, so a later change of `mloop.yaml` does not
-change how an earlier model reads its rows, and a fill by median or mode uses the value it had in the training file. Steps that choose rows
+preparation, not the output of `prep run` — a prepared value looks like any other, and a `normalize` would scale it once more. A file `prep run` wrote with a scale in it is refused, by training with those steps and by a model trained with them, naming the file it was made from; it is known by its bytes (`.mloop/prepared-files.jsonl`), so one saved again by another program is not. The experiment records the steps it was trained after, so a later change of `mloop.yaml` does not
+change how an earlier model reads its rows, and a fill by a statistic uses the value, a `normalize` the scale, it had in the training file. Steps that choose rows
 (`filter-rows`, `sample`, `drop-duplicates`) shape what is learned and are not applied here: every row asked about is answered. A row sent to
-`POST /predict` is prepared on its own, so a step that reads the other rows of a file (`rolling`, `resample`, `explode`, or a `normalize` applied
-to the whole file) is left out there, with a warning in the answer.
+`POST /predict` is prepared on its own, so a step that reads the other rows of a file (`rolling`, `resample`, `explode`) is left out there, with a warning in the answer; so is the `normalize` of a model trained before its scale was recorded.
 
 You do not need `normalize` or `scale` for the model's sake: the trainer search already scales the features ahead of
 its linear trainers, and its trees do not need it. Declare them when the scaled values themselves matter to you.
@@ -2960,7 +2961,14 @@ Kept 2688 of 3000 rows
 Without `-o` the result stays in `.mloop/temp/preprocess/`. A script that does not compile, or has no public class
 implementing `IPreprocessingScript`, is reported with the compiler's errors and stops the command (exit code 1) — as it
 stops `mloop train`. The scripts run on the data before training only: `mloop predict`, `evaluate` and `serve` do not run
-them, so give those commands rows already in the shape the scripts produce.
+them, so give those commands rows already in the shape the scripts produce: `mloop preprocess new.csv -o new-prepared.csv`,
+then `mloop predict new-prepared.csv`.
+
+When the scripts changed values of the training file (a unit, a clip, a filled gap, a new column — not when they only left rows or
+columns out), the experiment records their names and SHA-256, and a command that scores a file with that model warns that the scripts are not
+run. A file `mloop preprocess` wrote is known by its contents and draws no warning, unless the scripts have changed since the
+training; `mloop serve` cannot tell and writes one line to its log per model. Training on such a file runs the scripts on it again, and is
+refused when that changes its values a second time.
 
 ## Extensibility
 

@@ -75,7 +75,7 @@ public sealed record OnnxManifest
     public string? InputContract { get; init; }
 
     /// <summary>
-    /// The <c>prep:</c> steps training applied to its file, in order, a fill by a statistic written as the value it came to. The graph does not
+    /// The <c>prep:</c> steps training applied to its file, in order, a fill by a statistic written as the value it came to, a normalization with the scale it came to (<see cref="Preprocessing.PrepStep.Scale"/>). The graph does not
     /// hold them: a consumer applies those that change a row (not <c>filter-rows</c>, <c>sample</c>, <c>drop-duplicates</c>) before it
     /// scores the row. Null when there were none.
     /// </summary>

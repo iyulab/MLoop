@@ -161,6 +161,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A model remembers that preprocessing scripts changed its training values, and scoring says so.** `mloop train` runs the scripts in
+  `.mloop/scripts/preprocess/`; `predict`, `evaluate`, `explain`, `threshold`, `calibrate` and `serve` do not. A script that added a column was noticed, as the
+  column was missing; one that converted a unit or clipped a value left a model that answered raw values without a word. The commands
+  now warn, naming the scripts, unless the file is what `mloop preprocess` wrote with the same ones; `serve` writes it to its log once a model. Training on
+  a file `mloop preprocess` wrote is refused when the scripts would change its values a second time.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
@@ -263,6 +268,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reach. The L1 penalty now starts at 0.1. A search with the same seed tries other points than before.
 - **`predict` says when it reads an empty yes/no cell as a "no".** A yes/no column that was full in training has no missing value, so a later file's empty cell is
   answered as a "no". `predict` on a file was silent about it, and `predict --json` and `serve` called it a missing value.
+- **A `normalize` step applied to the file scales the rows a model scores as it scaled the training rows.** For clustering, anomaly detection, ranking and
+  recommendation the step was worked out anew from the file being scored, so a row's answer changed with the other rows - three rows of one cluster came back
+  as three clusters - and `POST /predict` left it out. The experiment now records the scale (`scale` of the step, in the ONNX manifest too). *Breaking*: a model
+  trained before this refuses a file and asks to be trained again.
+- **`mloop train` keeps the declared order when a later `prep:` step reads a column that `normalize`, `scale` or `fill-missing: mean` changed.** Those steps moved
+  inside training, after every step of the file: a mean fill followed by a filter on the column lost the rows it was to fill, a copy took the unscaled values, and a
+  rename stopped the run. Such a step is now applied to the file where it stands, with a warning that the evaluation keeps a leak; `validate` and `prep plan` say so too.
+- **An output of `mloop prep run` is not scaled twice.** Given to `mloop train` with the same `normalize` step, or to a model trained with it, its values were scaled
+  once more and nothing said so. Such a file is now refused, and the file to give instead is named. `prep run` notes what it wrote in `.mloop/prepared-files.jsonl`.
+- `export onnx` reads the model's inputs from the copy training prepared as it is; it applied the `prep:` steps to that copy once more.
 - Rows that were already prepared keep the columns `extract-date`, `rolling` and `rename-columns` made in them when they are scored. The steps were applied again, so a window
   was worked out anew over the rows of that file.
 

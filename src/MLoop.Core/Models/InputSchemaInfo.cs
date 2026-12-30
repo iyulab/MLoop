@@ -18,6 +18,13 @@ public class InputSchemaInfo
     public List<Preprocessing.PrepStep>? PrepSteps { get; set; }
 
     /// <summary>
+    /// The project's preprocessing scripts, when they changed values of the training file (<see cref="Preprocessing.PreprocessScripts"/>): scoring does
+    /// not run them, and says so. Null when there were none or they only left rows or columns out.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Preprocessing.ScriptRecord>? PreprocessScripts { get; set; }
+
+    /// <summary>
     /// For an experiment that recorded no steps (<see cref="PrepSteps"/> is null): the steps its project declares now, the nearest there is to what
     /// training applied. Set when the record is loaded, never written.
     /// </summary>
@@ -38,6 +45,7 @@ public class InputSchemaInfo
         CapturedAt = CapturedAt,
         PrepSteps = PrepSteps,
         DeclaredPrepSteps = DeclaredPrepSteps,
+        PreprocessScripts = PreprocessScripts,
         Columns = Columns
             .Select(c => columns.Contains(c.Name, StringComparer.OrdinalIgnoreCase) && c.Purpose == "Feature"
                 ? new ColumnSchema
@@ -66,6 +74,7 @@ public class InputSchemaInfo
         CapturedAt = CapturedAt,
         PrepSteps = PrepSteps,
         DeclaredPrepSteps = DeclaredPrepSteps,
+        PreprocessScripts = PreprocessScripts,
         Columns = Columns
             .Select(c => columns.Contains(c.Name, StringComparer.OrdinalIgnoreCase) && c.Purpose == "Feature"
                 ? new ColumnSchema

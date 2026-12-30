@@ -413,6 +413,7 @@ public static partial class TrainCommand
             IEstimator<ITransformer>? preFeaturizer = null;
             List<string> preFeaturizerColumns = new();
             List<PrepStep> appliedPrepSteps = new();
+            List<ScriptRecord>? preprocessScripts = null;
 
             if (!isDirectoryBased)
             {
@@ -427,6 +428,7 @@ public static partial class TrainCommand
                 preFeaturizer = prepared.PreFeaturizer;
                 preFeaturizerColumns = prepared.PreFeaturizerColumns;
                 appliedPrepSteps = prepared.AppliedPrepSteps;
+                preprocessScripts = prepared.PreprocessScripts;
             }
 
             // Display data summary (CSV row/column counts — not applicable to an image directory)
@@ -481,6 +483,7 @@ public static partial class TrainCommand
             {
                 SourceDataFile = Path.GetFullPath(sourceDataFile),
                 InputContract = MLoop.Core.Models.InputContract.Normalize(inputContract),
+                PreprocessScripts = preprocessScripts,
             };
             // A directory of images is not a file to balance up front: the trainer oversamples its own training split.
             if (DataLoaderFactory.IsDirectoryBased(trainingConfig.Task) && ClassBalance.Requested(balance))

@@ -96,6 +96,29 @@ public class ExportAfterPreparationApiTests : IClassFixture<TestWebApplicationFa
         export.StatusCode.Should().Be(HttpStatusCode.OK, await export.Content.ReadAsStringAsync());
     }
 
+    /// <summary>The copy training read had the prep steps applied: exporting from it applies none. A file the request names is the data before them.</summary>
+    [Fact]
+    public async Task TheCopyTrainingRead_IsNotPreparedAgain()
+    {
+        const string name = "steps";
+        Directory.CreateDirectory(Path.Combine(_factory.TestProjectRoot, "datasets"));
+        var data = Path.Combine(_factory.TestProjectRoot, "datasets", "steps.csv");
+        File.WriteAllText(data, Csv(NormalizationForm.FormC));
+        var id = await TrainAsync(new { dataFile = data, labelColumn = "y", task = "binary-classification", name, timeLimitSeconds = 60, maxTrials = 5, portable = true });
+        var record = Path.Combine(_factory.TestProjectRoot, "models", name, "staging", id, "config.json");
+        var config = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(record))!;
+        // A step that cannot be applied to other rows: its scale was not recorded.
+        config["inputSchema"]!["prepSteps"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"type":"normalize","method":"min-max","columns":["x"]}]""");
+        File.WriteAllText(record, config.ToJsonString());
+
+        var export = await _client.PostAsync($"/experiments/{id}/export/onnx?name={name}", content: null);
+        export.StatusCode.Should().Be(HttpStatusCode.OK, await export.Content.ReadAsStringAsync());
+
+        var named = await _client.PostAsJsonAsync($"/experiments/{id}/export/onnx?name={name}", new { data = "datasets/steps.csv" });
+        named.IsSuccessStatusCode.Should().BeFalse();
+        (await named.Content.ReadAsStringAsync()).Should().Contain("Train it again");
+    }
+
     private async Task<string> TrainAsync(object request)
     {
         var response = await _client.PostAsJsonAsync("/train", request);

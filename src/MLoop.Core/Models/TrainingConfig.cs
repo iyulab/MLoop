@@ -163,6 +163,12 @@ public record TrainingConfig
     public List<Preprocessing.PrepStep>? AppliedPrepSteps { get; init; }
 
     /// <summary>
+    /// The project's scripts that changed values of <see cref="DataFile"/> before it was handed over, null when none did. Recorded with the
+    /// experiment (<see cref="InputSchemaInfo.PreprocessScripts"/>).
+    /// </summary>
+    public List<Preprocessing.ScriptRecord>? PreprocessScripts { get; init; }
+
+    /// <summary>
     /// Columns featurization drops (DateTime / sparse / constant / identifier), decided once for the whole run by
     /// <see cref="Data.CsvDataLoader.DetermineExcludedColumns"/> and applied to every slice — the
     /// train partition, the test partition, and the saved input schema that predict and evaluate
