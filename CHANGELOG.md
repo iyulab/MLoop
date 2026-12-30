@@ -215,6 +215,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `better_than_production` judges a picture model on a folder of labeled pictures, where it refused every one. What each model answers for a single
   picture is `POST /predict?experiment=`. A training run does not compare picture models by itself: it cannot tell a folder's pictures from the ones
   it was trained on.
+- **`mloop train --settings-from <experiment>|production` trains an earlier run's trainer and hyperparameters without searching, and `mloop retrain --no-search`
+  does so with those of the model in production.** The run is one validated trial and its refit; the promotion is decided as before. Refused, before the data is
+  read, when the earlier run's trials are gone, when it was another task's, or together with an option that only a search reads.
+- **`mloop train --trainers a,b` (`training.trainers` in `mloop.yaml`) searches among the trainers named.** Where a table's good trainer is known, as when it
+  is trained again every month, the search need not pay for the others: one trainer and a small `--max-trials` are a few fits. A name the task does not have
+  is refused with those it has, before anything is trained; so is the option on a task that searches no trainers.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and

@@ -153,6 +153,9 @@ public class ConfigMerger
         if (source.MaxTrials.HasValue)
             target.MaxTrials = source.MaxTrials;
 
+        if (source.Trainers is { Count: > 0 })
+            target.Trainers = source.Trainers;
+
         if (source.Epochs.HasValue)
             target.Epochs = source.Epochs;
 

@@ -85,6 +85,29 @@ public sealed class SearchSpace
         return new SearchPoint(this, checkedValues);
     }
 
+    /// <summary>
+    /// The point a trial recorded (<see cref="TrialResult.Parameters"/>): numbers as they were written, a choice by its name. Refused, like
+    /// <see cref="PointOf"/>, when a name or a value is not one of this space — a record of another version's space.
+    /// </summary>
+    public SearchPoint PointRecorded(IReadOnlyDictionary<string, string> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        var kinds = Dimensions.ToDictionary(d => d.Name, StringComparer.Ordinal);
+        var values = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var (name, text) in parameters)
+        {
+            double value;
+            if (kinds.TryGetValue(name, out var d) && d.Kind == DimensionKind.Choice)
+                value = d.Choices!.ToList().IndexOf(text);
+            else if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                value = double.NaN;
+            if (double.IsNaN(value) || (d?.Kind == DimensionKind.Choice && value < 0))
+                throw new ArgumentException($"'{text}' is not a value of '{name}'.", nameof(parameters));
+            values[name] = value;
+        }
+        return PointOf(values);
+    }
+
     /// <summary>The coordinates of <paramref name="point"/>.</summary>
     public double[] UnitOf(SearchPoint point)
     {

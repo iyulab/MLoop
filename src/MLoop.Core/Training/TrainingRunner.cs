@@ -235,6 +235,41 @@ public partial class TrainingRunner
             _ => null,
         };
 
+    /// <summary>The names of the trainers a search of <paramref name="task"/> tries, in the catalog's order; none for a task without a search.</summary>
+    public static IReadOnlyList<string> TrainersOf(string? task) =>
+        Models.TaskTypes.Canonical(task) switch
+        {
+            "binary-classification" => [.. CandidateCatalog.Binary().Select(c => c.Name)],
+            "multiclass-classification" => [.. CandidateCatalog.Multiclass().Select(c => c.Name)],
+            "regression" => [.. CandidateCatalog.Regression().Select(c => c.Name)],
+            _ => [],
+        };
+
+    // The recorded hyperparameters as a point of the candidate's space.
+    private static MLoop.Search.Tuning.SearchPoint PointOf(TrainerCandidate candidate, TrainerDescriptor recorded)
+    {
+        try
+        {
+            return candidate.Space.PointRecorded(recorded.Params ?? new Dictionary<string, string>());
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidOperationException(
+                $"The recorded settings of {recorded.Name} are not ones this version trains with ({ex.Message.Split(" (Parameter")[0]}) — train once with a search.", ex);
+        }
+    }
+
+    // The candidates config names, or all of them. Names were checked against the task before the run (ModelTrainingConfig.TrainersConflict); what can
+    // still be missing is a trainer this platform has no library for.
+    private static IReadOnlyList<TrainerCandidate> Chosen(IReadOnlyList<TrainerCandidate> candidates, TrainingConfig config)
+    {
+        if ((config.Fixed is { } again ? [again.Name] : config.Trainers) is not { Count: > 0 } named)
+            return candidates;
+        IReadOnlyList<TrainerCandidate> chosen = [.. candidates.Where(c => named.Any(n => string.Equals(n.Trim(), c.Name, StringComparison.OrdinalIgnoreCase)))];
+        return chosen.Count > 0 ? chosen : throw new InvalidOperationException(
+            $"None of the trainers named ({string.Join(", ", named)}) can run here; this machine has {string.Join(", ", candidates.Select(c => c.Name))}.");
+    }
+
     /// <summary>
     /// Why <paramref name="task"/> has no epoch count to set, or <c>null</c> when it has one. The tasks that
     /// do are the ones whose fit runs a fixed number of epochs (<c>EpochProgress</c>) — image classification
@@ -716,7 +751,7 @@ public partial class TrainingRunner
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
-            CandidateCatalog.Binary(name => name != "LightGbm" || LightGbmLoads.Value),
+            Chosen(CandidateCatalog.Binary(name => name != "LightGbm" || LightGbmLoads.Value), config),
             OptimizingMetric(config), ScoreBinaryWithCalibrationError, progress, cancellationToken,
             (model, predictions, outOfFold) => FinishBinary(model, trainSet, testSet, predictions, outOfFold, config));
 
@@ -853,7 +888,8 @@ public partial class TrainingRunner
                 if (FirstTrialForecast(probed, config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1)) is { } forecast)
                     _logger.Warning(forecast);
             },
-            FirstTrialPastBudget: trainer => _logger.Warning(FirstTrialPastBudgetNotice(trainer, config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1))));
+            FirstTrialPastBudget: trainer => _logger.Warning(FirstTrialPastBudgetNotice(trainer, config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1))),
+            Fixed: config.Fixed is { } again ? PointOf(candidates[0], again) : null);
 
         SearchResult search;
         try
@@ -1645,7 +1681,7 @@ public partial class TrainingRunner
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
-            CandidateCatalog.Multiclass(name => name != "LightGbm" || LightGbmLoads.Value),
+            Chosen(CandidateCatalog.Multiclass(name => name != "LightGbm" || LightGbmLoads.Value), config),
             OptimizingMetric(config), ScoreMulticlass, progress, cancellationToken,
             (model, predictions, outOfFold) => FinishMulticlass(model, testSet, predictions, outOfFold, config));
 
@@ -1695,7 +1731,9 @@ public partial class TrainingRunner
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
-            CandidateCatalog.Regression(RegressionTrainers(trainSet, config.LabelColumn, UsesEnsemble(config))),
+            Chosen(CandidateCatalog.Regression(RegressionTrainers(trainSet, config.LabelColumn,
+                // A run that trains recorded settings again trains what they name, also when only a search for a blend tries it.
+                UsesEnsemble(config) || config.Fixed is not null)), config),
             OptimizingMetric(config), ScoreRegression, progress, cancellationToken,
             (model, predictions, _) =>
             {

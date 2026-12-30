@@ -140,6 +140,16 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               forecasting, deep learning) refuse it. With a trial limit there is no
 #                               auto-time estimate (it would run the same search twice): --time, or 300s,
 #                               is only the ceiling, and --auto-time with --max-trials is refused
+#   --trainers <a,b>            Search among these trainers only (also training.trainers: [a, b] in
+#                               mloop.yaml), e.g. SdcaMaximumEntropy,LightGbm. A retraining of a table
+#                               whose good trainer is known need not try the others again: with one
+#                               trainer and a small --max-trials it is a few fits. A name the task does
+#                               not have is refused with the list of those it has
+#   --settings-from <id>        No search: the trainer and hyperparameters an earlier experiment settled on
+#                               (or 'production'), validated and fitted once on this data. --trainers,
+#                               --max-trials, --ensemble and --auto-time are refused with it. The settings
+#                               are the ones that were best on the earlier data: search again when the
+#                               columns or the task change, and now and then when they do not
 #   --no-auto-time              Disable the estimate (falls back to 300s)
 #                               Deep-learning tasks (text classification, NER, sentence similarity,
 #                               question answering, object detection) run 10 epochs whatever the
@@ -2306,6 +2316,7 @@ replaced, or to train and promote a model that is clearly better. Then it record
 0 6 * * *  cd /srv/churn && $HOME/.dotnet/tools/mloop retrain >> .mloop/retrain.log 2>&1
 
 mloop retrain                      # one turn for model 'default' (--name for another)
+mloop retrain --no-search          # train with production's trainer and hyperparameters, without searching again
 mloop retrain --json               # the turn's record as one JSON document
 mloop retrain --history [--json]   # every turn so far, newest last
 ```
