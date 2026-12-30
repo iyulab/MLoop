@@ -66,7 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **A label column named `Score` was reported as learned perfectly.** The model answers in a column of that name, which took the label's place, so every metric compared the answer with itself:
   r² 1 and RMSE 0 whatever the data. The same went for `Score`, `Probability` and `PredictedLabel` in binary classification. `train` and `evaluate` now refuse such a label for regression,
-  ranking, binary and multiclass classification, and ask for the column to be renamed. `score` in lower case was and is fine. The metrics of a model trained on such a label say nothing; train it again.
+  ranking, recommendation, sentence similarity, binary and multiclass classification, and ask for the column to be renamed. `score` in lower case was and is fine. The metrics of a model trained on such a label say nothing; train it again.
 - **`mloop predict` with a file says when a column the model reads has no value in any row, or in far more rows than in training** (a fifth of the rows more): a sensor that stopped. The file was
   answered with nothing said, where `--json` and `POST /predict` named the column; of 1,200 rows with one of five columns empty the model answered every one otherwise. The warning gives the share that was
   missing in training. A few gaps are still not reported.

@@ -7,6 +7,8 @@ public class LabelNameCheckTests
     [Theory]
     [InlineData("regression", "Score")]
     [InlineData("ranking", "Score")]
+    [InlineData("recommendation", "Score")]
+    [InlineData("sentence-similarity", "Score")]
     [InlineData("binary-classification", "Score")]
     [InlineData("binary-classification", "Probability")]
     [InlineData("binary-classification", "PredictedLabel")]

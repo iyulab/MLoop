@@ -13,9 +13,9 @@ public static class LabelNameCheck
     /// </summary>
     public static string? Refusal(string task, string? labelColumn)
     {
-        string[] answers = task switch
+        string[] answers = Models.TaskTypes.Canonical(task) switch
         {
-            "regression" or "ranking" => ["Score"],
+            "regression" or "ranking" or "recommendation" or "sentence-similarity" => ["Score"],
             "binary-classification" => ["Score", "Probability", "PredictedLabel"],
             "multiclass-classification" => ["Score", "PredictedLabel"],
             _ => [],
