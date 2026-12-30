@@ -26,12 +26,14 @@ public class RegressionTrainersTests
         Assert.True(trainers("Sdca"));
     }
 
-    [Fact]
-    public void TheNetwork_IsOfferedOnlyForABlend()
+    [Theory]
+    [InlineData("NeuralNetwork")]
+    [InlineData("ExtraTrees")]
+    public void TheNetworkAndTheForest_AreOfferedOnlyForABlend(string trainer)
     {
         var data = new MLContext(seed: 1).Data.LoadFromEnumerable([new Row { X = 1, Y = 3 }]);
 
-        Assert.False(TrainingRunner.RegressionTrainers(data, "Y")("NeuralNetwork"));
-        Assert.True(TrainingRunner.RegressionTrainers(data, "Y", forABlend: true)("NeuralNetwork"));
+        Assert.False(TrainingRunner.RegressionTrainers(data, "Y")(trainer));
+        Assert.True(TrainingRunner.RegressionTrainers(data, "Y", forABlend: true)(trainer));
     }
 }

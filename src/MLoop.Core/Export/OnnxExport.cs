@@ -95,9 +95,9 @@ public static class OnnxExport
 
         if (FindNotExportable(model) is { Count: > 0 } reasons)
             throw new OnnxExportException(RefusalMessage(reasons, input, labelColumn));
-        // A neural network has no form the converter writes: it is written here, where the step that stands in for it came out.
-        var networks = OnnxNetworks.TakeOut(mlContext, model);
-        model = networks.Model;
+        // A neural network and a forest of extra trees have no form the converter writes: each is written here, where the step that stands in for it came out.
+        var own = OnnxRowModels.TakeOut(mlContext, model);
+        model = own.Model;
         // The arithmetic that joins the members of a blend is a lambda, which the converter cannot write; the only lambda in an MLoop
         // model is that one, and a model with one that is not understood is refused rather than written without it.
         var blend = OnnxBlend.Read(mlContext, model, input.Schema);
@@ -146,7 +146,7 @@ public static class OnnxExport
         {
             using var converted = new MemoryStream();
             mlContext.Model.ConvertToOnnx(blend?.Answers ?? model, view, converted, blend?.MemberColumns ?? outputColumns);
-            var graph = networks.Write(converted.GetBuffer().AsSpan(0, (int)converted.Length));
+            var graph = own.Write(converted.GetBuffer().AsSpan(0, (int)converted.Length));
             destination.Write(blend?.Append(graph, outputColumns) ?? graph);
         }
         catch (Exception ex) when (ex is not OnnxExportException)

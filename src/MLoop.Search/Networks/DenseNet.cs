@@ -22,7 +22,7 @@ public sealed record NetworkOptions(int Width = 256, int Layers = 3, double Lear
 /// A batch is worked in a fixed number of shares, so the sums are made in the same order and the model is the same however many processors there are.
 /// </para>
 /// </remarks>
-internal sealed class DenseNet
+internal sealed class DenseNet : IRowModel
 {
     private const int BatchRows = 256;
     private const int Shares = 4;
@@ -322,17 +322,14 @@ internal sealed class DenseNet
         return Convert.ToBase64String(stream.GetBuffer(), 0, (int)stream.Length);
     }
 
-    /// <summary>The net <see cref="Write"/> wrote.</summary>
-    public static DenseNet Read(ReadOnlySpan<char> text)
+    /// <summary>The net <see cref="Write"/> wrote, of its bytes.</summary>
+    public static DenseNet Read(ReadOnlySpan<byte> bytes)
     {
-        var bytes = new byte[text.Length / 4 * 3];
-        if (!Convert.TryFromBase64Chars(text, bytes, out var length) || length < 16)
-            throw new InvalidDataException("The network in this model cannot be read.");
-        var shape = MemoryMarshal.Cast<byte, int>(bytes.AsSpan(0, 16));
+        var shape = MemoryMarshal.Cast<byte, int>(bytes[..16]);
         var (version, inputs, width, layers) = (shape[0], shape[1], shape[2], shape[3]);
         if (version != 1)
             throw new InvalidDataException($"The network in this model was written in form {version}; this version reads form 1.");
-        var numbers = MemoryMarshal.Cast<byte, float>(bytes.AsSpan(16, length - 16));
+        var numbers = MemoryMarshal.Cast<byte, float>(bytes[16..]);
         var weights = LayersOf(inputs, width, layers)[^1].Biases + 1;
         if (numbers.Length != 4 + 2 * inputs + weights)
             throw new InvalidDataException("The network in this model is not whole.");

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 
 namespace MLoop.Core.Export;
@@ -24,6 +25,28 @@ internal sealed class OnnxProtoWriter
         Varint(((ulong)field << 3) | 2);
         Varint((ulong)value.Length);
         _stream.Write(value);
+    }
+
+    /// <summary>A list of whole numbers as one field.</summary>
+    public void Integers(int field, IEnumerable<int> values)
+    {
+        var list = new OnnxProtoWriter();
+        foreach (var value in values)
+            list.Varint((ulong)value);
+        Bytes_(field, list.Bytes);
+    }
+
+    /// <summary>A list of numbers as one field.</summary>
+    public void Floats(int field, IEnumerable<float> values)
+    {
+        var list = new MemoryStream();
+        Span<byte> four = stackalloc byte[sizeof(float)];
+        foreach (var value in values)
+        {
+            BinaryPrimitives.WriteSingleLittleEndian(four, value);
+            list.Write(four);
+        }
+        Bytes_(field, list.GetBuffer().AsSpan(0, (int)list.Length));
     }
 
     /// <summary>Fields already in wire format.</summary>

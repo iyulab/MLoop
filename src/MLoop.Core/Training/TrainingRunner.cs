@@ -17,6 +17,7 @@ using MLoop.Search;
 using MLoop.Search.Candidates;
 using MLoop.Search.Ensemble;
 using MLoop.Search.Networks;
+using MLoop.Search.Trees;
 using MLoop.Search.Validation;
 
 namespace MLoop.Core.Training;
@@ -1637,7 +1638,7 @@ public partial class TrainingRunner
         {
             "LightGbm" => LightGbmLoads.Value,
             "LbfgsPoissonRegression" => !belowZero.Value,
-            NetworkTrainer.Name => forABlend,
+            NetworkTrainer.Name or ExtraTreesTrainer.Name => forABlend,
             _ => true,
         };
     }

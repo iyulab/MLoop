@@ -5,6 +5,7 @@ using MLoop.Core.Export;
 using MLoop.Core.Training;
 using MLoop.Search.Candidates;
 using MLoop.Search.Networks;
+using MLoop.Search.Trees;
 
 namespace MLoop.Core.Tests.Export;
 
@@ -124,13 +125,17 @@ public sealed class OnnxBlendExportTests : IDisposable
         return _ml.Data.CreateTextLoader(loader).Load(path);
     }
 
+    private static IEstimator<ITransformer> Forest(MLContext ml, int seed = 1, int leaves = 400)
+        => Features(ml).Append(new ExtraTreesTrainer(ml, new TrainerColumns("value", "Features"), new ExtraTreesOptions(12, leaves, Seed: seed)));
+
     [Theory]
     [InlineData(1)]
     [InlineData(3)]
-    public void ANetworkAlone(int layers)
+    [InlineData(null)]
+    public void ANetworkOrAForestAlone(int? layers)
     {
         var (data, loader) = Table("value", DataKind.Single);
-        var model = Network(_ml, layers: layers).Fit(data);
+        var model = (layers is { } hidden ? Network(_ml, layers: hidden) : Forest(_ml)).Fit(data);
 
         var usual = ExportAndCompare(model, "value", data, loader);
         Assert.Equal(400, usual.Rows);
@@ -141,17 +146,17 @@ public sealed class OnnxBlendExportTests : IDisposable
     }
 
     [Fact]
-    public void ABlendWithTwoNetworks_AndMembersHeldNearTheLabels()
+    public void ABlendWithANetworkAndTwoForests_AndMembersHeldNearTheLabels()
     {
         var (data, loader) = Table("value", DataKind.Single);
         var blend = EnsembleChain.Fit(_ml,
         [
             new EnsembleMember(ml => Network(ml), 3),
-            new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.FastTree("value", numberOfTrees: 10)), 2),
-            new EnsembleMember(ml => Network(ml, seed: 2, layers: 1), 1),
+            new EnsembleMember(ml => Forest(ml, seed: 2, leaves: 9), 2),
+            new EnsembleMember(ml => Forest(ml), 1),
             // Its answer is an exponential: held near the labels on the strange rows, or it would be the whole answer.
             new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.LbfgsPoissonRegression("value")), 1, AnswersAnExponential: true),
-            // A linear model of the same shape as what stands in for a network while the rest is converted.
+            // A linear model of the same shape as what stands in for a network or a forest while the rest is converted.
             new EnsembleMember(ml => Features(ml).Append(ml.Regression.Trainers.OnlineGradientDescent("value")), 1),
         ], data, EnsembleKind.Regression, label: "value");
 
