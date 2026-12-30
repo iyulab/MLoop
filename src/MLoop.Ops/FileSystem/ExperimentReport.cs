@@ -230,6 +230,11 @@ internal static class ExperimentReport
             sb.AppendLine($"{presentRule.Describe()}.");
             sb.AppendLine();
         }
+        if (experiment.Result?.Refit is { } refit)
+        {
+            sb.AppendLine(Escape(refit.Note()));
+            sb.AppendLine();
+        }
         sb.AppendLine("| Metric | Value |");
         sb.AppendLine("|---|---|");
         // By name, unlike the table `train` prints: the page is committed, and a row that keeps its place from one experiment to the next is what a diff reads.

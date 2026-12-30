@@ -98,6 +98,7 @@ public class ConfigMerger
             BankSize = baseDefinition?.BankSize,
             Portable = baseDefinition?.Portable,
             Ensemble = baseDefinition?.Ensemble,
+            RefitFull = baseDefinition?.RefitFull,
             Gate = baseDefinition?.Gate,
             Horizon = baseDefinition?.Horizon,
             Panel = baseDefinition?.Panel,

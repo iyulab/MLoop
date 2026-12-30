@@ -545,12 +545,7 @@ public sealed class TrialRunner
         // The refit fits in a context of its own: the winner's trial context may carry the budget's cut, set as
         // the trial finished — measured on a CI runner, the refit then died with OperationCanceledException.
         // The caller's cancellation stops the refit too; the budget does not — the refit was reserved for.
-        ITransformer Refit(Scored trial)
-        {
-            var refitContext = new MLContext(settings.Seed);
-            using var stopRefit = FitCancellation.Register(refitContext, cancellationToken);
-            return trial.Pipeline(refitContext).Fit(refitData);
-        }
+        ITransformer Refit(Scored trial) => FitWhole(trial, refitData, cancellationToken);
 
         // A trial's score is earned on the rows its folds trained on, and the model is the same pipeline fitted on more of
         // them. That the two agree is an assumption, and a solver whose result moves with the row count breaks it (a linear
@@ -636,7 +631,7 @@ public sealed class TrialRunner
             sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced,
             RefitSeconds: (clock.Elapsed - refitStarted).TotalSeconds, RefitRows: refitRows, FitOn: (rows, cancel) => refitRows < keys.Length
                 ? (null, "a fit on all of them would take more of the time budget than it may")
-                : FitOn(used, rows, validatedRows, cancel))
+                : FitOn(used, rows, validatedRows, roles.Label, textColumns, cancel))
         {
             OutOfFoldRows = used.OutOfFold is { } answers ? RowsOf(answers) : null,
         };
@@ -648,13 +643,13 @@ public sealed class TrialRunner
         }
     }
 
-    private (ITransformer? Model, string? Why) FitOn(Scored trial, IDataView rows, IDataView validatedRows, CancellationToken cancellationToken)
+    private (ITransformer? Model, string? Why) FitOn(Scored trial, IDataView rows, IDataView validatedRows, string label, int textColumns, CancellationToken cancellationToken)
     {
         try
         {
-            var context = new MLContext(_request.Settings.Seed);
-            using var stop = FitCancellation.Register(context, cancellationToken);
-            var fitted = trial.Pipeline(context).Fit(rows);
+            var again = KeepsRowsInMemory(FoldPlan.LabelKeys(rows, label).Length, rows.Schema.Count, textColumns)
+                ? RowCache.Of(new MLContext(_request.Settings.Seed), rows) : rows;
+            var fitted = FitWhole(trial, again, cancellationToken);
             var learned = ScoreOn(fitted, validatedRows);
             return Reproduces(trial, learned)
                 ? (fitted, null)
@@ -677,6 +672,14 @@ public sealed class TrialRunner
         return problem is { } p
             ? throw new ArgumentException($"Row {p.Row} of '{time}' or '{labelTime}' holds '{p.Cell}', which is no time like the others.", nameof(train))
             : new RowTies(null, times, labelTimes);
+    }
+
+    // One fit of a trial's pipeline, in a context of its own.
+    private ITransformer FitWhole(Scored trial, IDataView rows, CancellationToken cancellationToken)
+    {
+        var context = new MLContext(_request.Settings.Seed);
+        using var stop = FitCancellation.Register(context, cancellationToken);
+        return trial.Pipeline(context).Fit(rows);
     }
 
     // How many trials beyond the chosen one may be refit when a refit does not reproduce its validated score, and how far past the

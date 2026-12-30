@@ -417,6 +417,9 @@ public class ExperimentStore : IExperimentStore
             PresentRule = resultElement.TryGetProperty("presentRule", out var rule) && rule.ValueKind == JsonValueKind.Object
                 ? rule.Deserialize<MLoop.Core.Evaluation.PresentRuleComparison>(TrialJsonOptions)
                 : null,
+            Refit = resultElement.TryGetProperty("refit", out var rf) && rf.ValueKind == JsonValueKind.Object
+                ? rf.Deserialize<MLoop.Core.Models.FullRefit>(TrialJsonOptions)
+                : null,
             Validated = resultElement.TryGetProperty("validated", out var vs) && vs.ValueKind == JsonValueKind.Object
                 ? vs.Deserialize<ValidatedScore>(TrialJsonOptions)
                 : null,
@@ -732,7 +735,8 @@ public class ExperimentStore : IExperimentStore
             TrainingTimeSeconds = experiment.Result?.TrainingTimeSeconds,
             WeightColumn = experiment.Config.WeightColumn,
             SplitGroup = experiment.Config.SplitGroup,
-            SplitTime = experiment.Config.SplitTime
+            SplitTime = experiment.Config.SplitTime,
+            RefitRows = experiment.Result?.Refit?.Rows
         };
     }
 

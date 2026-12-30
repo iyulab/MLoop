@@ -14,6 +14,7 @@ namespace MLoop.Ops.FileSystem;
 /// <param name="InputContract">The input contract the experiment was trained under (<c>--input-contract</c>); <c>null</c> when none.</param>
 /// <param name="InputColumns">The columns a file needs for <c>predict</c> to answer its rows (<see cref="ScoringPrep.InputColumns"/>). Empty when the
 /// model predicts without a file (<c>forecasting</c>); <c>null</c> when it is given pictures, or the experiment recorded no schema.</param>
+/// <param name="RefitRows">The rows the saved model was fitted on when it was fitted again on every one (<c>--refit-full</c>) — the metrics are then of the model fitted without the held-out rows, not of the saved one; <c>null</c> otherwise.</param>
 public sealed record ExperimentListRow(
     string ModelName,
     string ExperimentId,
@@ -29,7 +30,8 @@ public sealed record ExperimentListRow(
     string? QualityWarning,
     bool IsProduction,
     string? InputContract = null,
-    IReadOnlyList<InputColumn>? InputColumns = null);
+    IReadOnlyList<InputColumn>? InputColumns = null,
+    long? RefitRows = null);
 
 /// <summary>A column a file needs for a prediction.</summary>
 /// <param name="Name">The name as the training file had it, before any prep step.</param>
@@ -79,7 +81,8 @@ public static class ExperimentListing
                 detail is null ? null : ModelRegistry.QualityGateWarning(detail),
                 production.TryGetValue(expModelName, out var productionId) && e.ExperimentId == productionId,
                 detail?.Config?.InputContract,
-                InputColumnsOf(detail)));
+                InputColumnsOf(detail),
+                detail?.Result?.Refit?.Rows));
         }
         return (rows, production);
     }

@@ -281,6 +281,8 @@ internal static class TrainPresenter
             AnsiConsole.MarkupLineInterpolated($"[grey]{ValidatedLine(validated, result.TestRows)}[/]");
         if (BaselineLine(result.Baseline, result.RankingMetric ?? TaskMetadata.PrimaryMetric(taskType)) is { } baseline)
             AnsiConsole.MarkupLineInterpolated($"[grey]{baseline}[/]");
+        if (result.Refit is { } refit)
+            AnsiConsole.MarkupLineInterpolated($"[grey]{refit.Note()}[/]");
         if (!string.IsNullOrEmpty(weightColumn))
             AnsiConsole.MarkupLineInterpolated($"[grey]Each test row counts by its {weightColumn}.[/]");
         if (result.PresentRule is { } presentRule)

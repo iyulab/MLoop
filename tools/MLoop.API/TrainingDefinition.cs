@@ -29,6 +29,7 @@ public static class TrainingDefinition
     /// <param name="PresentRule">The rule the answer is decided by today (<c>--present-rule</c>); null leaves it to mloop.yaml.</param>
     /// <param name="SplitTime">The column by whose time the latest rows are held out (<c>--split-time</c>); null leaves it to mloop.yaml.</param>
     /// <param name="LabelTransform">What a regression learns in the label's place (<c>--label-transform</c>); null leaves it to mloop.yaml.</param>
+    /// <param name="RefitFull"><c>true</c> asks for a final fit on every row (<c>--refit-full</c>); false leaves it to mloop.yaml.</param>
     public sealed record Request(
         string ModelName,
         string? Task,
@@ -44,13 +45,14 @@ public static class TrainingDefinition
         string? SplitGroup = null,
         string? PresentRule = null,
         string? SplitTime = null,
-        string? LabelTransform = null);
+        string? LabelTransform = null,
+        bool RefitFull = false);
 
     /// <summary>The definition, or why the request cannot be trained as asked.</summary>
     public static async Task<(ModelDefinition? Definition, string? Error)> ResolveAsync(
         ConfigLoader configLoader, Request request, CancellationToken cancellationToken = default)
     {
-        var (modelName, task, label, timeLimitSeconds, metric, testSplit, weight, maxTrials, epochs, ensemble, portable, splitGroup, presentRule, splitTime, labelTransform) = request;
+        var (modelName, task, label, timeLimitSeconds, metric, testSplit, weight, maxTrials, epochs, ensemble, portable, splitGroup, presentRule, splitTime, labelTransform, refitFull) = request;
         var config = await configLoader.LoadUserConfigAsync(cancellationToken);
         ModelDefinition definition;
         try
@@ -89,6 +91,8 @@ public static class TrainingDefinition
         // The request's ensemble in --ensemble's place: it asks for a blend; leaving it out leaves the choice to mloop.yaml.
         if (ensemble)
             definition.Ensemble = true;
+        if (refitFull)
+            definition.RefitFull = true;
         // The request's portable in --portable's place; refused, like the definition's, where the task has no ONNX form.
         if (portable)
             definition.Portable = true;
@@ -112,6 +116,8 @@ public static class TrainingDefinition
             return (null, portableError);
         if (ModelTrainingConfig.EnsembleConflict(definition) is { } ensembleError)
             return (null, ensembleError);
+        if (ModelTrainingConfig.RefitFullConflict(definition) is { } refitError)
+            return (null, refitError);
         // The task, the label and the columns the task needs — as `mloop train` asks them.
         if (TrainingInput.DefinitionRefusal(definition) is { } refusal)
             return (null, refusal.Hint is null ? refusal.Message : $"{refusal.Message} {refusal.Hint}");

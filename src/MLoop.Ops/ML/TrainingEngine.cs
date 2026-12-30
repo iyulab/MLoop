@@ -204,7 +204,9 @@ public class TrainingEngine : ITrainingEngine
 
             // Save model
             var modelPath = _fileSystem.CombinePath(experimentPath, ExperimentLayout.ModelFileName);
-            _mlContext.Model.Save(trained.Model, null, modelPath);
+            // The model fitted again on every row when the run asked for one; everything below that judges the run reads trained.Model, which
+            // is the one the metrics are of - the refitted model has seen the held-out rows.
+            _mlContext.Model.Save(trained.RefittedModel ?? trained.Model, null, modelPath);
 
             // ② regression wave (heteroscedastic): persist the optional σ(x) model beside the main one
             // so predict/serve can widen the conformal band per row. Absent for non-regression tasks
@@ -328,6 +330,7 @@ public class TrainingEngine : ITrainingEngine
                     InputContract = config.InputContract,
                     Panel = config.Panel,
                     Ensemble = config.Ensemble,
+                    RefitFull = config.RefitFull,
                     Search = trained.Search
                 },
                 Result = new ExperimentResult
@@ -336,6 +339,7 @@ public class TrainingEngine : ITrainingEngine
                     Trainer = trained.Trainer,
                     TrainingTimeSeconds = stopwatch.Elapsed.TotalSeconds,
                     Ensemble = trained.Ensemble,
+                    Refit = trained.Refit,
                     TestRows = trained.TestRows,
                     TestPeriod = trained.TestPeriod,
                     Baseline = trained.Baseline,
@@ -376,6 +380,7 @@ public class TrainingEngine : ITrainingEngine
                 Baseline = trained.Baseline,
                 Validated = validated,
                 PresentRule = presentRule,
+                Refit = trained.Refit,
                 HookRefusal = hookRefusal
             };
         }
@@ -413,7 +418,8 @@ public class TrainingEngine : ITrainingEngine
                     Portable = config.Portable,
                     InputContract = config.InputContract,
                     Panel = config.Panel,
-                    Ensemble = config.Ensemble
+                    Ensemble = config.Ensemble,
+                    RefitFull = config.RefitFull
                 },
                 Result = new ExperimentResult
                 {

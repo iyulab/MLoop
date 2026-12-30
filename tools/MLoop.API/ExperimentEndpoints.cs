@@ -119,7 +119,8 @@ public static class ExperimentEndpoints
                     experiment.Result?.Validated,
                     experiment.Result?.TestPeriod,
                     experiment.Result?.Baseline,
-                    experiment.Result?.PresentRule));
+                    experiment.Result?.PresentRule,
+                    experiment.Result?.Refit));
             }
             catch (Exception ex)
             {

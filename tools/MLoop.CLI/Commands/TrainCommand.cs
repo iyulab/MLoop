@@ -183,6 +183,10 @@ public static partial class TrainCommand
         {
             Description = "Answer with a weighted blend of the best trials when it scores better out of fold (binary and multiclass classification and regression). Slower to fit and to score, and several times larger; the search is given 70 % of the time limit and the rest fits the blend"
         };
+        var refitFullOption = new Option<bool>("--refit-full")
+        {
+            Description = "Once the model is measured, fit the same trainer and settings again on every row, the held-out ones included, and save that model (binary, multiclass and regression). The metrics stay those of the model fitted without them. Takes one more fit after the time limit"
+        };
         var groupColumnOption = new Option<string?>("--group-column")
         {
             Description = "Group column for ranking task (groups rows into query contexts)"
@@ -260,6 +264,7 @@ public static partial class TrainCommand
         command.Options.Add(portableOption);
         command.Options.Add(inputContractOption);
         command.Options.Add(ensembleOption);
+        command.Options.Add(refitFullOption);
         command.Options.Add(maxRowsOption);
         command.Options.Add(samplingStrategyOption);
         command.Options.Add(samplingStrategyAliasOption);
@@ -298,7 +303,7 @@ public static partial class TrainCommand
             {
                 balance = "auto";
             }
-            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), parseResult.GetValue(splitTimeOption), parseResult.GetValue(labelTransformOption), parseResult.GetValue(heldOutOption), parseResult.GetValue(trainersOption), parseResult.GetValue(settingsFromOption), parseResult.GetValue(presentRuleOption), cancellationToken);
+            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), parseResult.GetValue(splitTimeOption), parseResult.GetValue(labelTransformOption), parseResult.GetValue(heldOutOption), parseResult.GetValue(trainersOption), parseResult.GetValue(settingsFromOption), parseResult.GetValue(presentRuleOption), parseResult.GetValue(refitFullOption), cancellationToken);
         });
 
         return command;
@@ -351,6 +356,7 @@ public static partial class TrainCommand
         string? trainers = null,
         string? settingsFrom = null,
         string? presentRule = null,
+        bool refitFull = false,
         CancellationToken cancellationToken = default)
     {
         // --json reserves stdout for the event stream: every renderer and narrator in the training
@@ -388,7 +394,7 @@ public static partial class TrainCommand
             var projectDiscovery = new ProjectDiscovery(fileSystem);
 
             var setup = await ResolveSetupAsync(
-                modelName, label, task, time, maxTrials, trainers, epochs, metric, testSplit, groupColumn, weight, balance, portable, ensemble, encoder, bankSize,
+                modelName, label, task, time, maxTrials, trainers, epochs, metric, testSplit, groupColumn, weight, balance, portable, ensemble, refitFull, encoder, bankSize,
                 userColumn, itemColumn, splitGroup, presentRule, splitTime, labelTransform, fileSystem, projectDiscovery, resolved => failedTask = resolved);
             if (setup is null)
                 return 1;

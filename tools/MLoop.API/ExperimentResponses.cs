@@ -41,7 +41,8 @@ public sealed record ExperimentDetailResponse(
     MLoop.Core.Models.ValidatedScore? Validated = null,
     MLoop.Core.Models.TestPeriod? TestPeriod = null,
     IReadOnlyList<MLoop.Core.Models.ConstantAnswer>? Baseline = null,
-    PresentRuleComparison? PresentRule = null);
+    PresentRuleComparison? PresentRule = null,
+    MLoop.Core.Models.FullRefit? Refit = null);
 
 /// <summary>What an experiment was trained with.</summary>
 public sealed record ExperimentConfigView(

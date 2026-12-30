@@ -254,6 +254,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   their most common class (and their class shares, for `log_loss`) for a classification, weighted as the model's metrics are. `mloop train` prints the
   better one under its table; `train --json`, `compare --json`, `GET /jobs/{id}`, `GET /experiments/{id}` and `report.md` carry them. An error such
   as an `rmse` of 12 had nothing beside it to say whether it is small.
+- **`mloop train --refit-full`, `refit_full:` in `mloop.yaml`, `"refitFull"` for `POST /train`: the saved model is fitted again on every row once it is
+  measured.** The rows held out to measure a model were lost to it. With the option the same trainer, settings and featurization are fitted once
+  more on all of them. The metrics stay those of the model fitted without the held-out rows - `train`, `list`, `compare` and `report.md` say so,
+  and `refit` in `metadata.json`, `train --json`, `compare --json`, `GET /jobs/{id}` and `GET /experiments/{id}` (`refitRows` in `list --json`) has the
+  rows the saved model learned - and so do its calibration, its prediction intervals and the gate. A fit that fails or does not reproduce
+  the validated score leaves the measured model, with a warning. Binary and multiclass classification and regression.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and

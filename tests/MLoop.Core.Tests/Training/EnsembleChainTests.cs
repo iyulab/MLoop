@@ -245,7 +245,7 @@ public sealed class EnsembleChainTests
     }
 
     [Fact]
-    public void ABlendOfModelsThatLearnedALogarithm_IsRefusedForOnnx_WithBothReasons_AndOneOfThemWithItsOwn()
+    public void ABlendOfModelsThatLearnedALogarithm_IsRefusedForOnnx_ForTheLogarithm_AsOneOfThemIs()
     {
         var ml = new MLContext(seed: 1);
         var train = LogLabel.Add(ml, ml.Data.LoadFromEnumerable(Enumerable.Range(1, 300).Select(i => new SizedRow { A = i / 300f, Y = MathF.Exp(6f * i / 300f) })), "Y");
@@ -254,10 +254,7 @@ public sealed class EnsembleChainTests
 
         Assert.Contains("logarithm", Assert.Single(MLoop.Core.Export.OnnxExport.FindNotExportable(Sized(ml).Fit(train))), StringComparison.Ordinal);
         var chain = EnsembleChain.Fit(ml, [new EnsembleMember(Sized, 1), new EnsembleMember(Sized, 2)], train, EnsembleKind.Regression);
-        var reasons = MLoop.Core.Export.OnnxExport.FindNotExportable(chain);
-        Assert.Equal(2, reasons.Count);
-        Assert.Contains("blend", reasons[0], StringComparison.Ordinal);
-        Assert.Contains("logarithm", reasons[1], StringComparison.Ordinal);
+        Assert.Contains("logarithm", Assert.Single(MLoop.Core.Export.OnnxExport.FindNotExportable(chain)), StringComparison.Ordinal);
 
         // A member that rewrites a column in place moves the ones after it; the column the members learned is still not asked of the rows to
         // answer, nor is the label, and the answers are in the label's unit.
