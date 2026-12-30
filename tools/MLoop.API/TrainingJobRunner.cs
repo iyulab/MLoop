@@ -179,6 +179,10 @@ public class TrainingJobRunner : BackgroundService
                 // The classes, checked and balanced as `mloop train` does: one class refuses, an imbalance is noted,
                 // and --balance splits off the test part before balancing the train part.
                 trainFile = prepared.DataFile;
+                var (orderRefusal, orderDoubts) = TrainingInput.SeriesOrderOf(trainFile, definition);
+                if (orderRefusal is not null)
+                    throw new InvalidOperationException($"{orderRefusal.Message} {orderRefusal.Hint}");
+                notes.AddRange(orderDoubts);
                 if (MLoop.Core.Training.TrainingRunner.IsClassification(definition.Task) && !string.IsNullOrEmpty(definition.Label))
                 {
                     MLoop.Core.Diagnostics.ClassDistributionResult? classes = null;

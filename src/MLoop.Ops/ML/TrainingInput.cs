@@ -160,6 +160,19 @@ public static class TrainingInput
         return GroupedSplit.Refusal(group, groups, classes) is { } refusal ? new Refusal(refusal) : null;
     }
 
+    /// <summary>
+    /// What the dates beside a series say about the order of its rows (<see cref="SeriesOrder"/>): why it cannot be trained on, and what
+    /// may be wrong. Nothing for a task that does not read its rows in order. Read from the file training reads, after its prep steps.
+    /// </summary>
+    public static (Refusal? Refusal, IReadOnlyList<string> Doubts) SeriesOrderOf(string dataFile, ModelDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (!TrainingRunner.IsTimeSeriesTask(definition.Task) || HeaderColumns(dataFile) is null)
+            return (null, []);
+        var found = SeriesOrder.Read(dataFile, definition.Label);
+        return (found.Problem is { } problem ? new Refusal(problem, found.Mend) : null, found.Doubts);
+    }
+
     /// <summary>The different values of the label column of <paramref name="dataFile"/>, as they are written; an empty cell is one of them, as it is for the search (a run leaves such rows out first, unless it is told not to).</summary>
     public static IReadOnlyCollection<string> LabelValues(string dataFile, string label)
     {
