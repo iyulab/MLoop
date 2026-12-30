@@ -58,7 +58,8 @@ public static class UntaughtClasses
             + "they say how it does on the classes it knows. Train on data that has the class, or correct the label if it is misspelled.";
     }
 
-    private static Func<string?>? NameOf(DataViewRow row, DataViewSchema.Column column)
+    /// <summary>Reads a label as the name its class has in the data; <c>null</c> for a column that holds no such name.</summary>
+    internal static Func<string?>? NameOf(DataViewRow row, DataViewSchema.Column column)
     {
         if (column.Type is TextDataViewType)
         {

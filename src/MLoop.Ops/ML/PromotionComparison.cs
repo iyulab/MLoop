@@ -48,7 +48,9 @@ public static class PromotionComparison
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(config);
         // A forecast is of the points after its own model's series: two models trained to different ends do not answer the same rows.
+        // Feedback on pictures is not a folder of them, and a folder's pictures cannot be told from the ones the candidate was trained on.
         if (PairedComparison.MeasureOf(candidate.Task) is null || TrainingRunner.IsTimeSeriesTask(candidate.Task)
+            || DataLoaderFactory.IsDirectoryBased(candidate.Task)
             || string.IsNullOrEmpty(candidate.Config?.LabelColumn)
             || string.Equals(candidateId, productionId, StringComparison.OrdinalIgnoreCase)
             || !store.ExperimentExists(modelName, productionId))

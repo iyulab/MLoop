@@ -122,6 +122,7 @@ public class PairedComparisonTests
     [InlineData("binary-classification", PairedComparison.ErrorRate)]
     [InlineData("multiclass-classification", PairedComparison.ErrorRate)]
     [InlineData("text-classification", PairedComparison.ErrorRate)]
+    [InlineData("image-classification", PairedComparison.ErrorRate)]
     [InlineData("regression", PairedComparison.SquaredError)]
     [InlineData("forecasting", PairedComparison.SquaredError)]
     [InlineData("recommendation", PairedComparison.SquaredError)]
@@ -175,6 +176,19 @@ public class PairedComparisonTests
         var scored = ml.Transforms.Conversion.MapValueToKey("Label").Fit(raw).Transform(raw);
 
         Assert.Equal([0.0, 1.0, 0.0], PairedComparison.RowLosses(scored, "multiclass-classification", "Label")!);
+    }
+
+    /// <summary>A model that was never taught a class cannot be right about it; a row nobody labeled says nothing of either model.</summary>
+    [Fact]
+    public void ARowOfAClassTheModelWasNeverTaught_IsOneItGetsWrong_AndAnUnlabeledRowIsLeftOut()
+    {
+        var ml = new MLContext(seed: 1);
+        MulticlassRow Row(string label) => new() { Label = label, Score = [0.7f, 0.2f, 0.1f] };
+        var taught = ml.Data.LoadFromEnumerable(new[] { Row("a"), Row("b"), Row("c") });
+        var rows = ml.Data.LoadFromEnumerable(new[] { Row("a"), Row("d"), Row("") });
+        var scored = ml.Transforms.Conversion.MapValueToKey("Label").Fit(taught).Transform(rows);
+
+        Assert.Equal([0.0, 1.0, double.NaN], PairedComparison.RowLosses(scored, "multiclass-classification", "Label")!);
     }
 
     [Fact]

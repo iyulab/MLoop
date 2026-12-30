@@ -67,7 +67,7 @@ public static class PairedComparison
     public static string? MeasureOf(string? task)
         => Models.TaskTypes.Canonical(task) switch
         {
-            "binary-classification" or "multiclass-classification" or "text-classification" => ErrorRate,
+            "binary-classification" or "multiclass-classification" or "text-classification" or "image-classification" => ErrorRate,
             "regression" or "forecasting" or "recommendation" => SquaredError,
             _ => null,
         };
@@ -84,7 +84,7 @@ public static class PairedComparison
         {
             ErrorRate when Models.TaskTypes.Canonical(task) == "binary-classification" => BinaryMisses(scored, labelColumn),
             ErrorRate when Models.TaskTypes.Canonical(task) == "text-classification" => NamedClassMisses(scored, labelColumn),
-            ErrorRate => MulticlassMisses(scored, labelColumn),
+            ErrorRate => MulticlassMisses(scored, ConfusionCounts.ScoredLabelColumn(task, labelColumn)),
             SquaredError when Models.TaskTypes.Canonical(task) == "forecasting" => ForecastSquaredErrors(scored, labelColumn),
             SquaredError => SquaredErrors(scored, labelColumn),
             _ => null,
@@ -165,6 +165,8 @@ public static class PairedComparison
         return [.. losses];
     }
 
+    // A label the model has no key for is a class it was never taught — every answer it gives is wrong — unless the row has none:
+    // the column the key was made from, which the model's own replaced, still says which.
     private static double[]? MulticlassMisses(IDataView scored, string labelColumn)
     {
         var label = scored.Schema.GetColumnOrNull(labelColumn);
@@ -173,7 +175,9 @@ public static class PairedComparison
             || score.Value.Type is not VectorDataViewType { ItemType: NumberDataViewType })
             return null;
         var losses = new List<double>();
-        using var cursor = scored.GetRowCursor([label.Value, score.Value]);
+        var written = scored.Schema.Where(c => c.IsHidden && c.Name == labelColumn && c.Type is not KeyDataViewType).ToList();
+        using var cursor = scored.GetRowCursor([label.Value, score.Value, .. written]);
+        var name = written.Count == 0 ? null : UntaughtClasses.NameOf(cursor, written[^1]);
         var getLabel = cursor.GetGetter<uint>(label.Value);
         var getScore = cursor.GetGetter<VBuffer<float>>(score.Value);
         uint key = default;
@@ -184,7 +188,7 @@ public static class PairedComparison
             getScore(ref scores);
             if (key == 0)
             {
-                losses.Add(double.NaN);
+                losses.Add(name?.Invoke() is { Length: > 0 } ? 1 : double.NaN);
                 continue;
             }
             var values = scores.DenseValues().ToArray();
