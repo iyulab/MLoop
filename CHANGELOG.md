@@ -83,6 +83,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is
   fitted; every pass of a trainer over the rows split all the text again. On 1,000 long documents of 20 classes a trial took 38 s instead of 62 s (L-BFGS) and
   7 s instead of 17 s (SDCA). A trial of the same settings scores the same.
+- **A text column is read by its runs of one and two characters too**, beside its words and its runs of three, which were all it was read by. Most short Korean words are one or two syllables and
+  were seen only inside a longer run. A model trained on text is up to half as large again, and a fit on long documents takes 1.5 to 2 times as long. Models trained before answer as they did.
 - **A search on a label of fifty classes or more with a text column opens with the trainer measured cheapest there, SDCA maximum entropy.** The
   proposer went on from costs measured on two classes, and the first trial runs to its end whatever `--time` says. On 260 classes and 4,000 rows one
   fit took 6 s with it, 18 s with LightGBM, which opened before, and 119 s with L-BFGS maximum entropy, which opened where LightGBM has no build. In a
