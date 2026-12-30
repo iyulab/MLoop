@@ -80,6 +80,7 @@ public class SchemaValidator
                     // Beside a refusal it is what to do about it: a column the file lacks may be one a script makes.
                     if (MLoop.Core.Preprocessing.PreprocessScripts.Note(inputDataPath, savedSchema) is { } scripts)
                         (validated.IsValid ? validated.Warnings : validated.Suggestions).Add(scripts);
+                    validated.Warnings.AddRange(MLoop.Core.Preprocessing.JoinedTable.Notes(savedSchema));
                     return validated;
                 }
                 finally

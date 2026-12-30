@@ -183,6 +183,9 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #   --split-group <column>      Column that names what a row belongs to (a lot, a patient, a machine):
 #                               its rows are trained on together or tested on together (binary,
 #                               multiclass, regression); never a feature. Same as `split_group:`
+#   --present-rule <rule>       How the answer is decided today, e.g. "ng if pressure / temperature > 0.27":
+#                               scored beside the model on the held-out rows, and a model that is not
+#                               clearly better is not promoted (binary, regression). Same as `present_rule:`
 #   --portable                  Train only with steps ONNX can express, so `mloop export onnx`
 #                               works (binary, multiclass, regression). Same as `portable: true`
 #   --ensemble                  Answer with a weighted blend of the search's best trials when it
@@ -304,6 +307,41 @@ warning needs the readings to be much closer to one another than the things are;
 million cells are not looked at.
 
 `POST /train` takes `"splitGroup"` for the same, and a job and an experiment report it as `splitGroup`.
+
+**Beside the way it is decided today** (`--present-rule "<rule>"`, or `present_rule: <rule>` under the model in `mloop.yaml`): where
+people already decide by a limit or a formula, that is what a model has to beat, and its own score does not say whether it does. Write the rule down:
+
+```yaml
+    present_rule: ng if pressure / temperature > 0.27                 # the answer it gives, and when; the other answer elsewhere
+    # present_rule: ng if pressure > 70 and machine == M3 or drip > 9    comparisons joined by and / or (and binds tighter)
+    # present_rule: 1.8 * width + 4                                      a regression: the expression that gives the number
+```
+
+Training answers the held-out rows with both and compares them row by row, as `mloop evaluate --against` compares two models: `presentRule` in the `result` event of `--json`,
+a line under the metrics and in `report.md`. A model that is not clearly better there does not pass the quality gate — it stays in staging, `mloop promote` refuses it, `--force`
+overrides. A rule that cannot be compared holds the model back too. The rows compared are the ones neither saw: the rule is not fitted, and the model was trained on the
+others. The measure is the error rate (squared error for a regression) at the point the model answers yes, so where a miss costs far more than a false alarm, weigh the two
+yourself. It applies to binary classification and regression; a name in the rule that is no column, or an answer no row has, is refused before the run.
+`POST /train` takes `"presentRule"` for the same, and `GET /jobs/{id}` and `GET /experiments/{id}` answer with the comparison as `presentRule`.
+
+**Rows still being watched** (`event:` under the model in `mloop.yaml`): a table about how long something takes - until a customer
+leaves, a machine fails, a buyer returns - holds rows to which it has not happened yet. Their time is the time so far. Declare the two columns:
+
+```yaml
+models:
+  default:
+    task: regression
+    label: months
+    event:
+      column: churned     # whether it has happened
+      time: months        # how long the row was watched: until it happened, or until now
+```
+
+Neither column is then a feature: beside the other as the label, each says something of the answer that is not known when a prediction is made.
+Training warns that MLoop learns every row as if it had been watched to its end - predicted times are too short, and a predicted chance too low - and changes
+neither the labels nor the score. MLoop has no survival task. A binary label with a stated time (`left within 6 months`), made from the rows
+watched at least that long or whose event came earlier, is a question it can be asked, though leaving out the rows watched for less makes
+the event look more frequent than it is.
 
 It does not order rows by time: when the next rows will come from a drifting process, test on the latest
 ones with `mloop evaluate`.
@@ -870,11 +908,23 @@ The rows are the first of these that has at least 30 effective rows:
    `--from-file`). Feedback without a weight is not used here: nothing says how those answers were chosen for review, and a sample
    that favours wrong answers favours the new model. Record a weight of 1 when every answer had the same chance of being reviewed.
 2. **The test file `mloop.yaml` declares as `data.test`**, when it has the model's label.
+3. **The rows both models held out**, when they are the same ones: the same training data, split the same way. Each run records how its model
+   did on every held-out row (`held-out-losses.json` beside the model — right or wrong, or the squared error, and for a binary model chosen by
+   `auc` or `auprc` its probability and the row's class; no other value of the data). Such models are compared by that metric. So
+   training again on one file with more time replaces production only when the new model is clearly better, not when it happened to get one
+   more row right. Other columns, trainers or time do not matter; other data, another `test_split`, `split_group` or weight column, or a
+   threshold or calibration chosen since, mean the rows or the answers are no longer the same.
 
 Rows the new model was trained on are left out, recognised by their input values — a retraining set made with `mloop sample create`
 holds this very feedback, so it is the answers labeled since that judge. When the new model's training file can no longer be
-read, or neither source has enough rows, the recorded scores decide. They also decide for forecasting, for image classification
-(the pictures of a folder cannot be told from the ones a model was trained on) and for tasks `mloop evaluate --against` cannot pair. Rows that exist but cannot be scored keep production in place.
+read, or no source has enough rows, the recorded scores decide, and the run says that the difference may be chance. They also decide for forecasting, for image classification
+(the pictures of a folder cannot be told from the ones a model was trained on) and for tasks `mloop evaluate --against`
+cannot pair. Rows that exist but cannot be scored keep production in place. What an automatic promotion was decided by is kept in
+`mloop promote --history` (`comparison` in `--json` and `GET /promotions`).
+
+On feedback and on `data.test` the comparison counts wrong answers (squared errors for a number). Where one class is rare, two models can
+answer almost every row alike and still rank the rows differently: a gain in `auc` alone does not show there. The run prints both
+scores; `mloop promote <exp>` puts the new model in when that gain is what you want.
 
 #### What a score is read against
 
@@ -2757,6 +2807,7 @@ comments stay as written — and `prep run` applies it to a file so you can look
 mloop prep plan --set normalize:z-score --columns age,income   # add or replace a step
 mloop prep plan --set fill-missing:mean --columns income
 mloop prep plan --set replace-values --columns grade --values 98,99   # codes for "unknown" become missing
+mloop prep plan --set filter-rows --columns work_day --operator gte --value 2026-08-01   # only the rows from that day on
 mloop prep plan --remove normalize                             # remove steps of a type
 mloop prep plan --list                                         # the plan, with each step's leakage class
 mloop prep run --dry-run                                       # the steps that would run
@@ -2765,16 +2816,20 @@ mloop prep run -i datasets/train.csv -o datasets/train_prep.csv   # --input (any
 
 Step types: `fill-missing` (mean · median · mode · constant · forward · backward), `normalize`, `scale`,
 `remove-columns`, `rename-columns`, `replace-values`, `drop-duplicates`, `extract-date`, `parse-datetime`, `filter-rows`,
-`add-column`, `parse-korean-time`, `parse-excel-date`, `rolling`, `resample`, `sample`, `explode`, `split-list`.
+`add-column`, `parse-korean-time`, `parse-excel-date`, `rolling`, `resample`, `sample`, `explode`, `split-list`,
+`join-aggregate`.
 
-`rolling` and `resample` aggregate with `method:` `mean` (default) · `min` · `max` · `sum` · `count` · `std` · `var` · `median` · `first` · `last` (`std` and `var` divide by the window's own row count, as the window is the population described; a `rolling` window not yet full holds the rows so far); `filter-rows` compares with `operator:` `gt` · `gte` · `lt` · `lte` (the value must be a number; a cell that is not one is dropped) or `eq` · `neq` · `contains` · `not-contains` (`contains` ignores case). `mloop validate` checks the method and the operator before anything runs.
+`rolling` and `resample` aggregate with `method:` `mean` (default) · `min` · `max` · `sum` · `count` · `std` · `var` · `median` · `first` · `last` (`std` and `var` divide by the window's own row count, as the window is the population described; a `rolling` window not yet full holds the rows so far); `filter-rows` compares with `operator:` `gt` · `gte` · `lt` · `lte` (the value must be a number or a date written year first, `2026-08-01`; a cell that is not one is dropped) or `eq` · `neq` · `contains` · `not-contains` (`contains` ignores case). `mloop validate` checks the method and the operator before anything runs.
 
 `replace-values` replaces whole cells of `columns`. Surveys and registers often write "unknown" as a number (`99` in a
 column of grades 1 to 4), which a model reads as the largest grade; replaced by nothing, the cell is missing. With `to` it unifies
 spellings. A number in `values` stands for every spelling of it: `99` also finds `99.0`, as a program that keeps whole numbers with gaps as
 decimals writes it. Text is compared as the file writes it, case included, and so is a number with a leading zero (`007` is a code, not 7).
 The label column is refused: leave rows with an unknown answer out with `filter-rows`.
-`prep plan --set` keeps one step of a type for the same columns, and of `replace-values` one for each `--to`: setting `98` to missing and then `x` to `other`
+The options of `prep plan --set` are those of the step: `--operator` and `--value` (`filter-rows`), `--value` (`fill-missing:constant`, `add-column`), `--expression`
+(`add-column`), `--format` (`parse-datetime`, `parse-excel-date`), `--map old:new` (`rename-columns`), `--window` (`rolling`, `resample`), `--time-column` (`resample`),
+`--count` (`sample`). A step that lacks what it needs, or an option its type does not read, is refused and nothing is written.
+`prep plan --set` keeps one step of a type for the same columns (of `filter-rows` one for each operator, so a column can be held from both sides), and of `replace-values` one for each `--to`: setting `98` to missing and then `x` to `other`
 leaves both. A cell has one replacement, so a value given again with another `--to` leaves the step it was in.
 
 A column made of the label is refused too - a `rolling` window over it, which holds the row's own answer, or an `add-column` that copies it - unless
@@ -2790,6 +2845,30 @@ prep:
     values: [N/A, unknown]
     to: none
 ```
+
+`join-aggregate` adds columns from another table of the project that has several rows for one row of the training table: a customer's orders, a
+machine's readings. Its rows are aggregated by the key `on`, a column both tables have under that name, and joined to the rows of the training table:
+
+```yaml
+prep:
+  - type: join-aggregate
+    file: datasets/orders.csv      # a path from the project's folder, in any table format
+    on: customer
+    aggregates:                    # column:function[:output]; without an output, amount_mean
+      - amount:sum:total
+      - amount:mean
+      - order_id:count:orders
+```
+
+```bash
+mloop prep plan --set join-aggregate --file datasets/orders.csv --on customer --aggregates amount:sum:total,amount:mean,order_id:count:orders
+```
+
+The functions are those of `rolling`. A row whose key the other table does not have gets missing values, and 0 for a `count`; keys are
+compared as they are written (`7` is not `7.0`), and training stops when no row finds its key. When the model is used the table is read again from
+the project, so new orders count and rows are given with the key alone; `predict`, `evaluate` and the server say when it is no longer the
+file training read, and refuse when it is not there. **Only what is known when a prediction is made belongs in the other table**: MLoop does not know
+when its rows were written, and an order placed after the customer left tells the model the answer in training and is not there in use.
 
 `explode` and `split-list` reshape list columns — a list per cell, the way a Parquet or JSON list is read. A file
 holding a group per row (a query with its documents' grades and feature vectors) becomes one row per document with
@@ -3129,11 +3208,21 @@ public class ProfitMetric : IMLoopMetric
 | `regression` | `float[]` | `float[]` — the predicted values |
 
 `Scores` are the probabilities the model serves — its calibration applied — so a script measuring log loss, a cost
-curve or a top-k rate sees what `predict` and `serve` return. Rows without a label are left out, so index `i` of every
+curve or a top-k rate sees what `predict` and `serve` return. `ctx.Column("region")` gives any column of the file for the
+same rows, as text — a segment to measure separately, or the amount an error costs — whether the model reads it or not
+(a column that a `prep:` step removed is gone; a name the file does not have fails that script alone). Rows without a label are left out, so index `i` of every
 array is the same row. Other tasks do not compute metric
 scripts (training says so). A result whose name the run already reports (`accuracy`, `auc`, …) or whose value is
 not finite is not recorded, with a warning; a script that fails to compile or throws is reported and skipped —
 training goes on.
+
+`ctx.OutOfFold` has the kept model's answers on the *training* rows, each given by a model that was fitted without that
+row: many more rows than were held out, for a metric that needs them (a rare segment, a cost curve). They are other
+rows, so it has its own `Predictions`, `Labels`, `Scores` and `Column(name)`, in the shapes above. It covers every
+training row on a table validated in folds, and the rows of the one validation part on a table of 15,000 training rows
+or more. `Scores` carry the calibration the model serves, which was fitted on these same rows — measure a calibration
+error on the held-out ones. It is `null` in `mloop evaluate`, which scores a finished model; a script made only of it
+can return `double.NaN` there, and nothing is recorded.
 
 ### Validation
 

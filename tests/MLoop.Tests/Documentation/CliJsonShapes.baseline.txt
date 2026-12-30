@@ -815,6 +815,7 @@ $.promotions: array
 $.promotions[]: object
 $.promotions[].action: string
 $.promotions[].by: null
+$.promotions[].comparison: null
 $.promotions[].experimentId: string
 $.promotions[].gate: string
 $.promotions[].gateDetail: null
@@ -839,6 +840,7 @@ $.prep[]: object
 $.prep[].category: string
 $.prep[].columns: array
 $.prep[].columns[]: string
+$.prep[].details: string
 $.prep[].foldSafe: boolean
 $.prep[].index: number
 $.prep[].leakageWarning: null

@@ -283,6 +283,8 @@ internal static class TrainPresenter
             AnsiConsole.MarkupLineInterpolated($"[grey]{baseline}[/]");
         if (!string.IsNullOrEmpty(weightColumn))
             AnsiConsole.MarkupLineInterpolated($"[grey]Each test row counts by its {weightColumn}.[/]");
+        if (result.PresentRule is { } presentRule)
+            AnsiConsole.MarkupLineInterpolated($"{presentRule.Describe()}.");
         AnsiConsole.WriteLine();
 
         ValueLine.Write("[grey]Model saved to:[/] ", WhereItLandedInTheProject(result.ModelPath));
@@ -447,7 +449,8 @@ internal static class TrainPresenter
         string? gateRefusal = null,
         string? incomparable = null,
         string? policyRefusal = null,
-        string? sameRows = null)
+        string? sameRows = null,
+        string? recordedScores = null)
     {
         if (promoted)
         {
@@ -470,6 +473,8 @@ internal static class TrainPresenter
                 AnsiConsole.WriteLine("   First model for this project — nothing to compare against yet");
             else if (sameRows is not null)
                 AnsiConsole.WriteLine($"   {char.ToUpperInvariant(sameRows[0])}{sameRows[1..]}");
+            else if (recordedScores is not null)
+                AnsiConsole.WriteLine($"   {char.ToUpperInvariant(recordedScores[0])}{recordedScores[1..]}");
             else if (previous.HasValue && current.HasValue)
                 AnsiConsole.WriteLine(
                     $"   Better {primaryMetric} than {production.ExperimentId}: "

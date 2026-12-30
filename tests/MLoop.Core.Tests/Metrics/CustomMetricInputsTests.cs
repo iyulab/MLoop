@@ -183,4 +183,49 @@ public class CustomMetricInputsTests
     [Fact]
     public void ATaskTheContractDoesNotCover_IsNull()
         => Assert.Null(CustomMetricInputs.Of(Data(), "clustering", "Value"));
+
+    private sealed class Answer
+    {
+        public bool Label { get; set; }
+        public float Score { get; set; }
+        public float Probability { get; set; }
+    }
+
+    private static readonly Answer[] Answers =
+    [
+        new() { Label = true, Score = 2f, Probability = 0.55f },
+        new() { Label = false, Score = 0.5f, Probability = 0.52f },
+        new() { Label = false, Score = -1f, Probability = 0.3f },
+    ];
+
+    private static MLoop.Core.Models.ProbabilityCalibration Shift(double b)
+        => new("platt", 1, b, null, null, 3, "test", null, null, null, DateTimeOffset.UnixEpoch);
+
+    [Fact]
+    public void OutOfFold_AnswersAsTheServedModelDoes()
+    {
+        var kept = MLoop.Search.Validation.OutOfFoldScores.Read(Ml.Data.LoadFromEnumerable(Answers), "Label", null)!;
+
+        // Calibrated: the answer follows the calibrated probability, which the raw score's sign no longer tells.
+        var calibrated = CustomMetricInputs.OutOfFold(kept, [4, 0, 2], 5, Shift(-0.1), null);
+        Assert.Equal([true, false, false], Assert.IsType<bool[]>(calibrated.Predictions));
+        var served = Assert.IsType<float[]>(calibrated.Scores);
+        Assert.All(served.Zip(Answers), pair => Assert.True(pair.First < pair.Second.Probability));
+        Assert.Equal([4, 0, 2], calibrated.Rows);
+
+        // Not calibrated: the trainer's own probability, and the answer it draws from its score.
+        var plain = CustomMetricInputs.OutOfFold(kept, [4, 0, 2], 5, null, null);
+        Assert.Equal([true, true, false], Assert.IsType<bool[]>(plain.Predictions));
+        Assert.Equal(Answers.Select(a => a.Probability), Assert.IsType<float[]>(plain.Scores));
+    }
+
+    [Fact]
+    public void OutOfFold_OfATrainerWithoutProbabilities_HasThoseOfTheCalibratorInTheModel()
+    {
+        var kept = MLoop.Search.Validation.OutOfFoldScores.Read(
+            Ml.Transforms.DropColumns("Probability").Fit(Ml.Data.LoadFromEnumerable(Answers)).Transform(Ml.Data.LoadFromEnumerable(Answers)), "Label", null)!;
+
+        Assert.Null(CustomMetricInputs.OutOfFold(kept, [0, 1, 2], 3, null, null).Scores);
+        Assert.Equal([0.9f, 0.6f, 0.2f], Assert.IsType<float[]>(CustomMetricInputs.OutOfFold(kept, [0, 1, 2], 3, null, [0.9f, 0.6f, 0.2f]).Scores));
+    }
 }

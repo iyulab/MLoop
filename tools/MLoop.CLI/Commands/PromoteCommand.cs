@@ -670,6 +670,8 @@ public static class PromoteCommand
         AnsiConsole.Write(table);
         foreach (var r in history.Where(r => r.GateDetail is not null))
             AnsiConsole.MarkupLineInterpolated($"[grey]{r.ExperimentId}: {r.GateDetail}[/]");
+        foreach (var r in history.Where(r => r.Comparison is not null))
+            AnsiConsole.MarkupLineInterpolated($"[grey]{r.ExperimentId}: {r.Comparison}[/]");
         return 0;
     }
 

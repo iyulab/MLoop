@@ -150,6 +150,13 @@ public record ExperimentConfig
     public string? SourceDataFile { get; init; }
 
     /// <summary>
+    /// The fingerprint of <see cref="SourceDataFile"/>'s content, as <see cref="DataFileHash"/> is of the prepared file's. Absent when the
+    /// two are one file, and on experiments recorded before the field existed.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceDataFileHash { get; init; }
+
+    /// <summary>
     /// The SHA-256 of <see cref="DataFile"/>'s content as the user had it
     /// (<c>sha256:&lt;hex&gt;</c>, see <c>MLoop.Core.Data.DataFingerprint</c>), so the experiment
     /// can say which data it saw rather than only where it looked. Null on experiments recorded
@@ -251,6 +258,13 @@ public class ExperimentResult
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MLoop.Core.Models.ValidatedScore? Validated { get; init; }
+
+    /// <summary>
+    /// The model against the declared way the answer is decided today (<c>present_rule</c>), on the held-out rows. The quality gate reads it: absent where no
+    /// rule was declared.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MLoop.Core.Evaluation.PresentRuleComparison? PresentRule { get; init; }
 
     /// <summary>
     /// What a run asked for a blend (<c>ensemble</c>) came to: the blend's members and weights and its out-of-fold score against the

@@ -73,6 +73,14 @@ public static class ExperimentLayout
     public const string DriftProfileFileName = "drift-profile.json";
 
     /// <summary>
+    /// How the model did on each held-out row, and which rows those were (<c>MLoop.Ops.ML.HeldOutLosses</c>) — what the automatic
+    /// promotion pairs with production's when both were measured on the same rows. Written at training beside
+    /// <see cref="ModelFileName"/> and kept in the slot's <see cref="ProductionRecordDirectory"/>. Absent for a task without a
+    /// per-row loss and on experiments from before it existed: the recorded scores are compared then.
+    /// </summary>
+    public const string HeldOutLossesFileName = "held-out-losses.json";
+
+    /// <summary>
     /// A forecasting model's series: the one column it was trained on, header and values, copied at training. The model
     /// forecasts the points after this series (<c>MLoop.Core.Prediction.ForecastReplayService</c> replays it), so it is the model's
     /// own data and travels with it — the file it was read from may be moved, edited or never reach the machine that serves the

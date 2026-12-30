@@ -92,6 +92,38 @@ public class MetricEngineTests : IDisposable
         public float Value { get; set; }
     }
 
+    /// <summary>A column of other rows would read as an ordinary answer: a file whose labels are not the scored rows' own is refused.</summary>
+    [Theory]
+    [InlineData(0, 40, null)]
+    [InlineData(1, 40, "do not line up")]
+    [InlineData(0, 39, "do not line up")]
+    public async Task A_column_is_read_only_from_the_scored_rows_own_file(int shift, int rows, string? refusal)
+    {
+        Script("Sum.cs", "sum", "System.Linq.Enumerable.Sum(ctx.Column(\"amount\"), v => double.Parse(v))");
+        var (ml, scored) = Scored();
+        var file = Path.Combine(_root, "rows.csv");
+        File.WriteAllLines(file, ["amount,label", .. Enumerable.Range(shift, rows).Select(i => $"{i},{(i >= 20 ? "yes" : "no")}")]);
+        var metrics = new Dictionary<string, double>();
+
+        await new MetricEngine(_root, _log).AddToAsync(metrics, ml, scored, "binary-classification", "Label", file: new ScoredFile(() => file));
+
+        if (refusal is null)
+            Assert.Equal(780, metrics["sum"]);
+        else
+            Assert.Contains(refusal, Assert.Single(_log.Warnings));
+        Assert.Equal(refusal is null, metrics.ContainsKey("sum"));
+    }
+
+    [Fact]
+    public async Task Without_the_rows_file_a_column_is_not_available()
+    {
+        Script("Sum.cs", "sum", "ctx.Column(\"amount\").Count");
+        var (ml, scored) = Scored();
+
+        Assert.Empty(await new MetricEngine(_root, _log).AddToAsync(new(), ml, scored, "binary-classification", "Label"));
+        Assert.Contains("not available here", Assert.Single(_log.Warnings));
+    }
+
     [Fact]
     public async Task NoScripts_AddsNothing_AndSaysNothing()
     {

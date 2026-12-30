@@ -221,6 +221,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop train --trainers a,b` (`training.trainers` in `mloop.yaml`) searches among the trainers named.** Where a table's good trainer is known, as when it
   is trained again every month, the search need not pay for the others: one trainer and a small `--max-trials` are a few fits. A name the task does not have
   is refused with those it has, before anything is trained; so is the option on a task that searches no trainers.
+- **`mloop train --present-rule "ng if pressure / temperature > 0.27"`** (`present_rule:` in `mloop.yaml`) scores the way an answer is decided today beside the model, on
+  the rows held out of its training, and compares the two row by row. A model that is not clearly better does not pass the quality gate. For a regression the rule is the
+  expression that gives the number. The `result` event of `--json` has the comparison as `presentRule`; `POST /train` takes the rule as `"presentRule"`,
+  and `GET /jobs/{id}` and `GET /experiments/{id}` answer with the comparison under the same name.
+- **`mloop prep plan --set` declares every step type**: `--operator`, `--value`, `--format`, `--expression`, `--map`, `--window`, `--time-column` and `--count` give what a
+  `filter-rows`, `parse-datetime`, `add-column`, `rename-columns`, `rolling`, `resample` or `sample` step needs. Each step in `--json` has its options as `details`.
+- **`filter-rows` compares dates**: `operator: gte` with `value: "2026-08-01"` keeps the rows from that day on. A date is written year first; before, only a number was taken.
+- **A metric script reads the columns of the rows it scores: `ctx.Column("region")`.** Any column of the file, whether the model reads it or not, as text
+  and in the order of `Predictions` - in training and in `evaluate` - so a script can measure a segment by itself, or weigh an error by
+  an amount in the row.
+- **A metric script reads out-of-fold answers: `ctx.OutOfFold`.** The kept model's answers on the training rows, each by a model fitted without that
+  row, with their own `Labels`, `Scores` and `Column(name)` - in binary, multiclass and regression training; `null` in `evaluate`.
 - **`mloop retrain` — one turn of the retraining loop, for a scheduler.** Put it into cron, Task Scheduler or a CI job: each run reads the
   labeled answers that arrived since the last one, goes back to the model production replaced when that one is clearly better again on
   them, or — when production is established worse than on its held-out rows — trains on the labeled answers since the change (alone, and
@@ -252,6 +264,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which a model reads as the largest grade. Like every step it is recorded with the experiment and applied to the rows the model scores. The label
   column is refused. `mloop prep plan --set replace-values --columns grade --values 98,99 [--to <text>]` declares one;
   a column has a step for each text it writes, and a cell named anew is taken out of the step that had it.
+- **The prep step `join-aggregate` adds columns from another table of the project** - a customer's orders, a machine's readings - aggregated by a key:
+  `file`, `on` and `aggregates` (`amount:sum:total`). The table is read again wherever the model is used, `serve` included, so rows are sent with the key
+  alone; a table that is no longer the one training read is said, and one that is missing is refused.
+  `mloop prep plan --set join-aggregate --file datasets/orders.csv --on customer --aggregates amount:sum:total,amount:mean`.
+- **`event:` in `mloop.yaml` declares that some rows were still being watched** - customers who have not left, machines that have not failed: `column` says whether
+  it has happened, `time` how long the row was watched. Neither is a feature any longer, and training on such a table warns that it takes the time so
+  far for the time it took. Labels and scores do not change.
 - `info --analyze --json` carries `profile.columns[].unknownCodes`: numbers at an end of a column, far from all the others, that may stand for
   "unknown" (`99` in a column of 1 to 4).
 - **Split by group: `mloop train --split-group <column>`, `split_group:` in `mloop.yaml`, `"splitGroup"` for `POST /train`.** When a table has
@@ -272,6 +291,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   whole, R² 0 asked for the test rows' own mean, and a model much better than any constant was kept in staging. Error metrics and a multiclass
   `log_loss` are held to it too: a model with a larger `mae` than the training rows' median passed when its R² was above 0, and nothing held `log_loss`.
   Experiments recorded without a baseline are judged as before.
+- **Training again on the same file replaces production only when the new model is clearly better.** With no weighted feedback and no `data.test`, the recorded
+  scores decided, so a retrained model could go in for one held-out row more. Each run now records how its model did on every held-out
+  row (`held-out-losses.json`), and when both models held out the same rows the promotion pairs them — by `auc` or `auprc` when the binary models
+  were chosen by it, else by wrong answers or squared errors; a smaller gain stays in staging, with the numbers. Where the rows differ the recorded scores still decide, and the run says the difference may be chance.
+  `promote --history` keeps what decided (`comparison`, new in `--json` and `GET /promotions`).
 - Requires DataLens 0.28 and FilePrepper 0.18.
 - **A first trial longer than `--time` is said while the run can still be stopped.** The probe of a large table that forecasts it says so before the
   search starts, and on any table a warning comes the moment the first trial passes `--time` without finishing. On 32,000 rows of 303 classes and
@@ -300,6 +324,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   model leave such rows out, so a model that knows three classes was measured at an accuracy of 1 on a file a quarter of which was a fourth one,
   with nothing said. A warning now gives the count and the names, in `--json` and `POST /evaluate` as `warnings`, and for the model named by
   `--against` too. The metrics are as they were.
+- **`mloop evaluate` warns when the file is the one the training data was prepared from.** After a `prep:` step or a merge of several files, the model was trained on
+  a prepared copy, and evaluating on the original file gave no "trained on this file" warning: the overstated metrics read as a measurement on unseen rows.
+  `POST /evaluate` answers with the same warning. Experiments recorded before this version do not have the original file's fingerprint and are not warned about.
+- **A prep step without a `type` is refused with how to write one.** `- filter-rows:` in place of `- type: filter-rows` made `validate`, `train` and `prep plan` end with
+  "Object reference not set to an instance of an object".
+- **`mloop prep plan --set` refuses a step that cannot run.** `--set filter-rows --columns month` was written without its operator and value and answered as a success;
+  the next `mloop train` failed. `drop-duplicates --columns` looked at whole rows, not at those columns.
 - **`mloop evaluate` of a ranking file refuses rows whose query it cannot read.** A model trained on numeric query ids read `1,001` or `q7` as no id
   at all, and rows without an id were scored as one query - a whole file of them as a single list, whose NDCG was 1 for any model. The message says
   how many rows and which column. (`POST /evaluate` answers 400.)

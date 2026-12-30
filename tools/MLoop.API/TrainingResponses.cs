@@ -52,6 +52,7 @@ public sealed record JobDetailResponse(
     Dictionary<string, double>? Metrics,
     MLoop.Core.Models.ValidatedScore? Validated,
     IReadOnlyList<MLoop.Core.Models.ConstantAnswer>? Baseline,
+    MLoop.Core.Evaluation.PresentRuleComparison? PresentRule,
     string? BestTrainer,
     bool? Promoted,
     string? KeptInStagingReason,

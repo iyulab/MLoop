@@ -39,6 +39,15 @@ public class DataPipelineExecutor
             var step = steps[i];
             _logger.Info($"  [{i + 1}/{steps.Count}] {step.Type}");
 
+            if (PrepStepRules.Canonical(step.Type) == "join-aggregate")
+            {
+                var before = pipeline;
+                pipeline = Apply(pipeline, step);
+                if (JoinedTable.NothingJoins(before, step) is { } apart)
+                    throw new InvalidOperationException($"'join-aggregate': {apart}");
+                learned?.Add(JoinedTable.Recorded(step));
+                continue;
+            }
             pipeline = learned is null ? Apply(pipeline, step) : ScoringPrep.ApplyLearning(pipeline, step, learned);
         }
 
@@ -70,6 +79,7 @@ public class DataPipelineExecutor
             "sample" => ApplySample(pipeline, step),
             "explode" => pipeline.Explode(ResolveColumns(step)),
             "split-list" => pipeline.SplitList(ResolveColumns(step)),
+            "join-aggregate" => JoinedTable.Join(pipeline, step),
             _ => throw new InvalidOperationException(PrepStepRules.UnknownType(step.Type))
         };
     }
@@ -184,12 +194,20 @@ public class DataPipelineExecutor
         var value = step.Value
             ?? throw new InvalidOperationException("filter-rows step requires 'value' parameter");
 
-        // A number operator compares with a number; the value is read once, and a value that is not one says so by step.
+        // A number operator compares with a number, or with a date when the value is one; the value is read once, and one that is neither says so by step.
         double threshold = 0;
+        if (PrepStepRules.IsNumericFilterOperator(op) && PrepStepRules.TryReadDate(value, out var date))
+            return pipeline.FilterRows(row => PrepStepRules.TryReadDate(row.GetValueOrDefault(column), out var cell) && op.ToLowerInvariant() switch
+            {
+                "gt" or ">" => cell > date,
+                "gte" or ">=" => cell >= date,
+                "lt" or "<" => cell < date,
+                _ => cell <= date,
+            });
         if (PrepStepRules.IsNumericFilterOperator(op)
             && !double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out threshold))
         {
-            throw new InvalidOperationException($"filter-rows operator '{op}' compares numbers, but value '{value}' is not a number");
+            throw new InvalidOperationException($"filter-rows operator '{op}' compares numbers or dates, but value '{value}' is neither");
         }
 
         static bool Cell(Dictionary<string, string> row, string column, out double cell) =>

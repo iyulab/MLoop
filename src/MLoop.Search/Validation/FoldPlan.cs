@@ -49,6 +49,10 @@ public sealed class FoldPlan
     /// <summary>The parts that are validated on — every part for k-fold, the first for a holdout.</summary>
     public IReadOnlyList<int> Validated { get; }
 
+    /// <summary>The rows (by position) that are validated, in the order they are scored: each validated part's rows, part after part.</summary>
+    public IReadOnlyList<int> ValidatedRows()
+        => [.. Validated.SelectMany(part => Enumerable.Range(0, FoldOf.Count).Where(row => FoldOf[row] == part))];
+
     /// <summary>How many folds are averaged.</summary>
     public int Folds => Validated.Count;
 

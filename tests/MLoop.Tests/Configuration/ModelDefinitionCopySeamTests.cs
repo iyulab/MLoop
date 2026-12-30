@@ -42,6 +42,7 @@ public class ModelDefinitionCopySeamTests
         if (type == typeof(List<PrepStep>)) return new List<PrepStep> { new() { Type = "fill-missing" } };
         if (type == typeof(Dictionary<string, ColumnOverride>)) return new Dictionary<string, ColumnOverride> { ["a"] = new() { Type = "text" } };
         if (type == typeof(MLoop.Core.Models.FeatureSelection)) return new MLoop.Core.Models.FeatureSelection { Drop = ["a_*"] };
+        if (type == typeof(MLoop.Core.Models.EventDeclaration)) return new MLoop.Core.Models.EventDeclaration { Column = "left", Time = "months" };
         throw new NotSupportedException($"ModelDefinition.{name} is a {type.Name}: teach ValueFor to fill it, or the copies' guard cannot see it.");
     }
 

@@ -88,7 +88,9 @@ public sealed class FailureWordingTests : IDisposable
         Assert.DoesNotContain("zzz", await File.ReadAllTextAsync("mloop.yaml"), StringComparison.Ordinal);
         Assert.Contains("--drop", await ErrorOf("features", "select", "--json"), StringComparison.Ordinal);
 
-        Assert.Equal(0, (await CliRunner.RunAsync("prep", "plan", "--set", "extract-date", "--json")).ExitCode);
+        Assert.Equal(0, (await CliRunner.RunAsync("prep", "plan", "--set", "extract-date", "--columns", "x", "--json")).ExitCode);
+        // `prep plan` writes no step that cannot run; one written by hand can lack its column.
+        await File.WriteAllTextAsync("mloop.yaml", (await File.ReadAllTextAsync("mloop.yaml")).Replace("column: x", "columns: [x]", StringComparison.Ordinal));
         Assert.Contains("Preprocessing pipeline failed:", await ErrorOf("train", "datasets/train.csv", "--json"), StringComparison.Ordinal);
     }
 

@@ -48,7 +48,7 @@ public static partial class TrainCommand
     private static async Task<TrainSetup?> ResolveSetupAsync(
         string? modelName, string? label, string? task, int? time, int? maxTrials, string? trainers, int? epochs, string? metric, double? testSplit,
         string? groupColumn, string? weight, string? balance, bool portable, bool ensemble, string? encoder, int? bankSize,
-        string? userColumn, string? itemColumn, string? splitGroup, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
+        string? userColumn, string? itemColumn, string? splitGroup, string? presentRule, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
     {
         // Find project root
         string projectRoot;
@@ -122,6 +122,8 @@ public static partial class TrainCommand
             effectiveDefinition.Weight = weight;
         if (!string.IsNullOrWhiteSpace(splitGroup))
             effectiveDefinition.SplitGroup = splitGroup.Trim();
+        if (!string.IsNullOrWhiteSpace(presentRule))
+            effectiveDefinition.PresentRule = presentRule.Trim();
         if ((ModelTrainingConfig.MaxTrialsConflict(effectiveDefinition)
              ?? ModelTrainingConfig.TrainersConflict(effectiveDefinition)
              ?? ModelTrainingConfig.TestSplitConflict(effectiveDefinition)
@@ -130,7 +132,8 @@ public static partial class TrainCommand
              ?? ModelTrainingConfig.ContaminationConflict(effectiveDefinition)
              ?? TrainingInput.BalanceConflict(effectiveDefinition, balance)
              ?? ModelTrainingConfig.WeightConflict(effectiveDefinition, balance)
-             ?? ModelTrainingConfig.SplitGroupConflict(effectiveDefinition)) is { } weightError)
+             ?? ModelTrainingConfig.SplitGroupConflict(effectiveDefinition) ?? ModelTrainingConfig.EventConflict(effectiveDefinition)
+             ?? ModelTrainingConfig.PresentRuleConflict(effectiveDefinition)) is { } weightError)
         {
             ErrorConsole.Error(Markup.Escape(weightError));
             return null;
@@ -474,6 +477,7 @@ public static partial class TrainCommand
             try
             {
                 var mlCtxForPrep = new MLContext(seed: 42);
+                JoinedTable.Locate(effectiveDefinition.Prep, projectRoot);
                 List<string> prepWarnings;
                 (resolvedDataFile, preFeaturizer, prepWarnings, preFeaturizerColumns, appliedPrepSteps) =
                     await ApplyPrepAsync(resolvedDataFile, effectiveDefinition.Prep, mlCtxForPrep, effectiveDefinition.Task, effectiveDefinition.Label);
@@ -517,6 +521,12 @@ public static partial class TrainCommand
             return PreparedData.Exit(1);
         }
 
+        if (TrainingInput.EventColumnsRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } eventRefusal)
+        {
+            ShowRefusal(eventRefusal);
+            return PreparedData.Exit(1);
+        }
+
         if (TrainingInput.SplitGroupRefusal(resolvedDataFile, effectiveDefinition, reportedAs: namedDataFile) is { } splitGroupRefusal)
         {
             ShowRefusal(splitGroupRefusal);
@@ -531,6 +541,12 @@ public static partial class TrainCommand
         }
         foreach (var doubt in orderDoubts)
             WarningConsole.Warn(doubt);
+
+        if (TrainingInput.PresentRuleRefusal(resolvedDataFile, effectiveDefinition) is { } presentRuleRefusal)
+        {
+            ShowRefusal(presentRuleRefusal);
+            return PreparedData.Exit(1);
+        }
 
         if (TrainingInput.DuplicateColumnRefusal(resolvedDataFile, effectiveDefinition.Task, reportedAs: namedDataFile) is { } duplicateRefusal)
         {
@@ -926,7 +942,7 @@ public static partial class TrainCommand
         // in its messages and looks it up in result.Metrics. An unresolved sentinel made
         // every TryGetValue miss, so the staging *reason* silently vanished instead of
         // being shown.
-        TrainPresenter.DisplayPromotionResult(promoted, displayMetricKey ?? primaryMetric, result, production, floor, majorityClassRatio, gateRefusal, incomparable, decision.PolicyRefusal, decision.SameRows);
+        TrainPresenter.DisplayPromotionResult(promoted, displayMetricKey ?? primaryMetric, result, production, floor, majorityClassRatio, gateRefusal, incomparable, decision.PolicyRefusal, decision.SameRows, decision.RecordedScores);
 
         events?.Promotion(result.ExperimentId, promoted, decision.KeptReason);
 

@@ -94,6 +94,30 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task APresentRule_IsRefusedWhenItCannotBeRead_AndKeepsAModelNoBetterThanItInStaging()
+    {
+        var rng = new Random(5);
+        var pieces = Path.Combine(_factory.TestProjectRoot, "datasets", "pieces.csv");
+        File.WriteAllText(pieces, "x,z,y\n" + string.Concat(Enumerable.Range(0, 200).Select(_ => rng.NextDouble())
+            .Select(x => string.Create(CultureInfo.InvariantCulture, $"{x:F4},{rng.NextDouble():F4},{(x > .5 ? "ng" : "ok")}\n"))));
+        object Body(string rule) => new { dataFile = pieces, labelColumn = "y", task = "binary-classification", name = "ruled", presentRule = rule, timeLimitSeconds = 60, maxTrials = 2 };
+        var refused = await _client.PostAsJsonAsync("/train", Body("ng when x is high"));
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("present rule:");
+
+        // The rule is how the answer was made, so no model is clearly better than it.
+        var response = await _client.PostAsJsonAsync("/train", Body("ng if x > 0.5"));
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var job = await JobWait.UntilDoneAsync(_client, JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString()!);
+        job.GetProperty("presentRule").GetProperty("rule").GetString().Should().Be("ng if x > 0.5");
+        job.GetProperty("presentRule").GetProperty("present").GetDouble().Should().Be(0);
+        job.GetProperty("promoted").GetBoolean().Should().BeFalse();
+        job.GetProperty("keptInStagingReason").GetString().Should().Contain("present rule");
+        var experiment = await _client.GetFromJsonAsync<JsonElement>($"/experiments/{job.GetProperty("experimentId").GetString()}?name=ruled");
+        experiment.GetProperty("presentRule").GetProperty("verdict").GetString().Should().Be(job.GetProperty("presentRule").GetProperty("verdict").GetString());
+    }
+
+    [Fact]
     public async Task ANewModelWithNoTask_IsRefusedInTheWordsOfTheRequest_NotOfTheCommandLine()
     {
         var data = WriteData();

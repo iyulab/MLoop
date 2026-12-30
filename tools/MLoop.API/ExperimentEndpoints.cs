@@ -115,7 +115,8 @@ public static class ExperimentEndpoints
                         : null,
                     experiment.Metrics,
                     experiment.Result?.Validated,
-                    experiment.Result?.Baseline));
+                    experiment.Result?.Baseline,
+                    experiment.Result?.PresentRule));
             }
             catch (Exception ex)
             {

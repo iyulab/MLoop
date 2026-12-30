@@ -71,5 +71,17 @@ public class PrepStepsWhenScoringApiTests : IClassFixture<TestWebApplicationFact
         (await ScoreAsync(new { raw = 5 })).Should().BeApproximately(withZero, 1e-4);
         var evaluated = await PostAsync("/evaluate", new { name = "prepared", testDataPath = "datasets/prepared-held.csv" });
         evaluated.GetProperty("metrics").GetProperty("r_squared").GetDouble().Should().BeGreaterThan(0.8);
+
+        // A step that reads another table of the project: the row names the key alone.
+        await File.WriteAllLinesAsync(Path.Combine(_factory.TestProjectRoot, "datasets", "parts.csv"), ["lot,x", "a,2", "a,3", "b,9"]);
+        config["inputSchema"]!["prepSteps"] = new JsonArray(new JsonObject
+        {
+            ["type"] = "join-aggregate",
+            ["file"] = "datasets/parts.csv",
+            ["on"] = "lot",
+            ["aggregates"] = new JsonArray("x:sum:x"),
+        });
+        await File.WriteAllTextAsync(record, config.ToJsonString());
+        (await ScoreAsync(new { lot = "a", c = 0 })).Should().BeApproximately(withZero, 1e-4);
     }
 }

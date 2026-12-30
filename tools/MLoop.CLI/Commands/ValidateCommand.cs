@@ -120,6 +120,8 @@ public static class ValidateCommand
             ValidateFeatureSelection("features", config.Features, errors);
             foreach (var (path, selection) in (config.Models ?? []).Select(m => ($"models.{m.Key}.features", m.Value?.Features)).Prepend(("features", config.Features)))
                 ValidateListFiles(path, selection, ctx.ProjectRoot, errors);
+            foreach (var (name, model) in config.Models ?? [])
+                ValidateJoinedTables($"models.{name}.prep", model?.Prep, ctx.ProjectRoot, errors);
 
             // Validate models section
             if (config.Models == null || config.Models.Count == 0)
@@ -285,6 +287,11 @@ public static class ValidateCommand
             errors.Add(new ValidationError($"{prefix}.contamination", contaminationProblem));
         if (MLoop.Ops.Configuration.ModelTrainingConfig.SplitGroupConflict(model) is { } splitGroupProblem)
             errors.Add(new ValidationError($"{prefix}.split_group", splitGroupProblem));
+        if (MLoop.Ops.Configuration.ModelTrainingConfig.PresentRuleConflict(model) is { } presentRuleProblem)
+            errors.Add(new ValidationError($"{prefix}.present_rule", presentRuleProblem));
+
+        if (MLoop.Ops.Configuration.ModelTrainingConfig.EventConflict(model) is { } eventProblem)
+            errors.Add(new ValidationError($"{prefix}.event", eventProblem));
         if (taskName.Equals("forecasting", StringComparison.OrdinalIgnoreCase) && (model.Horizon ?? 0) <= 0)
         {
             errors.Add(new ValidationError($"{prefix}.horizon",
@@ -361,6 +368,16 @@ public static class ValidateCommand
         {
             if (entries?.Any(string.IsNullOrWhiteSpace) == true)
                 errors.Add(new ValidationError($"{prefix}.{key}", "An entry is a column's name, a pattern or @file; one is empty"));
+        }
+    }
+
+    private static void ValidateJoinedTables(string prefix, List<PrepStep>? steps, string projectRoot, List<ValidationError> errors)
+    {
+        JoinedTable.Locate(steps, projectRoot);
+        for (var i = 0; i < (steps?.Count ?? 0); i++)
+        {
+            if (JoinedTable.LocationProblem(steps![i]) is { } problem)
+                errors.Add(new ValidationError($"{prefix}[{i}].file", problem));
         }
     }
 
@@ -566,12 +583,6 @@ public static class ValidateCommand
             var stepPrefix = $"{prefix}[{i}]";
 
             // Validate step type
-            if (string.IsNullOrWhiteSpace(step.Type))
-            {
-                errors.Add(new ValidationError(stepPrefix, "Step type is required"));
-                continue;
-            }
-
             if (PrepStepRules.Canonical(step.Type) is null)
             {
                 errors.Add(new ValidationError($"{stepPrefix}.type", PrepStepRules.UnknownType(step.Type)));

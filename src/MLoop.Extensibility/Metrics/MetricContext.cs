@@ -45,6 +45,27 @@ public class MetricContext
     public IReadOnlyList<string>? ClassNames { get; init; }
 
     /// <summary>
+    /// The values of a column for the same rows, as text: <c>Column("region")[i]</c> is of the row of <c>Predictions[i]</c>. They are the
+    /// file's own — any of its columns, one the model does not read included — as the project's <c>prep:</c> steps left them; an empty
+    /// cell is <c>""</c>. A name is matched as it is written, then without regard to letter case.
+    /// </summary>
+    /// <exception cref="ArgumentException">The rows have no such column.</exception>
+    /// <exception cref="InvalidOperationException">The host did not provide the rows' file.</exception>
+    public IReadOnlyList<string> Column(string name)
+        => (ColumnReader ?? throw new InvalidOperationException("The columns of the scored rows are not available here."))(name);
+
+    /// <summary>What answers <see cref="Column"/>; set by the host.</summary>
+    public Func<string, IReadOnlyList<string>>? ColumnReader { get; init; }
+
+    /// <summary>
+    /// The kept model's answers on training rows it was not fitted on, from the search's validation — many more rows than were held
+    /// out, for a metric that needs them. Every training row once on a table the search validates in folds, and the rows of its one
+    /// validation part on a large one. Null where there are none: in <c>evaluate</c>, which scores a finished model, and for a model
+    /// no search chose.
+    /// </summary>
+    public OutOfFoldAnswers? OutOfFold { get; init; }
+
+    /// <summary>
     /// The model's task as the project names it: <c>binary-classification</c>, <c>multiclass-classification</c>
     /// or <c>regression</c> — the tasks metric scripts are computed for.
     /// </summary>

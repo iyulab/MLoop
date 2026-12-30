@@ -17,9 +17,10 @@ public class PrepStep
 {
     /// <summary>
     /// Step type: fill-missing, normalize, remove-columns, rename-columns,
-    /// replace-values, drop-duplicates, extract-date, parse-datetime, filter-rows, scale
+    /// replace-values, drop-duplicates, extract-date, parse-datetime, filter-rows, scale, join-aggregate
     /// </summary>
-    public required string Type { get; set; }
+    /// <remarks>Empty, never null, when a configuration declares a step without one: a reader leaves an absent key unset.</remarks>
+    public required string Type { get; set => field = value ?? ""; } = "";
 
     /// <summary>
     /// Target columns (for multi-column operations like fill-missing, normalize)
@@ -142,6 +143,33 @@ public class PrepStep
     [YamlIgnore]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LearnedScale? Scale { get; set; }
+
+    /// <summary>
+    /// The other table of join-aggregate, by its path from the project's folder; a table in any format training reads.
+    /// </summary>
+    public string? File { get; set; }
+
+    /// <summary>
+    /// The column join-aggregate matches rows by; both tables have it under this name.
+    /// </summary>
+    public string? On { get; set; }
+
+    /// <summary>
+    /// What join-aggregate adds, each <c>column:function[:output]</c> (functions: <see cref="PrepStepRules.AggregationMethods"/>)
+    /// </summary>
+    public List<string>? Aggregates { get; set; }
+
+    /// <summary>
+    /// The SHA-256 of <see cref="File"/> as training read it — recorded with the experiment, not declared.
+    /// </summary>
+    [YamlIgnore]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FileSha256 { get; set; }
+
+    /// <summary>Where <see cref="File"/> is on this machine (<see cref="JoinedTable.Locate"/>); never written.</summary>
+    [YamlIgnore]
+    [JsonIgnore]
+    public string? LocatedFile { get; set; }
 
     /// <summary>This step on <paramref name="columns"/> (or renaming by <paramref name="mapping"/>) instead of its own.</summary>
     internal PrepStep For(IReadOnlyList<string>? columns = null, Dictionary<string, string>? mapping = null)

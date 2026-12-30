@@ -105,6 +105,9 @@ public class TrainingEngine : ITrainingEngine
 
             await PrepareInputAsync(input, cancellationToken);
             config = input.Config;
+            // A metric script may read the search's out-of-fold answers; a project without one keeps none.
+            if (_metricEngine?.HasMetrics() == true)
+                config = config with { KeepOutOfFold = true };
             var dataFilePath = input.DataFilePath;
             var inputSchema = input.Schema;
 
@@ -233,7 +236,10 @@ public class TrainingEngine : ITrainingEngine
             // them, and seen by the post-train hooks below.
             if (_metricEngine != null && trained.EvaluationData is { } evaluationData)
                 await _metricEngine.AddToAsync(trained.Metrics, _mlContext, trained.ScoringModel(_mlContext).Transform(evaluationData),
-                    config.Task, config.LabelColumn, modelName, experimentId);
+                    config.Task, config.LabelColumn, modelName, experimentId, trained.EvaluationFile, trained.OutOfFold);
+
+            await SaveHeldOutLossesAsync(experimentPath, trained, config, input.DataFileHash, cancellationToken);
+            var presentRule = CompareWithPresentRule(trained, config);
 
             // Execute PostTrain hooks
             string? hookRefusal = null;
@@ -302,6 +308,7 @@ public class TrainingEngine : ITrainingEngine
                 {
                     DataFile = originalDataFile, // Store original path, not converted temp file
                     SourceDataFile = config.SourceDataFile == originalDataFile ? null : config.SourceDataFile,
+                    SourceDataFileHash = input.SourceDataFileHash,
                     DataFileHash = input.DataFileHash,
                     LabelColumn = config.LabelColumn,
                     TimeLimitSeconds = grantedSeconds.Value,
@@ -327,7 +334,8 @@ public class TrainingEngine : ITrainingEngine
                     Ensemble = trained.Ensemble,
                     TestRows = trained.TestRows,
                     Baseline = trained.Baseline,
-                    Validated = validated
+                    Validated = validated,
+                    PresentRule = presentRule
                 },
                 Metrics = trained.Metrics,
                 Trials = trained.Trials,
@@ -361,6 +369,7 @@ public class TrainingEngine : ITrainingEngine
                 TestRows = trained.TestRows,
                 Baseline = trained.Baseline,
                 Validated = validated,
+                PresentRule = presentRule,
                 HookRefusal = hookRefusal
             };
         }
@@ -380,6 +389,7 @@ public class TrainingEngine : ITrainingEngine
                 {
                     DataFile = originalDataFile, // Store original path, not converted temp file
                     SourceDataFile = config.SourceDataFile == originalDataFile ? null : config.SourceDataFile,
+                    SourceDataFileHash = input.SourceDataFileHash,
                     DataFileHash = input.DataFileHash,
                     LabelColumn = config.LabelColumn,
                     TimeLimitSeconds = grantedSeconds.Value,
@@ -705,6 +715,8 @@ public class TrainingEngine : ITrainingEngine
         else
         {
             input.DataFileHash = await DataFingerprint.ComputeAsync(originalDataFile, cancellationToken);
+            if (config.SourceDataFile is { } source && source != originalDataFile && File.Exists(source))
+                input.SourceDataFileHash = await DataFingerprint.ComputeAsync(source, cancellationToken);
 
             // Handle encoding detection/conversion for non-UTF8 files (e.g., CP949/EUC-KR)
             // This ensures Korean and other non-ASCII text is read correctly throughout training
@@ -741,6 +753,9 @@ public class TrainingEngine : ITrainingEngine
             }
 
             config = FeatureSelection.Applied(config, dataFilePath, _projectRoot ?? Directory.GetCurrentDirectory(), Notices.Warn);
+
+            if (config.Event is { } watched)
+                Notices.Warn(watched.Caution(config.LabelColumn));
 
             // Validate data quality before training (label column + dataset size)
             var dataQualityValidator = new DataQualityValidator(_mlContext);
@@ -955,6 +970,48 @@ public class TrainingEngine : ITrainingEngine
         input.Schema = inputSchema;
     }
 
+    /// <summary>
+    /// How the model did on each held-out row, for the promotion to pair with production's (<see cref="HeldOutLosses"/>). The model is
+    /// trained and saved: without this file the recorded scores are compared, so what goes wrong here is said and training goes on.
+    /// </summary>
+    private async Task SaveHeldOutLossesAsync(
+        string experimentPath, TrainedModel trained, TrainingConfig config, string? dataFileHash, CancellationToken cancellationToken)
+    {
+        if (trained.EvaluationData is not { } heldOut || trained.EvaluationFile is null
+            || MLoop.Core.Evaluation.PairedComparison.MeasureOf(config.Task) is null || TrainingRunner.IsTimeSeriesTask(config.Task))
+            return;
+        try
+        {
+            (await HeldOutLosses.OfAsync(trained.ScoringModel(_mlContext).Transform(heldOut), config.Task, config.LabelColumn, config.WeightColumn,
+                trained.EvaluationFile, dataFileHash, trained.Calibration is not null,
+                MetricPolicy.ResolveCanonicalMetricKey(config.CanonicalMetric, config.Task, trained.Metrics.Keys), cancellationToken))?.Write(experimentPath);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            Notices.Warn($"Could not write {ExperimentLayout.HeldOutLossesFileName}: {ex.Message} — the automatic promotion compares this model with production by the recorded scores.");
+        }
+    }
+
+    /// <summary>
+    /// The model against the declared present rule on the rows both answer. The model is trained and saved: what goes wrong here is the comparison's
+    /// reason for not being there — which holds the model back from promotion — not the run's failure.
+    /// </summary>
+    private PresentRuleComparison? CompareWithPresentRule(TrainedModel trained, TrainingConfig config)
+    {
+        if (config.PresentRule is not { } rule)
+            return null;
+        if (trained.EvaluationData is not { } heldOut || trained.EvaluationFile is not { } file)
+            return PresentRuleComparison.None(rule, "the run held out no rows");
+        try
+        {
+            return PresentRuleComparison.Of(rule, trained.ScoringModel(_mlContext).Transform(heldOut), config.Task, config.LabelColumn, config.WeightColumn, file);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return PresentRuleComparison.None(rule, ex.Message);
+        }
+    }
+
     /// <summary>The data a run trains on as <see cref="PrepareInputAsync"/> leaves it, with the temporary files it made.</summary>
     private sealed class PreparedTrainingInput(TrainingConfig config)
     {
@@ -968,6 +1025,9 @@ public class TrainingEngine : ITrainingEngine
         /// Null for directory-based tasks, whose input is not one file.
         /// </summary>
         public string? DataFileHash { get; set; }
+
+        /// <summary>The fingerprint of the file the data was prepared from, when that is another file (<c>TrainingConfig.SourceDataFile</c>).</summary>
+        public string? SourceDataFileHash { get; set; }
 
         public string? TempEncodingFile { get; set; }
         public string? StratifiedSplitDirectory { get; set; }
