@@ -38,13 +38,15 @@ folder.
 
 ## 3. Quality
 
-**Trade-off order**: no silently wrong answer > a refusal the user can act on > reproducibility > cost and speed > breadth of tasks.
+**Trade-off order**: no silently wrong answer > a refusal the user can act on > reproducibility > accuracy > cost and speed > breadth of tasks.
 
 - **A quiet wrong answer is the worst defect.** A model that loads, answers and is wrong — a shifted column, a class name on
   the wrong probability, a metric computed on another distribution — is worse than a crash. When MLoop cannot be sure, it
   refuses and says what to do instead.
 - **A rule it cannot judge refuses.** A gate whose data is missing, a metric name it does not know, a label it cannot read:
   no default is put in their place.
+- **A measured gain in accuracy is worth a slower, larger model** and may be the default; the cost is said where it is paid. It is not worth
+  a model that can no longer go where a model of its task goes (`serve`, `export onnx`): that is mended first.
 - **One fact, one place.** Knowledge several commands need (the file layout, metric names and directions, which columns are
   features, what a row is, how a model is loaded for scoring) lives in one authority that every reader calls. A second copy
   is how answers drift apart.

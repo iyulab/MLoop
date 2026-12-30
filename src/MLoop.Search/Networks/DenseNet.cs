@@ -22,11 +22,11 @@ public sealed record NetworkOptions(int Width = 256, int Layers = 3, double Lear
 /// A batch is worked in a fixed number of shares, so the sums are made in the same order and the model is the same however many processors there are.
 /// </para>
 /// </remarks>
-internal sealed class DenseNet
+internal sealed class DenseNet : IRowModel
 {
     private const int BatchRows = 256;
     private const int Shares = 4;
-    private const float Bound = 3f;
+    private const float Bound = NetworkParameters.Bound;
     private const float ScaleRate = 6f, BiasRate = 0.1f;
     private const float Momentum = 0.9f, SquareMomentum = 0.95f;
 
@@ -202,7 +202,7 @@ internal sealed class DenseNet
     {
         for (var j = 0; j < row.Length; j++)
         {
-            var z = Math.Clamp((row[j] - centre[j]) * spread[j], -1e6f, 1e6f);
+            var z = Math.Clamp((row[j] - centre[j]) * spread[j], -NetworkParameters.WildestInput, NetworkParameters.WildestInput);
             row[j] = float.IsNaN(z) ? 0 : z / MathF.Sqrt(1 + z / Bound * (z / Bound));
         }
     }
@@ -296,6 +296,20 @@ internal sealed class DenseNet
         }
     }
 
+    /// <summary>What the net computes, taken apart.</summary>
+    public NetworkParameters Parameters() => new()
+    {
+        Centre = [.. _centre],
+        Spread = [.. _spread],
+        Factors = _weights[.._inputs],
+        Layers = [.. LayersOf(_inputs, _width, _layers).Select(l => new NetworkLayer(
+            l.From, l.To, _weights[l.Weights..(l.Weights + l.From * l.To)], _weights[l.Biases..(l.Biases + l.To)], l.Scale))],
+        LabelSpread = _labelSpread,
+        LabelMean = _labelMean,
+        Lowest = _lowest,
+        Highest = _highest,
+    };
+
     /// <summary>The net as text: base64 of its numbers.</summary>
     public string Write()
     {
@@ -308,17 +322,14 @@ internal sealed class DenseNet
         return Convert.ToBase64String(stream.GetBuffer(), 0, (int)stream.Length);
     }
 
-    /// <summary>The net <see cref="Write"/> wrote.</summary>
-    public static DenseNet Read(ReadOnlySpan<char> text)
+    /// <summary>The net <see cref="Write"/> wrote, of its bytes.</summary>
+    public static DenseNet Read(ReadOnlySpan<byte> bytes)
     {
-        var bytes = new byte[text.Length / 4 * 3];
-        if (!Convert.TryFromBase64Chars(text, bytes, out var length) || length < 16)
-            throw new InvalidDataException("The network in this model cannot be read.");
-        var shape = MemoryMarshal.Cast<byte, int>(bytes.AsSpan(0, 16));
+        var shape = MemoryMarshal.Cast<byte, int>(bytes[..16]);
         var (version, inputs, width, layers) = (shape[0], shape[1], shape[2], shape[3]);
         if (version != 1)
             throw new InvalidDataException($"The network in this model was written in form {version}; this version reads form 1.");
-        var numbers = MemoryMarshal.Cast<byte, float>(bytes.AsSpan(16, length - 16));
+        var numbers = MemoryMarshal.Cast<byte, float>(bytes[16..]);
         var weights = LayersOf(inputs, width, layers)[^1].Biases + 1;
         if (numbers.Length != 4 + 2 * inputs + weights)
             throw new InvalidDataException("The network in this model is not whole.");

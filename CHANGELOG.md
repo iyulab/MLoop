@@ -26,6 +26,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Scoring a file after a `rolling` step says which first rows read a shorter window.** `mloop predict` and `mloop evaluate` warn that the first
   `window_size - 1` rows' rolling columns read fewer rows than the window - right for a file that starts a series, wrong for one that continues earlier
   rows, which the file cannot tell - and how to give those rows. The rows are answered as before. `ScoringPrep.Apply` takes the `notes` to fill.
+- **`mloop export onnx` writes a blend (`--ensemble`).** The graph holds the members and the average that joins them, under the outputs a single model's graph has, for
+  binary and multiclass classification and regression; it was refused. A small neural network is written too, alone or as a member, as operators of ONNX's default set: missing and
+  infinite cells and values far outside the training rows are answered as the model answers them. `--ensemble` and `--portable` can be asked for together.
+- **`train --ensemble` blends multiclass models too.** The blend is the normalized weighted geometric mean of the class probabilities of up to five of the
+  search's best trials, in one `model.zip` that answers under the same class names; it is saved when it scores better out of fold than the best
+  trial with both calibrated as they are served. Made for at most 30 classes. `ensemble: true` in `mloop.yaml` and `"ensemble": true` in `POST /train` ask for it as before.
 
 - **`mloop list --json` and `GET /experiments` say which columns a file needs for a prediction** (`experiments[].inputColumns`: `name`, `type`). They are the names the file has before
   the prep steps the model was trained after: a column a step renamed or made is given as the column it comes from, whose `type` is `null` when the step made others of it.
@@ -59,6 +65,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Breaking: a `prep:` that leaves a column made of the label is refused** by `train`, `validate` and `prep run`: a `rolling` window over the label, which holds the
   row's own answer, or an `add-column` that copies it. Such a model scored well on a table of noise, was promoted, and then refused every file to predict, which has no
   answers to make the column of. A column that a later step removes, or makes the label, is taken.
+- **`train --ensemble` on a regression also tries extra trees (`ExtraTrees`)**, a forest whose every tree reads all the rows and draws its thresholds at random. ML.NET has no such
+  trainer; it is MLoop's own. The forest is part of the one `model.zip`, reads a missing value as one above every threshold, and is written by `mloop export onnx`. A tree has at most
+  10,000 leaves and a forest 256 trees, which keeps the model file in the tens of megabytes. Not tried on a table with a text column, nor without `--ensemble`.
+- **`train --ensemble` uses the time limit it is given.** The search always stopped after 70 % of it, also when the members took a second or two to fit. It now goes on while
+  the members could still be fitted, does not fit its own best model a second time as a member, and stops a trial that would leave no time to fit its model again. A blend too long
+  to fit is chosen again without its costliest member, where the single best model was the answer; one whose members are all fitted is no longer given up.
 - `analyze` and `info --analyze` say when an analysis read more than 5% of a column as its median because the values are missing (outliers, feature importance).
 - A search no longer varies LightGBM's subsample fraction: it had no effect on a model, because ML.NET samples rows only when a frequency is given as well. A search of the same seed
   walks through other settings than before.
@@ -66,7 +78,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   often worse than trees; it is wrong on other rows, which is what a blend gains from. Measured in 60 s with five splits, against the blend before: on 25 public regression tables not used while building it the
   RMSE was lower on 19, level on 4 and higher on 2 (median -2 %; on five of them 27 to 88 %). Against FLAML on the same tables the blend went from ahead on 6 and behind on 12 to ahead on 15 and
   behind on 3. On six further tables it was no better on the whole (lower on 1, higher on 2). The network takes time from the trees: of four tables where 60 s left it worse, one still was at 240 s. The network has no other dependency and is saved in the same `model.zip`; it is not tried on a table with a text
-  column, and `export onnx` refuses a model that holds one, as it refuses a blend. Without `--ensemble` nothing changes. A `model.zip` with a network in it is read by this version on, and with ML.NET
+  column, and `export onnx` writes one as it writes a tree. Without `--ensemble` nothing changes. A `model.zip` with a network in it is read by this version on, and with ML.NET
   alone only after `NetworkTrainer.Register(mlContext)`.
 - **A search over a table with a text column makes more trials in the same time.** The features made from the text are kept in memory while a trainer is
   fitted; every pass of a trainer over the rows split all the text again. On 1,000 long documents of 20 classes a trial took 38 s instead of 62 s (L-BFGS) and
@@ -102,6 +114,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`mloop predict` with a file says when a column the model reads has no value in any row, or in far more rows than in training** (a fifth of the rows more): a sensor that stopped. The file was
   answered with nothing said, where `--json` and `POST /predict` named the column; of 1,200 rows with one of five columns empty the model answered every one otherwise. The warning gives the share that was
   missing in training. A few gaps are still not reported.
+- **`train --ensemble` on a binary table weighs trials of every trainer.** `FastForest` gives a score and no probability, so its trials were left out of the
+  blend and of the best single score a blend has to beat: where a forest was the best trial, a blend that scored worse than it out of fold could be
+  saved in its place. Such a trial now enters with the calibrated probability it would be saved with, and its member serves the same one.
 - **A regression's blend no longer answers with an astronomical number on an unusual row.** One member may be a Poisson regression, whose answer is the exponential of a
   weighted sum: on a row a little outside the training rows it can be any size, and a twentieth of it was the whole answer. A blend that led out of fold had an
   RMSE of 10^17 on the held-out rows. That member's answer is held within the training labels' range and as much again on either side; the others answer as they did. Single models are unchanged, and a blend trained before answers as it did - train it again.

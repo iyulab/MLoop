@@ -66,19 +66,7 @@ public static class OnnxExport
     [
         ("Microsoft.ML.Transforms.Text.TextFeaturizingEstimator+Transformer",
             "it featurizes a string column as free text (ML.NET FeaturizeText), which has no ONNX form"),
-        (ExpressionTransformerTypeName, EnsembleReason),
-        (CustomMappingTypeName, NetworkReason),
     ];
-
-    // The only thing in a MLoop model that runs a lambda is the weighted blend of an ensemble (EnsembleChain): the graph of an
-    // average of several models' answers, written as a lambda, has no ONNX form.
-    private const string ExpressionTransformerTypeName = "Microsoft.ML.Transforms.ExpressionTransformer";
-    private const string EnsembleReason =
-        "it is a blend of several models (an ensemble), and the weighted average that joins them has no ONNX form";
-
-    // The only custom mapping saved in a MLoop model is a network's (NetworkTrainer), which a search tries for a blend.
-    private const string CustomMappingTypeName = "Microsoft.ML.Transforms.CustomMappingTransformer`2";
-    private const string NetworkReason = "it holds a small neural network, which this version does not write as ONNX";
 
     /// <summary>
     /// Converts <paramref name="model"/> to ONNX and writes it to <paramref name="destination"/>.
@@ -107,6 +95,14 @@ public static class OnnxExport
 
         if (FindNotExportable(model) is { Count: > 0 } reasons)
             throw new OnnxExportException(RefusalMessage(reasons, input, labelColumn));
+        // A neural network and a forest of extra trees have no form the converter writes: each is written here, where the step that stands in for it came out.
+        var own = OnnxRowModels.TakeOut(mlContext, model);
+        model = own.Model;
+        // The arithmetic that joins the members of a blend is a lambda, which the converter cannot write; the only lambda in an MLoop
+        // model is that one, and a model with one that is not understood is refused rather than written without it.
+        var blend = OnnxBlend.Read(mlContext, model, input.Schema);
+        if (blend is null && Flatten(model).Any(OnnxBlend.IsLambda))
+            throw new OnnxExportException("This model cannot be exported to ONNX: it runs a lambda (ML.NET Expression) that is not the weighted average of an ensemble.");
 
         // The label is a graph input only if the pipeline reads it at scoring time; a model that
         // scores without it does not make a runtime caller invent one. The converter declares the
@@ -148,7 +144,10 @@ public static class OnnxExport
 
         try
         {
-            mlContext.Model.ConvertToOnnx(model, view, destination, outputColumns);
+            using var converted = new MemoryStream();
+            mlContext.Model.ConvertToOnnx(blend?.Answers ?? model, view, converted, blend?.MemberColumns ?? outputColumns);
+            var graph = own.Write(converted.GetBuffer().AsSpan(0, (int)converted.Length));
+            destination.Write(blend?.Append(graph, outputColumns) ?? graph);
         }
         catch (Exception ex) when (ex is not OnnxExportException)
         {
@@ -180,8 +179,7 @@ public static class OnnxExport
 
     /// <summary>
     /// Every reason <paramref name="model"/> cannot be exported — empty when nothing in it is known to stop the
-    /// converter. A blend of models over a free-text column has two: telling only the first sends the user through a
-    /// retraining that the second then refuses.
+    /// converter.
     /// </summary>
     public static IReadOnlyList<string> FindNotExportable(ITransformer model)
     {
@@ -192,14 +190,6 @@ public static class OnnxExport
 
     private static string RefusalMessage(IReadOnlyList<string> reasons, IDataView input, string? labelColumn)
     {
-        const string singleModel = "Train without `ensemble` (`ensemble: false` in mloop.yaml, or leave out `mloop train --ensemble`) to export the single best model";
-        // Both come of asking for a blend, and go with it.
-        var ofABlend = reasons.Contains(EnsembleReason) ? EnsembleReason : reasons.Contains(NetworkReason) ? NetworkReason : null;
-        var isBlend = ofABlend is not null;
-        var otherReasons = reasons.Where(r => r is not EnsembleReason and not NetworkReason).ToList();
-        if (isBlend && otherReasons.Count == 0)
-            return $"This model cannot be exported to ONNX: {ofABlend}. {singleModel}.";
-
         var stringColumns = input.Schema
             .Where(c => !c.IsHidden && c.Type is TextDataViewType
                         && !string.Equals(c.Name, labelColumn, StringComparison.OrdinalIgnoreCase))
@@ -211,13 +201,10 @@ public static class OnnxExport
         const string wayOut = "column that holds a code or a category exports once it is declared `type: categorical` under the model's "
             + "`columns:` in mloop.yaml (one-hot encoding) and the model is retrained; a column of free text exports when the "
             + "model is trained portable (`portable: true` in mloop.yaml, or `mloop train --portable`).";
-        return isBlend
-            ? $"This model cannot be exported to ONNX: {ofABlend}, and {string.Join("; ", otherReasons)}.{which} {singleModel}; "
-              + $"its string columns then export as any model's do: a {wayOut}"
-            : $"This model cannot be exported to ONNX: {string.Join("; ", otherReasons)}.{which} A {wayOut}";
+        return $"This model cannot be exported to ONNX: {string.Join("; ", reasons)}.{which} A {wayOut}";
     }
 
-    private static IEnumerable<ITransformer> Flatten(ITransformer transformer)
+    internal static IEnumerable<ITransformer> Flatten(ITransformer transformer)
     {
         yield return transformer;
         if (transformer is IEnumerable<ITransformer> chain)

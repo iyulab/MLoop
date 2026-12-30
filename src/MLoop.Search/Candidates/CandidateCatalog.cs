@@ -3,6 +3,7 @@ using Microsoft.ML.Trainers;
 using Microsoft.ML.Trainers.FastTree;
 using Microsoft.ML.Trainers.LightGbm;
 using MLoop.Search.Networks;
+using MLoop.Search.Trees;
 using MLoop.Search.Tuning;
 
 namespace MLoop.Search.Candidates;
@@ -225,8 +226,8 @@ public static class CandidateCatalog
     };
 
     /// <summary>
-    /// The regression trainers: FastTree, FastForest, LightGbm, Sdca, LbfgsPoissonRegression and a small network (<see cref="NetworkTrainer"/>). AutoML's
-    /// list also held FastTreeTweedie, which its proposer never reached a trial of; it is left out.
+    /// The regression trainers: FastTree, FastForest, LightGbm, Sdca, LbfgsPoissonRegression, a small network (<see cref="NetworkTrainer"/>) and extra trees
+    /// (<see cref="ExtraTreesTrainer"/>). AutoML's list also held FastTreeTweedie, which its proposer never reached a trial of; it is left out.
     /// </summary>
     public static IReadOnlyList<TrainerCandidate> Regression(Func<string, bool>? isAvailable = null)
     {
@@ -298,6 +299,8 @@ public static class CandidateCatalog
             })),
             new(NetworkTrainer.Name, NetworkSpace, 3, (ml, p, c, s) => new NetworkTrainer(ml, c, new NetworkOptions(
                 p.Int("Width"), p.Int("Layers"), p["LearningRate"], p.Int("Steps"), s.Seed))) { ReadsText = false },
+            new(ExtraTreesTrainer.Name, ExtraTreesSpace, 0.5, (ml, p, c, s) => new ExtraTreesTrainer(ml, c, new ExtraTreesOptions(
+                p.Int("NumberOfTrees"), p.Int("NumberOfLeaves"), p["FeatureFraction"], s.Seed))) { ReadsText = false },
         ];
         return [.. all.Where(t => isAvailable?.Invoke(t.Name) ?? true).Select(ScaledIfLinear).Select(WithStartingPoints)];
     }
@@ -322,6 +325,7 @@ public static class CandidateCatalog
         "FastForest" or "FastForestOva" => Staged(FastForestDefaults),
         "LightGbm" => Staged(LightGbmDefaults),
         NetworkTrainer.Name => [SmallNetwork, LargerNetwork],
+        ExtraTreesTrainer.Name => Staged(ExtraTreesDefaults),
         _ => [],
     };
 
@@ -425,6 +429,27 @@ public static class CandidateCatalog
         SearchDimension.Integer("Layers", 1, 4, logBase: false, defaultValue: 2),
         SearchDimension.Double("LearningRate", 0.01, 0.3, logBase: true, defaultValue: 0.07),
         SearchDimension.Integer("Steps", 200, 10_000, logBase: true, defaultValue: 300),
+    ]);
+
+    // What the method's authors and the libraries that have it start from: a hundred trees grown until they are done, or as far as the space lets them.
+    private static IReadOnlyDictionary<string, double> ExtraTreesDefaults { get; } = new Dictionary<string, double>
+    {
+        ["NumberOfTrees"] = 100,
+        ["NumberOfLeaves"] = MostExtraTreesLeaves,
+        ["FeatureFraction"] = 1,
+    };
+
+    /// <summary>
+    /// The most leaves of an extra tree. On 37,000 rows a hundred trees grown out were 0.6 % better than ones of this size, and 30 MB of model file instead of 9
+    /// that took three times as long to save and to load.
+    /// </summary>
+    private const int MostExtraTreesLeaves = 10_000;
+
+    /// <summary>Extra trees. A share of the features small enough to be none is one feature.</summary>
+    public static SearchSpace ExtraTreesSpace { get; } = new([
+        SearchDimension.Integer("NumberOfTrees", 4, 256, logBase: true, defaultValue: 4),
+        SearchDimension.Integer("NumberOfLeaves", 4, MostExtraTreesLeaves, logBase: true, defaultValue: 4),
+        SearchDimension.Double("FeatureFraction", 0.01, 1, logBase: true, defaultValue: 1),
     ]);
 
     /// <summary>

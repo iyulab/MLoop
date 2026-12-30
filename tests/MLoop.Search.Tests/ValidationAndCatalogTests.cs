@@ -452,7 +452,7 @@ public sealed class ValidationAndCatalogTests
             // A start is cheap, not good — four trees — so only a finite score is asked of it.
             Assert.True(double.IsFinite(metrics.RootMeanSquaredError), $"{candidate.Name}: rmse {metrics.RootMeanSquaredError}");
         }
-        Assert.Equal(["FastTree", "FastForest", "LightGbm", "Sdca", "LbfgsPoissonRegression", "NeuralNetwork"],
+        Assert.Equal(["FastTree", "FastForest", "LightGbm", "Sdca", "LbfgsPoissonRegression", "NeuralNetwork", "ExtraTrees"],
             CandidateCatalog.Regression().Select(c => c.Name));
     }
 }
