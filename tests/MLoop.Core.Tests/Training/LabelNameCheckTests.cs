@@ -14,6 +14,8 @@ public class LabelNameCheckTests
     [InlineData("binary-classification", "PredictedLabel")]
     [InlineData("multiclass-classification", "Score")]
     [InlineData("multiclass-classification", "PredictedLabel")]
+    [InlineData("anomaly-detection", "Score")]
+    [InlineData("anomaly-detection", "PredictedLabel")]
     public void ALabelNamedLikeAnAnswer_IsRefused(string task, string label)
         => Assert.Contains($"Label column '{label}'", LabelNameCheck.Refusal(task, label), StringComparison.Ordinal);
 

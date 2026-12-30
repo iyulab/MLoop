@@ -126,7 +126,7 @@ public static class BinaryLabelVocabulary
     }
 
     /// <summary>What a yes/no word says, the numbers 1, 0 and -1 included however they are written (<c>1.0</c>); null for anything else.</summary>
-    private static bool? YesNo(string text)
+    internal static bool? YesNo(string text)
         => ColumnLayoutValues.TryReadBoolean(text, out var word) ? word
             : TryReadNumber(text, out var number) && (number is 1 or 0 or -1) ? number == 1
             : null;

@@ -1619,6 +1619,10 @@ unusual rows you expect; it is placed when the model is trained, so retrain to c
 `confidence` is how far the score lies from the threshold, as a share of the threshold. A table with no structure to rebuild — columns that are mostly
 independent, such as many yes/no flags — gives scores that are small noise: check the area under the curve on labeled rows before trusting it.
 
+Labels are not needed, and the model never learns from them. With a label column named (`--label`, or `label:` in `mloop.yaml`) whose anomalies are
+`1`, `yes` or `true`, training and `mloop evaluate` also report `auc` — how well `anomalyScore` puts the anomalous rows above the usual ones — and
+the promotion gate judges it. A label with one class only, or with other words, measures nothing: a warning says so and `auc` is left out.
+
 ```yaml
 models:
   default:

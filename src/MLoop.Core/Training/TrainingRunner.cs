@@ -2123,47 +2123,9 @@ public partial class TrainingRunner
             // Evaluate on test set
             var predictions = scoring.Apply(_mlContext, pca).Transform(featurizedTestSet);
 
-            var metricsDict = new Dictionary<string, double>();
-
-            // Try ML.NET's built-in anomaly evaluation (requires label column)
-            if (!string.IsNullOrEmpty(config.LabelColumn))
-            {
-                try
-                {
-                    var metrics = _mlContext.AnomalyDetection.Evaluate(predictions, config.LabelColumn);
-                    metricsDict["auc"] = double.IsNaN(metrics.AreaUnderRocCurve) ? 0 : metrics.AreaUnderRocCurve;
-                    metricsDict["detection_rate_at_fp5"] = metrics.DetectionRateAtFalsePositiveCount;
-                }
-                catch
-                {
-                    // Label column may not have correct format for AnomalyDetection.Evaluate
-                    // Fall back to manual counting
-                }
-            }
-
-            // Manual anomaly counting from predictions
-            var predictedLabelCol = predictions.Schema.GetColumnOrNull("PredictedLabel");
-            if (predictedLabelCol.HasValue)
-            {
-                long totalCount = 0;
-                long anomalyCount = 0;
-
-                using (var cursor = predictions.GetRowCursor(new[] { predictedLabelCol.Value }))
-                {
-                    var getter = cursor.GetGetter<bool>(predictedLabelCol.Value);
-                    while (cursor.MoveNext())
-                    {
-                        bool isAnomaly = false;
-                        getter(ref isAnomaly);
-                        totalCount++;
-                        if (isAnomaly) anomalyCount++;
-                    }
-                }
-
-                metricsDict["anomaly_count"] = anomalyCount;
-                metricsDict["total_count"] = totalCount;
-                metricsDict["detection_rate"] = totalCount > 0 ? (double)anomalyCount / totalCount : 0;
-            }
+            var (metricsDict, noAuc) = AnomalyMetrics.Of(_mlContext, predictions, config.LabelColumn);
+            if (noAuc is not null)
+                _logger.Warning(noAuc);
 
             // No detection rate means the prediction produced nothing to report — stay silent
             // rather than send a zero.

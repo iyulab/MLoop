@@ -119,6 +119,52 @@ public class TabularAnomalyScoringTests : IDisposable
         Assert.True(!model.TryGetProperty("bestMetric", out var best) || best.ValueKind == JsonValueKind.Null, status.Stdout);
     }
 
+    // The table with the rows that break the movement marked: 1 for an anomaly, 0 for the others, as `one` and `zero` write them.
+    private static void Mark(string path, int anomalies, string one = "1", string zero = "0")
+    {
+        var lines = File.ReadAllLines(path);
+        File.WriteAllLines(path, lines.Select((line, i) => i == 0 ? line + ",fault" : $"{line},{(i >= lines.Length - anomalies ? one : zero)}"));
+    }
+
+    /// <summary>Rows that say which of them are anomalies measure the model: ML.NET refused the label it was handed, and nothing said so.</summary>
+    [Theory]
+    [InlineData("1", "0")]
+    [InlineData("yes", "no")]
+    public async Task LabeledRows_MeasureTheAreaUnderTheCurve_InTrainingAndInEvaluate(string one, string zero)
+    {
+        var project = await ProjectAsync("labeled");
+        Mark(Path.Combine(project, "datasets", "train.csv"), 50, one, zero);
+        Mark(Path.Combine(project, "datasets", "later.csv"), 20, one, zero);
+        var train = await CliRunner.RunAsync("train", "datasets/train.csv", "--label", "fault", "--time", "10");   // no search: one fit
+        Assert.True(train.ExitCode == 0, train.Stdout + train.Stderr);
+
+        var experiment = JsonDocument.Parse((await CliRunner.RunAsync("list", "--json")).Stdout).RootElement.GetRawText();
+        Assert.Contains("\"auc\"", experiment, StringComparison.Ordinal);
+        var evaluate = await CliRunner.RunAsync("evaluate", "exp-001", "datasets/later.csv", "--json");
+        Assert.True(evaluate.ExitCode == 0, evaluate.Stdout + evaluate.Stderr);
+        var metrics = JsonDocument.Parse(evaluate.Stdout).RootElement.GetProperty("testMetrics");
+        Assert.InRange(metrics.GetProperty("auc").GetDouble(), 0.8, 1.0);
+        Assert.True(metrics.TryGetProperty("detection_rate", out _));
+    }
+
+    [Theory]
+    [InlineData("broken", "fine", "does not say whether the row is an anomaly")]
+    [InlineData("0", "0", "None of the")]
+    public async Task ALabelThatMeasuresNothing_IsSaid(string one, string zero, string why)
+    {
+        var project = await ProjectAsync("unread");
+        Mark(Path.Combine(project, "datasets", "later.csv"), 20, one, zero);
+        Mark(Path.Combine(project, "datasets", "train.csv"), 50);
+        var train = await CliRunner.RunAsync("train", "datasets/train.csv", "--label", "fault", "--time", "10");   // no search: one fit
+        Assert.True(train.ExitCode == 0, train.Stdout + train.Stderr);
+
+        var evaluate = await CliRunner.RunAsync("evaluate", "exp-001", "datasets/later.csv", "--json");
+        Assert.True(evaluate.ExitCode == 0, evaluate.Stdout + evaluate.Stderr);
+        var answer = JsonDocument.Parse(evaluate.Stdout).RootElement;
+        Assert.False(answer.GetProperty("testMetrics").TryGetProperty("auc", out _));
+        Assert.Contains(why, evaluate.Stdout + evaluate.Stderr, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task TheContaminationInTheYaml_MovesTheThreshold()
     {

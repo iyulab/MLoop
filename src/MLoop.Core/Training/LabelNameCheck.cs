@@ -17,7 +17,7 @@ public static class LabelNameCheck
         {
             "regression" or "ranking" or "recommendation" or "sentence-similarity" => ["Score"],
             "binary-classification" => ["Score", "Probability", "PredictedLabel"],
-            "multiclass-classification" => ["Score", "PredictedLabel"],
+            "multiclass-classification" or "anomaly-detection" => ["Score", "PredictedLabel"],
             _ => [],
         };
         return !answers.Contains(labelColumn, StringComparer.Ordinal) ? null
