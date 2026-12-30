@@ -1,0 +1,184 @@
+[
+ {
+  "id": 198,
+  "name": "delta_elevators",
+  "task": "regression",
+  "target": "Se",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 223,
+  "name": "stock",
+  "task": "regression",
+  "target": "company10",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 225,
+  "name": "puma8NH",
+  "task": "regression",
+  "target": "thetadd3",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 405,
+  "name": "mtp",
+  "task": "regression",
+  "target": "oz203",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 503,
+  "name": "wind",
+  "task": "regression",
+  "target": "MAL",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 522,
+  "name": "pm10",
+  "task": "regression",
+  "target": "pm10_concentration",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 534,
+  "name": "cps_85_wages",
+  "task": "regression",
+  "target": "WAGE",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 547,
+  "name": "no2",
+  "task": "regression",
+  "target": "no2_concentration",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 549,
+  "name": "strikes",
+  "task": "regression",
+  "target": "strike_volume",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 558,
+  "name": "bank32nh",
+  "task": "regression",
+  "target": "rej",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 564,
+  "name": "fried",
+  "task": "regression",
+  "target": "Y",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 572,
+  "name": "bank8FM",
+  "task": "regression",
+  "target": "rej",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 23516,
+  "name": "debutanizer",
+  "task": "regression",
+  "target": "y",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 41506,
+  "name": "NewFuelCar",
+  "task": "regression",
+  "target": "Tmax",
+  "openml_licence": "CC0"
+ },
+ {
+  "id": 42125,
+  "name": "employee_salaries",
+  "task": "regression",
+  "target": "current_annual_salary",
+  "openml_licence": "Public Domain (CC0)"
+ },
+ {
+  "id": 42362,
+  "name": "ELE-2",
+  "task": "regression",
+  "target": "Y",
+  "openml_licence": "CC0"
+ },
+ {
+  "id": 42364,
+  "name": "laser",
+  "task": "regression",
+  "target": "Output",
+  "openml_licence": "CC0"
+ },
+ {
+  "id": 42367,
+  "name": "treasury",
+  "task": "regression",
+  "target": "1MonthCDRate",
+  "openml_licence": "CC0"
+ },
+ {
+  "id": 42821,
+  "name": "NASA_PHM2008",
+  "task": "regression",
+  "target": "class",
+  "openml_licence": "BSD (from scikit-learn)"
+ },
+ {
+  "id": 43250,
+  "name": "18ProductivityPrediction",
+  "task": "regression",
+  "target": "actual_productivity",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 43927,
+  "name": "avocado_sales",
+  "task": "regression",
+  "target": "AveragePrice",
+  "openml_licence": "public"
+ },
+ {
+  "id": 43939,
+  "name": "california_housing",
+  "task": "regression",
+  "target": "median_house_value",
+  "openml_licence": "public"
+ },
+ {
+  "id": 46283,
+  "name": "appliances_energy_prediction",
+  "task": "regression",
+  "target": "Appliances",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46284,
+  "name": "bengaluru_real_estate_price",
+  "task": "regression",
+  "target": "price",
+  "openml_licence": "CC0: Public Domain"
+ },
+ {
+  "id": 46285,
+  "name": "beijing_pm",
+  "task": "regression",
+  "target": "pm2.5",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46295,
+  "name": "qsar_aquatic_toxicity",
+  "task": "regression",
+  "target": "8",
+  "openml_licence": "CC BY 4.0"
+ }
+]
