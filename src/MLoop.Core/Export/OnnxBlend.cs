@@ -83,7 +83,7 @@ internal sealed class OnnxBlend
         var members = schemas[first].Where(c => !c.IsHidden && IsMember(c.Name)).Select(c => c.Name).ToArray();
         if (members.Length is 0 or > EnsembleChain.MaxMembers)
             return null;
-        if (LambdaOf(mlContext, steps[first], schemas[first]) is not { } lambda || EnsembleChain.ReadWeightedMean(lambda) is not { } terms || terms.Count != members.Length)
+        if (LambdaOf(steps[first], EnsembleChain.WeightedMeanPattern) is not { } lambda || EnsembleChain.ReadWeightedMean(lambda) is not { } terms || terms.Count != members.Length)
             return null;
         var weights = terms.Select(t => t.Weight).ToArray();
         var ranges = terms.Select(t => t.Range).ToArray();
@@ -112,11 +112,11 @@ internal sealed class OnnxBlend
         return new OnnxBlend(kind.Value, new TransformerChain<ITransformer>([.. steps.Take(first)]), members, weights, null, ranges);
     }
 
-    // The text of a lambda. ML.NET keeps it to itself but writes it into a saved step.
-    private static string? LambdaOf(MLContext mlContext, ITransformer lambda, DataViewSchema input)
+    /// <summary>The text of a lambda, as far as <paramref name="pattern"/> matches it; null when it does not. ML.NET keeps the text to itself but writes it into a saved step.</summary>
+    public static string? LambdaOf(ITransformer lambda, string pattern)
     {
         using var saved = new MemoryStream();
-        mlContext.Model.Save(lambda, input, saved);
+        new MLContext().Model.Save(lambda, null, saved);
         saved.Position = 0;
         using var zip = new ZipArchive(saved, ZipArchiveMode.Read);
         foreach (var entry in zip.Entries)
@@ -129,7 +129,7 @@ internal sealed class OnnxBlend
                 // A two-byte text may start at an odd place.
                 for (var from = 0; from < (encoding == Encoding.Unicode ? 2 : 1) && from < bytes.Length; from++)
                 {
-                    if (Regex.Match(encoding.GetString(bytes.GetBuffer(), from, (int)bytes.Length - from), EnsembleChain.WeightedMeanPattern) is { Success: true } found)
+                    if (Regex.Match(encoding.GetString(bytes.GetBuffer(), from, (int)bytes.Length - from), pattern) is { Success: true } found)
                         return found.Value;
                 }
             }

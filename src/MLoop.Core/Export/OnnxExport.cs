@@ -1,6 +1,8 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Microsoft.ML;
 using Microsoft.ML.Data;
+using MLoop.Core.Training;
 
 namespace MLoop.Core.Export;
 
@@ -192,9 +194,8 @@ public static class OnnxExport
         var typeNames = steps.Select(step => step.GetType())
             .Select(type => (type.IsGenericType ? type.GetGenericTypeDefinition() : type).FullName).ToHashSet(StringComparer.Ordinal);
         List<string> reasons = [.. NotExportable.Where(entry => typeNames.Contains(entry.TypeName)).Select(entry => entry.Reason)];
-        // A model of a logarithm ends in the lambda that undoes it, and so does each member of a blend of such models; a blend itself ends in the
-        // step that drops its members' answers.
-        if (steps.OfType<IEnumerable<ITransformer>>().Any(chain => chain.LastOrDefault() is { } last && OnnxBlend.IsLambda(last)))
+        // A model of a logarithm holds the lambda that undoes it, and so does each member of a blend of such models. Any other lambda is Write's to judge.
+        if (steps.Any(step => OnnxBlend.IsLambda(step) && OnnxBlend.LambdaOf(step, Regex.Escape(LogLabel.Undo)) is not null))
             reasons.Add(LogLabelReason);
         return reasons;
     }

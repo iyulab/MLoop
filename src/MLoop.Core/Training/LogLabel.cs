@@ -18,7 +18,7 @@ public static class LogLabel
     internal const string Column = "__LogLabel";
 
     // The largest exponent of a Single is 88.7: an answer far outside the rows learned from is a large number, not infinity.
-    private const string Undo = "(s) => exp(min(s, 88))";
+    internal const string Undo = "(s) => exp(min(s, 88))";
 
     /// <summary><paramref name="data"/> with the logarithm of <paramref name="labelColumn"/> beside it.</summary>
     /// <exception cref="InvalidOperationException">A label is not above zero.</exception>
