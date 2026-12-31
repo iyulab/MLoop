@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
+using System.Reflection;
 using System.Text;
 using Microsoft.ML;
+using Microsoft.ML.Calibrators;
 using Microsoft.ML.Data;
 using Microsoft.ML.Trainers;
 using Microsoft.ML.Trainers.FastTree;
@@ -30,8 +32,8 @@ internal sealed class OnnxRowModels
     public ITransformer Model { get; private set; }
 
     /// <summary>
-    /// Whether <see cref="Model"/> is one forest of two classes without the step that names the class: that is a lambda, which has no ONNX form, and
-    /// <see cref="OnnxBlend.OfOne"/> writes it. A blend that has such a forest names the class itself.
+    /// Whether <see cref="Model"/> is one classifier of two classes without the step that names the class: <see cref="OnnxBlend.OfOne"/> writes it.
+    /// A blend that has such a member names the class itself.
     /// </summary>
     public bool NamesNoClass { get; private set; }
 
@@ -59,10 +61,15 @@ internal sealed class OnnxRowModels
                     taken.NamesNoClass = true;
                 }
             }
-            else if (TreesWithSets(steps[i]) is var (trees, features, width))
+            else if (TreesWithSets(steps[i]) is var (trees, features, width, probability))
             {
                 without.Add(StandIn(mlContext, features, width, number + 1, out var mark));
                 taken._models.Add((mark, (graph, input, output) => WriteTrees(graph, trees, $"trees{number}", input, output)));
+                if (probability is not null)
+                {
+                    without.Add(ProbabilityOf(mlContext, probability));
+                    taken.NamesNoClass = true;
+                }
             }
             else
                 without.Add(steps[i]);
@@ -73,18 +80,44 @@ internal sealed class OnnxRowModels
         return taken;
     }
 
-    // The trees of a regression, when one of them splits a category's values into two sets.
-    private static (RegressionTreeEnsemble Trees, string Features, int Width)? TreesWithSets(ITransformer step)
+    // The trees of a regression or of two classes, when one of them splits a category's values into two sets; and what makes a probability of their answer.
+    private static (RegressionTreeEnsemble Trees, string Features, int Width, PlattCalibrator? Probability)? TreesWithSets(ITransformer step)
     {
         if (step is not ISingleFeaturePredictionTransformer<object> { FeatureColumnName: { } features, FeatureColumnType: VectorDataViewType { Size: > 0 and var width } } found)
             return null;
-        RegressionTreeEnsemble? trees = found.Model switch
+        var (model, probability) = found.Model is CalibratedModelParametersBase calibrated ? Parts(calibrated) : (found.Model, null);
+        RegressionTreeEnsemble? trees = model switch
         {
             Microsoft.ML.Trainers.LightGbm.LightGbmRegressionModelParameters m => m.TrainedTreeEnsemble,
             FastTreeRegressionModelParameters m => m.TrainedTreeEnsemble,
+            Microsoft.ML.Trainers.LightGbm.LightGbmBinaryModelParameters m when probability is not null => m.TrainedTreeEnsemble,
+            FastTreeBinaryModelParameters m when probability is not null => m.TrainedTreeEnsemble,
             _ => null,
         };
-        return trees is not null && trees.Trees.Any(t => t.CategoricalSplitFlags.Contains(true)) ? (trees, features, width) : null;
+        return trees is not null && trees.Trees.Any(t => t.CategoricalSplitFlags.Contains(true)) ? (trees, features, width, probability) : null;
+    }
+
+    // The two parts of a calibrated model are properties of its generic type, whose arguments differ between a model just trained and one read back.
+    private static (object? Model, PlattCalibrator? Calibrator) Parts(CalibratedModelParametersBase calibrated)
+    {
+        object? Part(string name)
+        {
+            for (var type = calibrated.GetType(); type is not null; type = type.BaseType)
+            {
+                if (type.IsGenericType && type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly) is { } part)
+                    return part.GetValue(calibrated);
+            }
+            return null;
+        }
+        return (Part("SubModel"), Part("Calibrator") as PlattCalibrator);
+    }
+
+    private static ITransformer ProbabilityOf(MLContext mlContext, PlattCalibrator calibrator)
+        => mlContext.BinaryClassification.Calibrators.Platt(calibrator.Slope, calibrator.Offset).Fit(mlContext.Data.LoadFromEnumerable([new Answer()]));
+
+    private sealed class Answer
+    {
+        public float Score { get; set; }
     }
 
     // A regression of the same columns whose only number, its constant, tells which model it stands for. No trained model is all zeros but for

@@ -38,9 +38,9 @@ public sealed class CategorySplitTests
     private static readonly ColumnRoles WithoutCategory = new("Label", [KeyValuePair.Create("Size", ColumnRole.Numeric), KeyValuePair.Create("Kind", ColumnRole.Ignored)]);
 
     [Fact]
-    public void ATreeTrainerOfARegression_IsTriedBothWays_AndTheOthersAreAsTheyWere()
+    public void ATreeTrainerOfANumberOrOfTwoClasses_IsTriedBothWays_AndTheOthersAreAsTheyWere()
     {
-        foreach (var candidate in CandidateCatalog.Regression())
+        foreach (var candidate in CandidateCatalog.Regression().Concat(CandidateCatalog.Binary()))
         {
             var searched = candidate.ForCategories();
             if (candidate.Name is not ("FastTree" or "LightGbm"))

@@ -195,7 +195,7 @@ public sealed class OnnxBlendExportTests : IDisposable
     }
 
     // A category of sixty values with an effect each, in no order.
-    private (IDataView Data, TextLoader.Options Loader) ManyValued(string file = "many.csv", string unseen = "")
+    private (IDataView Data, TextLoader.Options Loader) ManyValued(string file = "many.csv", string unseen = "", string label = "value")
     {
         var random = new Random(5);
         var effects = Enumerable.Range(0, 60).Select(_ => random.NextDouble() * 10).ToArray();
@@ -204,9 +204,10 @@ public sealed class OnnxBlendExportTests : IDisposable
         {
             var (a, b, value) = (random.NextDouble() * 40, random.NextDouble(), random.Next(60));
             var kind = unseen.Length > 0 && i % 5 == 0 ? unseen : $"v{value}";
-            return string.Create(CultureInfo.InvariantCulture, $"{a},{b},{kind},true,{effects[value] * (1 + b) + a / 10},kind 1,1");
+            var level = effects[value] * (1 + b) + a / 10;
+            return string.Create(CultureInfo.InvariantCulture, $"{a},{b},{kind},{(level > 9.5 ? "true" : "false")},{level},kind 1,1");
         }).Prepend(Header));
-        var loader = Table("value", DataKind.Single).Loader;
+        var loader = Table(label, label == "flag" ? DataKind.Boolean : DataKind.Single).Loader;
         return (_ml.Data.CreateTextLoader(loader).Load(path), loader);
     }
 
@@ -234,6 +235,33 @@ public sealed class OnnxBlendExportTests : IDisposable
         var blend = EnsembleChain.Fit(_ml, [new EnsembleMember(ml => BySets(ml, trainer), 2), new EnsembleMember(ml => Forest(ml), 1)], data, EnsembleKind.Regression, label: "value");
         var blended = ExportAndCompare(blend, "value", data, loader);
         Assert.True(blended.Passed, string.Join(", ", blended.MaxAbsDifference));
+    }
+
+    private static IEstimator<ITransformer> ClassesBySets(MLContext ml, string trainer)
+        => Features(ml).Append(trainer == "FastTree"
+            ? (IEstimator<ITransformer>)ml.BinaryClassification.Trainers.FastTree(new FastTreeBinaryTrainer.Options { LabelColumnName = "flag", NumberOfTrees = 30, CategoricalSplit = true })
+            : ml.BinaryClassification.Trainers.LightGbm(new LightGbmBinaryTrainer.Options { LabelColumnName = "flag", NumberOfIterations = 30, UseCategoricalSplit = true }));
+
+    [Theory]
+    [InlineData("FastTree")]
+    [InlineData("LightGbm")]
+    public void TreesOfTwoClassesThatSplitACategoryIntoSets(string trainer)
+    {
+        Assert.SkipWhen(trainer == "LightGbm" && OperatingSystem.IsMacOS(), "LightGBM has no native library on this platform.");
+        var (data, loader) = ManyValued(label: "flag");
+        var others = ManyValued("unseen.csv", "never seen", "flag").Data;
+        var blend = EnsembleChain.Fit(_ml,
+            [new EnsembleMember(ml => ClassesBySets(ml, trainer), 2), new EnsembleMember(ml => ForestOfTwoClasses(ml, 3), 1)], data, EnsembleKind.Binary);
+
+        foreach (var model in new ITransformer[] { ClassesBySets(_ml, trainer).Fit(data), blend })
+        {
+            foreach (var rows in new[] { data, others })
+            {
+                var result = ExportAndCompare(model, "flag", data, loader, rows);
+                Assert.Equal(["Probability", "Score"], result.MaxAbsDifference.Keys.Order(StringComparer.Ordinal));
+                Assert.True(result.Passed, string.Join(", ", result.MaxAbsDifference) + $"; {result.LabelMismatches} labels differ");
+            }
+        }
     }
 
     private static RegressionTreeEnsemble TreesOf(ITransformer model)
