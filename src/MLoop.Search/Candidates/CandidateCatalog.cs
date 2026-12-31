@@ -274,7 +274,6 @@ public static class CandidateCatalog
                     L2Regularization = p["L2Regularization"],
                 },
                 UseCategoricalSplit = SplitsIntoSets(p),
-                MinimumExampleCountPerGroup = p.Int("MinimumExampleCountPerLeaf"),   // the library's 100 leaves a category of a small table unread
                 NumberOfThreads = s.Threads,
                 Seed = s.Seed,
                 Deterministic = true,

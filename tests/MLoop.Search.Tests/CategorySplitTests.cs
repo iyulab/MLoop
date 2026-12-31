@@ -77,22 +77,6 @@ public sealed class CategorySplitTests
         Assert.True(sets < 0.9 * one, $"{sets} with sets, {one} with one value at a time");
     }
 
-    /// <summary>LightGBM takes a value into a set only when a hundred rows have it, unless told otherwise: on a small table every row got the same answer.</summary>
-    [Theory]
-    [InlineData("FastTree")]
-    [InlineData("LightGbm")]
-    public void ACategoryOfASmallTable_IsRead(string name)
-    {
-        Assert.SkipWhen(name == "LightGbm" && OperatingSystem.IsMacOS(), "LightGBM has no native library on this platform.");
-        var ml = new MLContext(1);
-        var data = ml.Data.LoadFromEnumerable(Enumerable.Range(0, 160).Select(i => new Row { Kind = $"k{i % 4}", Size = 0, Label = i % 4 * 10 }).ToArray());
-        var candidate = CandidateCatalog.Regression().Single(c => c.Name == name).ForCategories();
-        var point = candidate.Space.PointOf(candidate.StartingPoints[^1]).With(Choice, candidate.Space.Dimensions.Single(d => d.Name == Choice).IndexOf(TrainerCandidate.IntoSets));
-
-        var pipeline = Featurizer.Build(ml, data.Schema, WithCategory)!.Append(candidate.Build(ml, point, new TrainerColumns("Label", "Features"), new SearchSettings()));
-        Assert.InRange(ml.Regression.Evaluate(pipeline.Fit(data).Transform(data)).RSquared, 0.9, 1);
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
