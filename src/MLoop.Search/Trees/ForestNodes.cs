@@ -19,6 +19,9 @@ public sealed record ForestNodes
     /// <summary>A node's threshold; a leaf's answer.</summary>
     public required float[] Value { get; init; }
 
+    /// <summary>How far a share is held off 0 and 1 for its log-odds.</summary>
+    public const double Edge = 1e-6;
+
     /// <summary>Whether the answer is the log-odds of the mean, held a millionth off 0 and 1, instead of the mean.</summary>
     public bool LogOdds { get; init; }
 }

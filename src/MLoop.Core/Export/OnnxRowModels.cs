@@ -29,6 +29,12 @@ internal sealed class OnnxRowModels
     /// <summary>The model with those stood in for: the same columns, another answer.</summary>
     public ITransformer Model { get; private set; }
 
+    /// <summary>
+    /// Whether <see cref="Model"/> is one forest of two classes without the step that names the class: that is a lambda, which has no ONNX form, and
+    /// <see cref="OnnxBlend.OfOne"/> writes it. A blend that has such a forest names the class itself.
+    /// </summary>
+    public bool NamesNoClass { get; private set; }
+
     /// <summary>Takes them out of <paramref name="model"/>; a model without one is left as it is.</summary>
     public static OnnxRowModels TakeOut(MLContext mlContext, ITransformer model)
     {
@@ -45,6 +51,13 @@ internal sealed class OnnxRowModels
                     ? (graph, input, output) => WriteNetwork(graph, net, $"network{number}_", input, output)
                     : (graph, input, output) => WriteForest(graph, found.Forest!, $"forest{number}", input, output)));
                 i += found.Steps - 1;
+                // Two classes: the step after the forest makes a probability of its answer, and the one after that a class of the probability.
+                if (found.Forest is { LogOdds: true } && i + 2 < steps.Count && OnnxBlend.IsLambda(steps[i + 2]))
+                {
+                    without.Add(steps[i + 1]);
+                    i += 2;
+                    taken.NamesNoClass = true;
+                }
             }
             else if (TreesWithSets(steps[i]) is var (trees, features, width))
             {
@@ -56,6 +69,7 @@ internal sealed class OnnxRowModels
         }
         if (taken._models.Count > 0)
             taken.Model = new TransformerChain<ITransformer>([.. without]);
+        taken.NamesNoClass &= !without.Any(OnnxBlend.IsLambda);
         return taken;
     }
 
@@ -222,7 +236,27 @@ internal sealed class OnnxRowModels
                 ? TreeNode.Leaf(t, id, forest.Value[n])
                 : new TreeNode(t, id, AtMost, forest.Feature[n], forest.Value[n], id + 1, forest.Right[n] - forest.Roots[t]));
         }
-        WriteTreeNodes(graph, nodes, "AVERAGE", 0, name, input, output);
+        if (!forest.LogOdds)
+        {
+            WriteTreeNodes(graph, nodes, "AVERAGE", 0, name, input, output);
+            return;
+        }
+
+        string Constant(string called, float value)
+        {
+            graph.Message(OnnxGraph.GraphInitializer, OnnxGraph.Floats($"{name}_{called}", [1], [value]));
+            return $"{name}_{called}";
+        }
+        string Node(string operation, string called, params string[] from)
+        {
+            graph.Message(OnnxGraph.GraphNode, OnnxGraph.Node(operation, $"{name}_{called}", from, $"{name}_{called}"));
+            return $"{name}_{called}";
+        }
+        var share = $"{name}_share";
+        WriteTreeNodes(graph, nodes, "AVERAGE", 0, name, input, share);
+        var edge = Constant("edge", (float)ForestNodes.Edge);
+        var odds = Node("Div", "odds", Node("Max", "held", share, edge), Node("Max", "held_other", Node("Sub", "other", Constant("one", 1), share), edge));
+        graph.Message(OnnxGraph.GraphNode, OnnxGraph.Node("Log", $"{name}_log", [odds], output));
     }
 
     // The trees of LightGBM and FastTree. A category is one slot a value, so a row is in a set when one of the set's slots is not zero: a chain of nodes asks

@@ -249,7 +249,7 @@ public sealed class ValidationAndCatalogTests
             var auc = ml.BinaryClassification.EvaluateNonCalibrated(model.Transform(data)).AreaUnderRocCurve;
             Assert.True(auc >= 0.5, $"{candidate.Name}: auc {auc}");
         }
-        Assert.Equal(["FastTree", "FastForest", "LightGbm", "LbfgsLogisticRegression", "SdcaLogisticRegression"],
+        Assert.Equal(["FastTree", "FastForest", "LightGbm", "LbfgsLogisticRegression", "SdcaLogisticRegression", "ExtraTrees"],
             CandidateCatalog.Binary().Select(c => c.Name));
         Assert.DoesNotContain(CandidateCatalog.Binary(name => name != "LightGbm"), c => c.Name == "LightGbm");
     }
