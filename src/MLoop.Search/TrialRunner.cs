@@ -369,7 +369,7 @@ public sealed class TrialRunner
                 {
                     Trainer = schema.Candidate.Name,
                     Parameters = parameters,
-                    Metrics = score.Mean,
+                    Metrics = AnsweredEveryFold(score) ? score.Mean : new Dictionary<string, double>(StringComparer.Ordinal),
                     Folds = score.Folds,
                     StandardDeviation = score.StandardDeviation,
                     StandardError = score.StandardError,
@@ -562,6 +562,12 @@ public sealed class TrialRunner
             return null;
         }
     }
+
+    // Whether a regression could be measured on every validated part. One that answers a part with something that is no number has no metric there, and the
+    // mean of the parts that are left is not its score: on a table with a few far-out labels the part without them alone is several times easier, so
+    // a model that answered no number on two parts of three won the search. A classifier is not judged so: a part can lack a class.
+    private bool AnsweredEveryFold(ValidationScore score)
+        => _request.Stratify || score.FoldMetrics.All(part => part.Values.Any(double.IsFinite));
 
     // Whether a refit's score on the rows it learned is close enough to the trial's validated score. No score to judge by: it is.
     private bool Reproduces(Scored trial, double? learned)
