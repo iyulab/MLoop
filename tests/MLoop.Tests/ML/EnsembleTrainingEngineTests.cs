@@ -8,6 +8,7 @@ using MLoop.Core.Storage;
 using MLoop.Ops.FileSystem;
 using MLoop.Ops.ML;
 using MLoop.Search.Networks;
+using MLoop.Search.Trees;
 
 namespace MLoop.Tests.ML;
 
@@ -167,9 +168,9 @@ public class EnsembleTrainingEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task ASmoothRegression_IsAnsweredWithTheNetwork_AndTheSavedModelServesAnswersAndIsExported()
+    public async Task ASmoothRegression_IsAnsweredWithATrainerOfOurOwn_AndTheSavedModelServesAnswersAndIsExported()
     {
-        // A wave of two inputs: a net draws it with a curve, trees with steps.
+        // A wave of two inputs: a net draws it with a curve and many random trees nearly so, boosted trees with steps.
         var csv = Path.Combine(_tempDir, "wave.csv");
         var random = new Random(5);
         var lines = new List<string> { "a,b,kind,y" };
@@ -206,7 +207,7 @@ public class EnsembleTrainingEngineTests : IDisposable
         // In a blend, or alone when nothing beside it helps: which of the two is a matter of the draw.
         var recorded = (await store.LoadAsync("wave", result.ExperimentId)).Result!;
         IEnumerable<string> answering = recorded.Ensemble!.IsBlend ? recorded.Ensemble.Members!.Select(m => m.Trainer) : [result.BestTrainer];
-        Assert.Contains(NetworkTrainer.Name, answering);
+        Assert.Contains(answering, name => name is NetworkTrainer.Name or ExtraTreesTrainer.Name);
 
         var modelPath = Path.Combine(store.GetExperimentPath("wave", result.ExperimentId), ExperimentLayout.ModelFileName);
         var rows = PredictionEngine.LoadCsvAsRows(csv, result.Schema!, "y").ToArray();

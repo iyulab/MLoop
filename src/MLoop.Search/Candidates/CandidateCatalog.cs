@@ -241,13 +241,14 @@ public static class CandidateCatalog
                 LearningRate = p["LearningRate"],
                 MaximumBinCountPerFeature = p.Int("MaximumBinCountPerFeature"),
                 FeatureFraction = p["FeatureFraction"],
+                CategoricalSplit = SplitsIntoSets(p),
                 DiskTranspose = false,
                 NumberOfThreads = s.Threads,
                 Seed = s.Seed,
                 LabelColumnName = c.Label,
                 FeatureColumnName = c.Features,
                 ExampleWeightColumnName = c.Weight,
-            })),
+            })) { CanSplitCategoriesIntoSets = true },
             new("FastForest", FastForestSpace, 0.374, (ml, p, c, s) => ml.Regression.Trainers.FastForest(new FastForestRegressionTrainer.Options
             {
                 NumberOfTrees = p.Int("NumberOfTrees"),
@@ -272,13 +273,14 @@ public static class CandidateCatalog
                     L1Regularization = p["L1Regularization"],
                     L2Regularization = p["L2Regularization"],
                 },
+                UseCategoricalSplit = SplitsIntoSets(p),
                 NumberOfThreads = s.Threads,
                 Seed = s.Seed,
                 Deterministic = true,
                 LabelColumnName = c.Label,
                 FeatureColumnName = c.Features,
                 ExampleWeightColumnName = c.Weight,
-            })),
+            })) { CanSplitCategoriesIntoSets = true },
             new("Sdca", SdcaSpace, 0.566, (ml, p, c, s) => ml.Regression.Trainers.Sdca(new SdcaRegressionTrainer.Options
             {
                 L1Regularization = p.Single("L1Regularization"),
@@ -376,6 +378,10 @@ public static class CandidateCatalog
         ["L1Regularization"] = 2e-10,
         ["L2Regularization"] = 0.01,
     };
+
+    // Only the space for a table with a category column has the choice (TrainerCandidate.ForCategories).
+    private static bool SplitsIntoSets(SearchPoint point)
+        => point.Space.Dimensions.Any(d => d.Name == TrainerCandidate.CategoricalSplit) && point.Choice(TrainerCandidate.CategoricalSplit) == TrainerCandidate.IntoSets;
 
     /// <summary>The trainers that fit a weight per feature — the ones whose features are scaled first.</summary>
     internal static readonly IReadOnlySet<string> LinearTrainers = new HashSet<string>(StringComparer.Ordinal)
