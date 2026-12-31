@@ -103,7 +103,45 @@ public sealed class SeriesOrderTests
     }
 
     [Fact]
-    public void AFile_IsReadByItsOneDateColumn()
+    public void SeveralDateColumns_AreRefusedOnlyWhenTheRowsGoBackInEach()
+    {
+        var forward = Days(30);
+        string[] backward = [.. Days(30).Reverse()];
+
+        var refused = SeriesOrder.OfSeveral([("made", backward), ("due", backward)]);
+        Assert.Contains("in 'made'", refused.Problem);
+        Assert.Contains("('made' or 'due': the rows go back in each)", refused.Mend);
+
+        var doubted = SeriesOrder.OfSeveral([("made", forward), ("due", backward)]);
+        Assert.Null(doubted.Problem);
+        Assert.Contains("go back in time in 'due', but not in 'made'", Assert.Single(doubted.Doubts));
+
+        Assert.Equal(SeriesOrder.Finding.None, SeriesOrder.OfSeveral([("start", forward), ("end", forward)]));
+        Assert.Equal(SeriesOrder.Finding.None, SeriesOrder.OfSeveral([("a", Days(1)), ("b", Days(1))]));
+    }
+
+    [Fact]
+    public void AmongSeveralDateColumns_OneWithCellsThatAreNoDate_KeepsTheRowsFromBeingRefused()
+    {
+        string[] unread = [.. Days(29), "unknown"];
+        var found = SeriesOrder.OfSeveral([("made", unread), ("due", [.. Days(30).Reverse()])]);
+
+        Assert.Null(found.Problem);
+        Assert.Contains("go back in time in 'due', and 'made' has cells that are no date", Assert.Single(found.Doubts));
+    }
+
+    [Fact]
+    public void TheOneColumnInOrderAmongSeveral_IsReadForWhatIsLeftOut()
+    {
+        string[] times = [.. Days(40).Where((_, i) => i % 10 != 5)];
+        var found = SeriesOrder.OfSeveral([("made", times), ("due", [.. times.Reverse()])]);
+
+        Assert.Equal(2, found.Doubts.Count);
+        Assert.Contains("steps are longer than the usual 1 day", found.Doubts[1]);
+    }
+
+    [Fact]
+    public void AFile_IsReadByItsDateColumns()
     {
         var path = Path.Combine(Path.GetTempPath(), $"mloop-order-{Guid.NewGuid():N}.csv");
         try
@@ -113,9 +151,12 @@ public sealed class SeriesOrderTests
             Write("day,y,note", (d, i) => $"{d},{i},a");
             Assert.NotNull(SeriesOrder.Read(path, "y").Problem);
 
-            // which of two says when a row is from is not for this to guess
-            Write("day,y,due_date", (d, i) => $"{d},{i},2024-02-01");
-            Assert.Equal(SeriesOrder.Finding.None, SeriesOrder.Read(path, "y"));
+            // a date that never changes tells no order: the other column is the one there is
+            Write("day,y,exported", (d, i) => $"{d},{i},2024-02-01");
+            Assert.Contains("Sort the rows by 'day'", SeriesOrder.Read(path, "y").Mend);
+
+            Write("day,y,shipped", (d, i) => $"{d},{i},{DateTime.Parse(d, CultureInfo.InvariantCulture).AddDays(3):yyyy-MM-dd}");
+            Assert.Contains("from the latest to the earliest", SeriesOrder.Read(path, "y").Problem);
 
             Write("y", (_, i) => $"{i}");
             Assert.Equal(SeriesOrder.Finding.None, SeriesOrder.Read(path, "y"));

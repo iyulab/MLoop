@@ -29,8 +29,9 @@ public static class SeriesOrder
     }
 
     /// <summary>
-    /// Reads the one date column of the CSV file at <paramref name="path"/> beside the series <paramref name="valueColumn"/>. A file with
-    /// no such column, with several, or with a cell in it that is no date is taken to be in order, as nothing in it says otherwise.
+    /// Reads the date columns of the CSV file at <paramref name="path"/> beside the series <paramref name="valueColumn"/>. A file with
+    /// no such column, or with a cell in its one column that is no date, is taken to be in order, as nothing in it says otherwise. Of
+    /// several, see <see cref="OfSeveral"/>.
     /// </summary>
     public static Finding Read(string path, string? valueColumn)
     {
@@ -43,9 +44,42 @@ public static class SeriesOrder
             .Where(c => !string.Equals(header[c], valueColumn?.Trim(), StringComparison.OrdinalIgnoreCase)
                         && DateTimeDetector.IsDateTimeColumn(header[c], sample.Skip(1).Select(r => Cell(r, c))))
             .ToList();
-        if (dated is not [var column])
+        if (dated.Count == 0)
             return Finding.None;
-        return Of(header[column], [.. Records(path).Skip(1).Select(r => Cell(r, column))]);
+        var cells = Records(path).Skip(1).Select(r => dated.ConvertAll(c => Cell(r, c))).ToList();
+        return OfSeveral([.. dated.Select((c, i) => (header[c], (IReadOnlyList<string>)cells.ConvertAll(row => row[i])))]);
+    }
+
+    /// <summary>
+    /// What several date columns say together. Which of them says when a row is from is not known, so rows are refused only when they go
+    /// back in every one; where they go back in some, that is a doubt. A column of one date throughout tells no order and is left out.
+    /// </summary>
+    public static Finding OfSeveral(IReadOnlyList<(string Column, IReadOnlyList<string> Times)> columns)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        if (columns is [var only])
+            return Of(only.Column, only.Times);
+        var read = columns.Where(c => c.Times.Distinct(StringComparer.Ordinal).Skip(1).Any())
+            .Select(c => (c.Column, Finding: Of(c.Column, c.Times), IsRead: Understood(c.Times) is not null)).ToList();
+        var back = read.Where(c => c.Finding.Problem is not null).ToList();
+        var others = read.Where(c => c.Finding.Problem is null).ToList();
+
+        if (back.Count == 0)
+            return others is [var one] ? one.Finding : Finding.None;
+        if (others.Count == 0)
+            return back is [var single]
+                ? single.Finding
+                : new Finding(back[0].Finding.Problem, $"Sort the rows by the column that says when a row is from ({Names(back)}: the rows go back in each), "
+                    + "earliest first. If the file holds several series one after another, keep one of them.", []);
+
+        var unread = others.Where(c => !c.IsRead).ToList();
+        var inOrder = others.Where(c => c.IsRead).ToList();
+        var beside = inOrder.Count > 0 ? $"but not in {Names(inOrder)}" : $"and {Names(unread)} has cells that are no date";
+        var doubt = $"The rows go back in time in {Names(back)}, {beside}. Rows are read as they stand in the file: "
+            + $"if {Names(back)} says when a row is from, sort the rows by it, earliest first.";
+        return new Finding(null, null, inOrder is [var time] ? [doubt, .. time.Finding.Doubts] : [doubt]);
+
+        static string Names(IEnumerable<(string Column, Finding, bool)> of) => string.Join(" or ", of.Select(c => $"'{c.Column}'"));
     }
 
     /// <summary>What <paramref name="times"/>, the cells of <paramref name="column"/> in the order of the rows, say.</summary>

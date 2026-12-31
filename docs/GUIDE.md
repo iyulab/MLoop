@@ -1366,11 +1366,12 @@ A series is a file of one column of numbers (or a table whose `label:` column is
 refused by name rather than closed up; fill it first (`mloop prep plan --set fill-missing:forward --columns <series>`). That step fills
 *empty* cells: a point written `NA`, `N/A` or `?` is a gap too (the refusal names its row) but is not empty to it, so clear those cells first.
 
-The model never sees the dates beside the series, so `train`, `POST /train`, `validate` and `evaluate` read them: where the table has exactly
+The model never sees the dates beside the series, so `train`, `POST /train`, `validate` and `evaluate` read them: where the table has
 one date column, rows that **go back in time** are refused (a file sorted newest first, shuffled rows, several series one after another), and
 two things are said as warnings — **times that repeat** (several series, or a finer time in another column) and **steps longer than the usual
 one** (a day left out; days of the week the series never has are not counted). Dates with the day or the month first are read the way that
-puts the rows in order. With no date column, several of them, or a cell in it that is no date, the file is taken to be in order. Training
+puts the rows in order. With several date columns the rows are refused when they go back in every one of them, and a warning says so when they go back in
+some (a column of one date throughout is not counted). With no date column, or a cell in the only one that is no date, the file is taken to be in order. Training
 checks the table its prep steps made; `validate` leaves a model with `prep:` steps to training.
 
 **Forecasting.** The model forecasts the `horizon` points after the end of the series it was trained on, and
