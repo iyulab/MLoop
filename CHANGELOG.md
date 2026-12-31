@@ -83,6 +83,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A regression search no longer keeps a model that answers no number.** A trial that could not be measured on a fold was scored by the mean of the folds that were left. On a table with a
+  few far-out labels the fold without them is several times easier, so on one table of 517 rows a forest that had answered nothing on two folds of three won the search and `evaluate` had no metrics.
+  Such a trial has no score now, and its `foldMetrics` say which folds were not answered.
 - **A `normalize` step applied to the file scales the rows a model scores as it scaled the training rows.** For clustering, anomaly detection, ranking and
   recommendation the step was worked out anew from the file being scored, so a row's answer changed with the other rows - three rows of one cluster came back
   as three clusters - and `POST /predict` left it out. The experiment now records the scale (`scale` of the step, in the ONNX manifest too). *Breaking*: a model
