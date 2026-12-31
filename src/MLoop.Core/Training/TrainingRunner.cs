@@ -707,7 +707,7 @@ public partial class TrainingRunner
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
-            CandidateCatalog.Binary(name => name != "LightGbm" || LightGbmLoads.Value),
+            CandidateCatalog.Binary(name => name switch { "LightGbm" => LightGbmLoads.Value, ExtraTreesTrainer.Name => UsesEnsemble(config), _ => true }),
             OptimizingMetric(config), ScoreBinaryWithCalibrationError, progress, cancellationToken,
             (model, predictions, outOfFold) => FinishBinary(model, trainSet, testSet, predictions, outOfFold, config));
 

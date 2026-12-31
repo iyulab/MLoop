@@ -94,6 +94,8 @@ public static class CandidateCatalog
                 FeatureColumnName = c.Features,
                 ExampleWeightColumnName = c.Weight,
             })),
+            new(ExtraTreesTrainer.Name, ExtraTreesBinarySpace, 4, (ml, p, c, s) => ExtraTreesTrainer.OfTwoClasses(ml, c, new ExtraTreesOptions(
+                p.Int("NumberOfTrees"), p.Int("NumberOfLeaves"), p["FeatureFraction"], s.Seed, p.Int("MinimumExampleCountPerLeaf")))) { ReadsText = false, StartingPoints = ExtraTreesBinaryStarts },
         ];
         return [.. all.Where(t => isAvailable?.Invoke(t.Name) ?? true).Select(ScaledIfLinear).Select(WithStartingPoints)];
     }
@@ -319,7 +321,7 @@ public static class CandidateCatalog
     /// and a table they do not still starts where it always did.
     /// </remarks>
     private static TrainerCandidate WithStartingPoints(TrainerCandidate candidate)
-        => StartingPointsOf(candidate.Name) is { Count: > 0 } points ? candidate with { StartingPoints = points } : candidate;
+        => candidate.StartingPoints.Count > 0 ? candidate : StartingPointsOf(candidate.Name) is { Count: > 0 } points ? candidate with { StartingPoints = points } : candidate;
 
     private static IReadOnlyList<IReadOnlyDictionary<string, double>> StartingPointsOf(string name) => name switch
     {
@@ -457,6 +459,26 @@ public static class CandidateCatalog
         SearchDimension.Integer("NumberOfLeaves", 4, MostExtraTreesLeaves, logBase: true, defaultValue: 4),
         SearchDimension.Double("FeatureFraction", 0.01, 1, logBase: true, defaultValue: 1),
     ]);
+
+    /// <summary>
+    /// Extra trees of two classes: those of <see cref="ExtraTreesSpace"/>, and the fewest rows of a leaf. A leaf's answer is the share of one class among its rows, and
+    /// grown out it is none or all of one row.
+    /// </summary>
+    public static SearchSpace ExtraTreesBinarySpace { get; } = new([
+        .. ExtraTreesSpace.Dimensions,
+        SearchDimension.Integer("MinimumExampleCountPerLeaf", 1, 64, logBase: true, defaultValue: 8),
+    ]);
+
+    private static IReadOnlyList<IReadOnlyDictionary<string, double>> ExtraTreesBinaryStarts { get; } =
+        [ExtraTreesBinaryStart(25, 0.3, 2), ExtraTreesBinaryStart(100, 0.3, 2), ExtraTreesBinaryStart(100, 1, 8)];
+
+    private static Dictionary<string, double> ExtraTreesBinaryStart(int trees, double features, int rows) => new()
+    {
+        ["NumberOfTrees"] = trees,
+        ["NumberOfLeaves"] = MostExtraTreesLeaves,
+        ["FeatureFraction"] = features,
+        ["MinimumExampleCountPerLeaf"] = rows,
+    };
 
     /// <summary>
     /// LightGBM (<c>lgbm_search_space.json</c>), without the subsample fraction: ML.NET bags only every
