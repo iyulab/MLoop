@@ -1,0 +1,170 @@
+[
+ {
+  "id": 451,
+  "name": "irish",
+  "task": "binary",
+  "target": "Leaving_Certificate",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 470,
+  "name": "profb",
+  "task": "binary",
+  "target": "Home/Away",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 802,
+  "name": "pbcseq",
+  "task": "binary",
+  "target": "binaryClass",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 897,
+  "name": "colleges_aaup",
+  "task": "binary",
+  "target": "binaryClass",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 930,
+  "name": "colleges_usnews",
+  "task": "binary",
+  "target": "binaryClass",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 981,
+  "name": "kdd_internet_usage",
+  "task": "binary",
+  "target": "Who_Pays_for_Access_Work",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 983,
+  "name": "cmc",
+  "task": "binary",
+  "target": "binaryClass",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 990,
+  "name": "eucalyptus",
+  "task": "binary",
+  "target": "binaryClass",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 993,
+  "name": "kdd_ipums_la_97-small",
+  "task": "binary",
+  "target": "binaryClass",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1002,
+  "name": "ipums_la_98-small",
+  "task": "binary",
+  "target": "binaryClass",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1000,
+  "name": "hypothyroid",
+  "task": "binary",
+  "target": "binaryClass",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1023,
+  "name": "soybean",
+  "task": "binary",
+  "target": "binaryClass",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1037,
+  "name": "ada_prior",
+  "task": "binary",
+  "target": "label",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1112,
+  "name": "KDDCup09_churn",
+  "task": "binary",
+  "target": "CHURN",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1114,
+  "name": "KDDCup09_upselling",
+  "task": "binary",
+  "target": "UPSELLING",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1486,
+  "name": "nomao",
+  "task": "binary",
+  "target": "Class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 6332,
+  "name": "cylinder-bands",
+  "task": "binary",
+  "target": "band_type",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 23381,
+  "name": "dresses-sales",
+  "task": "binary",
+  "target": "Class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 38,
+  "name": "sick",
+  "task": "binary",
+  "target": "Class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 41005,
+  "name": "jungle_chess_2pcs_endgame_rat_rat",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 43595,
+  "name": "Loan-Predication",
+  "task": "binary",
+  "target": "Loan_Status",
+  "openml_licence": "CC0: Public Domain"
+ },
+ {
+  "id": 45035,
+  "name": "albert",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 46553,
+  "name": "Loan_Status",
+  "task": "binary",
+  "target": "loan_status",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46925,
+  "name": "Employee",
+  "task": "binary",
+  "target": "LeaveOrNot",
+  "openml_licence": "CC0: Public Domain"
+ }
+]
