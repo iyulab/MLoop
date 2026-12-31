@@ -1,0 +1,212 @@
+[
+ {
+  "id": 46918,
+  "name": "credit-g",
+  "task": "binary",
+  "target": "good_or_bad_customer",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46952,
+  "name": "qsar-biodeg",
+  "task": "binary",
+  "target": "Biodegradable",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46915,
+  "name": "churn",
+  "task": "binary",
+  "target": "CustomerChurned",
+  "openml_licence": "MIT License"
+ },
+ {
+  "id": 46910,
+  "name": "bank-marketing",
+  "task": "binary",
+  "target": "SubscribeTermDeposit",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46947,
+  "name": "online_shoppers_intention",
+  "task": "binary",
+  "target": "Revenue",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46962,
+  "name": "taiwanese_bankruptcy_prediction",
+  "task": "binary",
+  "target": "Bankrupt",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46979,
+  "name": "jm1",
+  "task": "binary",
+  "target": "defects",
+  "openml_licence": "Public Domain"
+ },
+ {
+  "id": 46950,
+  "name": "polish_companies_bankruptcy",
+  "task": "binary",
+  "target": "company_bankrupt",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46958,
+  "name": "splice",
+  "task": "multiclass",
+  "target": "SiteType",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46960,
+  "name": "students_dropout_and_academic_success",
+  "task": "multiclass",
+  "target": "AcademicOutcome",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46906,
+  "name": "anneal",
+  "task": "multiclass",
+  "target": "classes",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46905,
+  "name": "Amazon_employee_access",
+  "task": "binary",
+  "target": "ResourceApproved",
+  "openml_licence": "Public Domain"
+ },
+ {
+  "id": 46911,
+  "name": "Bank_Customer_Churn",
+  "task": "binary",
+  "target": "churn",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 46913,
+  "name": "blood-transfusion-service-center",
+  "task": "binary",
+  "target": "DonatedBloodInMarch2007",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46916,
+  "name": "coil2000_insurance_policies",
+  "task": "binary",
+  "target": "MobileHomePolicy",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46919,
+  "name": "credit_card_clients_default",
+  "task": "binary",
+  "target": "DefaultOnPaymentNextMonth",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46921,
+  "name": "diabetes",
+  "task": "binary",
+  "target": "TestedPositiveForDiabetes",
+  "openml_licence": "CC0 1.0"
+ },
+ {
+  "id": 46924,
+  "name": "E-CommereShippingData",
+  "task": "binary",
+  "target": "ArrivedLate",
+  "openml_licence": "Public Domain"
+ },
+ {
+  "id": 46927,
+  "name": "Fitness_Club",
+  "task": "binary",
+  "target": "attended",
+  "openml_licence": "Public Domain"
+ },
+ {
+  "id": 46930,
+  "name": "hazelnut-spread-contaminant-detection",
+  "task": "binary",
+  "target": "Contaminated",
+  "openml_licence": "CC BY-SA"
+ },
+ {
+  "id": 46932,
+  "name": "heloc",
+  "task": "binary",
+  "target": "RiskPerformance",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 46935,
+  "name": "HR_Analytics_Job_Change_of_Data_Scientists",
+  "task": "binary",
+  "target": "LookingForJobChange",
+  "openml_licence": "CC0 1.0"
+ },
+ {
+  "id": 46937,
+  "name": "in_vehicle_coupon_recommendation",
+  "task": "binary",
+  "target": "AcceptCoupon",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46938,
+  "name": "Is-this-a-good-customer",
+  "task": "binary",
+  "target": "bad_client_target",
+  "openml_licence": "CC0 1.0"
+ },
+ {
+  "id": 46940,
+  "name": "Marketing_Campaign",
+  "task": "binary",
+  "target": "Response",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 46941,
+  "name": "maternal_health_risk",
+  "task": "multiclass",
+  "target": "RiskLevel",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46956,
+  "name": "seismic-bumps",
+  "task": "binary",
+  "target": "HighEnergySeismicBump",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46963,
+  "name": "website_phishing",
+  "task": "multiclass",
+  "target": "WebsiteType",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46969,
+  "name": "NATICUSdroid",
+  "task": "binary",
+  "target": "Malware",
+  "openml_licence": "CC BY 4.0"
+ },
+ {
+  "id": 46980,
+  "name": "MIC",
+  "task": "multiclass",
+  "target": "LET_IS",
+  "openml_licence": "CC BY 4.0"
+ }
+]
