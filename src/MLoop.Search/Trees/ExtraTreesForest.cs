@@ -9,7 +9,8 @@ namespace MLoop.Search.Trees;
 /// <param name="Leaves">The most leaves of a tree. From the number of rows up a tree grows until its leaves hold one answer each.</param>
 /// <param name="FeatureFraction">The share of the features a split is chosen among, drawn anew for every split.</param>
 /// <param name="Seed">Draws the features and the thresholds.</param>
-public sealed record ExtraTreesOptions(int Trees = 100, int Leaves = int.MaxValue, double FeatureFraction = 1, int Seed = 1);
+/// <param name="RowsPerLeaf">The fewest rows a leaf holds.</param>
+public sealed record ExtraTreesOptions(int Trees = 100, int Leaves = int.MaxValue, double FeatureFraction = 1, int Seed = 1, int RowsPerLeaf = 1);
 
 /// <summary>
 /// A regression forest of extremely randomized trees (Geurts et al., 2006): every tree reads all the rows, and a split takes, of one random
@@ -25,17 +26,25 @@ internal sealed class ExtraTreesForest : IRowModel
     /// <summary>What a forest's text starts with, where a network's has 1.</summary>
     public const int Form = 2;
 
+    /// <summary>The same for a forest that answers the log-odds of its trees' mean.</summary>
+    public const int LogOddsForm = 3;
+
     // A node is a row of the three: the feature it asks of and where its right side starts (its left side is the next node), or -1 and the leaf's answer.
     private readonly int[] _feature, _right, _roots;
     private readonly float[] _value;
+    private readonly bool _logOdds;
 
-    private ExtraTreesForest(int inputs, int[] roots, int[] feature, int[] right, float[] value) => (Inputs, _roots, _feature, _right, _value) = (inputs, roots, feature, right, value);
+    private ExtraTreesForest(int inputs, int[] roots, int[] feature, int[] right, float[] value, bool logOdds)
+        => (Inputs, _roots, _feature, _right, _value, _logOdds) = (inputs, roots, feature, right, value, logOdds);
 
     /// <inheritdoc/>
     public int Inputs { get; }
 
-    /// <summary>Trains a forest on rows laid end to end in <paramref name="x"/>.</summary>
-    public static ExtraTreesForest Train(float[] x, int inputs, float[] y, float[]? rowWeights, ExtraTreesOptions options, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Trains a forest on rows laid end to end in <paramref name="x"/>. With <paramref name="logOdds"/> the answers it learns are shares from 0 to 1, and it gives the
+    /// log-odds of the share.
+    /// </summary>
+    public static ExtraTreesForest Train(float[] x, int inputs, float[] y, float[]? rowWeights, ExtraTreesOptions options, CancellationToken cancellationToken = default, bool logOdds = false)
     {
         var rows = y.Length;
         var columns = new float[x.Length];
@@ -81,8 +90,11 @@ internal sealed class ExtraTreesForest : IRowModel
                     value[roots[t] + n] += mean;
             }
         }
-        return new ExtraTreesForest(inputs, roots, feature, right, value);
+        return new ExtraTreesForest(inputs, roots, feature, right, value, logOdds);
     }
+
+    /// <summary>How far a share is held off 0 and 1 for its log-odds.</summary>
+    internal const double Edge = 1e-6;
 
     /// <inheritdoc/>
     public Func<ReadOnlySpan<float>, float> Reader() => Answer;
@@ -97,14 +109,15 @@ internal sealed class ExtraTreesForest : IRowModel
                 node = row[feature] <= _value[node] ? node + 1 : _right[node];
             sum += _value[node];
         }
-        return (float)(sum / _roots.Length);
+        var mean = sum / _roots.Length;
+        return (float)(_logOdds ? Math.Log(Math.Max(mean, Edge) / Math.Max(1 - mean, Edge)) : mean);
     }
 
     /// <inheritdoc/>
     public string Write()
     {
         // Where a right side starts is told by the order of the nodes, and the feature fits two bytes: a forest is large.
-        int[] shape = [Form, Inputs, _roots.Length, _feature.Length];
+        int[] shape = [_logOdds ? LogOddsForm : Form, Inputs, _roots.Length, _feature.Length];
         var features = Array.ConvertAll(_feature, f => (ushort)(f + 1));   // 0 for a leaf
         using var stream = new MemoryStream(16 + 6 * _feature.Length);
         stream.Write(MemoryMarshal.AsBytes<int>(shape));
@@ -142,11 +155,11 @@ internal sealed class ExtraTreesForest : IRowModel
             if (feature[n] >= 0)
                 above.Push(n);
         }
-        return tree == trees && above.Count == 0 && feature[^1] < 0 ? new ExtraTreesForest(inputs, roots, feature, right, value) : throw Broken();
+        return tree == trees && above.Count == 0 && feature[^1] < 0 ? new ExtraTreesForest(inputs, roots, feature, right, value, shape[0] == LogOddsForm) : throw Broken();
     }
 
     /// <summary>The nodes tree by tree, for a reader that writes the forest in another form.</summary>
-    public ForestNodes Nodes() => new() { Roots = [.. _roots], Feature = [.. _feature], Right = [.. _right], Value = [.. _value] };
+    public ForestNodes Nodes() => new() { Roots = [.. _roots], Feature = [.. _feature], Right = [.. _right], Value = [.. _value], LogOdds = _logOdds };
 
     // xorshift64* from a seed spread by splitmix64: a tree of every row draws once for each feature of each node.
     private struct Draw
@@ -311,9 +324,10 @@ internal sealed class ExtraTreesForest : IRowModel
             }
             node.Value = (float)(sum / total);
             var spread = squares - sum * sum / total;
-            if (count < 2 || !(spread > 1e-10 * squares))
+            if (count < 2 * options.RowsPerLeaf || !(spread > 1e-10 * squares))
                 return node;
 
+            var fewest = options.RowsPerLeaf;
             var left = _features.Length;
             for (var asked = 0; left > 0 && (asked < _drawn || node.Gain <= 0); asked++)
             {
@@ -342,6 +356,8 @@ internal sealed class ExtraTreesForest : IRowModel
                 var rightTotal = total - leftTotal;
                 if (!(leftTotal > 0) || !(rightTotal > 0))
                     continue;
+                if (fewest > 1 && (leftTotal < fewest * total / count || rightTotal < fewest * total / count))
+                    continue;   // weighted rows are counted by their share of the weight
                 var rightSum = sum - leftSum;
                 var gain = leftSum * leftSum / leftTotal + rightSum * rightSum / rightTotal - sum * sum / total;
                 // A split that takes nothing is still a split: what it parts may be split again. It is taken when no other is left.
