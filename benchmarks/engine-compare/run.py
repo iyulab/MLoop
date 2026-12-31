@@ -48,7 +48,7 @@ def within_one_se(mean, se):
 SYSTEMS = ['mloop', 'mloop-defaults', 'flaml', 'flaml-nogbm', 'lightgbm', 'xgboost', 'automl-legacy']
 # run only when named in --systems: the blend costs an extra search's worth of time;
 # the single-family FLAML arms attribute a gap to a learner family
-OPTIONAL_SYSTEMS = ['mloop-ensemble', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
+OPTIONAL_SYSTEMS = ['mloop-ensemble', 'mloop-ensemble-declared', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # the optional systems that stand for another searcher (or a restriction of one) and are read against `mloop` in their own table
 OTHER_SYSTEMS = ['mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # rows `mloop-refit` holds back for the model's own test; `mloop` holds back 5 % (the product's own `train` needs a test partition)
@@ -220,13 +220,27 @@ def test_split(train_rows):
     return 0.05 if train_rows is None else min(0.05, REFIT_HOLDOUT_ROWS / train_rows)
 
 
-def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=None):
+def declared_categories(train, target):
+    import pandas as pd
+    return [c for c in train.columns if c != target and isinstance(train[c].dtype, pd.CategoricalDtype) and train[c].nunique() > 2]
+
+
+def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=None, categories=()):
     project = os.path.join(work, 'mloop-project')
     shutil.rmtree(project, ignore_errors=True)
     init = subprocess.run(mloop + ['init', 'mloop-project', '--task', TASK_FLAG[entry['task']]],
                           cwd=work, capture_output=True, text=True)
     if not os.path.isdir(project):
         return {'error': 'init failed: ' + (init.stdout + init.stderr)[-300:]}
+    if categories:
+        # What the frame says is a category and the file does not: a category written in numbers.
+        config = os.path.join(project, 'mloop.yaml')
+        with open(config, encoding='utf-8') as file:
+            text = file.read()
+        head = next(line for line in text.splitlines(keepends=True) if line.startswith('    task: '))
+        declared = ''.join(f'      {json.dumps(c)}:\n        type: categorical\n' for c in categories)
+        with open(config, 'w', encoding='utf-8') as file:
+            file.write(text.replace(head, head + '    columns:\n' + declared))
     started = time.time()
     train = subprocess.run(mloop + ['train', os.path.join(work, 'train.csv'), '--label', entry['target'],
                                     '--task', TASK_FLAG[entry['task']], '--time', str(budget), '--no-promote', '--json']
@@ -468,8 +482,9 @@ def run_all(args):
                         print(entry['name'], seed, name, json.dumps(result.get('test') or result.get('error'))[:100], flush=True)
                     continue
                 try:
-                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-refit'):
-                        result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system == 'mloop-ensemble',
+                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-ensemble-declared', 'mloop-refit'):
+                        result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system.startswith('mloop-ensemble'),
+                                           categories=declared_categories(train, entry['target']) if system == 'mloop-ensemble-declared' else (),
                                            train_rows=len(train) if system == 'mloop-refit' else None)
                     elif system == 'automl-legacy':
                         result = run_automl_legacy(shlex.split(args.automl_legacy), entry, work, args.budget)
