@@ -1,0 +1,247 @@
+[
+ {
+  "id": 29,
+  "name": "credit-approval",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 44,
+  "name": "spambase",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 151,
+  "name": "electricity",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 179,
+  "name": "adult",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 310,
+  "name": "mammography",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1046,
+  "name": "mozilla4",
+  "task": "binary",
+  "target": "state",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1049,
+  "name": "pc4",
+  "task": "binary",
+  "target": "c",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1050,
+  "name": "pc3",
+  "task": "binary",
+  "target": "c",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1067,
+  "name": "kc1",
+  "task": "binary",
+  "target": "defects",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1120,
+  "name": "MagicTelescope",
+  "task": "binary",
+  "target": "class:",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1220,
+  "name": "Click_prediction_small",
+  "task": "binary",
+  "target": "click",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1471,
+  "name": "eeg-eye-state",
+  "task": "binary",
+  "target": "Class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1480,
+  "name": "ilpd",
+  "task": "binary",
+  "target": "Class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1487,
+  "name": "ozone-level-8hr",
+  "task": "binary",
+  "target": "Class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 1489,
+  "name": "phoneme",
+  "task": "binary",
+  "target": "Class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 40536,
+  "name": "SpeedDating",
+  "task": "binary",
+  "target": "match",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 40983,
+  "name": "wilt",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 41143,
+  "name": "jasmine",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 41144,
+  "name": "madeline",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 41146,
+  "name": "sylvine",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 41156,
+  "name": "ada",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 41160,
+  "name": "rl",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 42178,
+  "name": "telco-customer-churn",
+  "task": "binary",
+  "target": "Churn",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 42192,
+  "name": "compas-two-years",
+  "task": "binary",
+  "target": "two_year_recid",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 42493,
+  "name": "airlines",
+  "task": "binary",
+  "target": "Delay",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 43551,
+  "name": "Employee-Turnover-at-TECHCO",
+  "task": "binary",
+  "target": "turnover",
+  "openml_licence": "Attribution 4.0 International (CC BY 4.0)"
+ },
+ {
+  "id": 43890,
+  "name": "law-school-admission-bianry",
+  "task": "binary",
+  "target": "ugpagt3",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 43892,
+  "name": "national-longitudinal-survey-binary",
+  "task": "binary",
+  "target": "income96gt17",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 43893,
+  "name": "ibm-employee-attrition",
+  "task": "binary",
+  "target": "Attrition",
+  "openml_licence": "Open Database License (ODbL) + Database Content License(DbCL)"
+ },
+ {
+  "id": 43946,
+  "name": "eye_movements",
+  "task": "binary",
+  "target": "label",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 45558,
+  "name": "Pulsar-Dataset-HTRU2",
+  "task": "binary",
+  "target": "class",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 46431,
+  "name": "HMEQ_Data",
+  "task": "binary",
+  "target": "bad",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 46468,
+  "name": "Give-Me-Some-Credit-Sampled",
+  "task": "binary",
+  "target": "SeriousDlqin2yrs",
+  "openml_licence": "Public"
+ },
+ {
+  "id": 46874,
+  "name": "student_depression_dataset",
+  "task": "binary",
+  "target": "Depression",
+  "openml_licence": "Kaggle, Apache 2.0"
+ },
+ {
+  "id": 46951,
+  "name": "Pumpkin_Seeds",
+  "task": "binary",
+  "target": "SeedType",
+  "openml_licence": "Public"
+ }
+]
