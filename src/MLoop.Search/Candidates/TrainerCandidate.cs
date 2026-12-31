@@ -59,7 +59,7 @@ public sealed record TrainerCandidate(
     /// <summary>
     /// The candidate for a table with a category column: whether a split divides the values into two sets is searched with the rest, and every starting point
     /// is tried with sets, the last one without them as well. Neither way is the better one on every table: on public tables the same trees erred up to a third less
-    /// with sets, and on one of few rows a value half as much again.
+    /// with sets, and on one two thirds more.
     /// </summary>
     internal TrainerCandidate ForCategories()
     {

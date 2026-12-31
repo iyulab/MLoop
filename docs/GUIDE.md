@@ -301,6 +301,10 @@ portable model scored accuracy 0.9848, AUC 0.9948 against 0.9865, 0.9874 for the
 and category columns train the same either way. Binary classification, multiclass classification and
 regression; the experiment records `portable: true`.
 
+**Category columns** are one-hot encoded, one feature a value. In a regression the boosted trees (`FastTree`, `LightGbm`) can also divide a
+category's values into two sets at one split, which reads a column of many values in fewer splits. The search tries both ways and records the one
+a trial used among its settings (`CategoricalSplit`: `sets` or `one-value`); there is nothing to set.
+
 **Ensemble training** (`--ensemble`, or `ensemble: true` under the model in `mloop.yaml`; binary
 and multiclass classification and regression) keeps the out-of-fold answers of the search's best ten trials, and of the
 best two of each trainer, and looks for a weighted average of up to five of them that scores better, on the run's metric, than the

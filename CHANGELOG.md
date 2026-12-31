@@ -47,6 +47,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A regression reads a category of many values better.** FastTree and LightGBM set one value apart from all the others at a split, so a category of hundreds of values took them many
+  splits; they can now divide the values into two sets at one, and the search tries both ways on a table with a category column (`CategoricalSplit` among a trial's settings: `sets` or `one-value`).
+  On 18 public tables that were not used to choose it, `--ensemble` erred less on nine and more on three, by 1.4 % less on average, and by up to 17 %. Neither way is the better one everywhere,
+  which is why it is searched. A table without a category column is searched as before. `mloop export onnx` writes such trees itself: ML.NET's converter writes them wrongly.
 - **`train --ensemble` on a regression also tries extra trees (`ExtraTrees`)**, a forest whose every tree reads all the rows and draws its thresholds at random. ML.NET has no such
   trainer; it is MLoop's own. The forest is part of the one `model.zip`, reads a missing value as one above every threshold, and is written by `mloop export onnx`. A tree has at most
   10,000 leaves and a forest 256 trees, which keeps the model file in the tens of megabytes. Not tried on a table with a text column, nor without `--ensemble`.
