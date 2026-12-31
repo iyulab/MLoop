@@ -147,6 +147,32 @@ public sealed class OnnxBlendExportTests : IDisposable
         Assert.True(strange.Passed, string.Join(", ", strange.MaxAbsDifference));
     }
 
+    private static IEstimator<ITransformer> ForestOfTwoClasses(MLContext ml, int rows)
+        => Features(ml).Append(ExtraTreesTrainer.OfTwoClasses(ml, new TrainerColumns("flag", "Features"), new ExtraTreesOptions(12, RowsPerLeaf: rows)));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AForestOfTwoClasses_AloneAndInABlend(bool alone)
+    {
+        var (data, loader) = Table("flag", DataKind.Boolean);
+        ITransformer model = alone
+            ? ForestOfTwoClasses(_ml, 1).Fit(data)
+            : EnsembleChain.Fit(_ml,
+            [
+                new EnsembleMember(ml => ForestOfTwoClasses(ml, 1), 2),
+                new EnsembleMember(ml => Features(ml).Append(ml.BinaryClassification.Trainers.FastTree("flag", numberOfTrees: 10)), 1),
+                new EnsembleMember(ml => ForestOfTwoClasses(ml, 9), 3),
+            ], data, EnsembleKind.Binary);
+
+        foreach (var rows in new[] { data, StrangeRows(loader) })
+        {
+            var result = ExportAndCompare(model, "flag", data, loader, rows);
+            Assert.Equal(["Probability", "Score"], result.MaxAbsDifference.Keys.Order(StringComparer.Ordinal));
+            Assert.True(result.Passed, string.Join(", ", result.MaxAbsDifference) + $"; {result.LabelMismatches} labels differ");
+        }
+    }
+
     [Fact]
     public void ABlendWithANetworkAndTwoForests_AndMembersHeldNearTheLabels()
     {

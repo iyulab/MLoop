@@ -93,9 +93,6 @@ internal sealed class ExtraTreesForest : IRowModel
         return new ExtraTreesForest(inputs, roots, feature, right, value, logOdds);
     }
 
-    /// <summary>How far a share is held off 0 and 1 for its log-odds.</summary>
-    internal const double Edge = 1e-6;
-
     /// <inheritdoc/>
     public Func<ReadOnlySpan<float>, float> Reader() => Answer;
 
@@ -110,7 +107,7 @@ internal sealed class ExtraTreesForest : IRowModel
             sum += _value[node];
         }
         var mean = sum / _roots.Length;
-        return (float)(_logOdds ? Math.Log(Math.Max(mean, Edge) / Math.Max(1 - mean, Edge)) : mean);
+        return (float)(_logOdds ? Math.Log(Math.Max(mean, ForestNodes.Edge) / Math.Max(1 - mean, ForestNodes.Edge)) : mean);
     }
 
     /// <inheritdoc/>
