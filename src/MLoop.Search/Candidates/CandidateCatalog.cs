@@ -38,13 +38,14 @@ public static class CandidateCatalog
                 LearningRate = p["LearningRate"],
                 MaximumBinCountPerFeature = p.Int("MaximumBinCountPerFeature"),
                 FeatureFraction = p["FeatureFraction"],
+                CategoricalSplit = SplitsIntoSets(p),
                 DiskTranspose = false,
                 NumberOfThreads = s.Threads,
                 Seed = s.Seed,
                 LabelColumnName = c.Label,
                 FeatureColumnName = c.Features,
                 ExampleWeightColumnName = c.Weight,
-            })),
+            })) { CanSplitCategoriesIntoSets = true },
             new("FastForest", FastForestSpace, 4.283, (ml, p, c, s) => ml.BinaryClassification.Trainers.FastForest(new FastForestBinaryTrainer.Options
             {
                 NumberOfTrees = p.Int("NumberOfTrees"),
@@ -69,13 +70,14 @@ public static class CandidateCatalog
                     L1Regularization = p["L1Regularization"],
                     L2Regularization = p["L2Regularization"],
                 },
+                UseCategoricalSplit = SplitsIntoSets(p),
                 NumberOfThreads = s.Threads,
                 Seed = s.Seed,
                 Deterministic = true,
                 LabelColumnName = c.Label,
                 FeatureColumnName = c.Features,
                 ExampleWeightColumnName = c.Weight,
-            })),
+            })) { CanSplitCategoriesIntoSets = true },
             new("LbfgsLogisticRegression", LbfgsSpace, 11.513, (ml, p, c, s) => ml.BinaryClassification.Trainers.LbfgsLogisticRegression(new LbfgsLogisticRegressionBinaryTrainer.Options
             {
                 L1Regularization = p.Single("L1Regularization"),
