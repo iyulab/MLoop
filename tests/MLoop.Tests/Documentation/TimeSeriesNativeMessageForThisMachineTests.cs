@@ -33,6 +33,19 @@ public sealed class TimeSeriesNativeMessageForThisMachineTests
         Assert.DoesNotContain("arm64", message, StringComparison.Ordinal);
     }
 
+    /// <summary>An Apple-silicon machine runs an x64 process too, and that one has a library to load.</summary>
+    [Fact]
+    public void An_x64_process_on_macOS_is_told_which_runtime_to_put_where()
+    {
+        var message = TimeSeriesNativeSupport.UnavailableFor("macOS", Architecture.X64);
+
+        Assert.StartsWith(TimeSeriesNativeSupport.UnavailableLead, message, StringComparison.Ordinal);
+        Assert.Contains("libiomp5.dylib", message, StringComparison.Ordinal);
+        Assert.Contains("runtimes/osx-x64/native", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("no install", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("apt-get", message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Any_other_machine_gets_both_causes_and_every_variant_starts_with_the_same_lead()
     {

@@ -58,6 +58,10 @@ public static class TimeSeriesNativeSupport
         + "'apt-get update && apt-get install -y libomp5', then make libiomp5.so a symlink to libomp.so.5 "
         + "(in the same directory, as the README shows).";
 
+    private const string MacOpenMpAdvice =
+        " On macOS that library looks for an Intel-ABI OpenMP runtime beside itself, and ML.NET does not bundle one: put an x86_64 build of "
+        + "LLVM's libomp.dylib in the folder of libMklImports.dylib (runtimes/osx-x64/native) under the name libiomp5.dylib.";
+
     private const string NoBuildAdvice =
         " ML.NET publishes no osx-arm64 or linux-arm64 build of this library at all, so these algorithms are unavailable there "
         + "and no install resolves it.";
@@ -70,18 +74,19 @@ public static class TimeSeriesNativeSupport
         + NoBuildAdvice;
 
     /// <summary>
-    /// The message for the machine this runs on: <see cref="UnavailableFor"/> of its operating system and architecture.
+    /// The message for the machine this runs on: <see cref="UnavailableFor"/> of its operating system and the architecture of this process —
+    /// an x64 process on an arm64 machine loads the x64 library.
     /// </summary>
     public static string UnavailableHere => UnavailableFor(
         System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX) ? "macOS"
         : System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Linux) ? "Linux"
         : System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows) ? "Windows"
         : "this operating system",
-        System.Runtime.InteropServices.RuntimeInformation.OSArchitecture);
+        System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture);
 
     /// <summary>
     /// The one cause that applies to <paramref name="os"/> on <paramref name="architecture"/>, and what to do about it. On Linux x64
-    /// the runtime is the system's to supply (the install steps); on an arm64 machine there is no build to load, so the sentence says
+    /// the runtime is the system's to supply (the install steps), in an x64 process on macOS it belongs beside the library; in an arm64 process there is no build to load, so the sentence says
     /// the platform cannot run these algorithms and names the place that can (a Linux x64 machine or container) and what needs none
     /// (<c>mloop detect</c>). Any other machine gets both causes.
     /// </summary>
@@ -93,6 +98,8 @@ public static class TimeSeriesNativeSupport
                 + "(a linux/amd64 image after the OpenMP step in the README), or find a series' anomalies here without training: mloop detect <data-file>.";
         if (os == "Linux" && architecture == System.Runtime.InteropServices.Architecture.X64)
             return UnavailableLead + LinuxOpenMpAdvice;
+        if (os == "macOS" && architecture == System.Runtime.InteropServices.Architecture.X64)
+            return UnavailableLead + MacOpenMpAdvice;
         return UnavailableMessage;
     }
 

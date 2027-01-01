@@ -160,6 +160,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **An x64 process on Apple silicon is told why time-series training cannot run in it.** It was told that no build of the library exists for the machine; the x64 library is there and lacks an OpenMP runtime beside it, and the message now says which file to put where.
 - **`mloop validate` reads the `expression` of an `add-column` step.** One it does not know, or a `concat:` of one column, passed validation and stopped the run. The guide now shows both forms, `copy:` and `concat:`.
 - **`retrain` and `sample create` follow a `prep:` step that makes or renames a column.** The labeled answers were written with the columns the steps had made and without the ones they were made
   from, so the file could not be merged with the training file, and a model trained on the answers alone had nothing to prepare. They are written as the training file has them. `predict --log`
