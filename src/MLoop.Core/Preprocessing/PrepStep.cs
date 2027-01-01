@@ -63,7 +63,7 @@ public class PrepStep
     public bool KeepFirst { get; set; } = true;
 
     /// <summary>
-    /// DateTime format string for parse-datetime
+    /// DateTime format string for parse-datetime, and for extract-date when its dates are not in a form read without one
     /// </summary>
     public string? Format { get; set; }
 

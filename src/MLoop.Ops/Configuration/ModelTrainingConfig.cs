@@ -386,7 +386,13 @@ public static class ModelTrainingConfig
         if (!RowWeights.Supports(definition.Task) || !string.IsNullOrWhiteSpace(definition.SplitTime) || !string.IsNullOrWhiteSpace(definition.SplitGroup)
             || definition.Prep?.FirstOrDefault(s => MLoop.Core.Preprocessing.PrepStepRules.Canonical(s.Type) == "extract-date" && !string.IsNullOrWhiteSpace(s.Column)) is not { } step)
             return null;
-        return $"The model reads parts of the date '{step.Column}', and is tested on rows drawn from the same period it is trained on. If it will be asked about later dates, "
-            + $"that score is too good: hold out the latest rows instead, with --split-time {step.Column} (split_time in mloop.yaml).";
+        return TimeNotice(step.Column!);
     }
+
+    /// <param name="column">The date.</param>
+    /// <param name="format">The form its dates are written in when a split by time does not read it.</param>
+    internal static string TimeNotice(string column, string? format = null)
+        => $"The model reads parts of the date '{column}', and is tested on rows drawn from the same period it is trained on. If it will be asked about later dates, "
+           + $"that score is too good: hold out the latest rows instead, with --split-time {column} (split_time in mloop.yaml)"
+           + (format is null ? "." : $", after a `prep:` step that writes its dates year first: `type: parse-datetime`, `column: {column}`, `format: {format}`.");
 }

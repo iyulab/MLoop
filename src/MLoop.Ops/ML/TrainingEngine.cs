@@ -9,6 +9,7 @@ using MLoop.Core.Evaluation;
 using MLoop.Core.Hooks;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
+using MLoop.Core.Preprocessing;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
 using MLoop.Extensibility.Hooks;
@@ -570,12 +571,45 @@ public class TrainingEngine : ITrainingEngine
                $"fileprepper string -m lower -c {label} -i <file> -o <new file>. Training keeps them apart.";
     }
 
+    /// <summary>
+    /// The date columns of <paramref name="dataFilePath"/> a run reads by their parts: in the tasks whose trainers learn a label from the columns of a row, those
+    /// nothing is declared about. The time the rows are split by is one of them: the time itself is no feature, and its month or its day of the week comes round again in
+    /// the later period. The rows made of many series are not: what they read of a date is the series' own.
+    /// </summary>
+    public static IReadOnlyList<DatePartsPlan> DatesReadByParts(TrainingConfig config, string dataFilePath)
+        => config.Panel is null && RowWeights.Supports(config.Task)
+            ? DateParts.Find(dataFilePath, new[] { config.LabelColumn }
+                .Concat(config.ClaimedColumns.Where(c => !string.Equals(c, config.SplitTime, StringComparison.OrdinalIgnoreCase)))
+                .Concat(config.DeclaredColumns))
+            : [];
+
+    /// <summary>
+    /// What to say when the dates of <paramref name="dates"/> are read and the rows are split without looking at time, or <c>null</c> - also where the definition's own
+    /// steps read a date, of which <see cref="Configuration.ModelTrainingConfig.TimeNotice(Configuration.ModelDefinition)"/> has said it. An hour alone comes round every day.
+    /// </summary>
+    internal static string? TimeNotice(TrainingConfig config, IReadOnlyList<DatePartsPlan> dates, IReadOnlyList<PrepStep>? declared)
+        => string.IsNullOrEmpty(config.SplitTime) && string.IsNullOrEmpty(config.SplitGroup)
+           && declared?.Any(s => PrepStepRules.Canonical(s.Type) == "extract-date") != true
+           && dates.FirstOrDefault(d => d.Parts.Any(p => !p.EndsWith("_Hour", StringComparison.Ordinal) && !p.EndsWith("_Minute", StringComparison.Ordinal))) is { } date
+            ? Configuration.ModelTrainingConfig.TimeNotice(date.Column, date.Format)
+            : null;
+
+    private static string DatePartsNote(DatePartsPlan date)
+        => $"[Info] Date column '{date.Column}' is read by its parts: {string.Join(", ", date.Parts.Select(p => p[(date.Column.Length + 1)..]))}"
+           + (date.Format is null ? "" : $" (written as {date.Format})")
+           + $". To leave it out: `{date.Column}:` with `type: ignore` under the model's `columns:`.";
+
+    /// <summary>What a person reads when nothing in a date column says whether the day or the month is written first.</summary>
+    internal static string EitherWayDatesWarning(IReadOnlyList<string> columns)
+        => $"Every date of {string.Join(", ", columns.Select(c => $"'{c}'"))} can be read with the month first or with the day first, and is read with the month first. "
+           + "If the day is first, say so with a step under the model's `prep:`: `type: extract-date`, `column:`, `format: d/M/yyyy`.";
+
     internal static string ExclusionReason(string marker) => marker switch
     {
         SchemaDataTypes.ExcludedIdentifier => " — a distinct value in every row",
         SchemaDataTypes.ExcludedConstant => " — the same value in every row",
         SchemaDataTypes.ExcludedSparse => " — mostly missing",
-        SchemaDataTypes.ExcludedDateTime => " — dates are not read as features; derive date parts with `mloop prep` if they matter",
+        SchemaDataTypes.ExcludedDateTime => " — a date is not a feature as it is written; a `prep:` step makes one of it (`extract-date`, with the `format:` it is written in)",
         SchemaDataTypes.ExcludedStructured => " — a list or record in every row; unpack it into rows or columns first",
         _ => "",
     };
@@ -818,6 +852,27 @@ public class TrainingEngine : ITrainingEngine
             if (config.Event is { } watched)
                 Notices.Warn(watched.Caution(config.LabelColumn));
 
+            // A date nobody declared anything about is read by its parts: the steps a user would declare, recorded with the model below, so every row
+            // scored later goes through them. Before the checks and the exclusions, which then judge the parts like any column.
+            var dates = DatesReadByParts(config, dataFilePath);
+            if (dates.Count > 0)
+            {
+                var stepsDeclared = config.AppliedPrepSteps;
+                dataFilePath = ScratchFiles.Advance(dataFilePath, DateParts.Apply(dataFilePath, dates), originalDataFile);
+                config = config with
+                {
+                    DataFile = dataFilePath,
+                    TestDataFile = string.IsNullOrEmpty(config.TestDataFile) ? config.TestDataFile : DateParts.Apply(config.TestDataFile, dates),
+                    AppliedPrepSteps = [.. config.AppliedPrepSteps ?? [], .. dates.Select(d => d.Step)],
+                };
+                foreach (var date in dates)
+                    Notices.Narrate(DatePartsNote(date));
+                if (dates.Where(d => d.EitherWay).Select(d => d.Column).ToList() is { Count: > 0 } eitherWay)
+                    Notices.Warn(EitherWayDatesWarning(eitherWay));
+                if (TimeNotice(config, dates, stepsDeclared) is { } timeNotice)
+                    Notices.Warn(timeNotice);
+            }
+
             // Validate data quality before training (label column + dataset size)
             var dataQualityValidator = new DataQualityValidator(_mlContext);
             var qualityResult = dataQualityValidator.ValidateTrainingData(dataFilePath, config.LabelColumn, config.Task, config.ColumnOverrides?.Keys);
@@ -909,7 +964,8 @@ public class TrainingEngine : ITrainingEngine
                         "check the spelling in the model's `columns:` of mloop.yaml; an override for a column the data lacks has no effect.");
             }
 
-            foreach (var group in readsFeatures ? featureExclusions.GroupBy(c => c.Reason) : [])
+            // A date read by its parts was announced above; the column itself stays in the table, as no feature.
+            foreach (var group in readsFeatures ? featureExclusions.Where(c => !dates.Any(d => d.Column.Equals(c.Name, StringComparison.OrdinalIgnoreCase))).GroupBy(c => c.Reason) : [])
             {
                 Notices.Warn(
                     $"Excluded from features ({group.Key}): {string.Join(", ", group.Select(c => c.Name))}{ExclusionReason(group.Key)}");
@@ -935,7 +991,9 @@ public class TrainingEngine : ITrainingEngine
             var indexLike = readsFeatures
                 ? CsvDataLoader.DetectMonotonicColumns(dataFilePath, config.LabelColumn)
                     .Where(c => !config.FeatureExclusions.Contains(c, StringComparer.OrdinalIgnoreCase)
-                                && !config.ClaimedColumns.Contains(c, StringComparer.OrdinalIgnoreCase))
+                                && !config.ClaimedColumns.Contains(c, StringComparer.OrdinalIgnoreCase)
+                                // The day of the year of daily rows counts up; it is no row number.
+                                && !dates.Any(d => d.Parts.Contains(c, StringComparer.OrdinalIgnoreCase)))
                     .ToList()
                 : [];
             if (indexLike.Count > 0)

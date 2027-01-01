@@ -169,8 +169,17 @@ public class DataPipelineExecutor
 
         var features = ParseDateFeatures(step.Features);
 
+        if (string.IsNullOrEmpty(step.Format))
+            return pipeline.ExtractDateFeatures(column, features, step.RemoveOriginal);
+
+        // Read in the form named, and left as it was written: the column is the caller's.
+        var written = column + " as written";
+        pipeline.AddColumn(written, row => row.GetValueOrDefault(column, ""));
+        pipeline.ParseDateTime(column, step.Format);
         pipeline.ExtractDateFeatures(column, features, step.RemoveOriginal);
-        return pipeline;
+        if (!step.RemoveOriginal)
+            pipeline.AddColumn(column, row => row.GetValueOrDefault(written, ""));
+        return pipeline.RemoveColumns(written);
     }
 
     private static DataPipeline ApplyParseDatetime(DataPipeline pipeline, PrepStep step)

@@ -52,14 +52,16 @@ public sealed class FeatureSelection
             return config;
 
         var reading = selection.Read(CsvDataLoader.FeatureColumnsLeft(dataFile, null, [], []), projectRoot,
-            [config.LabelColumn, .. config.RoleColumns]);
+            // The time the rows are split by is no feature, but its parts are unless it is left out here too.
+            [config.LabelColumn, .. config.RoleColumns.Where(c => !string.Equals(c, config.SplitTime, StringComparison.OrdinalIgnoreCase))]);
         if (reading.Unmatched.Count > 0)
         {
             warn?.Invoke($"Feature selection: {string.Join(", ", reading.Unmatched)} — no column of {Path.GetFileName(dataFile)} has that name or matches; " +
                          "check the spelling under `features:` in mloop.yaml (upper and lower case differ).");
         }
 
-        var overrides = new Dictionary<string, string>(config.ColumnOverrides ?? [], StringComparer.OrdinalIgnoreCase);
+        var overrides = (config.ColumnOverrides ?? []).Where(o => config.DeclaredColumns.Contains(o.Key, StringComparer.OrdinalIgnoreCase))
+            .ToDictionary(o => o.Key, o => o.Value, StringComparer.OrdinalIgnoreCase);
         foreach (var column in reading.Excluded)
             overrides[column] = "ignore";
         return config with { ColumnOverrides = overrides, Features = null };

@@ -84,6 +84,9 @@ public sealed class TrainSplitTimeTests : IDisposable
 
     private const string DateParts = "    prep:\n      - type: extract-date\n        column: day\n        features: [year, month, dayofweek]\n";
 
+    // The date itself and its parts: a model whose questions do not say when they are asked.
+    private const string WithoutTheDay = "    columns:\n      day:\n        type: ignore\n";
+
     /// <summary>What the run said, its line wrapping undone.</summary>
     private static async Task<string> TrainAsync(params string[] more)
     {
@@ -170,6 +173,64 @@ public sealed class TrainSplitTimeTests : IDisposable
     }
 
     [Fact]
+    public async Task ThePartsOfTheTimeItself_AreRead_UnlessItIsLeftOut()
+    {
+        await ProjectAsync(Drifting());
+        Assert.Contains("--split-time day (split_time in mloop.yaml).", await TrainAsync("--no-promote", "--max-trials", "1"));   // nothing is declared about the date, and it is read
+
+        Assert.DoesNotContain("is tested on rows drawn from the same period", await TrainAsync("--no-promote", "--max-trials", "1", "--split-time", "day"));
+        string[] Features(ExperimentData experiment) => [.. experiment.Config.InputSchema!.Columns.Where(c => c.Purpose == "Feature").Select(c => c.Name)];
+        var byTime = await ExperimentAsync("exp-002");
+        Assert.Contains("day_DayOfWeek", Features(byTime));
+        Assert.DoesNotContain("day", Features(byTime));
+        Assert.Equal("day", byTime.Config.SplitTime);
+
+        // What a file needs is the date, and not what was made of it.
+        await File.WriteAllTextAsync("asked.csv", "line,x\n0,0.5\n");
+        var (exit, output, error) = await CliRunner.RunAsync("predict", "asked.csv", "--experiment", "exp-002", "--json");
+        Assert.Equal(1, exit);
+        Assert.Contains("Missing required columns: day. ", output + error, StringComparison.Ordinal);
+
+        var yaml = await File.ReadAllTextAsync("mloop.yaml");
+        var at = yaml.IndexOf("    label: y", StringComparison.Ordinal);
+        foreach (var left in new[] { WithoutTheDay, "    features:\n      keep: [line, x]\n" })
+        {
+            await File.WriteAllTextAsync("mloop.yaml", yaml.Insert(at, left));
+            await TrainAsync("--no-promote", "--max-trials", "1", "--split-time", "day");
+        }
+        Assert.Equal(["line", "x"], Features(await ExperimentAsync("exp-003")));
+        Assert.Equal(["line", "x"], Features(await ExperimentAsync("exp-004")));
+    }
+
+    [Theory]
+    [InlineData("lot", "", "Month", false)]
+    [InlineData("", "day", "Month", false)]
+    [InlineData("", "", "Hour,Minute", false)]
+    [InlineData("", "", "Month,Hour", true)]
+    public void AScoreOfTheSamePeriod_IsSaidToBeOne_WhereADateIsRead(string group, string time, string parts, bool said)
+    {
+        var config = new MLoop.Core.Models.TrainingConfig { ModelName = "m", DataFile = "t.csv", LabelColumn = "y", Task = "regression", TimeLimitSeconds = 1, Metric = "auto", SplitGroup = group, SplitTime = time };
+        var plan = new DatePartsPlan("sold", [.. parts.Split(',').Select(p => "sold_" + p)], "d/M/yyyy", EitherWay: false, new PrepStep { Type = "extract-date", Column = "sold" });
+        var notice = TrainingEngine.TimeNotice(config, [plan], declared: null);
+        Assert.Equal(said, notice is not null);
+        if (notice is not null)
+            Assert.Contains("`type: parse-datetime`, `column: sold`, `format: d/M/yyyy`", notice, StringComparison.Ordinal);
+        Assert.Null(TrainingEngine.TimeNotice(config, [plan], [new PrepStep { Type = "extract-date", Column = "other" }]));   // said of the definition already
+    }
+
+    [Fact]
+    public async Task ADateWithItsDayFirst_IsSplitBy_AfterTheStepTheNoticeNames()
+    {
+        var rng = new Random(5);
+        var csv = "day,line,x,y\n" + string.Concat(Enumerable.Range(0, 400).Select(d =>
+            string.Create(CultureInfo.InvariantCulture, $"{Start.AddDays(d):dd'/'MM'/'yyyy},{d % 2},{rng.NextDouble():F4},{rng.NextDouble():F4}\n")));
+        await ProjectAsync(csv, prep: "    prep:\n      - type: parse-datetime\n        column: day\n        format: d/M/yyyy\n");
+        var said = await TrainAsync("--no-promote", "--max-trials", "1", "--split-time", "day");
+        Assert.Contains("Split by the time in 'day': 2021-01-01", said, StringComparison.Ordinal);
+        Assert.Contains("Date column 'day' is read by its parts", said, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task RowsSetApartByTheCaller_DoNotReplaceTheLaterPeriod()
     {
         // What a retraining turn passes: rows of its own to decide on. Taken as the test rows they would be of any time, and the score would not be of a later one.
@@ -187,10 +248,10 @@ public sealed class TrainSplitTimeTests : IDisposable
     {
         var rng = new Random(2);
         await ProjectAsync("day,line,x,y\n" + string.Concat(Enumerable.Range(0, 1200).Select(i => (Line: i % 2, X: rng.NextDouble(), Day: i / 2)).Select(r =>
-            string.Create(CultureInfo.InvariantCulture, $"{Start.AddDays(r.Day):yyyy-MM-dd},{r.Line},{r.X:F4},{50 + 3 * r.Line + 5 * r.X + rng.NextDouble():F3}\n"))));
+            string.Create(CultureInfo.InvariantCulture, $"{Start.AddDays(r.Day):yyyy-MM-dd},{r.Line},{r.X:F4},{50 + 3 * r.Line + 5 * r.X + rng.NextDouble():F3}\n"))), prep: carried ? null : WithoutTheDay);
         await TrainAsync("--split-time", "day", "--max-trials", "2");
         await File.WriteAllTextAsync("mloop.yaml",
-            "project: p\nmodels:\n  default:\n    task: regression\n    label: y\n    split_time: day\n    training:\n      max_trials: 2\n");
+            "project: p\nmodels:\n  default:\n    task: regression\n    label: y\n    split_time: day\n" + (carried ? "" : WithoutTheDay) + "    training:\n      max_trials: 2\n");
         async Task Run(params string[] args)
         {
             var (exit, output, error) = await CliRunner.RunAsync(args);
@@ -244,7 +305,7 @@ public sealed class TrainSplitTimeTests : IDisposable
             var (a, b, c) = (rng.NextDouble(), rng.NextDouble(), rng.NextDouble());
             csv.Append(CultureInfo.InvariantCulture, $"{Start.AddDays(i / 2):yyyy-MM-dd},{a:F4},{b:F4},{c:F4},{4 * a + (b > .5 ? 2 : 0) * c + 2 * (rng.NextDouble() - .5):F4}\n");
         }
-        await ProjectAsync(csv.ToString());
+        await ProjectAsync(csv.ToString(), prep: WithoutTheDay);
         await TrainAsync("--no-promote", "--split-time", "day", "--ensemble", "--max-trials", "12");
         var experiment = await ExperimentAsync("exp-001");
         Assert.Equal("day", experiment.Config.SplitTime);

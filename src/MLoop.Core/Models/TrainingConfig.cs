@@ -115,6 +115,9 @@ public record TrainingConfig
 
     private readonly Dictionary<string, string>? _columnOverrides;
 
+    /// <summary>The columns something was declared about, without those that are in <see cref="ColumnOverrides"/> for their role.</summary>
+    public IReadOnlyCollection<string> DeclaredColumns => _columnOverrides is null ? [] : _columnOverrides.Keys;
+
     /// <summary>
     /// The selection of features as it was declared. Training reads it against the columns of its file, into
     /// <see cref="ColumnOverrides"/> (<see cref="FeatureSelection.Applied"/>), before anything asks which columns are features.

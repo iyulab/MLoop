@@ -102,6 +102,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A date is read by its parts in classification and regression.** A date column was left out of the features, and with it the hour of the day and the season. `mloop train` and `POST /train` now
+  read its year, month, day, hour, minute, day of the week and day of the year, where the rows differ in them, and say so; the steps are recorded with the model, so rows are scored with the
+  date as it is. `type: ignore` under `columns:` leaves a date out, as before. Dates with the day first (`25/07/2015`, `25.07.2015 08:30`) and compact ones with a time (`20150725T083000`)
+  are now seen as dates by every task; they were read as categories. An `extract-date` step takes a `format:`.
+  The column `--split-time` names is read the same way. When the rows are split without looking at time, training says that the score is not one of later dates, as it does for a declared
+  `extract-date`. *Migration:* rows to predict now need the dates the model read; leave a date out (`type: ignore`) when they will not have it.
 - **A regression reads a category of many values better.** FastTree and LightGBM set one value apart from all the others at a split, so a category of hundreds of values took them many
   splits; they can now divide the values into two sets at one, and the search tries both ways on a table with a category column (`CategoricalSplit` among a trial's settings: `sets` or `one-value`).
   On 18 public tables that were not used to choose it, `--ensemble` erred less on nine and more on three, by 1.4 % less on average, and by up to 17 %. Neither way is the better one everywhere,
@@ -150,6 +156,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A column an `extract-date` step made of a date named `...datetime` or `...timestamp` (`created_timestamp_Hour`) was taken for a date itself and left out of the features.
 - **`train --ensemble` on a binary table weighs trials of every trainer.** `FastForest` gives a score and no probability, so its trials were left out of the
   blend and of the best single score a blend has to beat: where a forest was the best trial, a blend that scored worse than it out of fold could be
   saved in its place. Such a trial now enters with the calibrated probability it would be saved with, and its member serves the same one.

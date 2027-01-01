@@ -368,8 +368,8 @@ on both sides. The share is of the rows, so a busier period counts for more time
 
 The column holds dates (`2024-01-15`, `2024-01-15 09:30`) or numbers that grow with time (a year, a step,
 a Unix time), in every row; a date with its day first (`31/12/2023`) is not guessed at and is refused. It is
-never a feature: every time the model will be asked about is past the ones it has seen. Parts that come round
-again are — make them with the `extract-date` prep step, without `remove_original`. Training says so when a model
+never a feature: every time the model will be asked about is past the ones it has seen. Its parts are read, as
+those of any date (below), because they come round again; `type: ignore` under `columns:` leaves them out. Training says so when a model
 reads parts of a date and its rows are split without looking at time.
 
 Training names the two periods, and `testPeriod` carries them in the `result` event of `train --json` and
@@ -528,7 +528,7 @@ reported once, as `Excluded from features (<reason>): <columns> — <what that m
 
 | Reason | Rule | Why |
 |---|---|---|
-| `DateTime` | The values parse as dates or times | ML.NET would featurize the text into thousands of character n-grams; extract date features with `mloop prep` instead |
+| `DateTime` | The values parse as dates or times (in classification and regression a date is read by its parts instead, below) | ML.NET would featurize the text into thousands of character n-grams |
 | `Sparse` | More than 90% of the values are missing | Nothing to learn from, and a wide sparse text column can exhaust memory |
 | `Constant` | Every row holds the same value (a column with one value in some rows and nothing in the others is kept — whether the value is there can be the signal) | Zero predictive signal |
 | `Identifier` | A **text** column in which every row carries its own distinct, whitespace-free value — a customer id, an order number, a UUID | Pure noise as a feature, and a leak path whenever the id encodes something about the label |
@@ -542,6 +542,23 @@ whole file before the split, with the command to exclude it.
 
 The decision is taken once, on the whole training file, and applied to every partition — so a
 column that happens to be constant inside one split cannot give that split a different feature width.
+
+**A date is read by its parts** in classification and regression: `sold_at` becomes `sold_at_Year`, `_Month`, `_Day`, `_Hour`, `_Minute`,
+`_DayOfWeek` (0 is Sunday) and `_DayOfYear`, each where two rows differ in it. `mloop train` says so for each date column. They are the columns an `extract-date` step makes, and the
+step is recorded with the model: `predict`, `evaluate` and the server take rows with the date as it is. An exported ONNX model takes the parts.
+A date is read with the month first (`03/04/2025` is the 4th of March) unless the column has a day past the 12th that says otherwise; when nothing in it says, training warns, and a
+step of your own with the `format:` settles it. Such a step also chooses the parts; `type: ignore` under `columns:` leaves a date out.
+
+```yaml
+prep:
+  - type: extract-date
+    column: sold_at
+    format: d/M/yyyy                   # when the dates are not read without one
+    features: [month, day_of_week]     # all of them when left out
+```
+
+A date can flatter a score: with rows split at random, a model may learn which days were unusual, which says nothing about days to come. If the model is meant for later
+rows, split them by time (`--split-time sold_at`, above): training says so when it reads a date and the split did not look at time.
 
 **To exclude a column yourself**, declare it in the project (this is policy, not a data change):
 

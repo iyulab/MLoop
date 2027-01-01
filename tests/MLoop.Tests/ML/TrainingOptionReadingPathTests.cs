@@ -3,6 +3,7 @@ using System.Text.Json;
 using MLoop.Core.Export;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
+using MLoop.Core.Preprocessing;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
 using MLoop.Ops.FileSystem;
@@ -67,9 +68,9 @@ public class TrainingOptionReadingPathTests : IDisposable
 
         var expected = File.ReadLines(test).Skip(1).Select(l => l.Split(',')[^1]).ToList();
 
-        // mloop predict on a file
+        // mloop predict on a file: the command prepares the rows as the training rows were (a date by its parts), and so does the server
         var output = Path.Combine(_tempDir, "out.csv");
-        await new PredictionEngine().PredictAsync(modelPath, test, output, schema,
+        await new PredictionEngine().PredictAsync(modelPath, ScoringPrep.Apply(test, schema, null), output, schema,
             CategoricalMapper.UnknownValueStrategy.Auto, cancellationToken: default,
             labelColumnOverride: "label", preserveColumns: null, interval: null, taskType: "binary-classification");
         var header = File.ReadLines(output).First().TrimStart('﻿').Split(',');
@@ -77,7 +78,7 @@ public class TrainingOptionReadingPathTests : IDisposable
         var filed = File.ReadLines(output).Skip(1).Select(l => l.Split(',')[predictedIndex]).ToList();
 
         // The serving path, on rows
-        var rows = PredictionEngine.LoadCsvAsRows(test, schema, "label");
+        var rows = PredictionEngine.LoadCsvAsRows(ScoringPrep.Apply(test, schema, null), schema, "label");
         var served = new PredictionEngine().PredictWithService(rows, schema, modelPath, "binary-classification", "label");
         var servedLabels = served.Rows.Select(r => r.PredictedLabel ?? "").ToList();
 
@@ -107,14 +108,14 @@ public class TrainingOptionReadingPathTests : IDisposable
         var expected = File.ReadLines(test).Skip(1).Select(l => l.Split(',')[^1]).ToList();
 
         var output = Path.Combine(_tempDir, "mout.csv");
-        await new PredictionEngine().PredictAsync(modelPath, test, output, schema,
+        await new PredictionEngine().PredictAsync(modelPath, ScoringPrep.Apply(test, schema, null), output, schema,
             CategoricalMapper.UnknownValueStrategy.Auto, cancellationToken: default,
             labelColumnOverride: "label", preserveColumns: null, interval: null, taskType: "multiclass-classification");
         var header = File.ReadLines(output).First().TrimStart('﻿').Split(',');
         var predictedIndex = Array.IndexOf(header, "PredictedLabel");
         var filed = File.ReadLines(output).Skip(1).Select(l => l.Split(',')[predictedIndex]).ToList();
 
-        var rows = PredictionEngine.LoadCsvAsRows(test, schema, "label");
+        var rows = PredictionEngine.LoadCsvAsRows(ScoringPrep.Apply(test, schema, null), schema, "label");
         var served = new PredictionEngine().PredictWithService(rows, schema, modelPath, "multiclass-classification", "label");
         var servedLabels = served.Rows.Select(r => r.PredictedLabel ?? "").ToList();
 
