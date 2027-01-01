@@ -48,7 +48,7 @@ def within_one_se(mean, se):
 SYSTEMS = ['mloop', 'mloop-defaults', 'flaml', 'flaml-nogbm', 'lightgbm', 'xgboost', 'automl-legacy']
 # run only when named in --systems: the blend costs an extra search's worth of time;
 # the single-family FLAML arms attribute a gap to a learner family
-OPTIONAL_SYSTEMS = ['mloop-ensemble', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
+OPTIONAL_SYSTEMS = ['mloop-by-time', 'mloop-by-time-refit', 'mloop-random-refit', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # the optional systems that stand for another searcher (or a restriction of one) and are read against `mloop` in their own table
 OTHER_SYSTEMS = ['mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # rows `mloop-refit` holds back for the model's own test; `mloop` holds back 5 % (the product's own `train` needs a test partition)
@@ -150,6 +150,22 @@ def load_parquet(entry, cache, attempts=8):
 def split(entry, df, seed, work):
     from sklearn.model_selection import train_test_split
     y = df[entry['target']]
+    if 'later' in entry:
+        # Trained on the earlier rows, tested on the fifth of the rows that follow: seed 0 cuts at 40 %, each next one 10 % later.
+        import pandas as pd
+        when = df[entry['later']].astype(str)
+        if entry['later_format'] == 'gym':
+            when, entry = when.str[:19], dict(entry, later_format=None)
+        at = pd.to_datetime(when, format=entry['later_format'] or 'mixed', errors='coerce', utc=True)
+        # The time is written year first for every system, the form a split by time reads.
+        df = df.assign(**{entry['later']: at.dt.strftime('%Y-%m-%d' if (at.dropna() == at.dropna().dt.normalize()).all() else '%Y-%m-%d %H:%M:%S')})[at.notna()]
+        order = at.dropna().sort_values(kind='stable').index
+        cut = int(len(df) * (0.4 + 0.1 * seed))
+        train, test = df.loc[order[:cut]].sample(frac=1, random_state=seed), df.loc[order[cut:cut + len(df) // 5]]
+        os.makedirs(work, exist_ok=True)
+        train.to_csv(os.path.join(work, 'train.csv'), index=False)
+        test.to_csv(os.path.join(work, 'test.csv'), index=False)
+        return train, test
     strat = y if entry['task'] != 'regression' and y.value_counts().min() >= 2 else None
     train, test = train_test_split(df, test_size=0.2, random_state=seed, stratify=strat)
     os.makedirs(work, exist_ok=True)
@@ -220,18 +236,26 @@ def test_split(train_rows):
     return 0.05 if train_rows is None else min(0.05, REFIT_HOLDOUT_ROWS / train_rows)
 
 
-def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=None):
+def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=None, ignored=(), extra=()):
     project = os.path.join(work, 'mloop-project')
     shutil.rmtree(project, ignore_errors=True)
     init = subprocess.run(mloop + ['init', 'mloop-project', '--task', TASK_FLAG[entry['task']]],
                           cwd=work, capture_output=True, text=True)
     if not os.path.isdir(project):
         return {'error': 'init failed: ' + (init.stdout + init.stderr)[-300:]}
+    if ignored:
+        config = os.path.join(project, 'mloop.yaml')
+        with open(config, encoding='utf-8') as file:
+            text = file.read()
+        head = next(line for line in text.splitlines(keepends=True) if line.startswith('    task: '))
+        declared = ''.join(f'      {json.dumps(c)}:\n        type: ignore\n' for c in ignored)
+        with open(config, 'w', encoding='utf-8') as file:
+            file.write(text.replace(head, head + '    columns:\n' + declared))
     started = time.time()
     train = subprocess.run(mloop + ['train', os.path.join(work, 'train.csv'), '--label', entry['target'],
                                     '--task', TASK_FLAG[entry['task']], '--time', str(budget), '--no-promote', '--json']
                            + (['--metric', OPTIMIZE[entry['task']], '--test-split', '%.6f' % test_split(train_rows)] if aligned else [])
-                           + (['--ensemble'] if ensemble else ['--no-ensemble'] if aligned else []),
+                           + (['--ensemble'] if ensemble else ['--no-ensemble'] if aligned else []) + list(extra),
                            cwd=project, capture_output=True, text=True)
     wall = time.time() - started
     result, trials, failure = None, 0, None
@@ -257,7 +281,7 @@ def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=No
         test_metrics = json.loads(evaluated.stdout)['testMetrics']
     except (ValueError, KeyError):
         return {'error': 'evaluate failed: ' + (evaluated.stdout + evaluated.stderr)[-300:]}
-    row = {'learner': result.get('bestTrainer'), 'trials': trials, 'wall_s': round(wall, 1), 'test': test_metrics,
+    row = {'learner': result.get('bestTrainer'), 'trials': trials, 'wall_s': round(wall, 1), 'test': test_metrics, 'reported': result.get('metrics'),
            'trial_log': read_trials(project, result['experimentId'])}
     if ensemble:
         row['ensemble'] = read_ensemble_outcome(project, result['experimentId'])
@@ -455,6 +479,13 @@ def run_all(args):
                     continue
                 if df is None:
                     df = load_table(entry, cache)
+                    if 'dates' in entry:
+                        df = df.drop(columns=[c for c in entry['drop'] if c in df]).dropna(subset=[entry['target']])
+                        if entry['task'] == 'binary':
+                            df = df[df[entry['target']].isin(df[entry['target']].value_counts().index[:2])]
+                            if isinstance(df[entry['target']].dtype, __import__('pandas').CategoricalDtype):
+                                df[entry['target']] = df[entry['target']].cat.remove_unused_categories()
+                        df = (df.sample(entry['rows'], random_state=0) if len(df) > entry['rows'] else df).reset_index(drop=True)
                     train, test = split(entry, df, seed, work)
                 if system == 'ensemble':
                     try:
@@ -468,8 +499,10 @@ def run_all(args):
                         print(entry['name'], seed, name, json.dumps(result.get('test') or result.get('error'))[:100], flush=True)
                     continue
                 try:
-                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-refit'):
-                        result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system == 'mloop-ensemble',
+                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-by-time', 'mloop-by-time-refit', 'mloop-random-refit', 'mloop-refit'):
+                        result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system != 'mloop' and system != 'mloop-defaults' and system != 'mloop-refit',
+                                           extra=(['--split-time', entry['later']] if 'by-time' in system else []) + (['--refit-full'] if system in ('mloop-by-time-refit', 'mloop-random-refit') else []),
+                                           ignored=[c for c in entry['dates'] if c in df] if system == 'mloop-ensemble-no-dates' else (),
                                            train_rows=len(train) if system == 'mloop-refit' else None)
                     elif system == 'automl-legacy':
                         result = run_automl_legacy(shlex.split(args.automl_legacy), entry, work, args.budget)

@@ -1,0 +1,177 @@
+[
+ {
+  "id": 42876,
+  "name": "workers",
+  "task": "regression",
+  "target": "UltimateIncurredClaimCost",
+  "openml_licence": "CC0",
+  "dates": [
+   "DateTimeOfAccident",
+   "DateReported"
+  ],
+  "drop": [
+   "ClaimDescription"
+  ],
+  "rows": 30000
+ },
+ {
+  "id": 43734,
+  "name": "nashville",
+  "task": "regression",
+  "target": "Sale_Price",
+  "openml_licence": "CC0: Public Domain",
+  "dates": [
+   "Sale_Date"
+  ],
+  "drop": [
+   "Unnamed:_0",
+   "Unnamed:_0.1",
+   "Parcel_ID",
+   "Property_Address",
+   "Legal_Reference",
+   "Owner_Name",
+   "Address",
+   "image",
+   "Suite/_Condo___#"
+  ],
+  "rows": 30000
+ },
+ {
+  "id": 42897,
+  "name": "bias_correction",
+  "task": "regression",
+  "target": "Next_Tmax",
+  "openml_licence": "CC-BY",
+  "dates": [
+   "Date"
+  ],
+  "drop": [
+   "Next_Tmin"
+  ],
+  "rows": 30000
+ },
+ {
+  "id": 43746,
+  "name": "uber",
+  "task": "regression",
+  "target": "pickups",
+  "openml_licence": "CC0: Public Domain",
+  "dates": [
+   "pickup_dt"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 43752,
+  "name": "gym",
+  "task": "regression",
+  "target": "number_people",
+  "openml_licence": "Database: Open Database, Contents: Database Contents",
+  "dates": [
+   "date"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 43751,
+  "name": "solar",
+  "task": "regression",
+  "target": "Radiation",
+  "openml_licence": "Database: Open Database, Contents: Database Contents",
+  "dates": [
+   "Data",
+   "Time",
+   "TimeSunRise",
+   "TimeSunSet"
+  ],
+  "drop": [
+   "UNIXTime"
+  ],
+  "rows": 30000
+ },
+ {
+  "id": 46340,
+  "name": "french_load",
+  "task": "regression",
+  "target": "Load",
+  "openml_licence": "Public",
+  "dates": [
+   "date"
+  ],
+  "drop": [
+   "Unnamed: 0"
+  ],
+  "rows": 30000
+ },
+ {
+  "id": 46263,
+  "name": "campsite",
+  "task": "regression",
+  "target": "uebernachtungen_anzahl",
+  "openml_licence": "CC-BY",
+  "dates": [
+   "date"
+  ],
+  "drop": [
+   "ankuenfte_anzahl",
+   "durchsch_aufenthaltsdauer_tage",
+   "ankuenfte_veraenderung_zum_vorjahreszeitraum_prozent",
+   "uebernachtungen_veraenderung_zum_vorjahreszeitraum_prozent"
+  ],
+  "rows": 30000
+ },
+ {
+  "id": 43250,
+  "name": "garments",
+  "task": "regression",
+  "target": "actual_productivity",
+  "openml_licence": "Public",
+  "dates": [
+   "date"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 46369,
+  "name": "fraud",
+  "task": "binary",
+  "target": "is_fraud",
+  "openml_licence": "CC BY 4.0",
+  "dates": [
+   "trans_date_trans_time",
+   "dob"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 42143,
+  "name": "nfl",
+  "task": "binary",
+  "target": "result1",
+  "openml_licence": "CC0",
+  "dates": [
+   "date"
+  ],
+  "drop": [
+   "score1",
+   "score2"
+  ],
+  "rows": 30000
+ },
+ {
+  "id": 47248,
+  "name": "essex",
+  "task": "regression",
+  "target": "price_gbp",
+  "openml_licence": "CC BY",
+  "dates": [
+   "date"
+  ],
+  "drop": [],
+  "rows": 30000
+ }
+]

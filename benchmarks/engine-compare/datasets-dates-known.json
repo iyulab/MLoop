@@ -1,0 +1,162 @@
+[
+ {
+  "id": 42079,
+  "name": "house_sales",
+  "task": "regression",
+  "target": "price",
+  "openml_licence": "CC0 Public Domain",
+  "dates": [
+   "date"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 42998,
+  "name": "metro_traffic",
+  "task": "regression",
+  "target": "traffic_volume",
+  "openml_licence": "Publicly available",
+  "dates": [
+   "date_time"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 43820,
+  "name": "avocado",
+  "task": "regression",
+  "target": "AveragePrice",
+  "openml_licence": "Database: Open Database, Contents:  Original Authors",
+  "dates": [
+   "Date"
+  ],
+  "drop": [
+   "Unnamed:_0"
+  ],
+  "rows": 30000
+ },
+ {
+  "id": 46315,
+  "name": "weather_au",
+  "task": "binary",
+  "target": "RainTomorrow",
+  "openml_licence": "Publicly available",
+  "dates": [
+   "Date"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 42961,
+  "name": "parking",
+  "task": "regression",
+  "target": "Occupancy",
+  "openml_licence": "Publicly available",
+  "dates": [
+   "LastUpdated"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 43383,
+  "name": "superstore",
+  "task": "regression",
+  "target": "Sales",
+  "openml_licence": "GPL 2",
+  "dates": [
+   "Order_Date",
+   "Ship_Date"
+  ],
+  "drop": [
+   "Row_ID",
+   "Order_ID",
+   "Customer_ID",
+   "Customer_Name",
+   "Product_ID",
+   "Product_Name"
+  ],
+  "rows": 30000
+ },
+ {
+  "id": 42125,
+  "name": "employee_salaries",
+  "task": "regression",
+  "target": "current_annual_salary",
+  "openml_licence": "Public Domain (CC0)",
+  "dates": [
+   "date_first_hired"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 46940,
+  "name": "marketing",
+  "task": "binary",
+  "target": "Response",
+  "openml_licence": "Public",
+  "dates": [
+   "Dt_Customer"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 46297,
+  "name": "seoul_bike",
+  "task": "regression",
+  "target": "13",
+  "openml_licence": "CC BY 4.0",
+  "dates": [
+   "0"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 47247,
+  "name": "basildon",
+  "task": "regression",
+  "target": "price_gbp",
+  "openml_licence": "CC BY",
+  "dates": [
+   "date"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 43606,
+  "name": "california",
+  "task": "binary",
+  "target": "Target",
+  "openml_licence": "CC0: Public Domain",
+  "dates": [
+   "Date"
+  ],
+  "drop": [],
+  "rows": 30000
+ },
+ {
+  "id": 43641,
+  "name": "violations",
+  "task": "binary",
+  "target": "violation_type",
+  "openml_licence": "CC0: Public Domain",
+  "dates": [
+   "date",
+   "time"
+  ],
+  "drop": [
+   "Unnamed:_0",
+   "location",
+   "description",
+   "model"
+  ],
+  "rows": 30000
+ }
+]
