@@ -130,7 +130,7 @@ public static class RowModelSteps
         var bytes = new byte[text.Length / 4 * 3];
         if (!Convert.TryFromBase64Chars(text, bytes, out var length) || length < 16)
             throw new InvalidDataException("The network in this model cannot be read.");
-        return BitConverter.ToInt32(bytes) == ExtraTreesForest.Form ? ExtraTreesForest.Read(bytes.AsSpan(0, length)) : DenseNet.Read(bytes.AsSpan(0, length));
+        return BitConverter.ToInt32(bytes) is ExtraTreesForest.Form or ExtraTreesForest.LogOddsForm ? ExtraTreesForest.Read(bytes.AsSpan(0, length)) : DenseNet.Read(bytes.AsSpan(0, length));
     }
 
     /// <summary>The rows a trainer named <paramref name="what"/> learns from, laid end to end: those with a label and a weight.</summary>
@@ -148,7 +148,7 @@ public static class RowModelSteps
         DataViewSchema.Column[] active = [input.Schema[columns.Features], input.Schema[columns.Label], .. columns.Weight is null ? [] : new[] { input.Schema[columns.Weight] }];
         using var cursor = input.GetRowCursor(active);
         var features = cursor.GetGetter<VBuffer<float>>(active[0]);
-        var label = cursor.GetGetter<float>(active[1]);
+        var label = Labels(cursor, active[1]);
         var weight = columns.Weight is null ? null : cursor.GetGetter<float>(active[2]);
         VBuffer<float> row = default;
         while (cursor.MoveNext())
@@ -169,6 +169,20 @@ public static class RowModelSteps
         for (var i = 0; i < x.Count; i++)
             x[i].CopyTo(flat, i * width);
         return (flat, width, [.. y], w?.ToArray());
+    }
+
+    // A label of two classes is 1 for the positive one.
+    private static ValueGetter<float> Labels(DataViewRowCursor cursor, DataViewSchema.Column column)
+    {
+        if (column.Type is not BooleanDataViewType)
+            return cursor.GetGetter<float>(column);
+        var positive = cursor.GetGetter<bool>(column);
+        return (ref float value) =>
+        {
+            var is1 = false;
+            positive(ref is1);
+            value = is1 ? 1 : 0;
+        };
     }
 
     internal sealed class NetText

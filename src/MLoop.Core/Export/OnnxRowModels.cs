@@ -3,26 +3,37 @@ using System.Text;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Trainers;
+using Microsoft.ML.Trainers.FastTree;
 using MLoop.Search.Networks;
 using MLoop.Search.Trees;
 
 namespace MLoop.Core.Export;
 
 /// <summary>
-/// The small neural networks and forests of extra trees of a model (<see cref="RowModelSteps"/>), for its ONNX graph. ML.NET's converter cannot write one, so it
-/// is given the model with a linear regression standing in for each, and <see cref="Write"/> puts its own operators where the stand-in's one node came out.
+/// The parts of a model that ML.NET's converter cannot write, for its ONNX graph: small neural networks and forests of extra trees (<see cref="RowModelSteps"/>),
+/// and regression trees that split a category's values into two sets. The converter is given the model with a linear regression standing in for each,
+/// and <see cref="Write"/> puts its own operators where the stand-in's one node came out.
 /// </summary>
+/// <remarks>
+/// Trees with such splits it does write, and wrongly: a graph of LightGBM's no runtime loads, and one of FastTree's that answers something else.
+/// </remarks>
 internal sealed class OnnxRowModels
 {
     private const string FeaturesColumn = "Features";
     private const string StandInOperation = "LinearRegressor";
 
-    private readonly List<(float Mark, RowModelContents Model)> _models = [];
+    private readonly List<(float Mark, Action<OnnxProtoWriter, string, string> Write)> _models = [];
 
     private OnnxRowModels(ITransformer model) => Model = model;
 
     /// <summary>The model with those stood in for: the same columns, another answer.</summary>
     public ITransformer Model { get; private set; }
+
+    /// <summary>
+    /// Whether <see cref="Model"/> is one forest of two classes without the step that names the class: that is a lambda, which has no ONNX form, and
+    /// <see cref="OnnxBlend.OfOne"/> writes it. A blend that has such a forest names the class itself.
+    /// </summary>
+    public bool NamesNoClass { get; private set; }
 
     /// <summary>Takes them out of <paramref name="model"/>; a model without one is left as it is.</summary>
     public static OnnxRowModels TakeOut(MLContext mlContext, ITransformer model)
@@ -32,28 +43,59 @@ internal sealed class OnnxRowModels
         var without = new List<ITransformer>();
         for (var i = 0; i < steps.Count; i++)
         {
-            if (RowModelSteps.Contents(mlContext, steps, i) is not { } found)
+            var number = taken._models.Count;
+            if (RowModelSteps.Contents(mlContext, steps, i) is { } found)
             {
-                without.Add(steps[i]);
-                continue;
+                without.Add(StandIn(mlContext, FeaturesColumn, found.Inputs, number + 1, out var mark));
+                taken._models.Add((mark, found.Network is { } net
+                    ? (graph, input, output) => WriteNetwork(graph, net, $"network{number}_", input, output)
+                    : (graph, input, output) => WriteForest(graph, found.Forest!, $"forest{number}", input, output)));
+                i += found.Steps - 1;
+                // Two classes: the step after the forest makes a probability of its answer, and the one after that a class of the probability.
+                if (found.Forest is { LogOdds: true } && i + 2 < steps.Count && OnnxBlend.IsLambda(steps[i + 2]))
+                {
+                    without.Add(steps[i + 1]);
+                    i += 2;
+                    taken.NamesNoClass = true;
+                }
             }
-            without.Add(StandIn(mlContext, found.Inputs, taken._models.Count + 1, out var mark));
-            taken._models.Add((mark, found));
-            i += found.Steps - 1;
+            else if (TreesWithSets(steps[i]) is var (trees, features, width))
+            {
+                without.Add(StandIn(mlContext, features, width, number + 1, out var mark));
+                taken._models.Add((mark, (graph, input, output) => WriteTrees(graph, trees, $"trees{number}", input, output)));
+            }
+            else
+                without.Add(steps[i]);
         }
         if (taken._models.Count > 0)
             taken.Model = new TransformerChain<ITransformer>([.. without]);
+        taken.NamesNoClass &= !without.Any(OnnxBlend.IsLambda);
         return taken;
+    }
+
+    // The trees of a regression, when one of them splits a category's values into two sets.
+    private static (RegressionTreeEnsemble Trees, string Features, int Width)? TreesWithSets(ITransformer step)
+    {
+        if (step is not ISingleFeaturePredictionTransformer<object> { FeatureColumnName: { } features, FeatureColumnType: VectorDataViewType { Size: > 0 and var width } } found)
+            return null;
+        RegressionTreeEnsemble? trees = found.Model switch
+        {
+            Microsoft.ML.Trainers.LightGbm.LightGbmRegressionModelParameters m => m.TrainedTreeEnsemble,
+            FastTreeRegressionModelParameters m => m.TrainedTreeEnsemble,
+            _ => null,
+        };
+        return trees is not null && trees.Trees.Any(t => t.CategoricalSplitFlags.Contains(true)) ? (trees, features, width) : null;
     }
 
     // A regression of the same columns whose only number, its constant, tells which model it stands for. No trained model is all zeros but for
     // that constant. ML.NET makes one only by training, and training on nothing but zeros gives it.
-    private static ITransformer StandIn(MLContext mlContext, int width, int number, out float mark)
+    private static ITransformer StandIn(MLContext mlContext, string features, int width, int number, out float mark)
     {
         var definition = SchemaDefinition.Create(typeof(Row));
+        definition[nameof(Row.Features)].ColumnName = features;
         definition[nameof(Row.Features)].ColumnType = new VectorDataViewType(NumberDataViewType.Single, width);
         var rows = mlContext.Data.LoadFromEnumerable([new Row { Features = new float[width], Label = number }], definition);
-        var step = mlContext.Regression.Trainers.OnlineGradientDescent(nameof(Row.Label), FeaturesColumn).Fit(rows);
+        var step = mlContext.Regression.Trainers.OnlineGradientDescent(nameof(Row.Label), features).Fit(rows);
         LinearRegressionModelParameters trained = step.Model;
         mark = trained.Bias;
         return trained.Weights.All(w => w == 0) && mark != 0 && float.IsFinite(mark)
@@ -74,10 +116,7 @@ internal sealed class OnnxRowModels
             {
                 if (field.Number == OnnxGraph.GraphNode && StandInOf(graph.AsSpan(field.ValueStart..field.End)) is var (which, input, output))
                 {
-                    if (_models[which].Model is { Network: { } net })
-                        WriteNetwork(again, net, $"network{which}_", input, output);
-                    else
-                        WriteForest(again, _models[which].Model.Forest!, $"forest{which}", input, output);
+                    _models[which].Write(again, input, output);
                     written.Add(which);
                 }
                 else
@@ -87,7 +126,7 @@ internal sealed class OnnxRowModels
         });
         return written.Count == _models.Count
             ? result
-            : throw new InvalidOperationException($"{_models.Count - written.Count} of the model's {_models.Count} networks and forests have no place in the converted graph.");
+            : throw new InvalidOperationException($"{_models.Count - written.Count} of the model's {_models.Count} networks, forests and trees have no place in the converted graph.");
     }
 
     // Which model a node stands for, and the names of what it reads and writes.
@@ -184,11 +223,85 @@ internal sealed class OnnxRowModels
         graph.Message(OnnxGraph.GraphNode, OnnxGraph.Node("Identity", prefix + "answer", [x], output));
     }
 
-    // One node of ONNX's operator for tree ensembles. A missing value is not at most a threshold, so it takes the side of those above, as in ForestNodes.
+    // A missing value is not at most a threshold, so it takes the side of those above, as in ForestNodes.
     private static void WriteForest(OnnxProtoWriter graph, ForestNodes forest, string name, string input, string output)
     {
+        var nodes = new List<TreeNode>();
+        for (int n = 0, t = -1; n < forest.Feature.Length; n++)
+        {
+            if (t + 1 < forest.Roots.Length && forest.Roots[t + 1] == n)
+                t++;
+            var id = n - forest.Roots[t];
+            nodes.Add(forest.Feature[n] < 0
+                ? TreeNode.Leaf(t, id, forest.Value[n])
+                : new TreeNode(t, id, AtMost, forest.Feature[n], forest.Value[n], id + 1, forest.Right[n] - forest.Roots[t]));
+        }
+        if (!forest.LogOdds)
+        {
+            WriteTreeNodes(graph, nodes, "AVERAGE", 0, name, input, output);
+            return;
+        }
+
+        string Constant(string called, float value)
+        {
+            graph.Message(OnnxGraph.GraphInitializer, OnnxGraph.Floats($"{name}_{called}", [1], [value]));
+            return $"{name}_{called}";
+        }
+        string Node(string operation, string called, params string[] from)
+        {
+            graph.Message(OnnxGraph.GraphNode, OnnxGraph.Node(operation, $"{name}_{called}", from, $"{name}_{called}"));
+            return $"{name}_{called}";
+        }
+        var share = $"{name}_share";
+        WriteTreeNodes(graph, nodes, "AVERAGE", 0, name, input, share);
+        var edge = Constant("edge", (float)ForestNodes.Edge);
+        var odds = Node("Div", "odds", Node("Max", "held", share, edge), Node("Max", "held_other", Node("Sub", "other", Constant("one", 1), share), edge));
+        graph.Message(OnnxGraph.GraphNode, OnnxGraph.Node("Log", $"{name}_log", [odds], output));
+    }
+
+    // The trees of LightGBM and FastTree. A category is one slot a value, so a row is in a set when one of the set's slots is not zero: a chain of nodes asks
+    // them in turn, and each leads to the same place where it is. Two parents of one node is what ONNX Runtime reads set membership from.
+    private static void WriteTrees(OnnxProtoWriter graph, RegressionTreeEnsemble ensemble, string name, string input, string output)
+    {
+        var nodes = new List<TreeNode>();
+        for (var t = 0; t < ensemble.Trees.Count; t++)
+        {
+            var tree = ensemble.Trees[t];
+            var weight = ensemble.TreeWeights[t];
+            var splits = tree.LeftChild.Count;
+            var next = splits + tree.LeafValues.Count;   // the ids after the tree's own, for the rest of a chain
+            int Id(int child) => child >= 0 ? child : splits + ~child;
+            for (var n = 0; n < splits; n++)
+            {
+                var (left, right) = (Id(tree.LeftChild[n]), Id(tree.RightChild[n]));
+                if (!tree.CategoricalSplitFlags[n])
+                {
+                    nodes.Add(new TreeNode(t, n, AtMost, tree.NumericalSplitFeatureIndexes[n], tree.NumericalSplitThresholds[n], left, right));
+                    continue;
+                }
+                var set = tree.GetCategoricalSplitFeaturesAt(n);
+                for (var i = 0; i < set.Count; i++)
+                    nodes.Add(new TreeNode(t, i == 0 ? n : next++, Above, set[i], 0, right, i == set.Count - 1 ? left : next));
+            }
+            for (var leaf = 0; leaf < tree.LeafValues.Count; leaf++)
+                nodes.Add(TreeNode.Leaf(t, splits + leaf, (float)(tree.LeafValues[leaf] * weight)));
+        }
+        WriteTreeNodes(graph, nodes, "SUM", (float)ensemble.Bias, name, input, output);
+    }
+
+    private const string AtMost = "BRANCH_LEQ", Above = "BRANCH_GT", LeafMode = "LEAF";
+
+    private readonly record struct TreeNode(int Tree, int Id, string Mode, int Feature, float Value, int True, int False)
+    {
+        public static TreeNode Leaf(int tree, int id, float answer) => new(tree, id, LeafMode, 0, answer, 0, 0);
+
+        public bool IsLeaf => Mode == LeafMode;
+    }
+
+    // One node of ONNX's operator for tree ensembles.
+    private static void WriteTreeNodes(OnnxProtoWriter graph, List<TreeNode> nodes, string aggregate, float bias, string name, string input, string output)
+    {
         const int IntList = 7, FloatList = 6, StringList = 8, String = 3;
-        var count = forest.Feature.Length;
         var node = OnnxGraph.Node("TreeEnsembleRegressor", name, [input], output);
         node.String(7, "ai.onnx.ml");
         void Attribute(string attribute, int type, Action<OnnxProtoWriter> values)
@@ -201,32 +314,27 @@ internal sealed class OnnxRowModels
         }
         void Integers(string attribute, IEnumerable<int> values) => Attribute(attribute, IntList, w => w.Integers(8, values));
         void Floats(string attribute, IEnumerable<float> values) => Attribute(attribute, FloatList, w => w.Floats(7, values));
+        var leaves = nodes.Where(n => n.IsLeaf).ToArray();
 
-        var tree = new int[count];
-        for (int n = 0, t = -1; n < count; n++)
-            tree[n] = t + 1 < forest.Roots.Length && forest.Roots[t + 1] == n ? ++t : t;
-        var all = Enumerable.Range(0, count);
-        bool Leaf(int n) => forest.Feature[n] < 0;
-        int InTree(int n) => n - forest.Roots[tree[n]];
-        var leaves = all.Where(Leaf).ToArray();
-
-        Integers("nodes_treeids", tree);
-        Integers("nodes_nodeids", all.Select(InTree));
-        Integers("nodes_featureids", forest.Feature.Select(f => Math.Max(f, 0)));
-        Floats("nodes_values", all.Select(n => Leaf(n) ? 0 : forest.Value[n]));
+        Integers("nodes_treeids", nodes.Select(n => n.Tree));
+        Integers("nodes_nodeids", nodes.Select(n => n.Id));
+        Integers("nodes_featureids", nodes.Select(n => n.Feature));
+        Floats("nodes_values", nodes.Select(n => n.IsLeaf ? 0 : n.Value));
         Attribute("nodes_modes", StringList, w =>
         {
-            for (var n = 0; n < count; n++)
-                w.String(9, Leaf(n) ? "LEAF" : "BRANCH_LEQ");
+            foreach (var n in nodes)
+                w.String(9, n.Mode);
         });
-        Integers("nodes_truenodeids", all.Select(n => Leaf(n) ? 0 : InTree(n) + 1));
-        Integers("nodes_falsenodeids", all.Select(n => Leaf(n) ? 0 : InTree(forest.Right[n])));
-        Integers("target_treeids", leaves.Select(n => tree[n]));
-        Integers("target_nodeids", leaves.Select(InTree));
+        Integers("nodes_truenodeids", nodes.Select(n => n.True));
+        Integers("nodes_falsenodeids", nodes.Select(n => n.False));
+        Integers("target_treeids", leaves.Select(n => n.Tree));
+        Integers("target_nodeids", leaves.Select(n => n.Id));
         Integers("target_ids", leaves.Select(_ => 0));
-        Floats("target_weights", leaves.Select(n => forest.Value[n]));
+        Floats("target_weights", leaves.Select(n => n.Value));
+        if (bias != 0)
+            Floats("base_values", [bias]);
         Attribute("n_targets", 2, w => w.Int(3, 1));
-        Attribute("aggregate_function", String, w => w.String(4, "AVERAGE"));
+        Attribute("aggregate_function", String, w => w.String(4, aggregate));
         graph.Message(OnnxGraph.GraphNode, node);
     }
 

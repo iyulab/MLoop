@@ -326,7 +326,8 @@ public sealed class TrialRunner
         var withMissingValues = Featurizer.ColumnsWithMissingValues(train, roles);
 
         var candidates = textColumns > 0 && _request.Candidates.Any(c => c.ReadsText) ? _request.Candidates.Where(c => c.ReadsText) : _request.Candidates;
-        var schemas = candidates.Select(c => (Id: c.Name, Candidate: c)).ToList();
+        var withCategories = roles.Of(ColumnRole.Categorical).Any(c => c != roles.Label);
+        var schemas = candidates.Select(c => (Id: c.Name, Candidate: withCategories ? c.ForCategories() : c)).ToList();
         // A trainer that fits a model per class costs the more the more classes there are (TrainerCandidate.CostFor): the proposer
         // starts from that, so a label of a hundred classes does not open with a trainer that takes seconds a fold on a few thousand rows.
         var classes = _request.Stratify ? keys.Distinct(StringComparer.Ordinal).Count() : 1;

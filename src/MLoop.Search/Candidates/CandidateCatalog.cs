@@ -94,6 +94,8 @@ public static class CandidateCatalog
                 FeatureColumnName = c.Features,
                 ExampleWeightColumnName = c.Weight,
             })),
+            new(ExtraTreesTrainer.Name, ExtraTreesBinarySpace, 4, (ml, p, c, s) => ExtraTreesTrainer.OfTwoClasses(ml, c, new ExtraTreesOptions(
+                p.Int("NumberOfTrees"), p.Int("NumberOfLeaves"), p["FeatureFraction"], s.Seed, p.Int("MinimumExampleCountPerLeaf")))) { ReadsText = false, StartingPoints = ExtraTreesBinaryStarts },
         ];
         return [.. all.Where(t => isAvailable?.Invoke(t.Name) ?? true).Select(ScaledIfLinear).Select(WithStartingPoints)];
     }
@@ -241,13 +243,14 @@ public static class CandidateCatalog
                 LearningRate = p["LearningRate"],
                 MaximumBinCountPerFeature = p.Int("MaximumBinCountPerFeature"),
                 FeatureFraction = p["FeatureFraction"],
+                CategoricalSplit = SplitsIntoSets(p),
                 DiskTranspose = false,
                 NumberOfThreads = s.Threads,
                 Seed = s.Seed,
                 LabelColumnName = c.Label,
                 FeatureColumnName = c.Features,
                 ExampleWeightColumnName = c.Weight,
-            })),
+            })) { CanSplitCategoriesIntoSets = true },
             new("FastForest", FastForestSpace, 0.374, (ml, p, c, s) => ml.Regression.Trainers.FastForest(new FastForestRegressionTrainer.Options
             {
                 NumberOfTrees = p.Int("NumberOfTrees"),
@@ -272,13 +275,14 @@ public static class CandidateCatalog
                     L1Regularization = p["L1Regularization"],
                     L2Regularization = p["L2Regularization"],
                 },
+                UseCategoricalSplit = SplitsIntoSets(p),
                 NumberOfThreads = s.Threads,
                 Seed = s.Seed,
                 Deterministic = true,
                 LabelColumnName = c.Label,
                 FeatureColumnName = c.Features,
                 ExampleWeightColumnName = c.Weight,
-            })),
+            })) { CanSplitCategoriesIntoSets = true },
             new("Sdca", SdcaSpace, 0.566, (ml, p, c, s) => ml.Regression.Trainers.Sdca(new SdcaRegressionTrainer.Options
             {
                 L1Regularization = p.Single("L1Regularization"),
@@ -317,7 +321,7 @@ public static class CandidateCatalog
     /// and a table they do not still starts where it always did.
     /// </remarks>
     private static TrainerCandidate WithStartingPoints(TrainerCandidate candidate)
-        => StartingPointsOf(candidate.Name) is { Count: > 0 } points ? candidate with { StartingPoints = points } : candidate;
+        => candidate.StartingPoints.Count > 0 ? candidate : StartingPointsOf(candidate.Name) is { Count: > 0 } points ? candidate with { StartingPoints = points } : candidate;
 
     private static IReadOnlyList<IReadOnlyDictionary<string, double>> StartingPointsOf(string name) => name switch
     {
@@ -376,6 +380,10 @@ public static class CandidateCatalog
         ["L1Regularization"] = 2e-10,
         ["L2Regularization"] = 0.01,
     };
+
+    // Only the space for a table with a category column has the choice (TrainerCandidate.ForCategories).
+    private static bool SplitsIntoSets(SearchPoint point)
+        => point.Space.Dimensions.Any(d => d.Name == TrainerCandidate.CategoricalSplit) && point.Choice(TrainerCandidate.CategoricalSplit) == TrainerCandidate.IntoSets;
 
     /// <summary>The trainers that fit a weight per feature — the ones whose features are scaled first.</summary>
     internal static readonly IReadOnlySet<string> LinearTrainers = new HashSet<string>(StringComparer.Ordinal)
@@ -451,6 +459,26 @@ public static class CandidateCatalog
         SearchDimension.Integer("NumberOfLeaves", 4, MostExtraTreesLeaves, logBase: true, defaultValue: 4),
         SearchDimension.Double("FeatureFraction", 0.01, 1, logBase: true, defaultValue: 1),
     ]);
+
+    /// <summary>
+    /// Extra trees of two classes: those of <see cref="ExtraTreesSpace"/>, and the fewest rows of a leaf. A leaf's answer is the share of one class among its rows, and
+    /// grown out it is none or all of one row.
+    /// </summary>
+    public static SearchSpace ExtraTreesBinarySpace { get; } = new([
+        .. ExtraTreesSpace.Dimensions,
+        SearchDimension.Integer("MinimumExampleCountPerLeaf", 1, 64, logBase: true, defaultValue: 8),
+    ]);
+
+    private static IReadOnlyList<IReadOnlyDictionary<string, double>> ExtraTreesBinaryStarts { get; } =
+        [ExtraTreesBinaryStart(25, 0.3, 2), ExtraTreesBinaryStart(100, 0.3, 2), ExtraTreesBinaryStart(100, 1, 8)];
+
+    private static Dictionary<string, double> ExtraTreesBinaryStart(int trees, double features, int rows) => new()
+    {
+        ["NumberOfTrees"] = trees,
+        ["NumberOfLeaves"] = MostExtraTreesLeaves,
+        ["FeatureFraction"] = features,
+        ["MinimumExampleCountPerLeaf"] = rows,
+    };
 
     /// <summary>
     /// LightGBM (<c>lgbm_search_space.json</c>), without the subsample fraction: ML.NET bags only every

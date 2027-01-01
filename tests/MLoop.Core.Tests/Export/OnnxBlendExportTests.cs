@@ -1,6 +1,8 @@
 using System.Globalization;
 using Microsoft.ML;
 using Microsoft.ML.Data;
+using Microsoft.ML.Trainers.FastTree;
+using Microsoft.ML.Trainers.LightGbm;
 using MLoop.Core.Export;
 using MLoop.Core.Training;
 using MLoop.Search.Candidates;
@@ -153,6 +155,32 @@ public sealed class OnnxBlendExportTests : IDisposable
         Assert.True(strange.Passed, string.Join(", ", strange.MaxAbsDifference));
     }
 
+    private static IEstimator<ITransformer> ForestOfTwoClasses(MLContext ml, int rows)
+        => Features(ml).Append(ExtraTreesTrainer.OfTwoClasses(ml, new TrainerColumns("flag", "Features"), new ExtraTreesOptions(12, RowsPerLeaf: rows)));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AForestOfTwoClasses_AloneAndInABlend(bool alone)
+    {
+        var (data, loader) = Table("flag", DataKind.Boolean);
+        ITransformer model = alone
+            ? ForestOfTwoClasses(_ml, 1).Fit(data)
+            : EnsembleChain.Fit(_ml,
+            [
+                new EnsembleMember(ml => ForestOfTwoClasses(ml, 1), 2),
+                new EnsembleMember(ml => Features(ml).Append(ml.BinaryClassification.Trainers.FastTree("flag", numberOfTrees: 10)), 1),
+                new EnsembleMember(ml => ForestOfTwoClasses(ml, 9), 3),
+            ], data, EnsembleKind.Binary);
+
+        foreach (var rows in new[] { data, StrangeRows(loader) })
+        {
+            var result = ExportAndCompare(model, "flag", data, loader, rows);
+            Assert.Equal(["Probability", "Score"], result.MaxAbsDifference.Keys.Order(StringComparer.Ordinal));
+            Assert.True(result.Passed, string.Join(", ", result.MaxAbsDifference) + $"; {result.LabelMismatches} labels differ");
+        }
+    }
+
     [Fact]
     public void ABlendWithANetworkAndTwoForests_AndMembersHeldNearTheLabels()
     {
@@ -173,6 +201,56 @@ public sealed class OnnxBlendExportTests : IDisposable
         var strange = ExportAndCompare(blend, "value", data, loader, StrangeRows(loader, LinearRegressionKeepsNaN(data, loader)));
         Assert.True(strange.Passed, string.Join(", ", strange.MaxAbsDifference));
     }
+
+    // A category of sixty values with an effect each, in no order.
+    private (IDataView Data, TextLoader.Options Loader) ManyValued(string file = "many.csv", string unseen = "")
+    {
+        var random = new Random(5);
+        var effects = Enumerable.Range(0, 60).Select(_ => random.NextDouble() * 10).ToArray();
+        var path = Path.Combine(_dir, file);
+        File.WriteAllLines(path, Enumerable.Range(0, 4000).Select(i =>
+        {
+            var (a, b, value) = (random.NextDouble() * 40, random.NextDouble(), random.Next(60));
+            var kind = unseen.Length > 0 && i % 5 == 0 ? unseen : $"v{value}";
+            return string.Create(CultureInfo.InvariantCulture, $"{a},{b},{kind},true,{effects[value] * (1 + b) + a / 10},kind 1,1");
+        }).Prepend(Header));
+        var loader = Table("value", DataKind.Single).Loader;
+        return (_ml.Data.CreateTextLoader(loader).Load(path), loader);
+    }
+
+    private static IEstimator<ITransformer> BySets(MLContext ml, string trainer)
+        => Features(ml).Append(trainer == "FastTree"
+            ? (IEstimator<ITransformer>)ml.Regression.Trainers.FastTree(new FastTreeRegressionTrainer.Options { LabelColumnName = "value", NumberOfTrees = 30, CategoricalSplit = true })
+            : ml.Regression.Trainers.LightGbm(new LightGbmRegressionTrainer.Options { LabelColumnName = "value", NumberOfIterations = 30, UseCategoricalSplit = true }));
+
+    /// <summary>ML.NET's converter writes a split of a category's values into two sets wrongly: the graph did not load, or answered something else.</summary>
+    [Theory]
+    [InlineData("FastTree")]
+    [InlineData("LightGbm")]
+    public void TreesThatSplitACategoryIntoSets(string trainer)
+    {
+        Assert.SkipWhen(trainer == "LightGbm" && OperatingSystem.IsMacOS(), "LightGBM has no native library on this platform.");
+        var (data, loader) = ManyValued();
+        var alone = BySets(_ml, trainer).Fit(data);
+        Assert.True(TreesOf(alone).Trees.Any(t => t.CategoricalSplitFlags.Contains(true)), "no split into sets to write");
+
+        var usual = ExportAndCompare(alone, "value", data, loader);
+        Assert.True(usual.Passed, string.Join(", ", usual.MaxAbsDifference));
+        var unseen = ExportAndCompare(alone, "value", data, loader, ManyValued("unseen.csv", "never seen").Data);
+        Assert.True(unseen.Passed, string.Join(", ", unseen.MaxAbsDifference));
+
+        var blend = EnsembleChain.Fit(_ml, [new EnsembleMember(ml => BySets(ml, trainer), 2), new EnsembleMember(ml => Forest(ml), 1)], data, EnsembleKind.Regression, label: "value");
+        var blended = ExportAndCompare(blend, "value", data, loader);
+        Assert.True(blended.Passed, string.Join(", ", blended.MaxAbsDifference));
+    }
+
+    private static RegressionTreeEnsemble TreesOf(ITransformer model)
+        => ((ISingleFeaturePredictionTransformer<object>)((TransformerChain<ITransformer>)model).LastTransformer).Model switch
+        {
+            LightGbmRegressionModelParameters m => m.TrainedTreeEnsemble,
+            FastTreeRegressionModelParameters m => m.TrainedTreeEnsemble,
+            var other => throw new InvalidOperationException(other.GetType().Name),
+        };
 
     [Fact]
     public void TheWeightsAndRanges_AreReadOutOfTheLambda()

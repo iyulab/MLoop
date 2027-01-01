@@ -104,10 +104,13 @@ public static class OnnxExport
             throw new OnnxExportException(RefusalMessage(reasons, input, labelColumn));
         // A neural network and a forest of extra trees have no form the converter writes: each is written here, where the step that stands in for it came out.
         var own = OnnxRowModels.TakeOut(mlContext, model);
+        var whole = model;
         model = own.Model;
         // The arithmetic that joins the members of a blend is a lambda, which the converter cannot write; the only other lambda an MLoop
         // model holds was refused above, and a model with one that is not understood is refused rather than written without it.
         var blend = OnnxBlend.Read(mlContext, model, input.Schema);
+        if (blend is null && own.NamesNoClass)
+            blend = OnnxBlend.OfOne(mlContext, model, input);
         if (blend is null && Flatten(model).Any(OnnxBlend.IsLambda))
             throw new OnnxExportException("This model cannot be exported to ONNX: it runs a lambda (ML.NET Expression) that is not the weighted average of an ensemble.");
 
@@ -133,7 +136,7 @@ public static class OnnxExport
         DataViewSchema scored;
         try
         {
-            scored = model.GetOutputSchema(view.Schema);
+            scored = whole.GetOutputSchema(view.Schema);
         }
         catch (Exception ex)
         {
@@ -152,7 +155,7 @@ public static class OnnxExport
         try
         {
             using var converted = new MemoryStream();
-            mlContext.Model.ConvertToOnnx(blend?.Answers ?? model, view, converted, blend?.MemberColumns ?? outputColumns);
+            mlContext.Model.ConvertToOnnx(blend?.Answers ?? model, view, converted, blend?.AnswerColumns ?? outputColumns);
             var graph = own.Write(converted.GetBuffer().AsSpan(0, (int)converted.Length));
             destination.Write(blend?.Append(graph, outputColumns) ?? graph);
         }

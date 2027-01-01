@@ -29,16 +29,17 @@ internal sealed class OnnxBlend
     private readonly string[] _members;
     private readonly float[] _weights;
     private readonly ClassHead? _head;
+    private readonly string? _logOdds;
     private readonly (float Low, float High)?[] _ranges;
 
-    private OnnxBlend(EnsembleKind kind, ITransformer answers, string[] members, float[] weights, ClassHead? head, (float Low, float High)?[]? ranges = null)
-        => (_kind, Answers, _members, _weights, _head, _ranges) = (kind, answers, members, weights, head, ranges ?? new (float, float)?[members.Length]);
+    private OnnxBlend(EnsembleKind kind, ITransformer answers, string[] members, float[] weights, ClassHead? head, (float Low, float High)?[]? ranges = null, string? logOdds = null)
+        => (_kind, Answers, _members, _weights, _head, _ranges, _logOdds) = (kind, answers, members, weights, head, ranges ?? new (float, float)?[members.Length], logOdds);
 
     /// <summary>The model up to its members' answers: every step of it has an ONNX form, or none of the blend's own lacks one.</summary>
     public ITransformer Answers { get; }
 
-    /// <summary>The columns of <see cref="Answers"/> that hold the members' answers.</summary>
-    public string[] MemberColumns => _members;
+    /// <summary>The columns of <see cref="Answers"/> the arithmetic reads: the members' answers, and the log-odds of a model that is one alone.</summary>
+    public string[] AnswerColumns => _logOdds is null ? _members : [.. _members, _logOdds];
 
     // The scores of a multiclass blend: one row of weights per class over the members' shares, and the names of the classes.
     private sealed record ClassHead(int Classes, float[] Weights, float[] Biases, string[]? Names, float[]? Numbers);
@@ -61,6 +62,14 @@ internal sealed class OnnxBlend
         return IsMember(written)
             ? ReadClasses(mlContext, steps, schemas)
             : ReadMean(mlContext, steps, schemas, first, written);
+    }
+
+    /// <summary>A classifier of two classes that names no class, as a blend of itself alone: the class of its probability is written as a blend's is.</summary>
+    public static OnnxBlend OfOne(MLContext mlContext, ITransformer model, IDataView input)
+    {
+        const string only = EnsembleChain.MemberPrefix + "0", logOdds = EnsembleChain.MemberPrefix + "1";
+        var renamed = mlContext.Transforms.CopyColumns(only, "Probability").Append(mlContext.Transforms.CopyColumns(logOdds, "Score")).Fit(model.Transform(input));
+        return new OnnxBlend(EnsembleKind.Binary, new TransformerChain<ITransformer>(model, renamed), [only], [1f], null, logOdds: logOdds);
     }
 
     // Binary and regression: the members' answers are columns, the first lambda is their weighted mean, and what follows derives
@@ -279,6 +288,11 @@ internal sealed class OnnxBlend
                 Node("Identity", [Sum(Weighted)], p);
                 Node("Less", [p, Constant("decision_point", [1], [EnsembleChain.DecisionPoint])], Named("negative"));
                 Node("Not", [Named("negative")], Out("PredictedLabel"));
+                if (_logOdds is not null)
+                {
+                    Node("Identity", [Out(_logOdds)], Out("Score"));
+                    break;
+                }
                 var edge = Constant("edge", [1], [EnsembleChain.ProbabilityEdge]);
                 Node("Sub", [Constant("one", [1], [1f]), p], Named("other"));
                 Node("Max", [p, edge], Named("held_p"));
