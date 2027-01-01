@@ -400,7 +400,7 @@ reported once, as `Excluded from features (<reason>): <columns> — <what that m
 
 | Reason | Rule | Why |
 |---|---|---|
-| `DateTime` | The values parse as dates or times | ML.NET would featurize the text into thousands of character n-grams; extract date features with `mloop prep` instead |
+| `DateTime` | The values parse as dates or times (in classification and regression a date is read by its parts instead, below) | ML.NET would featurize the text into thousands of character n-grams |
 | `Sparse` | More than 90% of the values are missing | Nothing to learn from, and a wide sparse text column can exhaust memory |
 | `Constant` | Every row holds the same value (a column with one value in some rows and nothing in the others is kept — whether the value is there can be the signal) | Zero predictive signal |
 | `Identifier` | A **text** column in which every row carries its own distinct, whitespace-free value — a customer id, an order number, a UUID | Pure noise as a feature, and a leak path whenever the id encodes something about the label |
@@ -414,6 +414,15 @@ whole file before the split, with the command to exclude it.
 
 The decision is taken once, on the whole training file, and applied to every partition — so a
 column that happens to be constant inside one split cannot give that split a different feature width.
+
+**A date is read by its parts** in classification and regression: `sold_at` becomes `sold_at_Year`, `_Month`, `_Day`, `_Hour`, `_Minute`,
+`_DayOfWeek` (0 is Sunday) and `_DayOfYear`, each where two rows differ in it. `mloop train` says so for each date column. They are the columns an `extract-date` step makes, and the
+step is recorded with the model: `predict`, `evaluate` and the server take rows with the date as it is. An exported ONNX model takes the parts.
+A date is read with the month first (`03/04/2025` is the 4th of March) unless the column has a day past the 12th that says otherwise; when nothing in it says, training warns, and a
+`parse-datetime` step with the `format:` settles it. Declare `type: ignore` under `columns:` to leave a date out, or an `extract-date` step of your own to choose the parts.
+
+A date can flatter a score: with rows split at random, a model may learn which days were unusual, which says nothing about days to come. If the model is meant for later
+rows, hold the latest ones out and `mloop evaluate` on them.
 
 **To exclude a column yourself**, declare it in the project (this is policy, not a data change):
 

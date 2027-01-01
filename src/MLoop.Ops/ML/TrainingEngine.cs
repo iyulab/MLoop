@@ -8,6 +8,7 @@ using MLoop.Core.Evaluation;
 using MLoop.Core.Hooks;
 using MLoop.Core.Models;
 using MLoop.Core.Prediction;
+using MLoop.Core.Preprocessing;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
 using MLoop.Extensibility.Hooks;
@@ -541,12 +542,26 @@ public class TrainingEngine : ITrainingEngine
                $"fileprepper string -m lower -c {label} -i <file> -o <new file>. Training keeps them apart.";
     }
 
+    /// <summary>The tasks that read a date by its parts: those whose trainers learn a label from the columns of a row.</summary>
+    private static bool ReadsDateParts(string task)
+        => MLoop.Core.Models.TaskTypes.Canonical(task) is "binary-classification" or "multiclass-classification" or "regression";
+
+    private static string DatePartsNote(DatePartsPlan date)
+        => $"[Info] Date column '{date.Column}' is read by its parts: {string.Join(", ", date.Parts.Select(p => p[(date.Column.Length + 1)..]))}"
+           + (date.Format is null ? "" : $" (written as {date.Format})")
+           + $". To leave it out: `{date.Column}:` with `type: ignore` under the model's `columns:`.";
+
+    /// <summary>What a person reads when nothing in a date column says whether the day or the month is written first.</summary>
+    internal static string EitherWayDatesWarning(IReadOnlyList<string> columns)
+        => $"Every date of {string.Join(", ", columns.Select(c => $"'{c}'"))} can be read with the month first or with the day first, and is read with the month first. "
+           + "If the day is first, say so with a step under the model's `prep:`: `type: parse-datetime`, `column:`, `format: d/M/yyyy`.";
+
     internal static string ExclusionReason(string marker) => marker switch
     {
         SchemaDataTypes.ExcludedIdentifier => " — a distinct value in every row",
         SchemaDataTypes.ExcludedConstant => " — the same value in every row",
         SchemaDataTypes.ExcludedSparse => " — mostly missing",
-        SchemaDataTypes.ExcludedDateTime => " — dates are not read as features; derive date parts with `mloop prep` if they matter",
+        SchemaDataTypes.ExcludedDateTime => " — a date is not a feature as it is written; a `prep:` step makes one of it (`parse-datetime` with its format, then `extract-date`)",
         SchemaDataTypes.ExcludedStructured => " — a list or record in every row; unpack it into rows or columns first",
         _ => "",
     };
@@ -739,6 +754,27 @@ public class TrainingEngine : ITrainingEngine
             }
 
             config = FeatureSelection.Applied(config, dataFilePath, _projectRoot ?? Directory.GetCurrentDirectory(), Notices.Warn);
+
+            // A date nobody declared anything about is read by its parts: the steps a user would declare, recorded with the model below, so every row
+            // scored later goes through them. Before the checks and the exclusions, which then judge the parts like any column.
+            if (ReadsDateParts(config.Task))
+            {
+                var dates = DateParts.Find(dataFilePath, new[] { config.LabelColumn }.Concat(config.ClaimedColumns).Concat(config.ColumnOverrides?.Keys ?? Enumerable.Empty<string>()));
+                if (dates.Count > 0)
+                {
+                    dataFilePath = ScratchFiles.Advance(dataFilePath, DateParts.Apply(dataFilePath, dates), originalDataFile);
+                    config = config with
+                    {
+                        DataFile = dataFilePath,
+                        TestDataFile = string.IsNullOrEmpty(config.TestDataFile) ? config.TestDataFile : DateParts.Apply(config.TestDataFile, dates),
+                        AppliedPrepSteps = [.. config.AppliedPrepSteps ?? [], .. dates.SelectMany(d => d.Steps)],
+                    };
+                    foreach (var date in dates)
+                        Notices.Narrate(DatePartsNote(date));
+                    if (dates.Where(d => d.EitherWay).Select(d => d.Column).ToList() is { Count: > 0 } eitherWay)
+                        Notices.Warn(EitherWayDatesWarning(eitherWay));
+                }
+            }
 
             // Validate data quality before training (label column + dataset size)
             var dataQualityValidator = new DataQualityValidator(_mlContext);

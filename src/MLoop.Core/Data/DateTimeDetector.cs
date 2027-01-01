@@ -9,6 +9,16 @@ namespace MLoop.Core.Data;
 public static class DateTimeDetector
 {
     /// <summary>
+    /// Forms of a date the general reader does not take, or takes for another date: the day first (<c>25/07/2015</c>, <c>25.07.2015 08:30</c>), and the compact form
+    /// with a time (<c>20150725T083000</c>).
+    /// </summary>
+    internal static readonly IReadOnlyList<string> OtherFormats =
+        [.. from separator in new[] { "/", "-", "." } from time in new[] { "", " H:m", " H:m:s" } select $"d'{separator}'M'{separator}'yyyy{time}", "yyyyMMdd'T'HHmmss"];
+
+    /// <summary>What a column made of a date's part is called after the date's own name (<c>extract-date</c>).</summary>
+    private static readonly string[] PartSuffixes = ["_year", "_month", "_day", "_hour", "_minute", "_dayofweek", "_dayofyear", "_weekofyear", "_quarter"];
+
+    /// <summary>
     /// Checks if a column name is a strong DateTime indicator (no value check needed).
     /// Only exact/near-exact names like "datetime", "timestamp" qualify.
     /// </summary>
@@ -64,8 +74,8 @@ public static class DateTimeDetector
                 !trimmed.Contains(':') && !trimmed.Contains('T'))
                 continue;
 
-            if (DateTime.TryParse(trimmed, CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out _))
+            if (DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+                || OtherFormats.Any(f => DateTime.TryParseExact(trimmed, f, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)))
             {
                 parsedCount++;
             }
@@ -82,6 +92,10 @@ public static class DateTimeDetector
     /// </summary>
     public static bool IsDateTimeColumn(string columnName, IEnumerable<string>? sampleValues = null)
     {
+        // A part of a date carries the date's name: "created_timestamp_Hour" is an hour.
+        if (sampleValues != null && PartSuffixes.Any(s => columnName.TrimEnd().EndsWith(s, StringComparison.OrdinalIgnoreCase)))
+            return IsDateTimeByValues(sampleValues);
+
         // Strong name match: always DateTime (e.g., "Datetime", "created_timestamp")
         if (IsStrongDateTimeName(columnName))
             return true;

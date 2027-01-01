@@ -5,6 +5,17 @@ namespace MLoop.Core.Tests.Data;
 public class DateTimeDetectorTests
 {
     [Theory]
+    [InlineData("created_timestamp_Hour", "8", false)]
+    [InlineData("DateTimeOfVisit_Year", "2024", false)]
+    [InlineData("created_timestamp", "1474765819", true)]
+    [InlineData("at", "25/07/2015", true)]
+    [InlineData("at", "25.07.2015 08:30", true)]
+    [InlineData("at", "20150725T083000", true)]
+    [InlineData("at", "25/13/2015", false)]
+    public void IsDateTimeColumn_ReadsTheDayFirst_AndNoPartOfADate(string name, string value, bool expected)
+        => Assert.Equal(expected, DateTimeDetector.IsDateTimeColumn(name, [value, value]));
+
+    [Theory]
     [InlineData("datetime", true)]
     [InlineData("timestamp", true)]
     [InlineData("date", true)]

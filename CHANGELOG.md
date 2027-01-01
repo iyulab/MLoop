@@ -50,6 +50,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A date is read by its parts in classification and regression.** A date column was left out of the features, and with it the hour of the day and the season. `mloop train` and `POST /train` now
+  read its year, month, day, hour, minute, day of the week and day of the year, where the rows differ in them, and say so; the steps are recorded with the model, so rows are scored with the
+  date as it is. `type: ignore` under `columns:` leaves a date out, as before. Dates with the day first (`25/07/2015`, `25.07.2015 08:30`) and compact ones with a time (`20150725T083000`)
+  are now seen as dates by every task; they were read as categories.
 - **Breaking: a time series whose rows go back in time is refused.** `forecasting` and `time-series-anomaly` read the rows as they stand in the
   file and never saw the date beside them, so a file sorted newest first trained without a word, on an error that could look better than
   the right order's. `train`, `POST /train`, `validate` and `evaluate` now read the table's date column, name the first row that goes back, and
@@ -84,6 +88,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A column an `extract-date` step made of a date named `...datetime` or `...timestamp` (`created_timestamp_Hour`) was taken for a date itself and left out of the features.
 - **A regression search no longer keeps a model that answers no number.** A trial that could not be measured on a fold was scored by the mean of the folds that were left. On a table with a
   few far-out labels the fold without them is several times easier, so on one table of 517 rows a forest that had answered nothing on two folds of three won the search and `evaluate` had no metrics.
   Such a trial has no score now, and its `foldMetrics` say which folds were not answered.

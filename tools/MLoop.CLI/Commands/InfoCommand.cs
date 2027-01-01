@@ -442,7 +442,7 @@ public static class InfoCommand
         {
             if (DateTimeDetector.IsDateTimeColumnName(columns[ci]))
             {
-                AnsiConsole.MarkupLineInterpolated($"[yellow]Note:[/] Column '[cyan]{columns[ci]}[/]' appears to be a date/time column. ML.NET will treat it as text -- consider excluding it if not relevant to the prediction task.");
+                AnsiConsole.MarkupLineInterpolated($"[yellow]Note:[/] Column '[cyan]{columns[ci]}[/]' appears to be a date/time column. Classification and regression read a date by its parts (year, month, day of the week, hour); other tasks leave it out.");
                 AnsiConsole.WriteLine();
                 break;
             }
