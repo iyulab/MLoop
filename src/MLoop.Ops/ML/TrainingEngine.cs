@@ -538,8 +538,9 @@ public class TrainingEngine : ITrainingEngine
         var others = findings.Count == 1 ? "" : $" So with {string.Join(", ", findings.Skip(1).Take(shown).Select(f => $"'{f.Column}'"))}"
             + (findings.Count - 1 > shown ? $" and {findings.Count - 1 - shown} more." : ".");
         return $"Column '{first.Column}' is read as a number, but its {first.Distinct:N0} values tell the label better one by one than by their size ({first.ByValue:P0} of the label's variance " +
-               $"against {Math.Max(0, first.BySize):P0}), as codes do: a department, a shop, a user.{others} If they are codes, declare each under the model's `columns:` in mloop.yaml " +
-               $"(`{first.Column}:` with `type: categorical`) and train again; if they are amounts, leave them, or declare `type: numeric` and this is not said again.";
+               $"against {Math.Max(0, first.BySize):P0}), as codes do: a department, a shop, a user.{others} If they are codes, reading them by value may score better, or may not: declare each under the model's `columns:` " +
+               $"in mloop.yaml (`{first.Column}:` with `type: categorical`), or give the model a copy so declared beside the number (the guide's `columns:` section), train again, and keep the run " +
+               "that scores better. If they are amounts, leave them, or declare `type: numeric` and this is not said again.";
     }
 
     /// <summary>What a person reads when a label writes one class several ways: how many classes that makes, an example, and how to write them alike.</summary>

@@ -40,6 +40,7 @@ public sealed class NumberedCodeTrainTests : IDisposable
         var said = await Train();
         Assert.Contains("Column 'shop' is read as a number, but its 100 values tell the label better one by one than by their size", said, StringComparison.Ordinal);
         Assert.Contains("(`shop:` with `type: categorical`)", said, StringComparison.Ordinal);
+        Assert.Contains("keep the run that scores better", said, StringComparison.Ordinal);
 
         foreach (var type in new[] { "categorical", "numeric" })
         {

@@ -467,6 +467,18 @@ models:
 4171. `mloop train` names whole-number columns whose values tell the label clearly better one by one than by their size, and how to declare them
 (`type: categorical`). It cannot tell a code from an amount that takes a few exact values (a capital gain in a tax record), so what the column holds is
 yours to say; a column declared either way is not named again. Codes that do not help on their own are not named, nor those with fewer than three rows a value.
+Declaring one is worth a second run, not a certain gain, so compare the two and keep the better.
+What did best on public tables was to keep the number and add a copy that is read by value:
+
+```yaml
+prep:
+  - type: add-column
+    column: shop_code
+    expression: copy:shop     # or concat:region,shop,- for two columns joined by a dash
+columns:
+  shop: { type: numeric }
+  shop_code: { type: categorical }
+```
 
 **A text column can also be read through a text encoder.** With `encoder:` (an installed text encoder — `mloop
 encoder install multilingual-minilm` — which runs on ONNX Runtime, `mloop runtime install onnxruntime`; training refuses

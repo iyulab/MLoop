@@ -154,6 +154,21 @@ public class ConfigValidatorTests
         Assert.Contains(errors, e => e.Contains("requires 'value' or 'expression'"));
     }
 
+    [Theory]
+    [InlineData("{shop}", "'{shop}' is not one of: copy:<col>")]
+    [InlineData("concat:shop", "names one column")]
+    [InlineData("copy:shop", null)]
+    [InlineData("concat:region,shop,-", null)]
+    public void ValidatePrepSteps_AddColumnExpression_IsReadBeforeTheStepRuns(string expression, string? problem)
+    {
+        var errors = ConfigValidator.ValidatePrepSteps([new() { Type = "add-column", Column = "made", Expression = expression }]);
+
+        if (problem is null)
+            Assert.Empty(errors);
+        else
+            Assert.Contains(problem, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ValidatePrepSteps_UnderscoreVariant_Accepted()
     {

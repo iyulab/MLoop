@@ -19,7 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **`mloop train` says when a number column reads like a code** (a department, a shop, a user). A file has no types, so such a column was read by its size, and nothing said that
   `type: categorical` reads it value by value. The warning names the columns of whole numbers whose values tell the label better one by one than by their size on rows left out, by how much,
-  and how to declare them. It is advice: an amount that takes a few exact values reads the same way. On 328 public tables it spoke on 19, 12 of them with codes. It reads 30,000 rows at most, in under a second.
+  and how to declare them. It is advice to compare two runs, as an amount that takes a few exact values reads the same way: on 328 public tables it spoke on 19, 12 of them with codes. On the 11 tables the rule was made
+  on, a blend with the columns declared scored better on 8 and worse on 1, and with a copy declared beside the number better on 8 and worse on none; on 6 others, 0 and 4, and 3 and 3. It reads 30,000 rows at most, in under a second.
 
 - **A model remembers that preprocessing scripts changed its training values, and scoring says so.** `mloop train` runs the scripts in
   `.mloop/scripts/preprocess/`; `predict`, `evaluate`, `explain`, `threshold`, `calibrate` and `serve` do not. A script that added a column was noticed, as the
@@ -88,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`mloop validate` reads the `expression` of an `add-column` step.** One it does not know, or a `concat:` of one column, passed validation and stopped the run. The guide now shows both forms, `copy:` and `concat:`.
 - **A regression search no longer keeps a model that answers no number.** A trial that could not be measured on a fold was scored by the mean of the folds that were left. On a table with a
   few far-out labels the fold without them is several times easier, so on one table of 517 rows a forest that had answered nothing on two folds of three won the search and `evaluate` had no metrics.
   Such a trial has no score now, and its `foldMetrics` say which folds were not answered.

@@ -226,25 +226,20 @@ public class DataPipelineExecutor
         {
             // Simple expression: "concat:col1,col2,separator" or "copy:col_name" (ColumnsRead names the same columns)
             var expr = step.Expression;
+            if (ExpressionProblem(expr) is { } problem)
+                throw new InvalidOperationException($"add-column {problem}");
             if (expr.StartsWith("copy:", StringComparison.Ordinal))
             {
                 var sourceCol = expr["copy:".Length..];
                 pipeline.AddColumn(columnName, row => row.GetValueOrDefault(sourceCol, ""));
             }
-            else if (expr.StartsWith("concat:", StringComparison.Ordinal))
+            else
             {
                 var parts = expr["concat:".Length..].Split(',');
-                if (parts.Length < 2)
-                    throw new InvalidOperationException("concat expression requires at least 2 column names");
                 var separator = parts.Length > 2 ? parts[^1] : "";
                 var colNames = parts.Length > 2 ? parts[..^1] : parts;
                 pipeline.AddColumn(columnName, row =>
                     string.Join(separator, colNames.Select(c => row.GetValueOrDefault(c.Trim(), ""))));
-            }
-            else
-            {
-                throw new InvalidOperationException(
-                    $"Unknown add-column expression: '{expr}'. Supported: 'copy:<col>', 'concat:<col1>,<col2>[,<separator>]'");
             }
         }
         else
@@ -255,6 +250,13 @@ public class DataPipelineExecutor
 
         return pipeline;
     }
+
+    /// <summary>What keeps an <c>add-column</c> expression from being read, or null; <c>mloop validate</c> and the step itself ask the same question.</summary>
+    internal static string? ExpressionProblem(string expression) =>
+        expression.StartsWith("copy:", StringComparison.Ordinal) ? null
+        : !expression.StartsWith("concat:", StringComparison.Ordinal) ? $"expression '{expression}' is not one of: copy:<col>, concat:<col1>,<col2>[,<separator>]"
+        : expression.Contains(',') ? null
+        : $"expression '{expression}' names one column; concat needs at least two";
 
     /// <summary>The columns an <c>add-column</c> expression reads; none for a constant.</summary>
     internal static IReadOnlyList<string> ColumnsRead(PrepStep step)
