@@ -63,6 +63,25 @@ public sealed class ForecastBandTrainingTests : IDisposable
         Assert.Equal(band.Scores, result.Metrics["band_scores"]);
     }
 
+    /// <summary>A walk has nothing to forecast from but its last value; a clean season is what the last value cannot follow.</summary>
+    [TimeSeriesNativeFact]
+    public async Task TheRunRecordsWhatTheLastValueRepeatedWouldHaveMissedBy()
+    {
+        var season = await TrainAsync(WriteSeries(600, seed: 1), horizon: 12);
+        Assert.True(season.Metrics["backtest_mae"] < season.Metrics["last_value_mae"],
+            $"forecast {season.Metrics["backtest_mae"]}, last value {season.Metrics["last_value_mae"]}");
+        Assert.Equal(1 + ForecastBandBacktest.Origins(12), season.Metrics["backtest_origins"]);
+
+        var rng = new Random(5);
+        var level = 100.0;
+        var path = Path.Combine(_dir, "walk.csv");
+        File.WriteAllLines(path, new[] { "value" }.Concat(Enumerable.Range(0, 150).Select(_ =>
+            (level += rng.NextDouble() - 0.5).ToString("F4", CultureInfo.InvariantCulture))));
+        var walk = await TrainAsync(path, horizon: 4);
+        Assert.True(walk.Metrics["backtest_mae"] > walk.Metrics["last_value_mae"],
+            $"forecast {walk.Metrics["backtest_mae"]}, last value {walk.Metrics["last_value_mae"]}");
+    }
+
     [TimeSeriesNativeFact]
     public async Task ASeriesTooShortForEnoughScoredPointsKeepsTheNativeBand()
     {
@@ -83,8 +102,8 @@ public sealed class ForecastBandTrainingTests : IDisposable
         var rng = new Random(3);
         var series = Enumerable.Range(0, rows).Select(i => (float)(10 + Math.Sin(i / 6.0) + 0.1 * rng.NextDouble())).ToArray();
 
-        var band = ForecastBandBacktest.Calibrate(new MLContext(seed: 3), series, trainSize: rows - 10, horizon: 10,
-            windowSize: 24, configuredSeriesLength: 0, ownForecast: null, CancellationToken.None);
+        var band = ForecastBandBacktest.Run(new MLContext(seed: 3), series, trainSize: rows - 10, horizon: 10,
+            windowSize: 24, configuredSeriesLength: 0, ownForecast: null, CancellationToken.None).Band;
 
         Assert.NotNull(band);
         Assert.Equal(ForecastBandBacktest.Origins(10), band.Origins);   // no own forecast given: only the backtests count

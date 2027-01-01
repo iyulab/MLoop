@@ -2698,8 +2698,16 @@ public partial class TrainingRunner
             {
                 if (actualValues.Count >= trainSize + horizon)
                 {
-                    forecastBand = TimeSeriesNativeSupport.Guard(() => ForecastBandBacktest.Calibrate(
+                    var backtest = TimeSeriesNativeSupport.Guard(() => ForecastBandBacktest.Run(
                         _mlContext, actualValues, trainSize, horizon, windowSize, config.SeriesLength, ownForecast, cancellationToken));
+                    forecastBand = backtest.Band;
+                    if (backtest.Error is { } error)
+                    {
+                        // `mae` is of one stretch, the last; these are of every origin, beside the forecast anybody can make without a model.
+                        metricsDict["backtest_mae"] = error.Forecast;
+                        metricsDict["last_value_mae"] = error.LastValue;
+                        metricsDict["backtest_origins"] = error.Origins;
+                    }
                     if (forecastBand is not null)
                     {
                         // Recorded with the run's metrics, so a model's list entry and report say whether its band is calibrated.

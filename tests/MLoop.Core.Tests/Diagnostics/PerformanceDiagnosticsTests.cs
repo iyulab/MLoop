@@ -663,6 +663,21 @@ public class PerformanceDiagnosticsTests
 
     #region Forecasting
 
+    [Theory]
+    [InlineData(12.0, 10.0, true)]
+    [InlineData(8.0, 10.0, false)]
+    [InlineData(0.001, 0.0, false)]   // a constant series: the last value is the answer, and the forecast gives it
+    public void Forecasting_ThatMissesByMoreThanTheLastValue_IsWarnedAboutWhateverItsPercentage(double forecast, double lastValue, bool warned)
+    {
+        var result = _diagnostics.Analyze("forecasting", new Dictionary<string, double>
+        {
+            ["mape"] = 0.02, ["mae"] = 1, ["backtest_mae"] = forecast, ["last_value_mae"] = lastValue, ["backtest_origins"] = 17
+        });
+
+        Assert.Equal(warned, result.Warnings.Any(w => w.Contains("17 earlier points", StringComparison.Ordinal)));
+        Assert.Equal(warned ? PerformanceLevel.Low : PerformanceLevel.Excellent, result.OverallAssessment);
+    }
+
     [Fact]
     public void Analyze_Forecasting_LowMAPE_ReturnsExcellent()
     {

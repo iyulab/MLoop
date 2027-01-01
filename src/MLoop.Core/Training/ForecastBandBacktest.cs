@@ -41,7 +41,18 @@ internal static class ForecastBandBacktest
     internal readonly record struct Forecast(float[] Values, float[] Lower, float[] Upper);
 
     /// <summary>
-    /// The calibration of the band, or null where the series cannot give enough scored points (then the native band stands).
+    /// What the forecasts of the earlier origins say: how wide the band must be, and how far the forecasts missed beside the
+    /// last value before each origin repeated.
+    /// </summary>
+    /// <param name="Band">The calibration of the band, or null where the series cannot give enough scored points (then the native band stands).</param>
+    /// <param name="Error">The mean absolute errors, or null where no origin could be forecast from.</param>
+    internal readonly record struct Result(ForecastBandCalibration? Band, ErrorBesideLastValue? Error);
+
+    /// <summary>Mean absolute errors over the same points: the forecast's, and that of the last known value repeated.</summary>
+    internal readonly record struct ErrorBesideLastValue(double Forecast, double LastValue, int Origins);
+
+    /// <summary>
+    /// Forecasts from the held-out stretch's origin and from earlier ones, and reads what those forecasts say.
     /// </summary>
     /// <param name="mlContext">Context the backtest fits run in.</param>
     /// <param name="series">Every value of the training series, in order.</param>
@@ -51,7 +62,7 @@ internal static class ForecastBandBacktest
     /// <param name="ownForecast">The model's own forecast at <paramref name="trainSize"/>, of the held-out stretch (null: it gave no band).</param>
     /// <param name="configuredSeriesLength">The series length the run was asked to use (0: the fit's own length).</param>
     /// <param name="cancellationToken">Checked between fits.</param>
-    internal static ForecastBandCalibration? Calibrate(
+    internal static Result Run(
         MLContext mlContext,
         IReadOnlyList<float> series,
         int trainSize,
@@ -63,11 +74,13 @@ internal static class ForecastBandBacktest
     {
         var scores = new List<double>();
         var origins = 0;
+        double missed = 0, lastMissed = 0;
+        var points = 0;
 
         if (ownForecast is { } own && trainSize + horizon <= series.Count)
         {
             origins++;
-            AddScores(scores, series, trainSize, horizon, own);
+            Add(trainSize, own);
         }
 
         var cap = SeriesCap(windowSize);
@@ -82,10 +95,23 @@ internal static class ForecastBandBacktest
 
             var forecast = FitAndForecast(mlContext, series, start, length, horizon, windowSize, configuredSeriesLength);
             origins++;
-            AddScores(scores, series, origin, horizon, forecast);
+            Add(origin, forecast);
         }
 
-        return ForecastBandCalibration.Fit(scores, ForecastOutput.ConfidenceLevel, origins, horizon, windowSize);
+        return new Result(
+            ForecastBandCalibration.Fit(scores, ForecastOutput.ConfidenceLevel, origins, horizon, windowSize),
+            points > 0 ? new ErrorBesideLastValue(missed / points, lastMissed / points, origins) : null);
+
+        void Add(int origin, Forecast forecast)
+        {
+            AddScores(scores, series, origin, horizon, forecast);
+            for (var h = 0; h < Math.Min(horizon, forecast.Values.Length); h++)
+            {
+                missed += Math.Abs((double)series[origin + h] - forecast.Values[h]);
+                lastMissed += Math.Abs((double)series[origin + h] - series[origin - 1]);
+                points++;
+            }
+        }
     }
 
     private static void AddScores(List<double> scores, IReadOnlyList<float> series, int origin, int horizon, Forecast forecast)
