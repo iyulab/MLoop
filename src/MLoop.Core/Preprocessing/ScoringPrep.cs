@@ -155,7 +155,15 @@ public static class ScoringPrep
     public static IReadOnlyList<(string Name, string? DataType)> InputColumns(InputSchemaInfo schema)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        var needed = schema.Columns.Where(c => c.Purpose == "Feature").Select(c => (c.Name, DataType: (string?)c.DataType)).ToList();
+        return InputColumns(schema, schema.Columns.Where(c => c.Purpose == "Feature"));
+    }
+
+    /// <summary>The columns of unprepared rows that <paramref name="columns"/> of <paramref name="schema"/> come from, as <see cref="InputColumns(InputSchemaInfo)"/>.</summary>
+    public static IReadOnlyList<(string Name, string? DataType)> InputColumns(InputSchemaInfo schema, IEnumerable<ColumnSchema> columns)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(columns);
+        var needed = columns.Select(c => (c.Name, DataType: (string?)c.DataType)).ToList();
         foreach (var step in ToApply(schema).AsEnumerable().Reverse())
             needed = [.. needed.SelectMany(c => MadeFrom(step, c.Name) is { } from
                     ? from.Select(name => (Name: name, DataType: PrepStepRules.Canonical(step.Type) == "rename-columns" ? c.DataType : null))

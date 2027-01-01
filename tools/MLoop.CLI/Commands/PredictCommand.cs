@@ -367,7 +367,7 @@ public static partial class PredictCommand
                 resolvedDataFile, records, resolvedModelName, experimentId, taskType, trainedSchema, fileSystem, projectDiscovery);
             if (preparedRows is null)
                 return 1;
-            resolvedDataFile = preparedRows;
+            (resolvedDataFile, var sentRows) = preparedRows.Value;
 
             // A classifier's loader reads a picture it cannot open as nothing and still answers, so the pictures the table
             // names — one the user wrote, or the one built from a folder — are read first.
@@ -405,7 +405,7 @@ public static partial class PredictCommand
             if (json)
                 return OutputBesideJsonRefused(output)
                     ? 1
-                    : await PredictAsJsonAsync(resolvedDataFile, model, logPredictions, projectRoot, resolvedModelName, strategy, forecastRows, topClasses);
+                    : await PredictAsJsonAsync(resolvedDataFile, sentRows, model, logPredictions, projectRoot, resolvedModelName, strategy, forecastRows, topClasses);
 
             // A row with nothing to answer from is refused here as it is for --json and the server, before anything is written.
             if (trainedSchema != null && taskType != null
@@ -481,7 +481,8 @@ public static partial class PredictCommand
                     experimentId ?? "unknown",
                     resolvedDataFile,
                     resolvedOutputPath,
-                    interval?.Confidence);
+                    interval?.Confidence,
+                    sentRows);
 
                 AnsiConsole.MarkupLine($"[green]>[/] Predictions logged to: [cyan].mloop/logs/{resolvedModelName}/[/]");
             }
@@ -584,13 +585,25 @@ public static partial class PredictCommand
         return $"Data file not found: {resolvedDataFile}";
     }
 
+    /// <summary>The rows of <paramref name="sentFile"/>, or null where <paramref name="preparedFile"/> is to be logged: no step prepared it, or one made rows of rows.</summary>
+    private static async Task<Dictionary<string, object>[]?> RowsSentAsync(string? sentFile, string preparedFile, int prepared)
+    {
+        if (sentFile is null || sentFile == preparedFile)
+            return null;
+        var sent = new List<Dictionary<string, object>>();
+        await foreach (var record in ReadRecordsAsync(sentFile))
+            sent.Add(record);
+        return sent.Count == prepared ? [.. sent] : null;
+    }
+
     internal static async Task LogPredictionsAsync(
         string projectRoot,
         string modelName,
         string experimentId,
         string inputFile,
         string outputFile,
-        double? intervalLevel)
+        double? intervalLevel,
+        string? sentFile = null)
     {
         var logger = new FilePredictionLogger(projectRoot);
 
@@ -600,6 +613,8 @@ public static partial class PredictCommand
         {
             inputRecords.Add(record);
         }
+        if (await RowsSentAsync(sentFile, inputFile, inputRecords.Count) is { } sent)
+            inputRecords = [.. sent];
 
         // Read output data (predictions)
         var predictions = new List<object>();

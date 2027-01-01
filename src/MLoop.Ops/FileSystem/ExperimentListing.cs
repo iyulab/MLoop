@@ -12,7 +12,7 @@ namespace MLoop.Ops.FileSystem;
 /// <param name="QualityGate"><c>null</c> when the fixed quality gate passes; otherwise why a promotion is refused without force. The project's own <c>gate:</c> policy is judged at promotion — it costs an evaluation — and is not part of the listing.</param>
 /// <param name="QualityWarning"><c>null</c> unless the gate passes a model whose predicted labels are still not usable.</param>
 /// <param name="InputContract">The input contract the experiment was trained under (<c>--input-contract</c>); <c>null</c> when none.</param>
-/// <param name="InputColumns">The columns a file needs for <c>predict</c> to answer its rows (<see cref="ScoringPrep.InputColumns"/>). Empty when the
+/// <param name="InputColumns">The columns a file needs for <c>predict</c> to answer its rows (<see cref="ScoringPrep.InputColumns(InputSchemaInfo)"/>). Empty when the
 /// model predicts without a file (<c>forecasting</c>); <c>null</c> when it is given pictures, or the experiment recorded no schema.</param>
 /// <param name="RefitRows">The rows the saved model was fitted on when it was fitted again on every one (<c>--refit-full</c>) — the metrics are then of the model fitted without the held-out rows, not of the saved one; <c>null</c> otherwise.</param>
 public sealed record ExperimentListRow(

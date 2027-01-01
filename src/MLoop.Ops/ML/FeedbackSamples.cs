@@ -28,7 +28,9 @@ public static class FeedbackSamples
             if (!string.IsNullOrWhiteSpace(experiment.Config.LabelColumn))
                 return new RetrainingColumns(experiment.Config.LabelColumn, experiment.Config.WeightColumn)
                 {
-                    Inputs = experiment.Config.InputSchema?.Columns.Select(c => c.Name).ToList() ?? [],
+                    // As they stand in the training file, which a sample is merged with.
+                    Inputs = experiment.Config.InputSchema is { } schema
+                        ? [.. MLoop.Core.Preprocessing.ScoringPrep.InputColumns(schema, schema.Columns).Select(c => c.Name)] : [],
                 };
         }
 

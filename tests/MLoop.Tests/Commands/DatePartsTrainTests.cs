@@ -56,6 +56,30 @@ public sealed class DatePartsTrainTests : IDisposable
         Assert.DoesNotContain("is read by its parts", said, StringComparison.Ordinal);
     }
 
+    /// <summary>A log is merged with the training file and prepared again, so it holds a row as it was sent: with the date, without its parts, unscaled.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALoggedRow_IsTheRowThatWasSent(bool json)
+    {
+        Assert.Equal(0, (await CliRunner.RunAsync("init", "p", "--task", "regression", "--label", "sold")).ExitCode);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        var config = await File.ReadAllTextAsync("mloop.yaml");
+        await File.WriteAllTextAsync("mloop.yaml", config.Insert(config.IndexOf("    label: sold", StringComparison.Ordinal),
+            "    prep:\n      - type: add-column\n        column: twice\n        expression: \"copy:a\"\n      - type: rename-columns\n        mapping:\n          b: renamed\n"));
+        var rng = new Random(3);
+        await File.WriteAllTextAsync("datasets/train.csv", "a,b,at,sold\n" + string.Concat(Enumerable.Range(0, 200).Select(i =>
+            string.Create(CultureInfo.InvariantCulture, $"{rng.NextDouble():F4},{rng.NextDouble():F4},{new DateTime(2024, 1, 1).AddHours(i * 5):yyyy-MM-dd HH:mm},{rng.NextDouble():F2}\n"))));
+        await RunAsync("train", "datasets/train.csv", "--label", "sold", "--time", "20", "--max-trials", "1", "--no-promote");
+
+        await File.WriteAllTextAsync("asked.csv", "a,b,at\n0.25,0.5,2024-03-01 10:00\n");
+        await RunAsync(["predict", "asked.csv", "--experiment", "exp-001", "--log", .. json ? new[] { "--json" } : []]);
+
+        var logged = Directory.EnumerateFiles(Path.Combine(".mloop", "logs"), "*.jsonl", SearchOption.AllDirectories).SelectMany(File.ReadLines).Single();
+        using var entry = System.Text.Json.JsonDocument.Parse(logged);
+        Assert.Equal(["a", "at", "b"], entry.RootElement.GetProperty("input").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+    }
+
     private static async Task<string> RunAsync(params string[] args)
     {
         var run = await CliRunner.RunAsync(args);

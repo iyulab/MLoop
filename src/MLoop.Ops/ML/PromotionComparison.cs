@@ -2,6 +2,7 @@ using System.Globalization;
 using MLoop.Core.Data;
 using MLoop.Core.Evaluation;
 using MLoop.Core.Forecasting;
+using MLoop.Core.Preprocessing;
 using MLoop.Core.Storage;
 using MLoop.Core.Training;
 using MLoop.DataStore.Interfaces;
@@ -351,8 +352,9 @@ public static class PromotionComparison
                 ? number.ToString("R", CultureInfo.InvariantCulture)
                 : CanonicalText.Nfc(v).ToUpperInvariant()));
 
+    // Of rows as they were sent or stand in the data file: a prep step makes the model's own columns of them.
     private static IEnumerable<string> InputColumns(ExperimentData experiment)
-        => experiment.Config.InputSchema?.Columns.Where(c => c.Purpose == "Feature").Select(c => c.Name) ?? [];
+        => experiment.Config.InputSchema is { } schema ? ScoringPrep.InputColumns(schema).Select(c => c.Name) : [];
 
     private static int IndexOf(IReadOnlyList<string> header, string name)
     {

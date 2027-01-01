@@ -345,7 +345,9 @@ public static partial class PredictCommand
     /// The rows the model reads: any format as a table, UTF-8, multi-line fields flattened, the schema validated against
     /// the training data, and the project's preprocessing steps applied. Null after an error was shown.
     /// </summary>
-    private static async Task<string?> PrepareRowsAsync(
+    /// <returns>The rows as the model reads them, and as they were sent: those are logged, as the server logs them, because the steps are applied again to
+    /// whatever is made of the log (a retraining file, a reading of drift).</returns>
+    private static async Task<(string Prepared, string Sent)?> PrepareRowsAsync(
         string resolvedDataFile, string? records, string resolvedModelName, string? experimentId, string? taskType, InputSchemaInfo? trainedSchema,
         FileSystemManager fileSystem, ProjectDiscovery projectDiscovery)
     {
@@ -394,6 +396,7 @@ public static partial class PredictCommand
         AnsiConsole.MarkupLine("[green]>[/] Schema validation passed");
         AnsiConsole.WriteLine();
 
+        var sent = resolvedDataFile;
         // The steps training applied to its file. A file that cannot be read as mloop.yaml is an error: it says whether a production model
         // that changed is refused.
         var config = await new ConfigLoader(fileSystem, projectDiscovery).LoadUserConfigAsync();
@@ -422,7 +425,7 @@ public static partial class PredictCommand
             return null;
         }
 
-        return resolvedDataFile;
+        return (resolvedDataFile, sent);
     }
 
     /// <summary>
@@ -430,7 +433,7 @@ public static partial class PredictCommand
     /// written to stdout with the conformal band and normalized confidence. Bypasses the CSV output.
     /// </summary>
     private static async Task<int> PredictAsJsonAsync(
-        string resolvedDataFile, PredictModel model, bool logPredictions, string projectRoot, string resolvedModelName,
+        string resolvedDataFile, string sentRows, PredictModel model, bool logPredictions, string projectRoot, string resolvedModelName,
         UnknownValueStrategy unknownStrategy, IReadOnlyList<string[]> forecastRows, int? topClasses = null)
     {
         var (resolvedModelPath, experimentId, trainedSchema, configLabelColumn, taskType, _, interval, _) = model;
@@ -470,7 +473,7 @@ public static partial class PredictCommand
         {
             jsonPredictions = [.. await ServedPredictionLog.LogAsync(
                 new FilePredictionLogger(projectRoot), resolvedModelName, experimentId ?? "unknown",
-                jsonRows, jsonPredictions)];
+                await RowsSentAsync(sentRows, resolvedDataFile, jsonRows.Length) ?? jsonRows, jsonPredictions)];
         }
         else if (logPredictions)
         {

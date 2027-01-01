@@ -429,8 +429,9 @@ public static class RetrainingTurn
             Directory.CreateDirectory(directory);
             var columns = new RetrainingColumns(productionData.Config.LabelColumn, productionData.Config.WeightColumn)
             {
+                // As they stand in the training file, which these rows are merged with: the prep steps are applied to both.
                 // The column the rows are split by is no feature of the model, and the training needs it: it is taken from the answers that carry it.
-                Inputs = [.. (productionData.Config.InputSchema?.Columns.Where(c => c.Purpose == "Feature").Select(c => c.Name) ?? [])
+                Inputs = [.. Inputs(productionData)
                     .Concat(new[] { productionData.Config.SplitTime, productionData.Config.SplitGroup }.OfType<string>().Where(c => c.Length > 0))
                     .Distinct(StringComparer.OrdinalIgnoreCase)],
             };
@@ -522,6 +523,9 @@ public static class RetrainingTurn
                 string.Create(CultureInfo.InvariantCulture, $"({best.Measure} {best.CandidateLoss:0.0000} vs {best.BaselineLoss:0.0000}, difference {best.Difference:+0.0000;-0.0000}, 95% interval {best.Low:+0.0000;-0.0000} to {best.High:+0.0000;-0.0000}); it answers from the next request"));
         }
 
+        private static IEnumerable<string> Inputs(ExperimentData experiment)
+            => experiment.Config.InputSchema is { } schema ? MLoop.Core.Preprocessing.ScoringPrep.InputColumns(schema).Select(c => c.Name) : [];
+
         private async Task<TurnRecord?> RollbackAsync(string productionId, List<FeedbackEntry> window, CancellationToken cancellationToken)
         {
             // The models production held before, newest first: the one it replaced (RollbackTarget's own answer), then the earlier ones — after
@@ -551,7 +555,7 @@ public static class RetrainingTurn
                 var data = await context.Store.LoadAsync(model, id, cancellationToken);
                 label ??= data.Config.LabelColumn;
                 weightColumn ??= data.Config.WeightColumn;
-                inputs.AddRange(data.Config.InputSchema?.Columns.Where(c => c.Purpose == "Feature").Select(c => c.Name) ?? []);
+                inputs.AddRange(Inputs(data));
             }
             var columns = new RetrainingColumns(label!, weightColumn) { Inputs = [.. inputs.Distinct(StringComparer.OrdinalIgnoreCase)] };
             var (weight, rows) = await new FileDataSampler(Root).WriteLabeledAnswersAsync(model, f => ids.Contains(f.PredictionId), file, columns, cancellationToken);

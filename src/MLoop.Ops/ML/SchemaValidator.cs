@@ -240,6 +240,11 @@ public class SchemaValidator
             if (missingColumns.Any())
             {
                 result.IsValid = false;
+                // A column a prep step makes is missing because the one it is made from is, and that is the one the file can be given.
+                missingColumns = [.. missingColumns.SelectMany(name => MLoop.Core.Preprocessing.ScoringPrep
+                        .InputColumns(savedSchema, savedSchema.Columns.Where(c => c.Name == name)).Select(c => c.Name)
+                        .Where(from => !inputColumns.Contains(from, StringComparer.OrdinalIgnoreCase)).DefaultIfEmpty(name))
+                    .Distinct(StringComparer.Ordinal)];
                 result.MissingColumns = missingColumns;
 
                 // Enhanced error message with encoding issue detection

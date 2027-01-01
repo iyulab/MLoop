@@ -156,6 +156,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`retrain` and `sample create` follow a `prep:` step that makes or renames a column.** The labeled answers were written with the columns the steps had made and without the ones they were made
+  from, so the file could not be merged with the training file, and a model trained on the answers alone had nothing to prepare. They are written as the training file has them. `predict --log`
+  logs the rows as they were sent, as the server does; it logged them prepared, and a step that changes a column in place was applied twice to whatever was made of the log.
+- A file without the column a `prep:` step reads is told that column's name, where it was told the names of the columns the step makes of it.
 - A column an `extract-date` step made of a date named `...datetime` or `...timestamp` (`created_timestamp_Hour`) was taken for a date itself and left out of the features.
 - **`train --ensemble` on a binary table weighs trials of every trainer.** `FastForest` gives a score and no probability, so its trials were left out of the
   blend and of the best single score a blend has to beat: where a forest was the best trial, a blend that scored worse than it out of fold could be
