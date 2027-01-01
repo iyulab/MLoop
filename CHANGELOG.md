@@ -84,6 +84,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The probabilities of a weighted binary model are weighted when its trainer gives only a score.** With `weight:` or `--weight`, a `FastForest` learned the weights
+  and was scored by them, and the calibrator that turns its score into a probability counted every row once: where the weights change how often a class occurs, the probabilities were
+  those of the unweighted rows. The class answered did not change. Other trainers were calibrated by weight already. *Migration:* train such a model again (`bestTrainer: FastForest` with a weight column).
 - **A regression search no longer keeps a model that answers no number.** A trial that could not be measured on a fold was scored by the mean of the folds that were left. On a table with a
   few far-out labels the fold without them is several times easier, so on one table of 517 rows a forest that had answered nothing on two folds of three won the search and `evaluate` had no metrics.
   Such a trial has no score now, and its `foldMetrics` say which folds were not answered.

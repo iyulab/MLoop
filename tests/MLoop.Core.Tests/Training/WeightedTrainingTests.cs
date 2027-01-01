@@ -100,6 +100,35 @@ public class WeightedTrainingTests : IDisposable
         return (probabilities[0], probabilities[1], result);
     }
 
+    private sealed class Scored
+    {
+        public bool Label { get; set; }
+        public float Score { get; set; }
+        public float W { get; set; }
+    }
+
+    /// <summary>A forest gives a score and no probability: the calibrator that makes one counts the rows by their weight, as the trainer did. Unweighted, both
+    /// labels are as frequent at every score here and it answered 0.5 everywhere.</summary>
+    [Fact]
+    public void TheWeightReachesTheProbabilityOfATrainerThatGivesNone()
+    {
+        var ctx = new MLContext(seed: 42);
+        var scored = ctx.Data.LoadFromEnumerable(Fixture().Select(r => new Scored { Label = r.Label, Score = r.X > 0.5f ? 1 : -1, W = r.W }).ToList());
+        var outOfFold = MLoop.Search.Validation.OutOfFoldScores.Read(scored, "Label", "W")!;
+        var asked = ctx.Data.LoadFromEnumerable(new[] { new Scored { Score = 1 }, new Scored { Score = -1 } });
+
+        foreach (var calibrated in new[]
+                 {
+                     TrainingRunner.FitScoreCalibrator(ctx, outOfFold).Transform(asked),
+                     TrainingRunner.EnsureCalibratedModel(ctx, new Microsoft.ML.Data.TransformerChain<ITransformer>(), scored, "Label", hasProbability: false, "W").Transform(asked),
+                 })
+        {
+            var probability = calibrated.GetColumn<float>("Probability").ToArray();
+            Assert.InRange(probability[0], 0.85f, 0.95f);   // the positive label is ten times as heavy as the negative one
+            Assert.InRange(probability[1], 0.05f, 0.15f);
+        }
+    }
+
     [Fact]
     public async Task TheWeightReachesTheModel()
     {

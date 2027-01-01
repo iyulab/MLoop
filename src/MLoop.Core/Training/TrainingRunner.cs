@@ -735,10 +735,8 @@ public partial class TrainingRunner
         if (predictions.Schema.GetColumnOrNull("Probability") is null)
         {
             model = outOfFold is null
-                ? EnsureCalibratedModel(_mlContext, model, model.Transform(trainSet), config.LabelColumn, hasProbability: false)
-                : model.Append(_mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: "Label", scoreColumnName: "Score")
-                    .Fit(_mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, outOfFold.Count)
-                        .Select(i => new OutOfFoldScore { Label = outOfFold.Label[i], Score = outOfFold.Score[i] }))));
+                ? EnsureCalibratedModel(_mlContext, model, model.Transform(trainSet), config.LabelColumn, hasProbability: false, string.IsNullOrEmpty(config.WeightColumn) ? null : config.WeightColumn)
+                : model.Append(FitScoreCalibrator(_mlContext, outOfFold));
             if (outOfFold is null)
                 _logger.Warning("No out-of-fold answers were kept for the chosen trial; its probability calibrator was fitted on the training rows, which the model has seen — its probabilities are likelier to be over-confident than a calibrator fitted out of fold.");
             return (model, ScoreBinaryWithCalibrationError(ScoredOnce(model.Transform(testSet)), config.LabelColumn), null, null);
@@ -765,7 +763,15 @@ public partial class TrainingRunner
     {
         public bool Label { get; set; }
         public float Score { get; set; }
+        public float Weight { get; set; }
     }
+
+    // The probability of a trainer that gives none: a Platt calibrator on its score, fitted on rows it was not fitted on, each counted by its weight.
+    internal static ITransformer FitScoreCalibrator(MLContext mlContext, OutOfFoldScores outOfFold)
+        => mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: "Label", scoreColumnName: "Score", exampleWeightColumnName: "Weight")
+            .Fit(mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, outOfFold.Count)
+                .Select(i => new OutOfFoldScore { Label = outOfFold.Label[i], Score = outOfFold.Score[i], Weight = outOfFold.Weight[i] })));
+
     /// <summary>
     /// A binary, multiclass or regression run on MLoop's trainer search (<see cref="TrialRunner"/>): column roles,
     /// portable-text step, the search — candidates, tuner, folds, refit — the test evaluation and the trial
@@ -1169,11 +1175,11 @@ public partial class TrainingRunner
     /// real Probability column on the exact model that gets persisted and served.
     /// </summary>
     public static ITransformer EnsureCalibratedModel(
-        MLContext mlContext, ITransformer model, IDataView predictions, string labelColumn, bool hasProbability)
+        MLContext mlContext, ITransformer model, IDataView predictions, string labelColumn, bool hasProbability, string? weightColumn = null)
     {
         if (hasProbability) return model;
 
-        var calibrator = mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: labelColumn, scoreColumnName: "Score");
+        var calibrator = mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: labelColumn, scoreColumnName: "Score", exampleWeightColumnName: weightColumn);
         var calibratorTransformer = calibrator.Fit(predictions);
         return model.Append(calibratorTransformer);
     }
