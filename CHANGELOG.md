@@ -211,8 +211,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Breaking: a time series whose rows go back in time is refused.** `forecasting` and `time-series-anomaly` read the rows as they stand in the
   file and never saw the date beside them, so a file sorted newest first trained without a word, on an error that could look better than
-  the right order's. `train`, `POST /train`, `validate` and `evaluate` now read the table's one date column, name the first row that goes back, and
-  warn of times that repeat and of steps longer than the usual one. *Migration:* sort the file by its date, and keep one series in it.
+  the right order's. `train`, `POST /train`, `validate` and `evaluate` now read the table's date column, name the first row that goes back, and
+  warn of times that repeat and of steps longer than the usual one. With several date columns the rows are refused when they go back in every one, and
+  a warning says so when they go back in some. *Migration:* sort the file by its date, and keep one series in it.
 - **`--max-rows` keeps the latest rows of a time series.** It drew rows at random, which left holes the model read across as if no time had
   passed. `--sampling-strategy` is refused for these tasks.
 - **Breaking: a `prep:` that leaves a column made of the label is refused** by `train`, `validate` and `prep run`: a `rolling` window over the label, which holds the
@@ -242,6 +243,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A regression search no longer keeps a model that answers no number.** A trial that could not be measured on a fold was scored by the mean of the folds that were left. On a table with a
+  few far-out labels the fold without them is several times easier, so on one table of 517 rows a forest that had answered nothing on two folds of three won the search and `evaluate` had no metrics.
+  Such a trial has no score now, and its `foldMetrics` say which folds were not answered.
 - **A `normalize` step applied to the file scales the rows a model scores as it scaled the training rows.** For clustering, anomaly detection, ranking and
   recommendation the step was worked out anew from the file being scored, so a row's answer changed with the other rows - three rows of one cluster came back
   as three clusters - and `POST /predict` left it out. The experiment now records the scale (`scale` of the step, in the ONNX manifest too). *Breaking*: a model

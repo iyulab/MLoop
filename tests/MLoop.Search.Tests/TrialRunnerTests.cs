@@ -819,4 +819,57 @@ public sealed class TrialRunnerTests
         Assert.Contains("'items'", TrialRunner.WhyItFailed("FastTree", noSplit), StringComparison.Ordinal);
         Assert.Equal("other", TrialRunner.WhyItFailed("LightGbm", new InvalidOperationException("other")));
     }
+
+    private sealed class FarOutRow
+    {
+        public float Marked { get; set; }
+        public float Z { get; set; }
+        public float Y { get; set; }
+    }
+
+    // Answers 2.5, and no number when its rows lack one of the two far-out ones: only a part without them is answered.
+    private sealed class NeedsBothFarOutRows(MLContext ml, IEstimator<ITransformer> inner) : IEstimator<ITransformer>
+    {
+        public ITransformer Fit(IDataView input)
+        {
+            var answer = input.GetColumn<float>("Marked").Sum() == 2 ? "2.5" : "log(-1.0)";
+            return inner.Append(ml.Transforms.Expression("Score", $"(s) => {answer} + 0 * s", "Score")).Fit(input);
+        }
+
+        public SchemaShape GetOutputSchema(SchemaShape inputSchema) => inner.GetOutputSchema(inputSchema);
+    }
+
+    /// <summary>
+    /// A model that answers no number for a part has no score for the parts it does answer: here those without the two far-out labels are the easy ones,
+    /// and the mean over them alone won the search.
+    /// </summary>
+    [Fact]
+    public void ARegressionThatAnswersNoNumberOnAPart_IsNotJudgedByTheOthers()
+    {
+        var ml = new MLContext(1);
+        var random = new Random(2);
+        var data = ml.Data.LoadFromEnumerable(Enumerable.Range(0, 90).Select(i =>
+        {
+            var z = random.NextSingle();
+            return i < 2 ? new FarOutRow { Marked = 1, Z = z, Y = 1000 } : new FarOutRow { Z = z, Y = 5 * z };
+        }).ToArray());
+        var honest = CandidateCatalog.Regression(name => name == "FastTree").Single();
+        var silent = honest with
+        {
+            Name = "Silent",
+            Build = (context, point, columns, settings) => new NeedsBothFarOutRows(context, honest.Build(context, point, columns, settings)),
+        };
+        var request = new SearchRequest([silent, honest], new Auc("rmse", HigherIsBetter: false),
+            scored => scored.GetColumn<float>("Score").All(float.IsFinite)
+                ? new Dictionary<string, double> { ["rmse"] = ml.Regression.Evaluate(scored, "Y").RootMeanSquaredError } : new Dictionary<string, double>(),
+            TimeSpan.FromMinutes(5), new SearchSettings(Seed: 3), Stratify: false, MaxTrials: 6);
+
+        var result = new TrialRunner(request).Run(data, new ColumnRoles("Y", [new("Z", ColumnRole.Numeric), new("Marked", ColumnRole.Numeric)]));
+
+        var unanswered = result.Trials.Where(t => t.Trainer == "Silent").ToList();
+        Assert.NotEmpty(unanswered);
+        Assert.All(unanswered, t => Assert.Contains(t.FoldMetrics!, part => part.Count > 0));
+        Assert.All(unanswered, t => Assert.Empty(t.Metrics!));
+        Assert.Equal("FastTree", result.Best.Trainer);
+    }
 }
