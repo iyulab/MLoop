@@ -308,6 +308,8 @@ public static class PrepStepRules
                     yield return "'add-column' requires 'column'";
                 if (string.IsNullOrEmpty(step.Value) && string.IsNullOrEmpty(step.Expression))
                     yield return "'add-column' requires 'value' or 'expression'";
+                else if (string.IsNullOrEmpty(step.Value) && DataPipelineExecutor.ExpressionProblem(step.Expression!) is { } problem)
+                    yield return $"'add-column' {problem}";
                 break;
 
             case "rolling":

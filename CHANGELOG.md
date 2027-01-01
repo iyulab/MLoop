@@ -156,6 +156,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`mloop validate` reads the `expression` of an `add-column` step.** One it does not know, or a `concat:` of one column, passed validation and stopped the run. The guide now shows both forms, `copy:` and `concat:`.
 - **`retrain` and `sample create` follow a `prep:` step that makes or renames a column.** The labeled answers were written with the columns the steps had made and without the ones they were made
   from, so the file could not be merged with the training file, and a model trained on the answers alone had nothing to prepare. They are written as the training file has them. `predict --log`
   logs the rows as they were sent, as the server does; it logged them prepared, and a step that changes a column in place was applied twice to whatever was made of the log.

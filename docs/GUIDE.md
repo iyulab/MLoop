@@ -608,6 +608,19 @@ models:
         encoder: multilingual-minilm   # also read as a sentence vector (see below)
 ```
 
+A column of whole numbers may be a code (a department, a shop). As a number it is read by its size, as `categorical` value by value, and which scores better is not
+known before both are tried: on six public tables that were not used to form the advice, declaring a copy beside the number helped on three and hurt on three. To keep the number and add
+the copy:
+
+```yaml
+prep:
+  - type: add-column
+    column: shop_code
+    expression: copy:shop     # or concat:region,shop,- for two columns joined by a dash
+columns:
+  shop_code: { type: categorical }
+```
+
 **A text column can also be read through a text encoder.** With `encoder:` (an installed text encoder — `mloop
 encoder install multilingual-minilm` — which runs on ONNX Runtime, `mloop runtime install onnxruntime`; training refuses
 to start, naming what is missing, until both are there), a `type: text` column keeps its word and character n-grams and gains its
