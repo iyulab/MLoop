@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Breaking for readers
+
+- **`GET /jobs/{id}` and `DELETE /jobs/{id}` leave `ensemble` out when `POST /train` did not say.** It was `false` then, which now means that the request refused a blend. When the kept model is a blend, `bestTrainer` of the same answer is `Ensemble`.
+
 ### Added
 
 - **`forecasting` records how far its forecasts missed beside the last value repeated.** The forecasts from earlier points of the series that fit the width of the band are now also scored against
@@ -112,7 +116,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   used to build it, over five splits, the blend was better on 18, level on 7 and worse on none, in 20 seconds and in 60 alike.
   *It costs*: on six public tables the model file was 0.16 to 0.8 MB on four and 11 and 23 MB on two large regressions (the single model: under 0.2 MB), the first answer of a server took 0.5 to 2.3 s (0.4 to 0.6),
   and a later one 15 to 47 ms (6 to 14). *Migration:* `--no-ensemble`, `ensemble: false` in `mloop.yaml` or `"ensemble": false` in `POST /train` keep the single model.
-  In `POST /train` `false` used to mean "left to `mloop.yaml`": leave the field out for that. The answer about a job that was not told has no `ensemble`, where it had `false`. In `MLoop.Core`, `TrainingConfig.Ensemble` is a `bool?`.
+  In `POST /train` `false` used to mean "left to `mloop.yaml`": leave the field out for that. In `MLoop.Core`, `TrainingConfig.Ensemble` is a `bool?`.
 - **A date is read by its parts in classification and regression.** A date column was left out of the features, and with it the hour of the day and the season. `mloop train` and `POST /train` now
   read its year, month, day, hour, minute, day of the week and day of the year, where the rows differ in them, and say so; the steps are recorded with the model, so rows are scored with the
   date as it is. `type: ignore` under `columns:` leaves a date out, as before. Dates with the day first (`25/07/2015`, `25.07.2015 08:30`) and compact ones with a time (`20150725T083000`)
