@@ -542,9 +542,14 @@ public class TrainingEngine : ITrainingEngine
                $"fileprepper string -m lower -c {label} -i <file> -o <new file>. Training keeps them apart.";
     }
 
-    /// <summary>The tasks that read a date by its parts: those whose trainers learn a label from the columns of a row.</summary>
-    private static bool ReadsDateParts(string task)
-        => MLoop.Core.Models.TaskTypes.Canonical(task) is "binary-classification" or "multiclass-classification" or "regression";
+    /// <summary>
+    /// The date columns of <paramref name="dataFilePath"/> a run reads by their parts: in the tasks whose trainers learn a label from the columns of a row, those
+    /// nothing is declared about.
+    /// </summary>
+    public static IReadOnlyList<DatePartsPlan> DatesReadByParts(TrainingConfig config, string dataFilePath)
+        => MLoop.Core.Models.TaskTypes.Canonical(config.Task) is "binary-classification" or "multiclass-classification" or "regression"
+            ? DateParts.Find(dataFilePath, new[] { config.LabelColumn }.Concat(config.ClaimedColumns).Concat(config.ColumnOverrides?.Keys ?? Enumerable.Empty<string>()))
+            : [];
 
     private static string DatePartsNote(DatePartsPlan date)
         => $"[Info] Date column '{date.Column}' is read by its parts: {string.Join(", ", date.Parts.Select(p => p[(date.Column.Length + 1)..]))}"
@@ -757,23 +762,20 @@ public class TrainingEngine : ITrainingEngine
 
             // A date nobody declared anything about is read by its parts: the steps a user would declare, recorded with the model below, so every row
             // scored later goes through them. Before the checks and the exclusions, which then judge the parts like any column.
-            if (ReadsDateParts(config.Task))
+            var dates = DatesReadByParts(config, dataFilePath);
+            if (dates.Count > 0)
             {
-                var dates = DateParts.Find(dataFilePath, new[] { config.LabelColumn }.Concat(config.ClaimedColumns).Concat(config.ColumnOverrides?.Keys ?? Enumerable.Empty<string>()));
-                if (dates.Count > 0)
+                dataFilePath = ScratchFiles.Advance(dataFilePath, DateParts.Apply(dataFilePath, dates), originalDataFile);
+                config = config with
                 {
-                    dataFilePath = ScratchFiles.Advance(dataFilePath, DateParts.Apply(dataFilePath, dates), originalDataFile);
-                    config = config with
-                    {
-                        DataFile = dataFilePath,
-                        TestDataFile = string.IsNullOrEmpty(config.TestDataFile) ? config.TestDataFile : DateParts.Apply(config.TestDataFile, dates),
-                        AppliedPrepSteps = [.. config.AppliedPrepSteps ?? [], .. dates.SelectMany(d => d.Steps)],
-                    };
-                    foreach (var date in dates)
-                        Notices.Narrate(DatePartsNote(date));
-                    if (dates.Where(d => d.EitherWay).Select(d => d.Column).ToList() is { Count: > 0 } eitherWay)
-                        Notices.Warn(EitherWayDatesWarning(eitherWay));
-                }
+                    DataFile = dataFilePath,
+                    TestDataFile = string.IsNullOrEmpty(config.TestDataFile) ? config.TestDataFile : DateParts.Apply(config.TestDataFile, dates),
+                    AppliedPrepSteps = [.. config.AppliedPrepSteps ?? [], .. dates.SelectMany(d => d.Steps)],
+                };
+                foreach (var date in dates)
+                    Notices.Narrate(DatePartsNote(date));
+                if (dates.Where(d => d.EitherWay).Select(d => d.Column).ToList() is { Count: > 0 } eitherWay)
+                    Notices.Warn(EitherWayDatesWarning(eitherWay));
             }
 
             // Validate data quality before training (label column + dataset size)
@@ -893,7 +895,9 @@ public class TrainingEngine : ITrainingEngine
             var indexLike = readsFeatures
                 ? CsvDataLoader.DetectMonotonicColumns(dataFilePath, config.LabelColumn)
                     .Where(c => !config.FeatureExclusions.Contains(c, StringComparer.OrdinalIgnoreCase)
-                                && !config.ClaimedColumns.Contains(c, StringComparer.OrdinalIgnoreCase))
+                                && !config.ClaimedColumns.Contains(c, StringComparer.OrdinalIgnoreCase)
+                                // The day of the year of daily rows counts up; it is no row number.
+                                && !dates.Any(d => d.Parts.Contains(c, StringComparer.OrdinalIgnoreCase)))
                     .ToList()
                 : [];
             if (indexLike.Count > 0)

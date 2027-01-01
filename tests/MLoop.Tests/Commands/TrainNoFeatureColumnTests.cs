@@ -129,9 +129,10 @@ public sealed class TrainNoFeatureColumnTests : IDisposable
         var (initExit, initOutput, _) = await CliRunner.RunAsync("init", "p", "--task", "regression");
         Assert.True(initExit == 0, initOutput);
         Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        // One date throughout: dates that differ are read by their parts, and there would be features.
         var csv = new StringBuilder(header + "\n");
         for (var i = 0; i < 200; i++)
-            csv.Append(CultureInfo.InvariantCulture, $"{i},{(header.Contains("when") ? $"{new DateTime(2024, 1, 1).AddHours(i):yyyy-MM-dd HH:mm:ss}," : "")}{i * 7 % 50}.5\n");
+            csv.Append(CultureInfo.InvariantCulture, $"{i},{(header.Contains("when") ? "2024-01-01 00:00:00," : "")}{i * 7 % 50}.5\n");
         await File.WriteAllTextAsync("datasets/train.csv", csv.ToString());
 
         var (exit, output, error) = await CliRunner.RunAsync(

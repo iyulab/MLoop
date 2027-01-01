@@ -38,6 +38,7 @@ public sealed class DatePartsTrainTests : IDisposable
         var said = await RunAsync("train", "datasets/train.csv", "--label", "sold", "--time", "20", "--max-trials", "4");
         Assert.Contains("Date column 'created_datetime' is read by its parts: Month, Day, Hour, DayOfWeek, DayOfYear (written as d/M/yyyy H:m)", said, StringComparison.Ordinal);
         Assert.DoesNotContain("Excluded from features (DateTime)", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("Possible ID/index column", said, StringComparison.Ordinal);
 
         using var scored = System.Text.Json.JsonDocument.Parse((await CliRunner.RunAsync("evaluate", "exp-001", "datasets/later.csv", "--json")).Stdout);
         Assert.True(scored.RootElement.GetProperty("testMetrics").GetProperty("r_squared").GetDouble() > 0.8);

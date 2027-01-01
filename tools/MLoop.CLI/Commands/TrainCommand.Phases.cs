@@ -641,9 +641,10 @@ public static partial class TrainCommand
             // What training would refuse is the first thing a preflight owes: the same judgment, on the same exclusions.
             var checkConfig = MLoop.Core.Models.FeatureSelection.Applied(
                 ModelTrainingConfig.From(effectiveDefinition, "preflight", resolvedDataFile, 0, 0), resolvedDataFile, projectRoot, Notices.Warn);
+            var dates = TrainingEngine.DatesReadByParts(checkConfig, resolvedDataFile).Select(d => d.Column).ToList();
             if (TrainingRunner.ReadsFeatureColumns(checkConfig.Task)
                 && TrainingEngine.NoFeatureColumnRefusal(checkConfig, resolvedDataFile,
-                    CsvDataLoader.DetermineExcludedColumns(resolvedDataFile, checkConfig.LabelColumn, log: null, checkConfig.ClaimedColumns)) is { } noFeatures)
+                    CsvDataLoader.DetermineExcludedColumns(resolvedDataFile, checkConfig.LabelColumn, log: null, [.. checkConfig.ClaimedColumns, .. dates])) is { } noFeatures)
                 issues.Insert(0, new DataQualityIssue { Type = DataQualityIssueType.NoUsableFeatures, Severity = IssueSeverity.Critical, Description = noFeatures });
 
             TrainPresenter.DisplayDataQualityIssues(issues);
