@@ -325,7 +325,7 @@ public static class SingleColumnLabelCheck
     }
 
     /// <summary>Average ranks (equal values share the mean of the ranks they span).</summary>
-    private static double[] Ranks(double[] values)
+    internal static double[] Ranks(double[] values)
     {
         var order = Enumerable.Range(0, values.Length).OrderBy(i => values[i]).ToArray();
         var ranks = new double[values.Length];

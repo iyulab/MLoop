@@ -463,6 +463,11 @@ models:
         encoder: multilingual-minilm   # also read as a sentence vector (see below)
 ```
 
+**A code written as a number is read by its size** until it is declared: a file has no types, and shop 4170 then lies between 4169 and
+4171. `mloop train` names whole-number columns whose values tell the label clearly better one by one than by their size, and how to declare them
+(`type: categorical`). It cannot tell a code from an amount that takes a few exact values (a capital gain in a tax record), so what the column holds is
+yours to say; a column declared either way is not named again. Codes that do not help on their own are not named, nor those with fewer than three rows a value.
+
 **A text column can also be read through a text encoder.** With `encoder:` (an installed text encoder — `mloop
 encoder install multilingual-minilm` — which runs on ONNX Runtime, `mloop runtime install onnxruntime`; training refuses
 to start, naming what is missing, until both are there), a `type: text` column keeps its word and character n-grams and gains its
@@ -1774,7 +1779,7 @@ curl -X POST http://localhost:5000/predict \
   protected from `DELETE /datasets/{id}` until the job has actually stopped. A job asked to stop when the server
   stopped reads `Cancelled` after a restart
 - The completed job's `warnings` are the warnings `mloop train` prints and reports as `--json` warning events:
-  about the data and the run (a row-number column, a column that alone or with one other nearly is the label, classes that differ only in letter case, many rows that are copies of others or nearly so, text the model cannot read, a class too small), then the
+  about the data and the run (a row-number column, a column that alone or with one other nearly is the label, a number column that reads like a code, classes that differ only in letter case, many rows that are copies of others or nearly so, text the model cannot read, a class too small), then the
   performance diagnostics — a held-out score near-perfect on 500 rows or more (check for a leaked column), an
   accuracy that hides one class; an empty list when there are none
 - **Request limit per caller**: each caller — the subject of its token (`mloop token --subject <name>`) — may make

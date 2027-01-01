@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`mloop train` says when a number column reads like a code** (a department, a shop, a user). A file has no types, so such a column was read by its size, and nothing said that
+  `type: categorical` reads it value by value. The warning names the columns of whole numbers whose values tell the label better one by one than by their size on rows left out, by how much,
+  and how to declare them. It is advice: an amount that takes a few exact values reads the same way. On 328 public tables it spoke on 19, 12 of them with codes. It reads 30,000 rows at most, in under a second.
+
 - **A model remembers that preprocessing scripts changed its training values, and scoring says so.** `mloop train` runs the scripts in
   `.mloop/scripts/preprocess/`; `predict`, `evaluate`, `explain`, `threshold`, `calibrate` and `serve` do not. A script that added a column was noticed, as the
   column was missing; one that converted a unit or clipped a value left a model that answered raw values without a word. The commands

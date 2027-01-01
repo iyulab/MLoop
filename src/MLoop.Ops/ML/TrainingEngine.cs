@@ -530,6 +530,18 @@ public class TrainingEngine : ITrainingEngine
                $"If one will not exist as it is now when the model is used, exclude that one, for example: mloop features select --drop {finding.Second}. Training keeps both.";
     }
 
+    /// <summary>What a person reads when number columns read like codes: the one that gains most and by how much, the others, and how to declare one.</summary>
+    internal static string NumberedCodeWarning(IReadOnlyList<MLoop.Core.Diagnostics.NumberedCodeFinding> findings)
+    {
+        const int shown = 9;
+        var first = findings[0];
+        var others = findings.Count == 1 ? "" : $" So with {string.Join(", ", findings.Skip(1).Take(shown).Select(f => $"'{f.Column}'"))}"
+            + (findings.Count - 1 > shown ? $" and {findings.Count - 1 - shown} more." : ".");
+        return $"Column '{first.Column}' is read as a number, but its {first.Distinct:N0} values tell the label better one by one than by their size ({first.ByValue:P0} of the label's variance " +
+               $"against {Math.Max(0, first.BySize):P0}), as codes do: a department, a shop, a user.{others} If they are codes, declare each under the model's `columns:` in mloop.yaml " +
+               $"(`{first.Column}:` with `type: categorical`) and train again; if they are amounts, leave them, or declare `type: numeric` and this is not said again.";
+    }
+
     /// <summary>What a person reads when a label writes one class several ways: how many classes that makes, an example, and how to write them alike.</summary>
     internal static string ClassSpellingWarning(MLoop.Core.Diagnostics.ClassSpellingFinding finding, string label)
     {
@@ -889,6 +901,11 @@ public class TrainingEngine : ITrainingEngine
                 if (MLoop.Core.Diagnostics.ColumnPairLabelCheck.Find(dataFilePath, config.LabelColumn, config.Task,
                         notFeatures.Concat(config.RoleColumns).Concat(copies.Select(c => c.Column))) is { } pair)
                     Notices.Warn(ColumnPairWarning(pair));
+                // A department, a shop or a user written as a number is read by its size unless the model's `columns:` say otherwise.
+                var codes = MLoop.Core.Diagnostics.NumberedCodeCheck.Find(dataFilePath, config.LabelColumn, config.Task,
+                    notFeatures.Concat(config.RoleColumns).Concat(config.ColumnOverrides?.Keys ?? Enumerable.Empty<string>()).Concat(copies.Select(c => c.Column)));
+                if (codes.Count > 0)
+                    Notices.Warn(NumberedCodeWarning(codes));
             }
 
             // Rows written more than once land on both sides of the split, and the score is then partly for rows the model was trained
