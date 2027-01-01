@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`train --json` says that it is working.** One fit can take many minutes without a word, and a program that reads the events could not tell it from a run that hangs. A `working` event
+  (`elapsedMs`) now comes when a minute passed without another and the process has been computing; one that waits for something that never comes stays silent.
 - **`mloop export onnx` writes a blend (`--ensemble`).** The graph holds the members and the average that joins them, under the outputs a single model's graph has, for
   binary and multiclass classification and regression; it was refused. A small neural network is written too, alone or as a member, as operators of ONNX's default set: missing and
   infinite cells and values far outside the training rows are answered as the model answers them. `--ensemble` and `--portable` can be asked for together.

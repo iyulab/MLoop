@@ -209,8 +209,9 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               without training
 #   --generate-script <path>    Write a preprocessing script from that analysis
 #   --no-promote                Skip automatic promotion to production
-#   --json                      Newline-delimited JSON events (phase/trial/warning/result/promotion/error)
-#                               on stdout instead of the rich display; --analyze-data answers with one
+#   --json                      Newline-delimited JSON events (phase/trial/warning/working/result/promotion/error)
+#                               on stdout instead of the rich display; `working` comes when a minute passed
+#                               without another event while the run computes; --analyze-data answers with one
 #                               `analysis` event (its `issues`) and --generate-script with a `script` event
 #                               — after `result`, `promotion` says whether the
 #                               experiment went to production (`promoted`) and, when not, why

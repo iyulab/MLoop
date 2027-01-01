@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using MLoop.Core.DataQuality;
 using MLoop.Core.Models;
@@ -49,8 +50,47 @@ public sealed class TrainJsonEmitter(TextWriter output)
         {
             _output.WriteLine(line);
             _output.Flush();
+            _written = Stopwatch.GetTimestamp();
         }
     }
+
+    /// <summary>How long the stream may be silent while the process computes.</summary>
+    public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(1);
+
+    private readonly long _started = Stopwatch.GetTimestamp();
+    private long _written = Stopwatch.GetTimestamp();
+
+    /// <summary>
+    /// Until disposed, writes a <c>working</c> event whenever nothing was written for <paramref name="quiet"/> and the process has been computing since: one
+    /// fit can take many minutes without a word, and whoever reads the stream cannot tell it from a run that hangs.
+    /// </summary>
+    /// <param name="quiet">How long the stream is let be silent.</param>
+    /// <param name="processorTime">The processor time the process has used. A process that waits for something that never comes uses none, and stays silent.</param>
+    public IDisposable SayWhileWorking(TimeSpan quiet, Func<TimeSpan> processorTime)
+    {
+        ArgumentNullException.ThrowIfNull(processorTime);
+        long heard;
+        lock (_gate)
+            heard = _written;
+        var used = processorTime();
+        return new Timer(_ =>
+        {
+            lock (_gate)
+            {
+                var now = processorTime();
+                if (_written != heard)
+                    (heard, used) = (_written, now);   // something else was written since; the silence is counted from there
+                var silent = Stopwatch.GetElapsedTime(_written);
+                if (silent < quiet || now - used < silent * LeastProcessorShare)
+                    return;
+                Write(new { @event = "working", elapsedMs = (long)Stopwatch.GetElapsedTime(_started).TotalMilliseconds, ts = Now() });
+                (heard, used) = (_written, now);
+            }
+        }, null, quiet / 4, quiet / 4);
+    }
+
+    // Of one core. A fit keeps at least one busy; the timers of an idle process take a thousandth.
+    private const double LeastProcessorShare = 0.01;
 
     private static string Now() => DateTime.UtcNow.ToString("o");
 

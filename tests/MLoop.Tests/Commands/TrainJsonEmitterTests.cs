@@ -22,6 +22,39 @@ public class TrainJsonEmitterTests
             .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
             .Select(line => JsonDocument.Parse(line).RootElement)];
 
+    /// <summary>Waits for a line instead of for a time: how soon a timer runs is the machine's affair.</summary>
+    private static bool Comes(Func<bool> it) => SpinWait.SpinUntil(it, TimeSpan.FromSeconds(30));
+
+    [Fact]
+    public void A_silent_run_that_computes_says_that_it_is_working()
+    {
+        var sink = new StringWriter();
+        var output = TextWriter.Synchronized(sink);   // it locks itself, so the test can read while the timer writes
+        var emitter = new TrainJsonEmitter(output);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        using (emitter.SayWhileWorking(TimeSpan.FromMilliseconds(40), () => clock.Elapsed))
+            Assert.True(Comes(() => { lock (output) return sink.ToString().Split("working").Length > 2; }));
+
+        var e = Events(sink)[0];
+        Assert.Equal("working", e.GetProperty("event").GetString());
+        Assert.True(e.GetProperty("elapsedMs").GetInt64() >= 40);
+        Assert.False(string.IsNullOrWhiteSpace(e.GetProperty("ts").GetString()));
+    }
+
+    /// <summary>The event tells a long fit from a hang only if a run that waits for nothing does not write it.</summary>
+    [Fact]
+    public void A_silent_run_that_uses_no_processor_stays_silent()
+    {
+        var (emitter, sink) = Build();
+        var asked = 0;
+
+        using (emitter.SayWhileWorking(TimeSpan.FromMilliseconds(40), () => { Interlocked.Increment(ref asked); return TimeSpan.FromSeconds(5); }))
+            Assert.True(Comes(() => Volatile.Read(ref asked) > 20));
+
+        Assert.Empty(sink.ToString());
+    }
+
     [Fact]
     public void Trial_carries_the_number_trainer_metric_and_elapsed_time()
     {

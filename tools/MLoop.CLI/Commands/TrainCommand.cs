@@ -372,6 +372,7 @@ public static partial class TrainCommand
             machineOutput.ErrorSink = events.Error;
             machineOutput.WarningSink = events.Warning;
         }
+        using var working = events?.SayWhileWorking(TrainJsonEmitter.Quiet, () => Environment.CpuUsage.TotalTime);
 
         // The task, once resolved, so a failure's advice can fit it.
         string? failedTask = task;
