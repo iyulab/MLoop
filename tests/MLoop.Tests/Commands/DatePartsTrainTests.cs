@@ -43,6 +43,12 @@ public sealed class DatePartsTrainTests : IDisposable
         using var scored = System.Text.Json.JsonDocument.Parse((await CliRunner.RunAsync("evaluate", "exp-001", "datasets/later.csv", "--json")).Stdout);
         Assert.True(scored.RootElement.GetProperty("testMetrics").GetProperty("r_squared").GetDouble() > 0.8);
 
+        // The date is in the answers as it was written: it is what a row is found by.
+        await RunAsync("predict", "datasets/later.csv", "--experiment", "exp-001");
+        var answers = await File.ReadAllLinesAsync(Directory.GetFiles("predictions", "*.csv").Single());
+        Assert.Contains("created_datetime,", answers[0], StringComparison.Ordinal);
+        Assert.Contains(",05/05/2024 00:00,", answers[1], StringComparison.Ordinal);
+
         // Left out on request, as before.
         var config = await File.ReadAllTextAsync("mloop.yaml");
         await File.WriteAllTextAsync("mloop.yaml", config.Insert(config.IndexOf("    label: sold", StringComparison.Ordinal), "    columns:\n      created_datetime:\n        type: ignore\n"));

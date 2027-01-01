@@ -419,7 +419,15 @@ column that happens to be constant inside one split cannot give that split a dif
 `_DayOfWeek` (0 is Sunday) and `_DayOfYear`, each where two rows differ in it. `mloop train` says so for each date column. They are the columns an `extract-date` step makes, and the
 step is recorded with the model: `predict`, `evaluate` and the server take rows with the date as it is. An exported ONNX model takes the parts.
 A date is read with the month first (`03/04/2025` is the 4th of March) unless the column has a day past the 12th that says otherwise; when nothing in it says, training warns, and a
-`parse-datetime` step with the `format:` settles it. Declare `type: ignore` under `columns:` to leave a date out, or an `extract-date` step of your own to choose the parts.
+step of your own with the `format:` settles it. Such a step also chooses the parts; `type: ignore` under `columns:` leaves a date out.
+
+```yaml
+prep:
+  - type: extract-date
+    column: sold_at
+    format: d/M/yyyy                   # when the dates are not read without one
+    features: [month, day_of_week]     # all of them when left out
+```
 
 A date can flatter a score: with rows split at random, a model may learn which days were unusual, which says nothing about days to come. If the model is meant for later
 rows, hold the latest ones out and `mloop evaluate` on them.

@@ -13,13 +13,13 @@ namespace MLoop.Core.Preprocessing;
 /// <param name="Parts">The columns made of it.</param>
 /// <param name="Format">The form its dates are written in when it is one the general reader does not take (<c>d/M/yyyy</c>), or null.</param>
 /// <param name="EitherWay">Whether every cell can be read with the day first as well as with the month first, which it is read with.</param>
-/// <param name="Steps">The <c>prep</c> steps that make the parts, as a user could declare them.</param>
-public sealed record DatePartsPlan(string Column, IReadOnlyList<string> Parts, string? Format, bool EitherWay, IReadOnlyList<PrepStep> Steps);
+/// <param name="Step">The <c>extract-date</c> step that makes the parts, as a user could declare it. It leaves the date in the table, which no feature is made of.</param>
+public sealed record DatePartsPlan(string Column, IReadOnlyList<string> Parts, string? Format, bool EitherWay, PrepStep Step);
 
 /// <summary>
 /// Reads a date column by its parts — year, month, day, day of the week and of the year, hour, minute — when nothing is declared about it. A trainer cannot
 /// read a date: its text is a category no later row has, so the column was left out, and with it the hour of the day and the season.
-/// The steps are the ones a user would declare (<c>extract-date</c>), recorded with the model, so the rows scored later are read the same way.
+/// The step is the one a user would declare (<c>extract-date</c>), recorded with the model, so the rows scored later are read the same way.
 /// </summary>
 /// <remarks>
 /// The date as one number (days since a fixed day) is not made: it helps on rows drawn from the same days, and misleads on later ones.
@@ -81,35 +81,29 @@ public static class DateParts
         if (rows == 0 || Math.Max(asWritten, inFormat) < LeastRead * rows)
             return null;
 
-        var steps = new List<PrepStep>();
-        if (usesFormat)
-            steps.Add(new PrepStep { Type = "parse-datetime", Column = column, Format = format });
-        var made = Made(column, cells.Keys, [.. steps, Extract(column, Parts)]);
+        PrepStep Extract(IEnumerable<string> parts)
+            => new() { Type = "extract-date", Column = column, Features = [.. parts.Select(p => p.ToLowerInvariant())], Format = usesFormat ? format : null };
+        var made = Made(column, cells.Keys, Extract(Parts));
         // By rows, not by values: a part is worth a column when two rows differ in it.
         var varying = Parts.Where(p => made.Values.Select(v => v[Array.IndexOf(Parts, p)]).Where(v => v.Length > 0).Distinct(StringComparer.Ordinal).Skip(1).Any()).ToList();
         if (varying.Count == 0)
             return null;
-        steps.Add(Extract(column, varying));
         return new DatePartsPlan(column, [.. varying.Select(p => $"{column}_{p}")], usesFormat ? format.Replace("'", "", StringComparison.Ordinal) : null,
-            EitherWay: !usesFormat && inFormat == rows && varying.Any(p => p is not ("Hour" or "Minute")), steps);
+            EitherWay: !usesFormat && inFormat == rows && varying.Any(p => p is not ("Hour" or "Minute")), Extract(varying));
     }
 
-    private static PrepStep Extract(string column, IEnumerable<string> parts)
-        => new() { Type = "extract-date", Column = column, Features = [.. parts.Select(p => p.ToLowerInvariant())], RemoveOriginal = true };
-
-    /// <summary>The parts <paramref name="steps"/> make of each of <paramref name="cells"/>, by the steps themselves: the rows scored later go through the same.</summary>
-    private static Dictionary<string, string[]> Made(string column, IEnumerable<string> cells, IReadOnlyList<PrepStep> steps)
+    /// <summary>The parts <paramref name="step"/> makes of each of <paramref name="cells"/>, by the step itself: the rows scored later go through the same.</summary>
+    private static Dictionary<string, string[]> Made(string column, IEnumerable<string> cells, PrepStep step)
     {
         var distinct = cells.ToList();
-        var pipeline = DataPipeline.FromData(distinct.Select(c => new Dictionary<string, string>(StringComparer.Ordinal) { [column] = c }));
-        foreach (var step in steps)
-            pipeline = DataPipelineExecutor.Apply(pipeline, step);
-        var columns = DataPipelineExecutor.DateParts(steps[^1]).Select(p => pipeline.GetColumn($"{column}_{p}").ToList()).ToList();
+        var pipeline = DataPipelineExecutor.Apply(
+            DataPipeline.FromData(distinct.Select(c => new Dictionary<string, string>(StringComparer.Ordinal) { [column] = c })), step);
+        var columns = DataPipelineExecutor.DateParts(step).Select(p => pipeline.GetColumn($"{column}_{p}").ToList()).ToList();
         return distinct.Select((cell, i) => (cell, parts: columns.ConvertAll(c => c[i] ?? "").ToArray())).ToDictionary(c => c.cell, c => c.parts, StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// <paramref name="path"/> with each date column of <paramref name="plans"/> replaced by its parts: a new file, written a chunk of rows at a time.
+    /// <paramref name="path"/> with the parts of each date column of <paramref name="plans"/> added to it: a new file, written a chunk of rows at a time.
     /// </summary>
     public static string Apply(string path, IReadOnlyList<DatePartsPlan> plans)
     {
@@ -118,7 +112,7 @@ public static class DateParts
         var target = ScratchFiles.New("mloop_dates_", ".csv");
         using var writer = new StreamWriter(target, false, new UTF8Encoding(true));
         int[] at = [];
-        int[] kept = [];
+        var width = 0;
         var isHeader = true;
         foreach (var chunk in File.ReadLines(path, Encoding.UTF8).Chunk(ChunkRows))
         {
@@ -127,17 +121,17 @@ public static class DateParts
             {
                 var names = rows[0].Select(h => h.Trim()).ToList();
                 at = [.. plans.Select(p => names.FindIndex(n => n.Equals(p.Column, StringComparison.OrdinalIgnoreCase)))];
-                kept = [.. Enumerable.Range(0, names.Count).Except(at)];
-                writer.WriteLine(CsvFieldParser.FormatLine(kept.Select(c => rows[0][c]).Concat(plans.SelectMany(p => p.Parts))));
+                width = names.Count;
+                writer.WriteLine(CsvFieldParser.FormatLine(rows[0].Concat(plans.SelectMany(p => p.Parts))));
                 rows.RemoveAt(0);
                 isHeader = false;
             }
-            var made = plans.Select((p, i) => Made(p.Column, rows.Select(r => Cell(r, at[i])).Distinct(StringComparer.Ordinal), p.Steps)).ToList();
+            var made = plans.Select((p, i) => Made(p.Column, rows.Select(r => Cell(r, at[i])).Distinct(StringComparer.Ordinal), p.Step)).ToList();
             foreach (var row in rows)
                 // A line that is no row (blank) stays one.
-                writer.WriteLine(row.Length <= 1 && kept.Length + at.Length > 1
+                writer.WriteLine(row.Length <= 1 && width > 1
                     ? ""
-                    : CsvFieldParser.FormatLine(kept.Where(c => c < row.Length).Select(c => row[c]).Concat(plans.SelectMany((_, i) => made[i][Cell(row, at[i])]))));
+                    : CsvFieldParser.FormatLine(row.Concat(plans.SelectMany((_, i) => made[i][Cell(row, at[i])]))));
         }
         return target;
 

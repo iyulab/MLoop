@@ -53,7 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A date is read by its parts in classification and regression.** A date column was left out of the features, and with it the hour of the day and the season. `mloop train` and `POST /train` now
   read its year, month, day, hour, minute, day of the week and day of the year, where the rows differ in them, and say so; the steps are recorded with the model, so rows are scored with the
   date as it is. `type: ignore` under `columns:` leaves a date out, as before. Dates with the day first (`25/07/2015`, `25.07.2015 08:30`) and compact ones with a time (`20150725T083000`)
-  are now seen as dates by every task; they were read as categories.
+  are now seen as dates by every task; they were read as categories. An `extract-date` step takes a `format:`.
 - **Breaking: a time series whose rows go back in time is refused.** `forecasting` and `time-series-anomaly` read the rows as they stand in the
   file and never saw the date beside them, so a file sorted newest first trained without a word, on an error that could look better than
   the right order's. `train`, `POST /train`, `validate` and `evaluate` now read the table's date column, name the first row that goes back, and

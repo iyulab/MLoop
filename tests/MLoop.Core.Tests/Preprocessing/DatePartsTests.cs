@@ -22,12 +22,12 @@ public sealed class DatePartsTests : IDisposable
     }
 
     [Fact]
-    public void ADate_IsReplacedByThePartsThatDiffer()
+    public void ThePartsOfADateThatDiffer_AreAddedToTheTable()
     {
         var plans = Find("x,sold,y\n1,2024-01-15,a\n2,2024-02-20,b\n3,,c\n");
 
         Assert.Equal(["sold_Month", "sold_Day", "sold_DayOfWeek", "sold_DayOfYear"], Assert.Single(plans).Parts);
-        Assert.Equal(["x,y,sold_Month,sold_Day,sold_DayOfWeek,sold_DayOfYear", "1,a,1,15,1,15", "2,b,2,20,2,51", "3,c,,,,"], Applied(plans));
+        Assert.Equal(["x,sold,y,sold_Month,sold_Day,sold_DayOfWeek,sold_DayOfYear", "1,2024-01-15,a,1,15,1,15", "2,2024-02-20,b,2,20,2,51", "3,,c,,,,"], Applied(plans));
     }
 
     [Theory]
@@ -43,6 +43,13 @@ public sealed class DatePartsTests : IDisposable
         Assert.Equal(parts.Split(',').Select(p => "at_" + p), plan.Parts);
         Assert.Equal(format, plan.Format);
         Assert.False(plan.EitherWay);
+    }
+
+    [Fact]
+    public void ADateWithTheDayFirst_StaysAsItIsWritten()
+    {
+        var plans = Find("x,at\n1,25/07/2015\n2,26/08/2015\n");
+        Assert.Equal(["x,at,at_Month,at_Day,at_DayOfWeek,at_DayOfYear", "1,25/07/2015,7,25,6,206", "2,26/08/2015,8,26,3,238"], Applied(plans));
     }
 
     [Fact]
@@ -78,7 +85,7 @@ public sealed class DatePartsTests : IDisposable
         foreach (var i in new[] { 0, 19_998, 19_999, 20_000, 44_999 })
         {
             var at = start.AddHours(i);
-            Assert.Equal($"{i},{at.Year},{at.Month},{at.Day},{at.Hour},{(int)at.DayOfWeek},{at.DayOfYear}", lines[i + 1]);
+            Assert.Equal($"{i},{at:yyyy-MM-dd HH:mm},{at.Year},{at.Month},{at.Day},{at.Hour},{(int)at.DayOfWeek},{at.DayOfYear}", lines[i + 1]);
         }
     }
 }

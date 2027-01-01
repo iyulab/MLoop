@@ -559,14 +559,14 @@ public class TrainingEngine : ITrainingEngine
     /// <summary>What a person reads when nothing in a date column says whether the day or the month is written first.</summary>
     internal static string EitherWayDatesWarning(IReadOnlyList<string> columns)
         => $"Every date of {string.Join(", ", columns.Select(c => $"'{c}'"))} can be read with the month first or with the day first, and is read with the month first. "
-           + "If the day is first, say so with a step under the model's `prep:`: `type: parse-datetime`, `column:`, `format: d/M/yyyy`.";
+           + "If the day is first, say so with a step under the model's `prep:`: `type: extract-date`, `column:`, `format: d/M/yyyy`.";
 
     internal static string ExclusionReason(string marker) => marker switch
     {
         SchemaDataTypes.ExcludedIdentifier => " — a distinct value in every row",
         SchemaDataTypes.ExcludedConstant => " — the same value in every row",
         SchemaDataTypes.ExcludedSparse => " — mostly missing",
-        SchemaDataTypes.ExcludedDateTime => " — a date is not a feature as it is written; a `prep:` step makes one of it (`parse-datetime` with its format, then `extract-date`)",
+        SchemaDataTypes.ExcludedDateTime => " — a date is not a feature as it is written; a `prep:` step makes one of it (`extract-date`, with the `format:` it is written in)",
         SchemaDataTypes.ExcludedStructured => " — a list or record in every row; unpack it into rows or columns first",
         _ => "",
     };
@@ -770,7 +770,7 @@ public class TrainingEngine : ITrainingEngine
                 {
                     DataFile = dataFilePath,
                     TestDataFile = string.IsNullOrEmpty(config.TestDataFile) ? config.TestDataFile : DateParts.Apply(config.TestDataFile, dates),
-                    AppliedPrepSteps = [.. config.AppliedPrepSteps ?? [], .. dates.SelectMany(d => d.Steps)],
+                    AppliedPrepSteps = [.. config.AppliedPrepSteps ?? [], .. dates.Select(d => d.Step)],
                 };
                 foreach (var date in dates)
                     Notices.Narrate(DatePartsNote(date));
@@ -869,7 +869,8 @@ public class TrainingEngine : ITrainingEngine
                         "check the spelling in the model's `columns:` of mloop.yaml; an override for a column the data lacks has no effect.");
             }
 
-            foreach (var group in readsFeatures ? featureExclusions.GroupBy(c => c.Reason) : [])
+            // A date read by its parts was announced above; the column itself stays in the table, as no feature.
+            foreach (var group in readsFeatures ? featureExclusions.Where(c => !dates.Any(d => d.Column.Equals(c.Name, StringComparison.OrdinalIgnoreCase))).GroupBy(c => c.Reason) : [])
             {
                 Notices.Warn(
                     $"Excluded from features ({group.Key}): {string.Join(", ", group.Select(c => c.Name))}{ExclusionReason(group.Key)}");
