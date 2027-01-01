@@ -67,6 +67,8 @@ public class HeldOutPromotionTests : IDisposable
             TestSplit = split,
             TimeLimitSeconds = 60,
             MaxTrials = 2,
+            // One trial is the model: what a recorded setting trains again is that trial, not a blend it was part of.
+            Ensemble = false,
             Metric = metric ?? (task == "regression" ? "r_squared" : "accuracy"),
             WeightColumn = weight,
             SplitGroup = group,

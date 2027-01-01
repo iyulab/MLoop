@@ -195,8 +195,11 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #                               answers and metrics stay in its own unit. Same as `label_transform: log`
 #   --portable                  Train only with steps ONNX can express, so `mloop export onnx`
 #                               works (binary, multiclass, regression). Same as `portable: true`
-#   --ensemble                  Answer with a weighted blend of the search's best trials when it
-#                               scores better out of fold (binary, multiclass, regression). Same as `ensemble: true`
+#   --ensemble                  Weigh a blend of the search's best trials also where --time is under
+#                               20 seconds; from 20 on it is the default (binary, multiclass, regression).
+#                               Same as `ensemble: true`
+#   --no-ensemble               Keep the single best trial: a smaller file, a quicker answer, as a rule
+#                               more error. Same as `ensemble: false`
 #   --refit-full                Save a model fitted again on every row once it is measured (binary,
 #                               multiclass, regression). Same as `refit_full: true`
 #   --allow-unread-text         Train a text task on text its model cannot read (more than half of a
@@ -413,8 +416,9 @@ regression; the experiment records `portable: true`.
 category's values into two sets at one split, which reads a column of many values in fewer splits. The search tries both ways and records the one
 a trial used among its settings (`CategoricalSplit`: `sets` or `one-value`); there is nothing to set.
 
-**Ensemble training** (`--ensemble`, or `ensemble: true` under the model in `mloop.yaml`; binary
-and multiclass classification and regression) keeps the out-of-fold answers of the search's best ten trials, and of the
+**Ensemble training** is the default in binary and multiclass classification and regression when the time limit is 20 seconds or more
+(`--ensemble`, or `ensemble: true` under the model in `mloop.yaml`, asks for it at any limit; `--no-ensemble`, or `ensemble: false`, keeps the single best trial).
+It keeps the out-of-fold answers of the search's best ten trials, and of the
 best two of each trainer, and looks for a weighted average of up to five of them that scores better, on the run's metric, than the
 best trial alone. A regression without text columns also tries a small neural network (`NeuralNetwork`): alone it is often worse than
 trees, and it is wrong in other places, which is what a blend gains from; and extra trees (`ExtraTrees`), a forest whose splits are drawn at random,
@@ -423,12 +427,11 @@ which is often the better model where the answer changes smoothly with the colum
 blend's own out-of-fold answers. A multiclass blend averages the logarithms of the class probabilities, has to
 beat the best trial with both calibrated, and is made for at most 30 classes. When none does, or no blend that does can be fitted in the time left, the single
 best model stands and `metadata.json` says why (`result.ensemble.skippedBecause`). A blend costs: the
-search stops when what is left of the time limit is what fitting the members takes (after 70 % of it at the earliest), the model file is several times
-larger and a single-row request to `serve` takes several times as long (measured once: a blend of five
-members answered in about 11 ms against 2.3 ms for the single model; scoring a 200,000-row file with
-`predict` took 1.08 times as long). `mloop export onnx` writes a blend as one graph, its members (a neural network and extra trees too) and their average together; as with a
-single model, a column of free text needs `--portable`, which combines with `--ensemble`. `POST /train` takes `"ensemble": true` for the same
-request (absent: `mloop.yaml` decides; refused with 400 for another task). The experiment records
+search stops when what is left of the time limit is what fitting the members takes (after 70 % of it at the earliest), the model file is larger and a single-row request to `serve` takes longer. Measured on six public tables of 1,000 to 37,000 rows
+(20 seconds of training, Linux x64): the model file was 0.16 to 0.8 MB on four of them and 11 and 23 MB on the two large regressions, where the blend holds forests of extra trees, against under 0.2 MB
+for the single model; the first answer after `serve` starts took 0.5 to 2.3 s against 0.4 to 0.6, and a later one 15 to 47 ms against 6 to 14. `mloop export onnx` writes a blend as one graph, its members (a neural network and extra trees too) and their average together; as with a
+single model, a column of free text needs `--portable`, which combines with `--ensemble`. `POST /train` takes `"ensemble": true` or `false` for the same
+(absent: `mloop.yaml` decides, then the time limit; `true` is refused with 400 for another task). A run that weighed a blend records
 `ensemble: true` in `config.json` and, under `result.ensemble` in `metadata.json`, the members, their
 weights and the out-of-fold score of the blend and of the best trial.
 

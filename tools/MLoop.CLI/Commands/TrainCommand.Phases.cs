@@ -47,7 +47,7 @@ public static partial class TrainCommand
     /// <summary>Project, model name, configuration and the validated effective definition — null after an error was shown.</summary>
     private static async Task<TrainSetup?> ResolveSetupAsync(
         string? modelName, string? label, string? task, int? time, int? maxTrials, string? trainers, int? epochs, string? metric, double? testSplit,
-        string? groupColumn, string? weight, string? balance, bool portable, bool ensemble, bool refitFull, string? encoder, int? bankSize,
+        string? groupColumn, string? weight, string? balance, bool portable, bool? ensemble, bool refitFull, string? encoder, int? bankSize,
         string? userColumn, string? itemColumn, string? splitGroup, string? presentRule, string? splitTime, string? labelTransform, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
     {
         // Find project root
@@ -160,8 +160,8 @@ public static partial class TrainCommand
             ErrorConsole.Error(Markup.Escape(portableError));
             return null;
         }
-        if (ensemble)
-            effectiveDefinition.Ensemble = true;
+        if (ensemble is not null)
+            effectiveDefinition.Ensemble = ensemble;
         if (ModelTrainingConfig.EnsembleConflict(effectiveDefinition) is { } ensembleError)
         {
             ErrorConsole.Error(Markup.Escape(ensembleError));

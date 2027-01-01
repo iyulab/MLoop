@@ -34,7 +34,7 @@ public sealed record JobDetailResponse(
     int? TimeLimitSeconds,
     int? MaxTrials,
     int? Epochs,
-    bool Ensemble,
+    bool? Ensemble,
     bool Portable,
     bool RefitFull,
     string? InputContract,

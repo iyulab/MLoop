@@ -181,7 +181,11 @@ public static partial class TrainCommand
         };
         var ensembleOption = new Option<bool>("--ensemble")
         {
-            Description = "Answer with a weighted blend of the best trials when it scores better out of fold (binary and multiclass classification and regression). Slower to fit and to score, and several times larger; the search is given 70 % of the time limit and the rest fits the blend"
+            Description = "Answer with a weighted blend of the best trials when it scores better out of fold, also where --time is under 20 seconds: from 20 on that is the default (binary and multiclass classification and regression)"
+        };
+        var noEnsembleOption = new Option<bool>("--no-ensemble")
+        {
+            Description = "Keep the single best trial, never a blend: a smaller model file that answers sooner, and as a rule errs more. Same as `ensemble: false`"
         };
         var refitFullOption = new Option<bool>("--refit-full")
         {
@@ -264,6 +268,7 @@ public static partial class TrainCommand
         command.Options.Add(portableOption);
         command.Options.Add(inputContractOption);
         command.Options.Add(ensembleOption);
+        command.Options.Add(noEnsembleOption);
         command.Options.Add(refitFullOption);
         command.Options.Add(maxRowsOption);
         command.Options.Add(samplingStrategyOption);
@@ -303,7 +308,7 @@ public static partial class TrainCommand
             {
                 balance = "auto";
             }
-            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), parseResult.GetValue(splitTimeOption), parseResult.GetValue(labelTransformOption), parseResult.GetValue(heldOutOption), parseResult.GetValue(trainersOption), parseResult.GetValue(settingsFromOption), parseResult.GetValue(presentRuleOption), parseResult.GetValue(refitFullOption), cancellationToken);
+            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), parseResult.GetValue(noEnsembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), parseResult.GetValue(splitTimeOption), parseResult.GetValue(labelTransformOption), parseResult.GetValue(heldOutOption), parseResult.GetValue(trainersOption), parseResult.GetValue(settingsFromOption), parseResult.GetValue(presentRuleOption), parseResult.GetValue(refitFullOption), cancellationToken);
         });
 
         return command;
@@ -345,6 +350,7 @@ public static partial class TrainCommand
         int? maxTrials = null,
         int? epochs = null,
         bool ensemble = false,
+        bool noEnsemble = false,
         string? userColumn = null,
         string? itemColumn = null,
         bool allowUnreadText = false,
@@ -390,12 +396,18 @@ public static partial class TrainCommand
                 return 1;
             }
 
+            if (ensemble && noEnsemble)
+            {
+                ErrorConsole.Error("--ensemble asks for a blend and --no-ensemble for none; give one of them.");
+                return 1;
+            }
+
             // Initialize components
             var fileSystem = new FileSystemManager();
             var projectDiscovery = new ProjectDiscovery(fileSystem);
 
             var setup = await ResolveSetupAsync(
-                modelName, label, task, time, maxTrials, trainers, epochs, metric, testSplit, groupColumn, weight, balance, portable, ensemble, refitFull, encoder, bankSize,
+                modelName, label, task, time, maxTrials, trainers, epochs, metric, testSplit, groupColumn, weight, balance, portable, noEnsemble ? false : ensemble ? true : null, refitFull, encoder, bankSize,
                 userColumn, itemColumn, splitGroup, presentRule, splitTime, labelTransform, fileSystem, projectDiscovery, resolved => failedTask = resolved);
             if (setup is null)
                 return 1;

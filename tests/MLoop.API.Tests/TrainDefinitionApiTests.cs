@@ -267,6 +267,21 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task AJobToldNotToBlend_KeepsTheSingleBest_WhateverTheYamlSays()
+    {
+        WriteYaml("nens", "    task: binary-classification\n    label: y\n    ensemble: true\n");
+
+        var response = await _client.PostAsJsonAsync("/train",
+            new { dataFile = WriteData(), labelColumn = "y", task = "binary-classification", name = "nens", timeLimitSeconds = 60, maxTrials = 3, ensemble = false });
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var jobId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
+        await JobWait.UntilCompletedAsync(_client, jobId);
+
+        var store = _factory.Services.GetRequiredService<MLoop.Ops.FileSystem.IExperimentStore>();
+        (await store.LoadAsync("nens", "exp-001", CancellationToken.None)).Config.Ensemble.Should().BeFalse("false is --no-ensemble, not a field left out");
+    }
+
+    [Fact]
     public async Task AFinalFitOnATaskWithNoTrainerSearch_IsRefusedBeforeAJobExists()
     {
         var response = await _client.PostAsJsonAsync("/train", new { dataFile = WriteData(), labelColumn = "y", task = "clustering", name = "refc", refitFull = true });

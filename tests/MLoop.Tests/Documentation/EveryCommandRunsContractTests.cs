@@ -343,6 +343,9 @@ public sealed class EveryCommandRunsContractTests : IClassFixture<EveryCommandRu
 
         public string Label => Names[3];
 
+        /// <summary>What the training run is given besides the data, the label and the budget.</summary>
+        public virtual string[] TrainingOptions => [];
+
         /// <summary>Whether the data files are also written as workbooks (the workbook runs read them).</summary>
         public virtual bool Workbooks => true;
 
@@ -362,7 +365,7 @@ public sealed class EveryCommandRunsContractTests : IClassFixture<EveryCommandRu
                 await System.IO.File.WriteAllTextAsync("datasets/train.csv", Rows(300, 1, labelled: true), FileEncoding);
                 await System.IO.File.WriteAllTextAsync("datasets/test.csv", Rows(150, 2, labelled: true), FileEncoding);
                 await System.IO.File.WriteAllTextAsync("datasets/predict.csv", Rows(400, 3, labelled: false), FileEncoding);
-                Check(await CliRunner.RunAsync("train", "datasets/train.csv", "--label", Label, "--time", "60", "--max-trials", "10"));
+                Check(await CliRunner.RunAsync(["train", "datasets/train.csv", "--label", Label, "--time", "60", "--max-trials", "10", .. TrainingOptions]));
                 Check(await CliRunner.RunAsync("promote", "exp-001"));
                 Check(await CliRunner.RunAsync("predict", "datasets/predict.csv", "--log"));
                 Assert.True(Directory.EnumerateFiles(Path.Combine(Root, ".mloop", "logs"), "*.jsonl", SearchOption.AllDirectories).Any(),

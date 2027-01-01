@@ -231,7 +231,7 @@ def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=No
     train = subprocess.run(mloop + ['train', os.path.join(work, 'train.csv'), '--label', entry['target'],
                                     '--task', TASK_FLAG[entry['task']], '--time', str(budget), '--no-promote', '--json']
                            + (['--metric', OPTIMIZE[entry['task']], '--test-split', '%.6f' % test_split(train_rows)] if aligned else [])
-                           + (['--ensemble'] if ensemble else []),
+                           + (['--ensemble'] if ensemble else ['--no-ensemble'] if aligned else []),
                            cwd=project, capture_output=True, text=True)
     wall = time.time() - started
     result, trials, failure = None, 0, None

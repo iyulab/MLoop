@@ -64,7 +64,7 @@ public static class ModelTrainingConfig
             SplitTime = string.IsNullOrWhiteSpace(definition.SplitTime) ? null : definition.SplitTime.Trim(),
             LabelTransform = LabelTransformOf(definition),
             Portable = definition.Portable == true,
-            Ensemble = definition.Ensemble == true,
+            Ensemble = definition.Ensemble,
             Panel = PanelOf(definition),
             RefitFull = definition.RefitFull == true,
         };

@@ -21,14 +21,20 @@ namespace MLoop.Tests.Documentation;
 /// <c>MLOOP_WRITE_WIRE_SHAPES=&lt;path&gt;</c> and say so in the CHANGELOG. A command that takes <c>--json</c> and is neither run
 /// here nor named in <see cref="Exempt"/> with the class that covers it fails as well.</para>
 /// </summary>
-public sealed class CliJsonShapeContractTests : IClassFixture<EveryCommandRunsContractTests.TrainedProject>
+public sealed class CliJsonShapeContractTests : IClassFixture<CliJsonShapeContractTests.OneModelProject>
 {
     private const string BaselineFile = "CliJsonShapes.baseline.txt";
     private const string WriteVariable = "MLOOP_WRITE_WIRE_SHAPES";
 
-    private readonly EveryCommandRunsContractTests.TrainedProject _project;
+    /// <summary>The project with one model and not a blend: which metrics <c>evaluate</c> can give an interval differs with the members a machine's search finds.</summary>
+    public sealed class OneModelProject : EveryCommandRunsContractTests.TrainedProject
+    {
+        public override string[] TrainingOptions => ["--no-ensemble"];
+    }
 
-    public CliJsonShapeContractTests(EveryCommandRunsContractTests.TrainedProject project) => _project = project;
+    private readonly OneModelProject _project;
+
+    public CliJsonShapeContractTests(OneModelProject project) => _project = project;
 
     /// <summary>One invocation: the scenario id, the command it exercises (its words joined by a space) and the command line.</summary>
     private sealed record Scenario(string Id, string Command, params string[] Args)

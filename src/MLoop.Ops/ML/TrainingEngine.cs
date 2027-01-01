@@ -331,7 +331,7 @@ public class TrainingEngine : ITrainingEngine
                     Portable = config.Portable,
                     InputContract = config.InputContract,
                     Panel = config.Panel,
-                    Ensemble = config.Ensemble,
+                    Ensemble = trained.Ensemble is not null,
                     RefitFull = config.RefitFull,
                     Search = trained.Search
                 },
@@ -420,7 +420,7 @@ public class TrainingEngine : ITrainingEngine
                     Portable = config.Portable,
                     InputContract = config.InputContract,
                     Panel = config.Panel,
-                    Ensemble = config.Ensemble,
+                    Ensemble = TrainingRunner.UsesEnsemble(config),
                     RefitFull = config.RefitFull
                 },
                 Result = new ExperimentResult

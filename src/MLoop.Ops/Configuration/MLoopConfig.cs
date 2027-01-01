@@ -160,7 +160,7 @@ public class ModelDefinition
 
     /// <summary>
     /// Answer with a weighted blend of the trainer search's best few trials when the blend scores better out of fold
-    /// (<c>mloop train --ensemble</c>). The model is several models in one file: it takes longer to fit and to score.
+    /// (<c>mloop train --ensemble</c>). Left out, it does so where the time limit is 20 seconds or more; <c>false</c> keeps the single best model. The model is several models in one file: it takes longer to fit and to score.
     /// Binary and multiclass classification and regression. The trainer search stops in time for the members to be fitted within the time limit.
     /// </summary>
     public bool? Ensemble { get; set; }

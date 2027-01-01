@@ -45,11 +45,50 @@ public sealed class TrainEnsembleTests : IDisposable
     }
 
     [Fact]
-    public void WithoutTheSetting_TheRunIsNotABlend()
+    public void WithoutTheSetting_TheTimeLimitDecides()
     {
         Assert.Null(ModelTrainingConfig.EnsembleConflict(Definition("clustering", null)));
         Assert.Null(ModelTrainingConfig.EnsembleConflict(Definition("clustering", false)));
-        Assert.False(ModelTrainingConfig.From(Definition("binary-classification", null), "default", "train.csv", 60, 0.2).Ensemble);
+
+        bool Blends(string task, bool? ensemble, int seconds)
+            => MLoop.Core.Training.TrainingRunner.UsesEnsemble(ModelTrainingConfig.From(Definition(task, ensemble), "default", "train.csv", seconds, 0.2));
+        foreach (var task in new[] { "binary-classification", "multiclass-classification", "regression" })
+        {
+            Assert.True(Blends(task, null, 20));
+            Assert.False(Blends(task, null, 19));
+            Assert.True(Blends(task, true, 5));
+            Assert.False(Blends(task, false, 300));
+        }
+        Assert.False(Blends("clustering", null, 300));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("--no-ensemble", false)]
+    public async Task Train_WeighsABlendByDefault_AndNotWhenToldNotTo(string? option, bool weighed)
+    {
+        var (initExit, initOutput, _) = await CliRunner.RunAsync("init", "p", "--task", "binary-classification");
+        Assert.True(initExit == 0, initOutput);
+        Directory.SetCurrentDirectory(Path.Combine(_workspace, "p"));
+        await File.WriteAllTextAsync("datasets/train.csv", Table(300));
+
+        string[] args = ["train", "datasets/train.csv", "--label", "y", "--max-trials", "4", "--time", "60", "--no-promote", .. option is null ? Array.Empty<string>() : [option]];
+        var (exit, output, error) = await CliRunner.RunAsync(args);
+
+        Assert.True(exit == 0, output + error);
+        var experiment = Path.Combine("models", "default", "staging", "exp-001");
+        Assert.Equal(weighed, (await File.ReadAllTextAsync(Path.Combine(experiment, "config.json"))).Contains("\"ensemble\": true", StringComparison.Ordinal));
+        using var metadata = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(experiment, "metadata.json")));
+        Assert.Equal(weighed, metadata.RootElement.GetProperty("result").TryGetProperty("ensemble", out var outcome) && outcome.ValueKind == JsonValueKind.Object);
+    }
+
+    [Fact]
+    public async Task Train_ToldBothToBlendAndNotTo_IsRefused()
+    {
+        var (exit, output, error) = await CliRunner.RunAsync("train", "t.csv", "--ensemble", "--no-ensemble");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("give one of them", output + error);
     }
 
     [Theory]

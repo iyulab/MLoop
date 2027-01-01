@@ -89,8 +89,9 @@ public sealed class TrainLabelTransformTests : IDisposable
     public async Task ALabelOfManySizes_IsAnsweredBetterAsAShareOfIt_InItsOwnUnit()
     {
         await ProjectAsync(Sizes());
-        await TrainAsync();
-        await TrainAsync("--label-transform", "log");
+        // One model either way: a blend of forests and trees reads these four sizes well without the logarithm.
+        await TrainAsync("--no-ensemble");
+        await TrainAsync("--no-ensemble", "--label-transform", "log");
         Assert.Contains("label_transform: log", await File.ReadAllTextAsync("mloop.yaml"));
 
         var (plain, log) = (await ExperimentAsync("exp-001"), await ExperimentAsync("exp-002"));

@@ -295,7 +295,7 @@ public class TrainingJob
     public int? TimeLimitSeconds { get; set; }
     public int? MaxTrials { get; set; }
     public int? Epochs { get; set; }
-    public bool Ensemble { get; set; }
+    public bool? Ensemble { get; set; }
     public bool Portable { get; set; }
     public bool RefitFull { get; set; }
     /// <summary>The caller's input contract, kept with the experiment (<see cref="MLoop.Core.Models.InputContract"/>); null when none.</summary>
@@ -364,7 +364,7 @@ public class TrainingJob
 /// <param name="TimeLimitSeconds">The training budget; null leaves it to mloop.yaml, then the default — as an absent <c>--time</c> does.</param>
 /// <param name="MaxTrials">At most this many trials of the trainer search, as <c>--max-trials</c>; null leaves it to mloop.yaml, then the time budget alone.</param>
 /// <param name="Epochs">Epochs a deep-learning task trains for, as <c>--epochs</c>; null leaves it to mloop.yaml, then 10.</param>
-/// <param name="Ensemble"><c>true</c> asks for a blend of the search's best trials, as <c>--ensemble</c> (binary and multiclass classification and regression); absent or <c>false</c> leaves it to mloop.yaml's <c>ensemble:</c>.</param>
+/// <param name="Ensemble"><c>true</c> asks for a blend of the search's best trials, as <c>--ensemble</c> (binary and multiclass classification and regression); <c>false</c> keeps the single best, as <c>--no-ensemble</c>; absent leaves it to mloop.yaml's <c>ensemble:</c>, then to the time limit (a blend from 20 seconds on).</param>
 /// <param name="Portable"><c>true</c> trains with ONNX-expressible steps only, as <c>--portable</c> (binary and multiclass classification, regression), so the experiment can be exported with <c>POST /experiments/{id}/export/onnx</c>; absent or <c>false</c> leaves it to mloop.yaml's <c>portable:</c>.</param>
 /// <param name="TestSplit">The held-out share; null leaves it to mloop.yaml, then the default.</param>
 /// <param name="Weight">The column that weights the rows, as <c>--weight</c> — the <c>weightColumn</c> <c>POST /samples</c> answers with.</param>
@@ -428,7 +428,7 @@ public record TrainingJobRequest(
     bool Promote = true,
     int? MaxTrials = null,
     int? Epochs = null,
-    bool Ensemble = false,
+    bool? Ensemble = null,
     bool Portable = false,
     bool AllowUnreadText = false,
     string? InputContract = null,

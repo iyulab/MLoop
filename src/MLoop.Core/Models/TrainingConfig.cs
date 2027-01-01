@@ -344,11 +344,12 @@ public record TrainingConfig
 
     /// <summary>
     /// Answer with a weighted blend of the search's best few trials instead of its single best (<see cref="MLoop.Core.Training.EnsembleChain"/>),
-    /// when the blend scores better out of fold; the single model stands when it does not. Off by default: a blend is several
-    /// models, so fitting, loading and scoring cost a multiple of one. Binary
-    /// classification and regression only — another task ignores it.
+    /// when the blend scores better out of fold; the single model stands when it does not. <see langword="null"/> (the default) asks for
+    /// one where the time limit is at least <see cref="MLoop.Core.Training.TrainingRunner.SecondsForABlend"/>; <see langword="true"/> at any limit;
+    /// <see langword="false"/> never. A blend is several models, so fitting, loading and scoring cost a multiple of one. Binary
+    /// and multiclass classification and regression only: another task ignores it.
     /// </summary>
-    public bool Ensemble { get; init; }
+    public bool? Ensemble { get; init; }
 
     /// <summary>
     /// Once the run is measured, fit the chosen trainer and settings again on every row, the held-out ones included, and save that model.

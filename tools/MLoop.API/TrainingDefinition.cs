@@ -23,7 +23,7 @@ public static class TrainingDefinition
     /// <param name="Weight">The weight column (<c>--weight</c>).</param>
     /// <param name="MaxTrials">At most this many trials (<c>--max-trials</c>).</param>
     /// <param name="Epochs">Epochs of a deep-learning task (<c>--epochs</c>).</param>
-    /// <param name="Ensemble"><c>true</c> asks for a blend (<c>--ensemble</c>); false leaves it to mloop.yaml.</param>
+    /// <param name="Ensemble"><c>true</c> asks for a blend (<c>--ensemble</c>), <c>false</c> for none (<c>--no-ensemble</c>); null leaves it to mloop.yaml.</param>
     /// <param name="Portable"><c>true</c> asks for ONNX-expressible steps only (<c>--portable</c>); false leaves it to mloop.yaml.</param>
     /// <param name="SplitGroup">The column whose values are held out whole (<c>--split-group</c>); null leaves it to mloop.yaml.</param>
     /// <param name="PresentRule">The rule the answer is decided by today (<c>--present-rule</c>); null leaves it to mloop.yaml.</param>
@@ -40,7 +40,7 @@ public static class TrainingDefinition
         string? Weight = null,
         int? MaxTrials = null,
         int? Epochs = null,
-        bool Ensemble = false,
+        bool? Ensemble = null,
         bool Portable = false,
         string? SplitGroup = null,
         string? PresentRule = null,
@@ -88,9 +88,9 @@ public static class TrainingDefinition
             definition.SplitTime = splitTime.Trim();
         if (!string.IsNullOrWhiteSpace(labelTransform))
             definition.LabelTransform = labelTransform.Trim();
-        // The request's ensemble in --ensemble's place: it asks for a blend; leaving it out leaves the choice to mloop.yaml.
-        if (ensemble)
-            definition.Ensemble = true;
+        // The request's ensemble in the place of --ensemble and --no-ensemble; leaving it out leaves the choice to mloop.yaml, then the time limit.
+        if (ensemble is not null)
+            definition.Ensemble = ensemble;
         if (refitFull)
             definition.RefitFull = true;
         // The request's portable in --portable's place; refused, like the definition's, where the task has no ONNX form.

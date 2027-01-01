@@ -107,6 +107,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Breaking: training answers with a blend of the best trials by default.** What `--ensemble` asked for is now what `mloop train` and `POST /train` do in binary and multiclass
+  classification and regression when the time limit is 20 seconds or more; the single best trial still stands where no blend scores better out of fold. On 25 public tables that were not
+  used to build it, over five splits, the blend was better on 18, level on 7 and worse on none, in 20 seconds and in 60 alike.
+  *It costs*: on six public tables the model file was 0.16 to 0.8 MB on four and 11 and 23 MB on two large regressions (the single model: under 0.2 MB), the first answer of a server took 0.5 to 2.3 s (0.4 to 0.6),
+  and a later one 15 to 47 ms (6 to 14). *Migration:* `--no-ensemble`, `ensemble: false` in `mloop.yaml` or `"ensemble": false` in `POST /train` keep the single model.
+  In `POST /train` `false` used to mean "left to `mloop.yaml`": leave the field out for that. The answer about a job that was not told has no `ensemble`, where it had `false`. In `MLoop.Core`, `TrainingConfig.Ensemble` is a `bool?`.
 - **A date is read by its parts in classification and regression.** A date column was left out of the features, and with it the hour of the day and the season. `mloop train` and `POST /train` now
   read its year, month, day, hour, minute, day of the week and day of the year, where the rows differ in them, and say so; the steps are recorded with the model, so rows are scored with the
   date as it is. `type: ignore` under `columns:` leaves a date out, as before. Dates with the day first (`25/07/2015`, `25.07.2015 08:30`) and compact ones with a time (`20150725T083000`)
@@ -120,11 +126,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`train --ensemble` on a binary classification also tries extra trees (`ExtraTrees`)**, MLoop's own trainer that a regression's blend already had. A leaf answers the share of the
   positive class among its rows, and the search sets the fewest rows a leaf holds as well (`MinimumExampleCountPerLeaf`). Measured in 60 s with five splits, against the blend before: on 35 public
   tables not used while building it the AUC was higher on 13, level on 19 and lower on 3 (by 0.0025 on average, by up to 0.019). On the 24 tables used while building it, it was higher on 5
-  and lower on 5. Not tried on a table with a text column, nor without `--ensemble`. `mloop export onnx` writes such a forest, alone or in a blend. The small neural network is not tried on
+  and lower on 5. Not tried on a table with a text column, nor in a run without a blend. `mloop export onnx` writes such a forest, alone or in a blend. The small neural network is not tried on
   classes.
 - **`train --ensemble` on a regression also tries extra trees (`ExtraTrees`)**, a forest whose every tree reads all the rows and draws its thresholds at random. ML.NET has no such
   trainer; it is MLoop's own. The forest is part of the one `model.zip`, reads a missing value as one above every threshold, and is written by `mloop export onnx`. A tree has at most
-  10,000 leaves and a forest 256 trees, which keeps the model file in the tens of megabytes. Not tried on a table with a text column, nor without `--ensemble`.
+  10,000 leaves and a forest 256 trees, which keeps the model file in the tens of megabytes. Not tried on a table with a text column, nor in a run without a blend.
 - **`train --ensemble` uses the time limit it is given.** The search always stopped after 70 % of it, also when the members took a second or two to fit. It now goes on while
   the members could still be fitted, does not fit its own best model a second time as a member, and stops a trial that would leave no time to fit its model again. A blend too long
   to fit is chosen again without its costliest member, where the single best model was the answer; one whose members are all fitted is no longer given up.

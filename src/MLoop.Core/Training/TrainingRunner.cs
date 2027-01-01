@@ -1227,7 +1227,15 @@ public partial class TrainingRunner
             "room for more than one trial.";
     }
 
-    private static bool UsesEnsemble(TrainingConfig config) => config.Ensemble && SupportsEnsemble(config.Task);
+    /// <summary>
+    /// The shortest time limit, in seconds, at which a run that says nothing about a blend asks for one. Below it the search finishes too few
+    /// trials for a blend to be reliably better than the best of them.
+    /// </summary>
+    public const int SecondsForABlend = 20;
+
+    /// <summary>Whether this run weighs a blend of its best trials: as <see cref="TrainingConfig.Ensemble"/> says, by the time limit where it says nothing. One given setting has nothing to blend.</summary>
+    public static bool UsesEnsemble(TrainingConfig config)
+        => SupportsEnsemble(config.Task) && config.Fixed is null && (config.Ensemble ?? config.TimeLimitSeconds >= SecondsForABlend);
 
     /// <summary>
     /// The blend of the search's best few trials (<see cref="EnsembleSelection"/>), fitted on the training partition and

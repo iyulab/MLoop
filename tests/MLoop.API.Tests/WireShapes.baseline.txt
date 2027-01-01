@@ -423,7 +423,6 @@ $.bestTrainer: string
 $.completedAt: string
 $.createdAt: string
 $.dataFile: string
-$.ensemble: boolean
 $.experimentId: string
 $.jobId: string
 $.keptInStagingReason: string
@@ -453,7 +452,6 @@ $.cancelRequestedAt: string
 $.completedAt: string
 $.createdAt: string
 $.dataFile: string
-$.ensemble: boolean
 $.jobId: string
 $.labelColumn: string
 $.metric: string
@@ -473,7 +471,6 @@ $.bestTrainer: string
 $.completedAt: string
 $.createdAt: string
 $.dataFile: string
-$.ensemble: boolean
 $.experimentId: string
 $.jobId: string
 $.keptInStagingReason: string

@@ -216,7 +216,7 @@ public record ExperimentConfig
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? InputContract { get; init; }
 
-    // Asked to answer with a blend of the best trials (TrainingConfig.Ensemble). Absent when false; what the run came to is in Result.Ensemble.
+    // The run weighed a blend of the best trials, asked for or by default (TrainingConfig.Ensemble). Absent when false; what the run came to is in Result.Ensemble.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Ensemble { get; init; }
 
