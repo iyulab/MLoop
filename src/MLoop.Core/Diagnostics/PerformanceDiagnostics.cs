@@ -684,23 +684,18 @@ public class PerformanceDiagnostics
             result.Summary = "Forecasting completed (no evaluation metrics available)";
         }
 
-        // How good a percentage is depends on the series; whether the model is worth having does not: repeating the last value needs none.
-        if (metrics.TryGetValue("backtest_mae", out var backtest) && metrics.TryGetValue("last_value_mae", out var lastValue)
-            && lastValue > 0 && backtest > lastValue)
-        {
-            result.OverallAssessment = PerformanceLevel.Low;
-            result.Summary = "The forecasts missed by more than the last value repeated";
-            result.Warnings.Add(
-                $"Forecast from {metrics.GetValueOrDefault("backtest_origins"):F0} earlier points of the series, the model missed by {backtest:G4} on average and the last known value "
-                + $"repeated by {lastValue:G4}: for its middle values this model is worse than no model");
-            result.Suggestions.Add("Set window_size to the length of the season in rows, or train on a longer series; until the forecast wins, use the last value");
-        }
-
         // Secondary metrics
         if (metrics.TryGetValue("mae", out var maeVal))
             result.SecondaryMetrics["MAE"] = maeVal;
         if (metrics.TryGetValue("rmse", out var rmse))
             result.SecondaryMetrics["RMSE"] = rmse;
+        // The two stand side by side and no verdict is drawn: on public series, fewer than half of the models that lost to the last value on earlier points
+        // went on to lose on later ones.
+        if (metrics.TryGetValue("backtest_mae", out var backtest) && metrics.TryGetValue("last_value_mae", out var lastValue))
+        {
+            result.SecondaryMetrics["Backtest MAE"] = backtest;
+            result.SecondaryMetrics["Backtest MAE of the last value repeated"] = lastValue;
+        }
         if (metrics.TryGetValue("horizon", out var horizon))
             result.SecondaryMetrics["Horizon"] = horizon;
         if (metrics.TryGetValue("window_size", out var windowSize))

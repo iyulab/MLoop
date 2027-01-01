@@ -8,8 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **`forecasting` says when its forecasts are worse than the last value repeated.** The forecasts from earlier points of the series that fit the width of the band are now also scored beside
-  the last known value: `backtest_mae`, `last_value_mae` and `backtest_origins` are recorded with the run's metrics, and a model that misses by more is warned about. Before, such a model was trained and promoted without a word.
+- **`forecasting` records how far its forecasts missed beside the last value repeated.** The forecasts from earlier points of the series that fit the width of the band are now also scored against
+  the last known value: `backtest_mae`, `last_value_mae` and `backtest_origins` among the run's metrics, and both errors in the diagnostics. They are numbers to read, not a verdict: over some
+  two thousand public series, fewer than half of the models that lost on earlier points lost on the later ones too, so nothing is warned about or refused for them.
 - **`train --json` says that it is working.** One fit can take many minutes without a word, and a program that reads the events could not tell it from a run that hangs. A `working` event
   (`elapsedMs`) now comes when a minute passed without another and the process has been computing; one that waits for something that never comes stays silent.
 - **`mloop export onnx` writes a blend (`--ensemble`).** The graph holds the members and the average that joins them, under the outputs a single model's graph has, for

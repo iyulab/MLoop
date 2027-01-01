@@ -70,7 +70,8 @@ public sealed class ForecastBandTrainingTests : IDisposable
         var season = await TrainAsync(WriteSeries(600, seed: 1), horizon: 12);
         Assert.True(season.Metrics["backtest_mae"] < season.Metrics["last_value_mae"],
             $"forecast {season.Metrics["backtest_mae"]}, last value {season.Metrics["last_value_mae"]}");
-        Assert.Equal(1 + ForecastBandBacktest.Origins(12), season.Metrics["backtest_origins"]);
+        // window 150, fitted on 588 points: only the origins with three windows of past are compared (588, 576 … 456)
+        Assert.Equal(12, season.Metrics["backtest_origins"]);
 
         var rng = new Random(5);
         var level = 100.0;

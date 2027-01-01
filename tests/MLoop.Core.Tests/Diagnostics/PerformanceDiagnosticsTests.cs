@@ -663,23 +663,23 @@ public class PerformanceDiagnosticsTests
 
     #region Forecasting
 
-    [Theory]
-    [InlineData(12.0, 10.0, true)]
-    [InlineData(8.0, 10.0, false)]
-    [InlineData(0.001, 0.0, false)]   // a constant series: the last value is the answer, and the forecast gives it
-    public void Forecasting_ThatMissesByMoreThanTheLastValue_IsWarnedAboutWhateverItsPercentage(double forecast, double lastValue, bool warned)
+    /// <summary>Losing to the last value on earlier points did not foretell losing on later ones, so the numbers are shown and the model is not called worse for them.</summary>
+    [Fact]
+    public void Forecasting_ThatMissedByMoreThanTheLastValue_ShowsBothErrorsAndDrawsNoVerdict()
     {
         var result = _diagnostics.Analyze("forecasting", new Dictionary<string, double>
         {
             ["mape"] = 0.02,
             ["mae"] = 1,
-            ["backtest_mae"] = forecast,
-            ["last_value_mae"] = lastValue,
+            ["backtest_mae"] = 12,
+            ["last_value_mae"] = 10,
             ["backtest_origins"] = 17
         });
 
-        Assert.Equal(warned, result.Warnings.Any(w => w.Contains("17 earlier points", StringComparison.Ordinal)));
-        Assert.Equal(warned ? PerformanceLevel.Low : PerformanceLevel.Excellent, result.OverallAssessment);
+        Assert.Equal(12, result.SecondaryMetrics["Backtest MAE"]);
+        Assert.Equal(10, result.SecondaryMetrics["Backtest MAE of the last value repeated"]);
+        Assert.Equal(PerformanceLevel.Excellent, result.OverallAssessment);
+        Assert.Empty(result.Warnings);
     }
 
     [Fact]

@@ -32,6 +32,13 @@ internal static class ForecastBandBacktest
     /// </summary>
     internal static int SeriesCap(int windowSize) => Math.Max(2_000, 10 * windowSize);
 
+    /// <summary>
+    /// Windows of past an origin needs to be compared with the last value. The window was chosen for the whole series; a run on little more than two of them
+    /// would have chosen a shorter one, and with this one its error says nothing of the model (on monthly series it rose from 0.95 to 1.35 times the last
+    /// value's as the origins went back, and not at all with a window of their own).
+    /// </summary>
+    internal const int ComparedWindows = 3;
+
     private sealed class Point
     {
         public float Value { get; set; }
@@ -75,7 +82,7 @@ internal static class ForecastBandBacktest
         var scores = new List<double>();
         var origins = 0;
         double missed = 0, lastMissed = 0;
-        var points = 0;
+        int points = 0, compared = 0;
 
         if (ownForecast is { } own && trainSize + horizon <= series.Count)
         {
@@ -100,11 +107,14 @@ internal static class ForecastBandBacktest
 
         return new Result(
             ForecastBandCalibration.Fit(scores, ForecastOutput.ConfidenceLevel, origins, horizon, windowSize),
-            points > 0 ? new ErrorBesideLastValue(missed / points, lastMissed / points, origins) : null);
+            points > 0 ? new ErrorBesideLastValue(missed / points, lastMissed / points, compared) : null);
 
         void Add(int origin, Forecast forecast)
         {
             AddScores(scores, series, origin, horizon, forecast);
+            if (origin < ComparedWindows * windowSize)
+                return;
+            compared++;
             for (var h = 0; h < Math.Min(horizon, forecast.Values.Length); h++)
             {
                 missed += Math.Abs((double)series[origin + h] - forecast.Values[h]);

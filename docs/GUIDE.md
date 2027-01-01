@@ -1591,7 +1591,8 @@ request are not read, and `warnings` says so (only `horizon` can be set) — and
 file whose last `horizon` rows are the values that followed: they are scored against the forecast made before them, and
 two forecasters are compared (`evaluate --against`, a project `gate:`) on the squared error of those same steps.
 Training also forecasts from up to 16 earlier points of the series and records how far those forecasts missed beside the last known value repeated (`backtest_mae`,
-`last_value_mae`, over `backtest_origins` origins); a model that misses by more is warned about, since its middle values are worse than no model's. Its band is fitted to those same forecasts and can still be the reason to keep it.
+`last_value_mae`, over `backtest_origins` origins with at least three windows of past). Read them as a measurement of the past: on public series, fewer than half of the models that lost there lost on
+later points too, so training warns about nothing and refuses nothing for them. To judge a model, score it on the values that followed (`mloop evaluate`).
 
 **Many series (`panel-forecasting`).** A table of many series — a shop's sales a day, for every shop — is one model, not one forecaster a
 series. `panel:` names the columns that name a series (`series`), the dates (`time`), the steps of one season (`season`, 7 unset) and the columns
