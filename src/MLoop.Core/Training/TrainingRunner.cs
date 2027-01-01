@@ -871,7 +871,8 @@ public partial class TrainingRunner
             }
             else
             {
-                calibrator = _mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: config.LabelColumn, scoreColumnName: "Score").Fit(model.Transform(trainSet));
+                calibrator = _mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: config.LabelColumn, scoreColumnName: "Score",
+                    exampleWeightColumnName: string.IsNullOrEmpty(config.WeightColumn) ? null : config.WeightColumn).Fit(model.Transform(trainSet));
                 model = model.Append(calibrator);
                 _logger.Warning("No out-of-fold answers were kept for the chosen trial; its probability calibrator was fitted on the training rows, which the model has seen — its probabilities are likelier to be over-confident than a calibrator fitted out of fold.");
             }
@@ -912,13 +913,14 @@ public partial class TrainingRunner
     {
         public bool Label { get; set; }
         public float Score { get; set; }
+        public float Weight { get; set; }
     }
 
-    // The probability of a trainer that gives none: a Platt calibrator on its score, fitted on rows it was not fitted on.
+    // The probability of a trainer that gives none: a Platt calibrator on its score, fitted on rows it was not fitted on, each counted by its weight.
     private static CalibratorTransformer<PlattCalibrator> FitScoreCalibrator(MLContext mlContext, OutOfFoldScores outOfFold)
-        => mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: "Label", scoreColumnName: "Score")
+        => mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: "Label", scoreColumnName: "Score", exampleWeightColumnName: "Weight")
             .Fit(mlContext.Data.LoadFromEnumerable(Enumerable.Range(0, outOfFold.Count)
-                .Select(i => new OutOfFoldScore { Label = outOfFold.Label[i], Score = outOfFold.Score[i] })));
+                .Select(i => new OutOfFoldScore { Label = outOfFold.Label[i], Score = outOfFold.Score[i], Weight = outOfFold.Weight[i] })));
 
     /// <summary>
     /// A binary trial that gives a score and no probability (FastForest), with the probability the run would save it with: a Platt

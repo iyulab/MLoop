@@ -71,7 +71,7 @@ public class WeightedTrainingTests : IDisposable
         return (high, low, result.Metrics);
     }
 
-    private async Task<(float High, float Low, TrainedModel Result)> TrainAndScoreOn(string? weightColumn)
+    private async Task<(float High, float Low, TrainedModel Result)> TrainAndScoreOn(string? weightColumn, string? trainer = null)
     {
         var ctx = new MLContext(seed: 42);
         var data = ctx.Data.LoadFromEnumerable(Fixture());
@@ -84,6 +84,8 @@ public class WeightedTrainingTests : IDisposable
             TimeLimitSeconds = 60,
             MaxTrials = 10,
             Metric = "auc",
+            Trainers = trainer is null ? null : [trainer],
+            Ensemble = trainer is null ? null : false,
             WeightColumn = weightColumn,
             // The control keeps W out of the features too, so the only difference is the weighting.
             ColumnOverrides = weightColumn is null ? new() { ["W"] = "ignore" } : null,
@@ -98,6 +100,18 @@ public class WeightedTrainingTests : IDisposable
         });
         var probabilities = result.Model.Transform(probe).GetColumn<float>("Probability").ToArray();
         return (probabilities[0], probabilities[1], result);
+    }
+
+    /// <summary>A forest gives a score and no probability: the calibrator that makes one counts the rows by their weight too. Unweighted, both labels are as
+    /// frequent at every x and it answered 0.5 everywhere.</summary>
+    [Fact]
+    public async Task TheWeightReachesTheProbabilityOfATrainerThatGivesNone()
+    {
+        var (high, low, result) = await TrainAndScoreOn("W", "FastForest");
+
+        Assert.Equal("FastForest", result.Trainer.Name);
+        Assert.True(high > 0.8f, $"P(true | x=0.9) = {high}, expected the weighted 0.9");
+        Assert.True(low < 0.2f, $"P(true | x=0.1) = {low}, expected the weighted 0.1");
     }
 
     [Fact]
