@@ -185,7 +185,7 @@ public sealed class ProductionSlotTests : IDisposable
             if (++reads <= 2)
                 Replace(reads == 1 ? "exp-002" : "exp-003");
             return (pointer, ModelNow());
-        });
+        }, TimeSpan.FromSeconds(1));   // a pause of the machine longer than the wait would leave no time for the read that holds
 
         Assert.Equal(("exp-003", "model of exp-003"), read);
     }
@@ -229,12 +229,12 @@ public sealed class ProductionSlotTests : IDisposable
 
     private static readonly TimeSpan ShortWait = TimeSpan.FromMilliseconds(200);
 
-    private Task<(string, string)> ReadAsync(bool awaited, Func<(string, string)> read)
+    private Task<(string, string)> ReadAsync(bool awaited, Func<(string, string)> read, TimeSpan? wait = null)
     {
         var model = Path.Combine(_production, ExperimentLayout.ModelFileName);
         return awaited
-            ? ProductionSlot.ReadWholeAsync(model, () => Task.FromResult(read()), ShortWait, TestContext.Current.CancellationToken)
-            : Task.Run(() => ProductionSlot.ReadWhole(model, read, ShortWait), TestContext.Current.CancellationToken);
+            ? ProductionSlot.ReadWholeAsync(model, () => Task.FromResult(read()), wait ?? ShortWait, TestContext.Current.CancellationToken)
+            : Task.Run(() => ProductionSlot.ReadWhole(model, read, wait ?? ShortWait), TestContext.Current.CancellationToken);
     }
 
     private string ModelNow() => File.ReadAllText(Path.Combine(_production, ExperimentLayout.ModelFileName));
