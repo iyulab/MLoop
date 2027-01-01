@@ -671,7 +671,11 @@ public class PerformanceDiagnosticsTests
     {
         var result = _diagnostics.Analyze("forecasting", new Dictionary<string, double>
         {
-            ["mape"] = 0.02, ["mae"] = 1, ["backtest_mae"] = forecast, ["last_value_mae"] = lastValue, ["backtest_origins"] = 17
+            ["mape"] = 0.02,
+            ["mae"] = 1,
+            ["backtest_mae"] = forecast,
+            ["last_value_mae"] = lastValue,
+            ["backtest_origins"] = 17
         });
 
         Assert.Equal(warned, result.Warnings.Any(w => w.Contains("17 earlier points", StringComparison.Ordinal)));
