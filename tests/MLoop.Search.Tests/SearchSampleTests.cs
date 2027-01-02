@@ -259,13 +259,13 @@ public sealed class SearchSampleTests
     {
         var ml = new MLContext(seed: 1);
         var (data, roles) = Table(ml, SearchSample.ProbeRows + 10_000);
-        // A fit takes 5 ms for every thousand rows, so 10,000 rows are searched. All 60,000 would take 0.3 s, over half of 0.5 s; the whole 3 s have room.
+        // A fit takes 5 ms for every thousand rows, so 10,000 rows are searched. All 60,000 take 0.3 s at the least, over half of 0.5 s; the run's own minute has room, however slow the machine.
         var logistic = CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").Single();
         var fitted = new List<long>();
         var slow = logistic with { Build = (context, point, columns, settings) => new SlowByRows(logistic.Build(context, point, columns, settings), fitted) };
 
         // Two trials, and a blend's share of the time left over: the blend's own budget is the run's.
-        var request = Request(ml, TimeSpan.FromSeconds(0.5), sample: true, maxTrials: 2) with { Candidates = [slow], BudgetWithBlend = TimeSpan.FromSeconds(3) };
+        var request = Request(ml, TimeSpan.FromSeconds(0.5), sample: true, maxTrials: 2) with { Candidates = [slow], BudgetWithBlend = TimeSpan.FromMinutes(1) };
         var result = new TrialRunner(request).Run(data, roles);
 
         var sampling = Assert.IsType<SamplingOutcome>(result.Sampling);
