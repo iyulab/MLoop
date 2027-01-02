@@ -173,6 +173,19 @@ public sealed class TrainSplitTimeTests : IDisposable
     }
 
     [Fact]
+    public async Task AModelThatHasNotLearnedTheLatestRows_IsSaidToBeOne_UnlessItIsFittedAgainOnThem()
+    {
+        const string unlearned = "The saved model will not have learned the rows it is tested on, which are the latest: nothing after 2022-04-25.";
+        await ProjectAsync(Drifting());
+        var measured = await TrainAsync("--no-promote", "--max-trials", "2", "--split-time", "day");
+        Assert.Contains(unlearned, measured, StringComparison.Ordinal);
+        Assert.Contains("--refit-full", measured, StringComparison.Ordinal);
+
+        Assert.DoesNotContain(unlearned, await TrainAsync("--no-promote", "--max-trials", "2", "--split-time", "day", "--refit-full"), StringComparison.Ordinal);
+        Assert.Equal(1200, (await ExperimentAsync("exp-002")).Result!.Refit!.Rows);
+    }
+
+    [Fact]
     public async Task ThePartsOfTheTimeItself_AreRead_UnlessItIsLeftOut()
     {
         await ProjectAsync(Drifting());

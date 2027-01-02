@@ -1,3 +1,4 @@
+using Microsoft.ML.Data;
 using MLoop.Search.Validation;
 
 namespace MLoop.Search.Tests;
@@ -52,11 +53,11 @@ public sealed class TimedPartsTests
     [Theory]
     [InlineData(600)]
     [InlineData(20_000)]
-    public void The_search_validates_on_the_latest_rows_alone_whatever_the_size_of_the_table(int rows)
+    public void Rows_whose_label_has_a_time_are_validated_on_the_latest_alone_whatever_the_size_of_the_table(int rows)
     {
         int[] times = [.. Enumerable.Range(0, rows).Select(i => i / 4)];
         string[] keys = [.. Enumerable.Range(0, rows).Select(i => i % 10 == 0 ? "1" : "0")];
-        var plan = FoldPlan.ForKeys(keys, stratify: true, seed: 42, times: times);
+        var plan = FoldPlan.ForKeys(keys, stratify: true, seed: 42, times: times, labelTimes: times);
 
         Assert.True(plan.IsHoldout);
         Assert.Equal([0], plan.Validated);
@@ -67,6 +68,48 @@ public sealed class TimedPartsTests
         // Every slice its standard error is measured over holds the rare class.
         Assert.Equal(Validator.HoldoutSlices, validated.Select((row, at) => (keys[row], plan.HoldoutSliceOf[at])).Where(x => x.Item1 == "1").Select(x => x.Item2).Distinct().Count());
     }
+
+    [Theory]
+    [InlineData(600)]
+    [InlineData(24_000)]
+    public void The_search_validates_three_periods_each_by_a_model_of_the_rows_before_it(int rows)
+    {
+        int[] times = [.. Enumerable.Range(0, rows).Select(i => i / 4)];
+        new Random(5).Shuffle(times);
+        string[] keys = [.. Enumerable.Range(0, rows).Select(i => i % 10 == 0 ? "1" : "0")];
+        var plan = FoldPlan.ForKeys(keys, stratify: true, seed: 42, times: times);
+
+        Assert.True(plan.Forward);
+        Assert.False(plan.IsHoldout);
+        Assert.Equal([0, 1, 2], plan.Validated);
+        Assert.Equal(1.5, plan.WholeFit, 6);     // half, two thirds and five sixths of the rows: two thirds on average
+        var ml = new Microsoft.ML.MLContext(1);
+        var data = ml.Data.LoadFromEnumerable(times.Select(t => new Day { Time = t }));
+        foreach (var part in plan.Validated)
+        {
+            var side = new HoldoutView(data, plan.FoldOf, part, plan.Forward).GetColumn<float>(HoldoutView.ColumnName).ToArray();
+            int[] Of(float value) => [.. Enumerable.Range(0, rows).Where(i => side[i] == value).Select(i => times[i])];
+            Assert.Equal(rows / 6, Of(1).Length);
+            Assert.Equal(rows / 6 * part, Of(2).Length);
+            Assert.True(Of(0).Max() < Of(1).Min());
+            if (part > 0)
+                Assert.True(Of(1).Max() < Of(2).Min());
+        }
+    }
+
+    [Theory]
+    [InlineData(new[] { 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2, 2 }, "0101010101010101")]     // three times: no fourth to train the first model on
+    [InlineData(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }, "010101010011")]       // a period of one class
+    [InlineData(new[] { 0, 1, 2, 2, 2, 2, 2, 2, 3, 3, 4, 4 }, "010101010101")]         // a busy time leaves two rows to train the first model on
+    public void One_cut_stands_in_where_the_times_or_the_classes_do_not_fill_the_periods(int[] times, string classes)
+    {
+        var plan = FoldPlan.ForKeys([.. times.Select((_, i) => classes[i].ToString())], stratify: true, seed: 42, times: times);
+
+        Assert.False(plan.Forward);
+        Assert.True(plan.IsHoldout);
+        Assert.Equal([0], plan.Validated);
+    }
+
     [Fact]
     public void Label_times_are_read_in_one_order_with_the_rows_times()
     {
@@ -105,7 +148,7 @@ public sealed class TimedPartsTests
         int[] times = [.. Enumerable.Range(0, 100)];
         string[] keys = [.. times.Select(_ => "0")];
 
-        Assert.Equal(FoldPlan.ForKeys(keys, false, 42, times: times).FoldOf, FoldPlan.ForKeys(keys, false, 42, times: times, labelTimes: times).FoldOf);
+        Assert.Equal(TimedParts.Latest(times, .2).Select(latest => latest ? 0 : 1), FoldPlan.ForKeys(keys, false, 42, times: times, labelTimes: times).FoldOf);
     }
 
     [Fact]
@@ -132,5 +175,10 @@ public sealed class TimedPartsTests
     private sealed class Row
     {
         public float X { get; set; }
+    }
+
+    private sealed class Day
+    {
+        public float Time { get; set; }
     }
 }

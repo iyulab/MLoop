@@ -578,6 +578,10 @@ public partial class TrainingRunner
         var (train, test) = (GroupedParts.Keys(trainSet, config.SplitTime!), GroupedParts.Keys(testSet, config.SplitTime!));
         var period = TimedSplit.Describe(config.SplitTime!, train, test);
         _logger.Info($"Split by the time in '{period.Column}': {period.TrainFrom} to {period.TrainTo} to train on ({train.Length} rows), {period.TestFrom} to {period.TestTo} to test on ({test.Length} rows)");
+        // The rows of many series made here have a refit of their own (RefitOnEveryRow), and their own words for it.
+        if (!config.RefitFull && !config.RefitOnEveryRow && !string.Equals(config.SplitTime, Forecasting.PanelRows.OriginColumn, StringComparison.Ordinal))
+            _logger.Info($"The saved model will not have learned the rows it is tested on, which are the latest: nothing after {period.TrainTo}. "
+                + "To serve one that has, add --refit-full (refit_full: true in mloop.yaml): once measured, the model is fitted again on every row, and the score stays the one measured.");
         if (period.TestTimes < TimedSplit.FewTestTimes)
             _logger.Warning($"The test rows are of {period.TestTimes} time(s) of '{period.Column}': the score says how the model does then, and another moment could score quite differently. A larger --test-split tests on a longer period.");
         if (IsClassification(config.Task)

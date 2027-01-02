@@ -120,7 +120,7 @@ internal sealed record RowTies(IReadOnlyList<string>? Groups, IReadOnlyList<int>
     public FoldPlan Plan(IReadOnlyList<string> keys, bool stratify, int seed) => FoldPlan.ForKeys(keys, stratify, seed, groups: Groups, times: Times, labelTimes: LabelTimes);
 
     /// <summary>
-    /// Whether a trial fits the same share of the rows however many there are — averaged folds of few groups, or the one cut in time —
+    /// Whether a trial fits the same share of the rows however many there are — averaged folds of few groups, or periods in time —
     /// so that its cost on all the rows is the sample's in proportion (<see cref="SearchSample.RowsToSearch"/>).
     /// </summary>
     public bool SameShapeAtAnySize(IReadOnlyList<string> keys, bool stratify, int seed)

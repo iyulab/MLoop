@@ -370,7 +370,8 @@ between the two kinds, and `mloop compare` warns and carries `splitsDiffer` and 
 for a model that will be asked about a later period than the one it is trained on — sales of next month,
 the next weeks of a machine. Split row by row, a tested day has the days around it in training, and the
 model is scored on filling it in. With this declared, the latest rows (the share `test_split` asks for)
-are tested on and the search compares models on the latest fifth of the rest; rows of one time are never
+are tested on, and the search compares models on three later periods of the rest - its latest sixth, the sixth before, and the one before that -
+each answered by a model of the rows before it (on its latest fifth alone when its times or classes do not fill three). Rows of one time are never
 on both sides. The share is of the rows, so a busier period counts for more time.
 
 The column holds dates (`2024-01-15`, `2024-01-15 09:30`) or numbers that grow with time (a year, a step,
@@ -384,7 +385,9 @@ in the experiment's `metadata.json` and `GET /experiments/{id}` (`column`, `trai
 them beside the score: one tested on two months says little about three years ahead. One later period is also one
 draw: a quiet or a turbulent one moves the score either way. The saved model was trained on the rows before
 the cut, so it has not seen the latest ones, and on a process that drifts it can answer worse than a model
-trained on every period - what the split gives is a score to judge by, not a better model.
+trained on every period - what the split gives is a score to judge by, not a better model. `--refit-full` (below) fits the model again on every
+row once it is measured, the latest included, and training says so when it was not asked for: on 22 public tables with dates, a fifth of the rows tested on, that
+model answered the rows after them better on 15 and worse on one.
 
 It applies to binary-classification, multiclass-classification and regression, and not together with `split_group`.
 Forecasting and time-series anomaly detection hold out the end of their series already. A two-class label needs
@@ -3404,8 +3407,8 @@ training goes on.
 `ctx.OutOfFold` has the kept model's answers on the *training* rows, each given by a model that was fitted without that
 row: many more rows than were held out, for a metric that needs them (a rare segment, a cost curve). They are other
 rows, so it has its own `Predictions`, `Labels`, `Scores` and `Column(name)`, in the shapes above. It covers every
-training row on a table validated in folds, and the rows of the one validation part on a table of 15,000 training rows
-or more. `Scores` carry the calibration the model serves, which was fitted on these same rows — measure a calibration
+training row on a table validated in folds, the rows of the one validation part on a table of 15,000 training rows
+or more, and those of the periods validated when rows are split by time. `Scores` carry the calibration the model serves, which was fitted on these same rows — measure a calibration
 error on the held-out ones. It is `null` in `mloop evaluate`, which scores a finished model; a script made only of it
 can return `double.NaN` there, and nothing is recorded.
 
