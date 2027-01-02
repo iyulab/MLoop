@@ -309,19 +309,26 @@ public sealed class SearchSampleTests
     {
         var ml = new MLContext(seed: 1);
         var (data, roles) = Table(ml, SearchSample.ProbeRows + 10_000);
-        var request = Request(ml, TimeSpan.FromSeconds(10), sample: true, maxTrials: 2) with
+        // The trees of every model the search set out to fit, whether or not the time limit let it finish.
+        var trees = new List<int>();
+        var request = Request(ml, TimeSpan.FromSeconds(0.5), sample: true, maxTrials: 2) with
         {
+            BudgetWithBlend = TimeSpan.FromSeconds(12),
             Candidates = [.. CandidateCatalog.Binary(name => name == "FastTree").Select(c => c with
             {
-                Build = (context, point, columns, settings) => new SlowByTrees(c.Build(context, point, columns, settings), point.Int("NumberOfTrees")),
+                Build = (context, point, columns, settings) =>
+                {
+                    trees.Add(point.Int("NumberOfTrees"));
+                    return new SlowByTrees(c.Build(context, point, columns, settings), point.Int("NumberOfTrees"));
+                },
             })],
         };
 
-        var trials = new TrialRunner(request).Run(data, roles).Trials;
+        new TrialRunner(request).Run(data, roles);
 
-        // By the first trial's time, a quarter of the trainer's hundred trees could take as long as the whole search.
-        Assert.Equal(2, trials.Count);
-        Assert.InRange(int.Parse(trials[1].Parameters!.First(p => p.Key == "NumberOfTrees").Value, System.Globalization.CultureInfo.InvariantCulture), 8, 24);
+        // By the first trial's time, a quarter of the trainer's hundred trees could take longer than the whole search.
+        Assert.DoesNotContain(25, trees);
+        Assert.Contains(trees, t => t is >= 8 and < 25);
     }
 
     private sealed class SlowByTrees(IEstimator<ITransformer> inner, int trees) : IEstimator<ITransformer>
