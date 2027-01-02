@@ -93,7 +93,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Split by time: `mloop train --split-time <column>`, `split_time:` in `mloop.yaml`, `"splitTime"` for `POST /train`.** A model that will be asked about
   later dates is tested, split by row, on days whose neighbours it was trained on, and the score does not hold on the next period. With the
   column declared, the latest rows are tested on, every row of one time goes to one side, and the search chooses its model on three later periods of
-  the rows left, each answered by a model of the rows before it. The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
+  the rows left, each answered by a model of the rows before it. The saved model has
+  not learned the latest rows, and training says so; with `--refit-full` it has. The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
   periods, and the `result` event of `train --json` and the experiment's `metadata.json` carry them as `testPeriod`, as does `GET /experiments/{id}`. Binary and multiclass classification and regression; not
   together with `split_group`. A cell that is no time, or a period that holds one class of two, is refused before an experiment is made.
   A `mloop retrain` turn splits its training by the time too when the answers were logged with the column; when they were not, it tests on the rows it keeps for
