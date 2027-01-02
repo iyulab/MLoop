@@ -71,7 +71,16 @@ public sealed class LightGbmBundlingTests
     public void AMulticlassLightGbm_BoundsTheStepOfALeaf()
     {
         var ml = new MLContext(1);
-        Assert.Equal("2", Parameters(LightGbm(ml, CandidateCatalog.Multiclass()))["max_delta_step"]);
+        var candidate = CandidateCatalog.Multiclass().Single(c => c.Name == "LightGbm");
+        string StepAt(double rate)
+        {
+            var settings = candidate.Space.PointAt(candidate.Space.Default);
+            var point = candidate.Space.PointOf(candidate.Space.Dimensions.ToDictionary(d => d.Name, d => d.Name == "LearningRate" ? rate : settings[d.Name]));
+            return (string)Parameters(candidate.Build(ml, point, Columns, new SearchSettings()))["max_delta_step"];
+        }
+        // The bound is on what a tree adds, the learning rate included: a slower learner's steps are its own.
+        Assert.Equal(2, double.Parse(StepAt(1), System.Globalization.CultureInfo.InvariantCulture), 2);
+        Assert.Equal(20, double.Parse(StepAt(0.1), System.Globalization.CultureInfo.InvariantCulture), 1);
         Assert.All(new[] { CandidateCatalog.Binary(), CandidateCatalog.Regression() }, c => Assert.DoesNotContain("max_delta_step", Parameters(LightGbm(ml, c)).Keys));
     }
 

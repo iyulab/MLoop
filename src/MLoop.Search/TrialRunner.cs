@@ -569,14 +569,16 @@ public sealed class TrialRunner
         // The model is fitted on all the rows unless the search ran on a sample and a refit on all of them would take more than
         // the share of the budget SearchSample allows — then on the sample and as many more rows as the time left pays for.
         var winnerRefitSeconds = winner.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1);
+        // The partition is read from its file when it is too big to keep, all of it for every pass over a part: no more rows than can be kept are taken then.
+        bool Kept(int rows) => trainInMemory ? (long)rows * SearchSample.CopyBelow <= keys.Length : KeepsRowsInMemory(rows, train.Schema.Count, textColumns);
         var refitRows = sampled is null || SearchSample.RefitsOnAllRows(keys.Length, searchKeys.Count, winnerRefitSeconds, _request.Budget.TotalSeconds)
             ? keys.Length
             : SearchSample.RowsToRefit(keys.Length, searchKeys.Count, winnerRefitSeconds,
-                (_request.BudgetWithBlend ?? _request.Budget).TotalSeconds * (1 - BlendOverheadShare) - clock.Elapsed.TotalSeconds);
+                (_request.BudgetWithBlend ?? _request.Budget).TotalSeconds * (1 - BlendOverheadShare) - clock.Elapsed.TotalSeconds,
+                trainInMemory ? null : Kept);
         var refitData = refitRows == keys.Length ? train
             : refitRows == searchKeys.Count ? searchTrain
-            : SearchSample.Rows(new MLContext(settings.Seed), train, SearchSample.Widened(keys, _request.Stratify, sampled!, refitRows, settings.Seed),
-                cache: trainInMemory ? (long)refitRows * SearchSample.CopyBelow <= keys.Length : KeepsRowsInMemory(refitRows, train.Schema.Count, textColumns));
+            : SearchSample.Rows(new MLContext(settings.Seed), train, SearchSample.Widened(keys, _request.Stratify, sampled!, refitRows, settings.Seed), Kept(refitRows));
 
         // The refit fits in a context of its own: the winner's trial context may carry the budget's cut, set as
         // the trial finished — measured on a CI runner, the refit then died with OperationCanceledException.

@@ -117,10 +117,13 @@ public static class SearchSample
     /// <param name="sampleRows">Rows the search ran on.</param>
     /// <param name="sampleRefitSeconds">How long a fit on the sample takes.</param>
     /// <param name="secondsLeft">The time left of the run's budget.</param>
-    public static int RowsToRefit(long rows, int sampleRows, double sampleRefitSeconds, double secondsLeft)
+    /// <param name="allowed">Whether a fit may take that many rows, or null when any number will do.</param>
+    public static int RowsToRefit(long rows, int sampleRows, double sampleRefitSeconds, double secondsLeft, Func<int, bool>? allowed = null)
     {
-        var times = Math.Floor(secondsLeft / (RefitSlack * Math.Max(sampleRefitSeconds, 1e-6)));
-        return (int)Math.Min(rows, Math.Max(times, 1) * sampleRows);
+        var most = (int)Math.Min(rows, Math.Max(Math.Floor(secondsLeft / (RefitSlack * Math.Max(sampleRefitSeconds, 1e-6))), 1) * sampleRows);
+        while (most > sampleRows && allowed?.Invoke(most) == false)
+            most = Math.Max(most - sampleRows, sampleRows);
+        return most;
     }
 
     /// <summary>How far past its estimate a refit on more rows than the sample may run: the time is scaled up from a fit on few of them.</summary>
