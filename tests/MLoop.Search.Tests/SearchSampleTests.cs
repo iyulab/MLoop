@@ -82,6 +82,12 @@ public sealed class SearchSampleTests
     public void ARefitOnPartOfTheRows_IsOnAsManyAsTheTimeLeftPaysFor(int rows, int sampleRows, double sampleSeconds, double left, int expected)
         => Assert.Equal(expected, SearchSample.RowsToRefit(rows, sampleRows, sampleSeconds, left));
 
+    [Theory]
+    [InlineData(45_000, 40_000)]   // the most whole samples under it
+    [InlineData(5_000, 10_000)]    // the sample itself is never given up
+    public void ARefitOnPartOfTheRows_TakesNoMoreThanMayBeKept(int most, int expected)
+        => Assert.Equal(expected, SearchSample.RowsToRefit(1_000_000, 10_000, 1.0, 130, rows => rows <= most));
+
     [Fact]
     public void AWidenedSample_KeepsTheRowsItHad_AndEachClassesShare()
     {
