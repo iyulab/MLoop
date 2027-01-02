@@ -8,7 +8,7 @@ namespace MLoop.Search.Validation;
 /// partition is small, one holdout fold when it is large. A classification label is spread
 /// over the folds in proportion — every fold sees every class it can — and the assignment depends on the
 /// seed alone. Rows that come in groups are dealt by the group (<see cref="GroupedParts"/>): a fold is then scored on groups its model
-/// has not seen.
+/// has not seen. Rows that have a time are validated period by period, each by a model of the rows before it (<see cref="Forward"/>).
 /// </summary>
 public sealed class FoldPlan
 {
@@ -27,6 +27,15 @@ public sealed class FoldPlan
 
     /// <summary>The fold of a row that is neither fitted on nor validated on in any part (<see cref="TimedParts.Overlapping"/>).</summary>
     public const int Unused = -1;
+
+    /// <summary>The equal shares the rows are cut into by time; the latest <see cref="ForwardPeriods"/> of them are validated.</summary>
+    private const int ForwardShares = 6;
+
+    /// <summary>
+    /// The periods a search in time order averages over. One cut is one draw: on 22 public tables with dates, answering rows later than all the search saw, three
+    /// periods chose a better model than one cut on nine tables and a worse one on one, at two and a half times the rows fitted per trial.
+    /// </summary>
+    public const int ForwardPeriods = 3;
 
     private FoldPlan(int[] foldOf, int parts, IReadOnlyList<int> validated, int[]? holdoutSliceOf)
     {
@@ -62,8 +71,16 @@ public sealed class FoldPlan
     /// <summary>Whether this is a single holdout rather than averaged folds.</summary>
     public bool IsHoldout => !Forward && Parts != Validated.Count;
 
-    /// <summary>Whether a part is fitted on the parts before it only: part 0 is the latest, and a higher part is earlier.</summary>
+    /// <summary>
+    /// Whether the parts are periods, part 0 the latest: a part is validated by a model fitted on the parts before it in time (the higher ones), and the rows after
+    /// it are in neither.
+    /// </summary>
     public bool Forward { get; private init; }
+
+    /// <summary>What a fit on all the rows is expected to take, as a multiple of the average fit of a validated part: the rows there are over the rows such a fit learns.</summary>
+    public double WholeFit => Forward
+        ? (double)ForwardPeriods * FoldOf.Count / Validated.Sum(part => FoldOf.Count(fold => fold > part))
+        : Parts / (double)Math.Max(Parts - 1, 1);
 
     /// <summary>
     /// The plan for <paramref name="data"/>: stratified by <paramref name="labelColumn"/> when
@@ -121,13 +138,14 @@ public sealed class FoldPlan
         return new FoldPlan(GroupedParts.Assign(keys, groups, Even(parts), seed), parts, [.. Enumerable.Range(0, parts)], null);
     }
 
-    // One cut whatever the size of the table: folds averaged would train on rows after the ones they are scored on. The slices its
+    // Periods, each answered by a model of the rows before it, whatever the size of the table: folds dealt at random would train on rows after the ones they
+    // are scored on. One cut where the times or the classes do not fill the periods, and where a row's label is known later than its time. The slices its
     // standard error is measured over are random shares of the held-out rows, as a holdout's are.
     // A row whose label is only known in the validated period is fitted on in neither part (Unused).
     private static FoldPlan ForTimes(IReadOnlyList<string> keys, bool stratify, IReadOnlyList<int> times, IReadOnlyList<int>? labelTimes, int seed)
     {
-        if (Environment.GetEnvironmentVariable("MLOOP_EXP_TIME") == "forward" && labelTimes is null && ForwardParts(keys, stratify, times) is { } forward)
-            return new FoldPlan(forward, 6, [0, 1, 2], null) { Forward = true };
+        if (labelTimes is null && Periods(keys, stratify, times) is { } periods)
+            return new FoldPlan(periods, ForwardPeriods + 1, [.. Enumerable.Range(0, ForwardPeriods)], null) { Forward = true };
         var held = TimedParts.Latest(times, 1.0 / TimedParts.ValidationParts);
         var overlapping = labelTimes is null ? null : TimedParts.Overlapping(times, labelTimes, held);
         if (overlapping is not null && Enumerable.Range(0, held.Length).All(i => held[i] || overlapping[i]))
@@ -136,28 +154,28 @@ public sealed class FoldPlan
         return new FoldPlan([.. held.Select((h, i) => h ? 0 : overlapping?[i] == true ? Unused : 1)], TimedParts.ValidationParts, [0], sliceOf);
     }
 
-    // The latest three sixths of the rows by time, each to be validated by a model of the rows before it; null when the times or the classes do not fill them.
-    private static int[]? ForwardParts(IReadOnlyList<string> keys, bool stratify, IReadOnlyList<int> times)
+    // The period of each row: the latest sixths of the rows are 0, 1 and 2, and every row before them is 3. Null when a period would hold no time of its own or, of
+    // classes, only one (no score that needs two could be taken), or when a few busy times leave the first model less than half the rows it should have.
+    private static int[]? Periods(IReadOnlyList<string> keys, bool stratify, IReadOnlyList<int> times)
     {
-        var partOf = new int[times.Count];
-        var rest = Enumerable.Range(0, times.Count).ToArray();
-        for (var part = 0; part < 3; part++)
+        var periodOf = Enumerable.Repeat(ForwardPeriods, times.Count).ToArray();
+        int[] left = [.. Enumerable.Range(0, times.Count)];
+        for (var period = 0; period < ForwardPeriods; period++)
         {
-            int[] order = [.. rest.Select(i => times[i])];
-            if (order.Distinct().Count() < 2)
+            int[] order = [.. left.Select(i => times[i])];
+            if (order.Distinct().Take(2).Count() < 2)
                 return null;
-            var held = TimedParts.Latest(order, 1.0 / (6 - part));
-            foreach (var i in rest.Where((_, at) => held[at]))
-                partOf[i] = part;
-            if (stratify && rest.Where((_, at) => held[at]).Select(i => keys[i]).Distinct(StringComparer.Ordinal).Take(2).Count() < 2)
+            var held = TimedParts.Latest(order, 1.0 / (ForwardShares - period));
+            int[] rows = [.. left.Where((_, at) => held[at])];
+            if (OneClass(rows))
                 return null;
-            rest = [.. rest.Where((_, at) => !held[at])];
+            foreach (var row in rows)
+                periodOf[row] = period;
+            left = [.. left.Where((_, at) => !held[at])];
         }
-        if (stratify && rest.Select(i => keys[i]).Distinct(StringComparer.Ordinal).Take(2).Count() < 2)
-            return null;
-        foreach (var i in rest)
-            partOf[i] = 3;
-        return partOf;
+        return OneClass(left) || 2 * ForwardShares * left.Length < (ForwardShares - ForwardPeriods) * times.Count ? null : periodOf;
+
+        bool OneClass(int[] rows) => stratify && rows.Select(i => keys[i]).Distinct(StringComparer.Ordinal).Take(2).Count() < 2;
     }
 
     private static double[] Even(int parts) => [.. Enumerable.Repeat(1.0 / parts, parts)];
