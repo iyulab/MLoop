@@ -1177,7 +1177,9 @@ public partial class TrainingRunner
             return null;
         var fitted = s.RefitRows == s.Rows
             ? "the chosen settings were then fitted on all of them"
-            : $"the model was fitted on the same {s.RefitRows:N0} rows too, because a fit on all of them would take more than half of the time budget";
+            : s.RefitRows == s.SearchRows
+            ? $"the model was fitted on the same {s.RefitRows:N0} rows too, because a fit on all of them would take more than half of the time budget"
+            : $"the model was fitted on {s.RefitRows:N0} rows, as many as the time left allowed, because a fit on all of them would take more than half of the time budget";
         return $"The table has {s.Rows:N0} rows, and one trial on all of them would not leave the {timeLimitSeconds:0} s time budget room to search, " +
                $"so the search ran on a stratified sample of {s.SearchRows:N0} rows; {fitted}. A longer --time lets the search use more of the rows.";
     }
