@@ -392,7 +392,7 @@ public sealed class TrialRunner
                 : withText && schemas.First(s => s.Id == schemaId).Candidate is { ManyClassTextTrialsOfTheOpener: { } times } late && classes >= late.ManyClassTextFrom
                     ? times * scored[0].Trial.RuntimeSeconds : null;
 
-        double RefitSeconds(Scored trial) => RefitReserve(trial.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1), scale);
+        double RefitSeconds(Scored trial) => RefitReserve(trial.FitSeconds * plan.WholeFit, scale);
         double ReserveFor(Scored trial) => AbsoluteErrorTrials(scored) is { Count: > 0 } again
             ? AbsoluteErrorCost * (RefitSeconds(trial) + again.Sum(t => t.Trial.RuntimeSeconds ?? 0))
             : RefitSeconds(trial);
@@ -401,7 +401,7 @@ public sealed class TrialRunner
         {
             cancellationToken.ThrowIfCancellationRequested();
             var reserve = best is null ? 0 : ReserveFor(Choose(scored, best));
-            var deadline = SearchSeconds(scored, plan.Parts, scale) - reserve;
+            var deadline = SearchSeconds(scored, plan.WholeFit, scale) - reserve;
             if (best is not null && clock.Elapsed.TotalSeconds >= deadline)
                 break;
             if (_request.Fixed is not null && trialId > 0)
@@ -567,7 +567,7 @@ public sealed class TrialRunner
         // The model is fitted on all the rows unless the search ran on a sample and a refit on all of them would take more than
         // the share of the budget SearchSample allows — then on the sample, which is what the time bought.
         var refitRows = scale > 1 && !SearchSample.RefitsOnAllRows(
-            keys.Length, searchKeys.Count, winner.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1), _request.Budget.TotalSeconds)
+            keys.Length, searchKeys.Count, winner.FitSeconds * plan.WholeFit, _request.Budget.TotalSeconds)
             ? searchKeys.Count : keys.Length;
         var refitData = refitRows == keys.Length ? train : searchTrain;
 
@@ -581,9 +581,9 @@ public sealed class TrialRunner
         // model scored 0.97 on 80-row folds and 0.67 on the 120 rows it was then fitted on, its own training rows). The refit is
         // scored on the rows it learned: one that falls far short of the validated score did not reproduce what chose it, and
         // the next-best trial's refit stands in, as long as the time allows. It is scored on the rows the trial was validated on — every
-        // row, over the folds; with a held-out part, that part alone. The other rows may be harder or easier (the periods before the
+        // row, over the folds; with a held-out part or periods, those alone. The other rows may be harder or easier (the periods before the
         // latest one, when the rows are split by time), and their score is not one to set beside the validated one.
-        var validatedRows = plan.IsHoldout ? ValidatedRows(searchTrain, plan) : refitData;
+        var validatedRows = plan.IsHoldout || plan.Forward ? ValidatedRows(searchTrain, plan) : refitData;
         string? fallback = null;
         var notReproduced = false;
         ITransformer? model = null;
@@ -654,7 +654,7 @@ public sealed class TrialRunner
             throw new SearchFailedException(trials, "No refit produced a model.", false);
         IReadOnlyList<RetainedTrial>? retained = _request.KeepTopOutOfFold > 0
             ? [.. ForABlend([.. BestFirst(scored).Where(e => e.OutOfFold is not null)], e => e.Trial.Trainer, _request.KeepTopOutOfFold)
-                .Select(e => new RetainedTrial(e.Trial, e.OutOfFold!, e.Pipeline, e.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1) * scale))]
+                .Select(e => new RetainedTrial(e.Trial, e.OutOfFold!, e.Pipeline, e.FitSeconds * plan.WholeFit * scale))]
             : null;
         return new SearchResult(trials, used.Trial, used.Score, model, fallback, plan, top.Trial, used.OutOfFold, retained,
             sampling is null ? null : sampling with { RefitRows = refitRows }, notReproduced,
@@ -786,7 +786,7 @@ public sealed class TrialRunner
     private const double RefitSlackShare = 0.1;
 
     private static IDataView ValidatedRows(IDataView rows, FoldPlan plan)
-        => new MLContext().Data.FilterRowsByColumn(new HoldoutView(rows, plan.FoldOf, plan.Validated[0]), HoldoutView.ColumnName, 0.5, 1.5);
+        => new MLContext().Data.FilterRowsByColumn(new HoldoutView(rows, [.. plan.FoldOf.Select(part => plan.Validated.Contains(part) ? 1 : 0)], 1), HoldoutView.ColumnName, 0.5, 1.5);
 
     // The request's metric of the model on the rows, or null when it has none to judge by.
     private double? ScoreOn(ITransformer model, IDataView rows)
@@ -849,12 +849,12 @@ public sealed class TrialRunner
 
     // How long the search may run, the refit of its best included: its own budget, or longer where a blend of any trials it has kept would still be
     // fitted in time. Fits are timed by the folds, and a blend takes a little beside its fits.
-    private double SearchSeconds(List<Scored> scored, int parts, double scale)
+    private double SearchSeconds(List<Scored> scored, double wholeFit, double scale)
     {
         if (_request.BudgetWithBlend is not { } whole)
             return _request.Budget.TotalSeconds;
         var costliest = ForABlend([.. BestFirst(scored).Where(e => e.OutOfFold is not null)], e => e.Trial.Trainer, _request.KeepTopOutOfFold)
-            .Select(e => e.FitSeconds * parts / Math.Max(parts - 1, 1) * scale)
+            .Select(e => e.FitSeconds * wholeFit * scale)
             .OrderDescending().Take(Ensemble.EnsembleSelection.DefaultMaxMembers).Sum()
             // The members may be these trials fitted for the absolute error, which are tried after the search.
             * (_request.TryAbsoluteErrorFit ? AbsoluteErrorCost : 1);
@@ -867,7 +867,7 @@ public sealed class TrialRunner
     {
         if (_request.BudgetWithBlend is null)
             return left;
-        var fitsPerTrial = (double)plan.Parts / Math.Max(plan.Parts - 1, 1) / plan.Folds;
+        var fitsPerTrial = plan.WholeFit / plan.Folds;
         var onEveryRow = left / (1 + fitsPerTrial * scale);
         // A refit too long for every row is made on the sample (RefitReserve).
         return RefitReserve(onEveryRow * fitsPerTrial, scale) >= onEveryRow * fitsPerTrial * scale ? onEveryRow : left / (1 + fitsPerTrial);

@@ -92,7 +92,7 @@ public sealed class RefitReproducesTests
 
     private sealed record Error(string Name = "mae", bool HigherIsBetter = false) : IMetricPolicy;
 
-    // The rows validated on are the latest, and may be easier than the ones before them. A refit scored on all the rows it learned then falls
+    // The rows validated on are the latest half, period by period, and may be easier than the ones before them. A refit scored on all the rows it learned then falls
     // short of a score those rows never gave, and the best trial was given up for a worse one.
     [Fact]
     public void ARunSplitByTime_WhoseEarlierRowsAreHarder_KeepsItsBestTrial()
@@ -101,7 +101,7 @@ public sealed class RefitReproducesTests
         var rows = Enumerable.Range(0, 1000).Select(i =>
         {
             var x = (float)random.NextDouble() * 10;
-            return new Reading { When = new DateTime(2024, 1, 1).AddDays(i / 5).ToString("yyyy-MM-dd"), X = x, Y = 3 * x + (float)(random.NextDouble() - 0.5) * (i < 800 ? 8 : 0.4f) };
+            return new Reading { When = new DateTime(2024, 1, 1).AddDays(i / 5).ToString("yyyy-MM-dd"), X = x, Y = 3 * x + (float)(random.NextDouble() - 0.5) * (i < 500 ? 8 : 0.4f) };
         }).ToList();
         var ml = new MLContext(1);
         var data = ml.Data.LoadFromEnumerable(rows);

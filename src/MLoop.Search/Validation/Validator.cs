@@ -66,7 +66,7 @@ public static class Validator
         foreach (var part in plan.Validated)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var view = new HoldoutView(data, plan.FoldOf, part);
+            var view = new HoldoutView(data, plan.FoldOf, part, plan.Forward);
             var train = mlContext.Data.FilterRowsByColumn(view, HoldoutView.ColumnName, lowerBound: 0, upperBound: 0.5);
             var valid = mlContext.Data.FilterRowsByColumn(view, HoldoutView.ColumnName, lowerBound: 0.5, upperBound: 1.5);
             var model = pipeline.Fit(train);
