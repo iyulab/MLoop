@@ -1,0 +1,114 @@
+[
+{
+"id": 41168,
+"name": "jannis",
+"task": "multiclass",
+"target": "class",
+"openml_licence": "Public"
+},
+{
+"id": 40685,
+"name": "shuttle",
+"task": "multiclass",
+"target": "class",
+"openml_licence": "Public"
+},
+{
+"id": 40668,
+"name": "connect-4",
+"task": "multiclass",
+"target": "class",
+"openml_licence": "Public"
+},
+{
+"id": 40984,
+"name": "segment",
+"task": "multiclass",
+"target": "class",
+"openml_licence": "Public"
+},
+{
+"id": 54,
+"name": "vehicle",
+"task": "multiclass",
+"target": "Class",
+"openml_licence": "Public"
+},
+{
+"id": 12,
+"name": "mfeat-factors",
+"task": "multiclass",
+"target": "class",
+"openml_licence": "Public"
+},
+{
+"id": 6,
+"name": "letter",
+"task": "multiclass",
+"target": "class",
+"openml_licence": "Public"
+},
+{
+"id": 182,
+"name": "satimage",
+"task": "multiclass",
+"target": "class",
+"openml_licence": "Public"
+},
+{
+"id": 1476,
+"name": "gas-drift",
+"task": "multiclass",
+"target": "Class",
+"openml_licence": "Public"
+},
+{
+"id": 1475,
+"name": "first-order-theorem-proving",
+"task": "multiclass",
+"target": "Class",
+"openml_licence": "Public"
+},
+{
+"id": 1497,
+"name": "wall-robot-navigation",
+"task": "multiclass",
+"target": "Class",
+"openml_licence": "Public"
+},
+{
+"id": 188,
+"name": "eucalyptus",
+"task": "multiclass",
+"target": "Utility",
+"openml_licence": "Public"
+},
+{
+"id": 23,
+"name": "cmc",
+"task": "multiclass",
+"target": "Contraceptive_method_used",
+"openml_licence": "Public"
+},
+{
+"id": 4538,
+"name": "GesturePhase",
+"task": "multiclass",
+"target": "Phase",
+"openml_licence": "Public"
+},
+{
+"id": 41166,
+"name": "volkert",
+"task": "multiclass",
+"target": "class",
+"openml_licence": "Public"
+},
+{
+"id": 1509,
+"name": "walking-activity",
+"task": "multiclass",
+"target": "Class",
+"openml_licence": "Public"
+}
+]

@@ -87,11 +87,11 @@ jobs:
     - name: Build the CLI
       run: dotnet build tools/MLoop.CLI --configuration Release
 
-    - name: Build the legacy AutoML runner
-      run: dotnet build benchmarks/engine-compare/automl-legacy --configuration Release
-
-    - name: Build the ensemble probe
-      run: dotnet build benchmarks/engine-compare/ensemble-probe --configuration Release
+    - name: Build the base CLI
+      run: |
+        git fetch --depth 1 origin 1911cce4fc0222ad3f327cc34b5cb0a1d989fca6
+        git worktree add ../base FETCH_HEAD
+        dotnet build ../base/tools/MLoop.CLI --configuration Release
 
     - name: Sweep
       run: >
@@ -100,12 +100,21 @@ jobs:
         --seeds ${{ matrix.seed }} --budget ${{ inputs.budget }}
         --table-list "${{ inputs.table_list }}" --datasets "${{ inputs.datasets }}" --systems "${{ inputs.systems }}" --out results-${{ matrix.seed }}.jsonl
 
+    - name: Sweep with the base
+      run: >
+        python benchmarks/engine-compare/run.py run
+        --mloop "dotnet $PWD/../base/tools/MLoop.CLI/bin/Release/net10.0/mloop.dll"
+        --seeds ${{ matrix.seed }} --budget ${{ inputs.budget }}
+        --table-list "${{ inputs.table_list }}" --datasets "${{ inputs.datasets }}" --systems "${{ inputs.systems }}" --out base-${{ matrix.seed }}.jsonl
+
     - name: Keep the results
       if: always()
       uses: actions/upload-artifact@v4
       with:
         name: engine-compare-seed-${{ matrix.seed }}
-        path: results-${{ matrix.seed }}.jsonl
+        path: |
+          results-${{ matrix.seed }}.jsonl
+          base-${{ matrix.seed }}.jsonl
         retention-days: 30
 
   summary:
@@ -132,4 +141,6 @@ jobs:
         merge-multiple: true
 
     - name: Summarize
-      run: python benchmarks/engine-compare/run.py summarize results-*.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+      run: |
+        python benchmarks/engine-compare/run.py summarize results-*.jsonl
+        python benchmarks/engine-compare/run.py summarize base-*.jsonl
