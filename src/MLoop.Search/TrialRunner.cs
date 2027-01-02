@@ -372,6 +372,7 @@ public sealed class TrialRunner
         var scale = (double)keys.Length / searchKeys.Count;
 
         var trials = new List<TrialResult>();
+        var tried = new Dictionary<string, int>(StringComparer.Ordinal);
         var lastSeconds = new Dictionary<string, double>(StringComparer.Ordinal);
         var failuresWithoutScore = new Dictionary<string, int>(StringComparer.Ordinal);
         var retired = new HashSet<string>(StringComparer.Ordinal);
@@ -394,6 +395,11 @@ public sealed class TrialRunner
                 : withText && schemas.First(s => s.Id == schemaId).Candidate is { ManyClassTextTrialsOfTheOpener: { } times } late && classes >= late.ManyClassTextFrom
                     ? times * scored[0].Trial.RuntimeSeconds : null;
 
+        // A search on a sample has time for a handful of trials, and each trainer opens with its smallest model: spread over the trainers, they are all
+        // openings, and a model of four trees is what the table gets. So the trainer that leads is taken through the settings it is known to do well at first.
+        string? LeaderToFollow(string trainer)
+            => schemas.First(s => s.Candidate.Name == trainer) is var (id, candidate) && tried.GetValueOrDefault(id) is > 0 and var n && n <= candidate.StartingPoints.Count ? id : null;
+
         double RefitSeconds(Scored trial) => RefitReserve(trial.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1), scale);
         double ReserveFor(Scored trial) => AbsoluteErrorTrials(scored) is { Count: > 0 } again
             ? AbsoluteErrorCost * (RefitSeconds(trial) + again.Sum(t => t.Trial.RuntimeSeconds ?? 0))
@@ -413,11 +419,13 @@ public sealed class TrialRunner
 
             // Past the first success, only a schema whose last trial fits the time left may run next.
             var left = Math.Min(deadline - clock.Elapsed.TotalSeconds, WithAFitToFollow(deadline + reserve - clock.Elapsed.TotalSeconds, plan, scale));
-            var schemaId = proposer.Propose(id => !retired.Contains(id) && (best is null || Expected(id) is not { } expected || expected <= left));
+            bool Fits(string id) => !retired.Contains(id) && (best is null || Expected(id) is not { } expected || expected <= left);
+            var schemaId = sampled is not null && best is not null && LeaderToFollow(best.Trial.Trainer) is { } leader && Fits(leader) ? leader : proposer.Propose(Fits);
             if (schemaId is null)
                 break;
             var schema = schemas.First(s => s.Id == schemaId);
             var point = _request.Fixed ?? tuners[schemaId].Propose(trialId);
+            tried[schemaId] = tried.GetValueOrDefault(schemaId) + 1;
             var trialContext = new MLContext(settings.Seed);
             // The trial's pipeline, made in a given context — the trial's own, and again for the refit, whose
             // context must not be one a budget cut has stopped (FitCancellation marks the context, not the fit).

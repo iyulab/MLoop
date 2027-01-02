@@ -275,6 +275,33 @@ public sealed class SearchSampleTests
         Assert.Equal(sampling.RefitRows, result.RefitRows);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASearchOnASample_TakesItsLeaderThroughItsFirstSettings_BeforeAnotherTrainerOpens(bool sampled)
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, roles) = Table(ml, sampled ? SearchSample.ProbeRows + 10_000 : 3_000);
+        var candidates = CandidateCatalog.Binary(name => name is "FastTree" or "FastForest" or "LbfgsLogisticRegression")
+            .Select(c => c with { Build = (context, point, columns, settings) => new SlowByRows(c.Build(context, point, columns, settings), []) }).ToList();
+
+        var orders = Enumerable.Range(1, 4).Select(seed =>
+        {
+            var request = Request(ml, TimeSpan.FromSeconds(0.5), sample: true, maxTrials: 3) with
+            {
+                Candidates = candidates, BudgetWithBlend = TimeSpan.FromMinutes(1), Settings = new SearchSettings(Seed: seed),
+            };
+            var result = new TrialRunner(request).Run(data, roles);
+            Assert.Equal(sampled, result.Sampling is { Sampled: true });
+            return result.Trials.Select(t => (t.Trainer, Trees: t.Parameters!.FirstOrDefault(p => p.Key == "NumberOfTrees").Value)).ToArray();
+        }).ToList();
+
+        if (sampled)
+            Assert.All(orders, trials => Assert.Equal([(trials[0].Trainer, "4"), (trials[0].Trainer, "25"), (trials[0].Trainer, "100")], trials));
+        else
+            Assert.Contains(orders, trials => trials.Select(t => t.Trainer).Distinct().Count() > 1);
+    }
+
     private sealed class SlowByRows(IEstimator<ITransformer> inner, List<long> fitted) : IEstimator<ITransformer>
     {
         public ITransformer Fit(IDataView input)
