@@ -174,9 +174,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **Multiclass LightGBM no longer diverges at the learning rate the search starts from.** On a large table with a rare class or ten classes and more, a few trees could score worse than answering
-  with the classes' shares, the surer the more rows they were fitted on, and the run ended with "No refit reproduced its validated score" or with a weaker trainer. A leaf's step is now bounded
-  (`max_delta_step` 2, before the learning rate).
+- **Multiclass LightGBM no longer diverges at the learning rate the search starts from.** From 50,000 rows, on a table with a rare class or ten classes and more, a few trees could
+  score worse than answering with the classes' shares: a search on a sample then chose settings that failed when they were fitted on more rows, and the run ended with "No refit
+  reproduced its validated score" or with a weaker trainer. A leaf's step is now bounded (`max_delta_step` 2, before the learning rate).
 - **An x64 process on Apple silicon is told why time-series training cannot run in it.** It was told that no build of the library exists for the machine; the x64 library is there and lacks an OpenMP runtime beside it, and the message now says which file to put where.
 - **`mloop validate` reads the `expression` of an `add-column` step.** One it does not know, or a `concat:` of one column, passed validation and stopped the run. The guide now shows both forms, `copy:` and `concat:`.
 - **`retrain` and `sample create` follow a `prep:` step that makes or renames a column.** The labeled answers were written with the columns the steps had made and without the ones they were made

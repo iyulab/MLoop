@@ -214,9 +214,11 @@ public static class CandidateCatalog
     /// </summary>
     /// <remarks>
     /// A leaf's step is its gradient over its curvature, and the curvature of a class most rows are certain not to be is next to nothing: one large step
-    /// makes the next larger, and at the learning rate of 1 the search starts from, four trees could end far worse than no model. Measured on four
-    /// public tables of 3 to 36 classes, and the more rows the surer: at 100,000 rows the log-loss of a few trees went from 1.15, 2.18, 0.37 and 4.48 to 0.06,
-    /// 0.51, 0.35 and 2.45 with this bound, and at a learning rate of 0.1 it moved by less than 0.001 on average. Bounds of 1 and 3 did much the same; 5 did worse.
+    /// makes the next larger, and at the learning rate of 1 the search starts from, four trees could end far worse than no model. It is worst from 50,000
+    /// rows, where ML.NET goes over from a model per class to a softmax over them: a trial on fewer rows can then score well and its refit diverge. Measured
+    /// on six public tables of 3 to 36 classes, at 56,000 to 90,000 rows: the softmax's log-loss after four trees went from 1.75, 2.16, 0.66, 4.37, 3.98 and 0.81 to
+    /// 0.06, 0.51, 0.34, 2.45, 0.68 and 0.81 with this bound; a model per class gained less, and at a learning rate of 0.1 both moved by a few thousandths
+    /// either way. Bounds of 1 and 3 did much the same; 5 did worse.
     /// </remarks>
     internal const int MulticlassLargestStep = 2;
 

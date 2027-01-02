@@ -75,14 +75,14 @@ public sealed class LightGbmBundlingTests
         Assert.All(new[] { CandidateCatalog.Binary(), CandidateCatalog.Regression() }, c => Assert.DoesNotContain("max_delta_step", Parameters(LightGbm(ml, c)).Keys));
     }
 
-    /// <summary>Four trees at a learning rate of 1, where the search starts, on ten classes one column tells and a rare one: without the bound the log-loss is past 20.</summary>
+    /// <summary>Four trees at a learning rate of 1, where the search starts, on ten classes one column tells and a rare one: without the bound the log-loss is past 10. From 50,000 rows ML.NET fits a softmax.</summary>
     [Fact]
     public void AFewTreesOnATableOfManyClasses_DoNotDiverge()
     {
         Assert.SkipUnless(HasLightGbm(), "LightGBM has no native library on this platform.");
         var ml = new MLContext(1);
         var random = new Random(5);
-        var rows = Enumerable.Range(0, 20_000).Select(row =>
+        var rows = Enumerable.Range(0, 55_000).Select(row =>
         {
             var features = new float[40];
             for (var i = 0; i < 6; i++)
