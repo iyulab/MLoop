@@ -111,6 +111,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A short search of a large table takes the trainer that leads through its larger settings first.** A search on a sample often has time for two to six trials, and spent them on
+  the smallest model of each trainer, so a model of four trees could be what the table got. After its first success such a search now tries the leading trainer's next starting
+  settings, while they fit the time left, before it opens another trainer. A search on all the rows is as before. A sampled search of the same seed tries its trials in another order.
 - **A large table's model learns more of its rows.** When a fit on all the rows would take more than half of the time limit, the chosen settings were fitted on the sample the
   search ran on, and the rest of the time was left unspent; they are now fitted on that sample and as many more rows as the time left pays for. The warning says how many. A run
   on such a table takes nearer to its time limit than it did.
