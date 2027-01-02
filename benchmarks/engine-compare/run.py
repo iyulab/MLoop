@@ -236,6 +236,48 @@ def test_split(train_rows):
     return 0.05 if train_rows is None else min(0.05, REFIT_HOLDOUT_ROWS / train_rows)
 
 
+def held_to_ranges(mloop, project, experiment, entry, work):
+    """The errors of one model on the test rows as they are, with their numbers held to the training rows' range (widened by a share), and with its answers held to the label's."""
+    import numpy as np
+    import pandas as pd
+    train, test = pd.read_csv(os.path.join(work, 'train.csv')), pd.read_csv(os.path.join(work, 'test.csv'))
+    y = pd.to_numeric(test[entry['target']], errors='coerce').to_numpy(float)
+    numbers = [c for c in train.select_dtypes('number') if c != entry['target'] and c in test and pd.api.types.is_numeric_dtype(test[c])]
+    low, high = train[numbers].min(), train[numbers].max()
+    label = pd.to_numeric(train[entry['target']], errors='coerce')
+    out = {'rows': len(test)}
+    def answers(frame, name):
+        path, to = os.path.join(work, name + '.csv'), os.path.join(work, name + '-answers.csv')
+        frame.to_csv(path, index=False)
+        done = subprocess.run(mloop + ['predict', path, '--experiment', experiment, '-o', to], cwd=project, capture_output=True, text=True)
+        if not os.path.exists(to):
+            raise ValueError((done.stdout + done.stderr)[-300:])
+        answered = pd.read_csv(to, encoding='utf-8-sig')['Score'].to_numpy(float)
+        os.remove(to)
+        if len(answered) != len(y):
+            raise ValueError('%d answers of %d rows' % (len(answered), len(y)))
+        return answered
+    def errors(answered):
+        off = answered - y
+        return [float(np.sqrt(np.nanmean(off ** 2))), float(np.nanmean(np.abs(off)))]
+    try:
+        plain = answers(test, 'held')
+        out['plain'] = errors(plain)
+        for share in (0, .1, .25, .5, 1, 2):
+            span = label.max() - label.min()
+            held = np.clip(plain, label.min() - share * span, label.max() + share * span)
+            out['label%g' % share] = errors(held) + [int((held != plain).sum())]
+        for share in (0, .25, .5, 1):
+            lo, hi = low - share * (high - low), high + share * (high - low)
+            frame = test.copy()
+            frame[numbers] = frame[numbers].clip(lo, hi, axis=1)
+            beyond = ((test[numbers] < lo) | (test[numbers] > hi)).any(axis=1)
+            out['input%g' % share] = errors(answers(frame, 'held') if beyond.any() else plain) + [int(beyond.sum())]
+    except (ValueError, KeyError, OSError) as problem:
+        out['error'] = str(problem)[:300]
+    return out
+
+
 def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=None, ignored=(), extra=()):
     project = os.path.join(work, 'mloop-project')
     shutil.rmtree(project, ignore_errors=True)
@@ -283,6 +325,8 @@ def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=No
         return {'error': 'evaluate failed: ' + (evaluated.stdout + evaluated.stderr)[-300:]}
     row = {'learner': result.get('bestTrainer'), 'trials': trials, 'wall_s': round(wall, 1), 'test': test_metrics, 'reported': result.get('metrics'),
            'trial_log': read_trials(project, result['experimentId'])}
+    if entry['task'] == 'regression':
+        row['ranges'] = held_to_ranges(mloop, project, result['experimentId'], entry, work)
     if ensemble:
         row['ensemble'] = read_ensemble_outcome(project, result['experimentId'])
     return row
