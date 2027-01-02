@@ -74,7 +74,7 @@ public class CsvSplitter
             throw new InvalidOperationException($"Split group column '{groupColumn}' not found in CSV header");
 
         // Group rows by class label
-        var classBuckets = new Dictionary<string, List<string>>();
+        var classBuckets = new Dictionary<string, List<int>>();
         var dealt = new List<(string Row, string Label, string Group)>();
         for (int i = 1; i < allLines.Length; i++)
         {
@@ -92,16 +92,17 @@ public class CsvSplitter
 
             if (!classBuckets.TryGetValue(label, out var bucket))
             {
-                bucket = new List<string>();
+                bucket = new List<int>();
                 classBuckets[label] = bucket;
             }
-            bucket.Add(row);
+            bucket.Add(i);
         }
 
         // Stratified split: take testFraction from each class
         var random = new Random(seed);
         var trainRows = new List<string>();
         var testRows = new List<string>();
+        var inTest = new HashSet<int>();
         var perClass = new Dictionary<string, (int Train, int Test)>();
 
         foreach (var (label, rows) in classBuckets)
@@ -116,10 +117,14 @@ public class CsvSplitter
                 testCount = shuffled.Count - 1;
             }
 
-            testRows.AddRange(shuffled.Take(testCount));
-            trainRows.AddRange(shuffled.Skip(testCount));
+            inTest.UnionWith(shuffled.Take(testCount));
             perClass[label] = (shuffled.Count - testCount, testCount);
         }
+
+        // Both files keep the order of the one they are cut from. Written class after class, the first thousands of rows - which the kinds of the
+        // columns are read from - are all of one class: a text column that class leaves empty was then read as numbers.
+        foreach (var i in classBuckets.Values.SelectMany(rows => rows).Order())
+            (inTest.Contains(i) ? testRows : trainRows).Add(allLines[i]);
 
         if (groupIndex >= 0)
         {

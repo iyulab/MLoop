@@ -25,6 +25,34 @@ public class CsvSplitterTests : IDisposable
     }
 
     [Fact]
+    public void StratifiedSplit_KeepsTheOrderOfTheFile_OnBothSides()
+    {
+        var file = Path.Combine(_testDir, "order.csv");
+        File.WriteAllLines(file, Enumerable.Range(0, 300).Select(i => $"{i},{(i % 3 == 0 ? "B" : "A")}").Prepend("Row,Label"));
+
+        var result = new CsvSplitter().StratifiedSplit(file, "Label", 0.2);
+
+        foreach (var part in new[] { result.TrainFile, result.TestFile })
+        {
+            var rows = File.ReadLines(part).Skip(1).Select(l => int.Parse(l.Split(',')[0])).ToList();
+            Assert.Equal(rows.Order(), rows);
+        }
+    }
+
+    [Fact]
+    public void StratifiedSplit_TextThatOnlyALaterClassHolds_IsReadAsTextInTheTrainingFile()
+    {
+        // Column kinds are read from a file's first 10,000 rows. The first class has more than that, and leaves Note empty.
+        var file = Path.Combine(_testDir, "note.csv");
+        File.WriteAllLines(file, Enumerable.Range(0, 16_000).Select(i => i % 8 == 7 ? $"{i},B,worn {i % 50}" : $"{i},A,").Prepend("Size,Label,Note"));
+
+        var result = new CsvSplitter().StratifiedSplit(file, "Label", 0.2);
+
+        var layout = MLoop.Core.Data.ColumnLayoutInference.Infer(new Microsoft.ML.MLContext(1), result.TrainFile, "Label");
+        Assert.Equal(Microsoft.ML.Data.DataKind.String, Assert.Single(layout.Options.Columns, c => c.Name == "Note").DataKind);
+    }
+
+    [Fact]
     public void StratifiedSplit_PreservesClassProportions()
     {
         // Arrange - 80 class A, 20 class B

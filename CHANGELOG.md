@@ -84,6 +84,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A large classification table with a text column that one class leaves empty trains a model that can be used.** The training share was written class after class, and the kinds of
+  the columns are read from a file's first 10,000 rows: when the first class had more rows than that and no value in a column, its text was read as numbers, every cell
+  of it was lost to the model, and `predict` and `evaluate` refused every file ("Feature vector dimension mismatch"). Both shares now keep the order of the file they are cut from; which
+  rows are held out is as before, and a model trained again can differ a little from the one before, since its rows come in another order.
 - **The probabilities of a weighted binary model are weighted when its trainer gives only a score.** With `weight:` or `--weight`, a `FastForest` learned the weights
   and was scored by them, and the calibrator that turns its score into a probability counted every row once: where the weights change how often a class occurs, the probabilities were
   those of the unweighted rows. The class answered did not change. Other trainers were calibrated by weight already. *Migration:* train such a model again (`bestTrainer: FastForest` with a weight column).
