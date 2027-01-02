@@ -80,6 +80,12 @@ namespace MLoop.Search;
 /// Once the search has ended, also validate its best few settings fitted for the absolute error (<see cref="AbsoluteErrorFit"/>), on the
 /// same parts, and choose again among all the trials. For a regression ranked by the mean absolute error: the trainers minimize the squared one.
 /// </param>
+/// <param name="OpenEveryTrainer">
+/// On all the rows, try each trainer once, the cheapest first, and then the trainer that leads at its next starting settings, before trainers are
+/// drawn by what they cost and gain. For a search whose best trials are blended: a trainer of another kind that is never tried cannot be a member. Measured on
+/// 96 public regression tables in 30 s, one run in thirty ended without a trial of the network, and one in eleven with the random forest left out, whose draws went to trainers
+/// cheaper still; on some of those tables the network answers several times better than any other. A search on a sample has too few trials for it (<see cref="SampleLargeTables"/>).
+/// </param>
 /// <param name="FixedAbsoluteError">With <paramref name="Fixed"/>: the settings are those of a trial that was fitted for the absolute error, and are fitted so again.</param>
 public sealed record SearchRequest(
     IReadOnlyList<TrainerCandidate> Candidates,
@@ -105,7 +111,8 @@ public sealed record SearchRequest(
     string? Learned = null,
     Func<MLContext, IEstimator<ITransformer>>? Answer = null,
     bool TryAbsoluteErrorFit = false,
-    bool FixedAbsoluteError = false);
+    bool FixedAbsoluteError = false,
+    bool OpenEveryTrainer = false);
 
 /// <summary>A trial whose answers on its validated parts were kept beyond the winner's (<see cref="SearchRequest.KeepTopOutOfFold"/>).</summary>
 /// <param name="Trial">The trial.</param>
@@ -400,6 +407,10 @@ public sealed class TrialRunner
         string? LeaderToFollow(string trainer)
             => schemas.First(s => s.Candidate.Name == trainer) is var (id, candidate) && tried.GetValueOrDefault(id) is > 0 and var n && n <= candidate.StartingPoints.Count ? id : null;
 
+        // The cheapest trainer that has not been tried and may run.
+        string? NextToOpen(Func<string, bool> fits)
+            => schemas.Where(s => !tried.ContainsKey(s.Id) && fits(s.Id)).OrderBy(s => s.Candidate.CostFor(classes, withText)).Select(s => s.Id).FirstOrDefault();
+
         double RefitSeconds(Scored trial) => RefitReserve(trial.FitSeconds * plan.WholeFit, scale);
         double ReserveFor(Scored trial) => AbsoluteErrorTrials(scored) is { Count: > 0 } again
             ? AbsoluteErrorCost * (RefitSeconds(trial) + again.Sum(t => t.Trial.RuntimeSeconds ?? 0))
@@ -420,7 +431,11 @@ public sealed class TrialRunner
             // Past the first success, only a schema whose last trial fits the time left may run next.
             var left = Math.Min(deadline - clock.Elapsed.TotalSeconds, WithAFitToFollow(deadline + reserve - clock.Elapsed.TotalSeconds, plan, scale));
             bool Fits(string id) => !retired.Contains(id) && (best is null || Expected(id) is not { } expected || expected <= left);
-            var schemaId = sampled is not null && best is not null && LeaderToFollow(best.Trial.Trainer) is { } leader && Fits(leader) ? leader : proposer.Propose(Fits);
+            var opens = _request.OpenEveryTrainer && sampled is null;
+            var turn = best is null ? null
+                : opens && NextToOpen(Fits) is { } unopened ? unopened
+                : (opens || sampled is not null) && LeaderToFollow(best.Trial.Trainer) is { } leader && Fits(leader) ? leader : null;
+            var schemaId = turn ?? proposer.Propose(Fits);
             if (schemaId is null)
                 break;
             var schema = schemas.First(s => s.Id == schemaId);

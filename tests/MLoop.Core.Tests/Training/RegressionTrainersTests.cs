@@ -36,4 +36,15 @@ public class RegressionTrainersTests
         Assert.False(TrainingRunner.RegressionTrainers(data, "Y")(trainer));
         Assert.True(TrainingRunner.RegressionTrainers(data, "Y", forABlend: true)(trainer));
     }
+
+    [Fact]
+    public void TheRandomForest_IsLeftOutOfABlendsSearch_UnlessItIsNamed()
+    {
+        var data = new MLContext(seed: 1).Data.LoadFromEnumerable([new Row { X = 1, Y = 3 }]);
+
+        Assert.True(TrainingRunner.RegressionTrainers(data, "Y")("FastForest"));
+        Assert.False(TrainingRunner.RegressionTrainers(data, "Y", forABlend: true)("FastForest"));
+        Assert.False(TrainingRunner.RegressionTrainers(data, "Y", forABlend: true, ["LightGbm"])("FastForest"));
+        Assert.True(TrainingRunner.RegressionTrainers(data, "Y", forABlend: true, ["LightGbm", "fastforest"])("FastForest"));
+    }
 }

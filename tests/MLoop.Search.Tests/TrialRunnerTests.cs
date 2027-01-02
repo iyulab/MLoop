@@ -279,6 +279,27 @@ public sealed class TrialRunnerTests
         return (x, new ColumnRoles("Y", [new("Z", ColumnRole.Numeric), new("Colour", ColumnRole.Categorical)]), request);
     }
 
+    // A trainer drawn by what it costs can go untried for a whole search when it is the dearest of them, and a blend cannot hold what was never tried.
+    [Fact]
+    public void ASearchThatOpensEveryTrainer_TriesEachOnceCheapestFirst_ThenItsLeadersNextSettings()
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, roles, request) = RegressionSearch(ml, maxTrials: 5, keepTop: 0);
+        var cheapestFirst = request.Candidates.OrderBy(c => c.InitialCost).Select(c => c.Name).ToArray();
+
+        var orders = Enumerable.Range(1, 6).Select(seed => request with { Settings = new SearchSettings(Seed: seed) }).Select(seeded =>
+            (Drawn: new TrialRunner(seeded).Run(data, roles).Trials, Opened: new TrialRunner(seeded with { OpenEveryTrainer = true }).Run(data, roles).Trials)).ToList();
+
+        Assert.Contains(orders, o => o.Drawn.Take(3).Select(t => t.Trainer).Distinct().Count() < 3);
+        Assert.All(orders, o =>
+        {
+            Assert.Equal(cheapestFirst, o.Opened.Take(3).Select(t => t.Trainer));
+            var leader = o.Opened.Take(3).MinBy(t => t.Metrics!["rmse"])!.Trainer;
+            if (leader != "LbfgsPoissonRegression")   // it has no starting settings to go through
+                Assert.Equal(leader, o.Opened[3].Trainer);
+        });
+    }
+
     // The best so many by score, and the best two of each trainer beside them.
     private static void AssertTheBestAndEachTrainers(SearchResult result, int best, bool higherIsBetter = false)
     {

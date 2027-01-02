@@ -1022,7 +1022,8 @@ public partial class TrainingRunner
             Answer: learnsLog ? LogLabel.Answer : null,
             // Recorded settings say themselves whether they were fitted for the absolute error.
             TryAbsoluteErrorFit: config.Fixed is null && IsRegression(config) && string.Equals(metric, "mae", StringComparison.OrdinalIgnoreCase),
-            FixedAbsoluteError: config.Fixed?.Params?.ContainsKey(TrialRunner.AbsoluteErrorParameter) == true);
+            FixedAbsoluteError: config.Fixed?.Params?.ContainsKey(TrialRunner.AbsoluteErrorParameter) == true,
+            OpenEveryTrainer: UsesEnsemble(config) && IsRegression(config));
 
         SearchResult search;
         try
@@ -1981,9 +1982,10 @@ public partial class TrainingRunner
     /// <summary>
     /// Which regression trainers can learn this label: a Poisson regression is of counts, and ML.NET refuses a label below zero - every trial of it
     /// failed, and took its turn of the budget. The small network and the extra trees are tried where a blend is asked for: what they add is to be wrong
-    /// elsewhere than boosted trees.
+    /// elsewhere than boosted trees. The random forest is not, unless it is <paramref name="named"/>: with the extra trees beside it, it took a quarter of such a search's
+    /// time and was one member in fourteen of its blends.
     /// </summary>
-    internal static Func<string, bool> RegressionTrainers(IDataView trainSet, string labelColumn, bool forABlend = false)
+    internal static Func<string, bool> RegressionTrainers(IDataView trainSet, string labelColumn, bool forABlend = false, IReadOnlyList<string>? named = null)
     {
         var belowZero = new Lazy<bool>(() => trainSet.Schema.GetColumnOrNull(labelColumn) is { Type: NumberDataViewType { RawType: var raw } } && raw == typeof(float)
             && trainSet.GetColumn<float>(labelColumn).Any(y => y < 0));
@@ -1992,6 +1994,7 @@ public partial class TrainingRunner
             "LightGbm" => LightGbmLoads.Value,
             "LbfgsPoissonRegression" => !belowZero.Value,
             NetworkTrainer.Name or ExtraTreesTrainer.Name => forABlend,
+            "FastForest" => !forABlend || named?.Any(n => string.Equals(n.Trim(), name, StringComparison.OrdinalIgnoreCase)) == true,
             _ => true,
         };
     }
@@ -2005,7 +2008,7 @@ public partial class TrainingRunner
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
             Chosen(CandidateCatalog.Regression(RegressionTrainers(trainSet, config.LabelColumn,
                 // A run that trains recorded settings again trains what they name, also when only a search for a blend tries it.
-                UsesEnsemble(config) || config.Fixed is not null)), config),
+                UsesEnsemble(config) || config.Fixed is not null, config.Fixed is { } again ? [again.Name] : config.Trainers)), config),
             // A share of the label costs another pass over the scored rows, so a trial is measured by it only when it is what trials are ranked by.
             OptimizingMetric(config), (scored, label) => ScoreRegression(scored, label, shareOfLabel: OptimizingMetric(config) == "mape"), progress, cancellationToken,
             (model, predictions, _) =>

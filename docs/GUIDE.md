@@ -430,7 +430,9 @@ It keeps the out-of-fold answers of the search's best ten trials, and of the
 best two of each trainer, and looks for a weighted average of up to five of them that scores better, on the run's metric, than the
 best trial alone. A regression without text columns also tries a small neural network (`NeuralNetwork`): alone it is often worse than
 trees, and it is wrong in other places, which is what a blend gains from; and extra trees (`ExtraTrees`), a forest whose splits are drawn at random,
-which is often the better model where the answer changes smoothly with the columns. A binary classification without text columns tries extra trees too, not the network. When a blend scores better, the model is that blend — several models in one `model.zip`, which
+which is often the better model where the answer changes smoothly with the columns. It does not try the random forest (`FastForest`), which took a quarter of the time
+and was seldom a member; `--trainers` with `FastForest` among the names brings it back. Such a regression on all its rows tries every trainer once, the cheapest first, and then the
+one that leads at its next starting settings, before the search chooses trainers by what they gain. A binary classification without text columns tries extra trees too, not the network. When a blend scores better, the model is that blend — several models in one `model.zip`, which
 `predict`, `serve` and `evaluate` read as any other; a classifier's probabilities are calibrated on the
 blend's own out-of-fold answers. A multiclass blend averages the logarithms of the class probabilities, has to
 beat the best trial with both calibrated, and is made for at most 30 classes. When none does, or no blend that does can be fitted in the time left, the single
