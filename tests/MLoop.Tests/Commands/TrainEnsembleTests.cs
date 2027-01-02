@@ -104,6 +104,21 @@ public sealed class TrainEnsembleTests : IDisposable
     }
 
     [Fact]
+    public void AColumnReadByItsAnswersShares_IsAConflictWithPortable()
+    {
+        var definition = new ModelDefinition
+        {
+            Task = "binary-classification", Label = "y", Portable = true,
+            Columns = new() { ["place"] = new ColumnOverride { Type = "answer-shares" }, ["size"] = new ColumnOverride { Type = "numeric" } },
+        };
+
+        var conflict = ModelTrainingConfig.PortableConflict(definition);
+
+        Assert.Contains("'place'", conflict);
+        Assert.DoesNotContain("'size'", conflict);
+    }
+
+    [Fact]
     public void ABlendThatIsAlsoPortable_IsNoConflict()
         => Assert.Null(ModelTrainingConfig.EnsembleConflict(Definition("regression", true, portable: true)));
 

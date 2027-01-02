@@ -159,6 +159,23 @@ public class AnswerSharesTests
         Assert.InRange(trained.ValidationScore!.Value, 1.05, 1.25);
     }
 
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnExportToOnnxIsRefused_NamingTheColumn(bool blend)
+    {
+        var (trained, ml, data) = await Train(Places(told: true), blend: blend);
+
+        using var sink = new MemoryStream();
+        var refusal = Assert.Throws<MLoop.Core.Export.OnnxExportException>(() => MLoop.Core.Export.OnnxExport.Write(
+            ml, trained.Model, data, new TextLoader.Options { Columns = [] }, [.. data.Schema.Select(c => c.Name)], "Kind", sink));
+
+        Assert.Contains("'Place'", refusal.Message);
+        Assert.Contains(AnswerShares.TypeName, refusal.Message);
+        Assert.Equal(0, sink.Length);
+    }
+
     [Fact]
     public async Task ATaskWithoutClassesRefusesIt()
     {
