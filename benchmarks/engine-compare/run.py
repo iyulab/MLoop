@@ -48,7 +48,7 @@ def within_one_se(mean, se):
 SYSTEMS = ['mloop', 'mloop-defaults', 'flaml', 'flaml-nogbm', 'lightgbm', 'xgboost', 'automl-legacy']
 # run only when named in --systems: the blend costs an extra search's worth of time;
 # the single-family FLAML arms attribute a gap to a learner family
-OPTIONAL_SYSTEMS = ['mloop-by-time', 'mloop-by-time-refit', 'mloop-random-refit', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
+OPTIONAL_SYSTEMS = ['mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-random-refit', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # the optional systems that stand for another searcher (or a restriction of one) and are read against `mloop` in their own table
 OTHER_SYSTEMS = ['mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # rows `mloop-refit` holds back for the model's own test; `mloop` holds back 5 % (the product's own `train` needs a test partition)
@@ -499,9 +499,10 @@ def run_all(args):
                         print(entry['name'], seed, name, json.dumps(result.get('test') or result.get('error'))[:100], flush=True)
                     continue
                 try:
-                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-by-time', 'mloop-by-time-refit', 'mloop-random-refit', 'mloop-refit'):
+                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-random-refit', 'mloop-refit'):
+                        os.environ['MLOOP_EXP_TIME'] = 'random' if system.endswith('search-random') else 'forward' if system.endswith('forward') else ''
                         result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system != 'mloop' and system != 'mloop-defaults' and system != 'mloop-refit',
-                                           extra=(['--split-time', entry['later']] if 'by-time' in system else []) + (['--refit-full'] if system in ('mloop-by-time-refit', 'mloop-random-refit') else []),
+                                           extra=(['--split-time', entry['later']] if 'by-time' in system else []) + (['--refit-full'] if system in ('mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-random-refit') else []),
                                            ignored=[c for c in entry['dates'] if c in df] if system == 'mloop-ensemble-no-dates' else (),
                                            train_rows=len(train) if system == 'mloop-refit' else None)
                     elif system == 'automl-legacy':

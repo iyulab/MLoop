@@ -1004,8 +1004,8 @@ public partial class TrainingRunner
             },
             FirstTrialPastBudget: trainer => _logger.Warning(FirstTrialPastBudgetNotice(trainer, config.TimeLimitSeconds * (UsesEnsemble(config) ? EnsembleBudget.SearchShare : 1))),
             Fixed: config.Fixed is { } again ? PointOf(candidates[0], again) : null,
-            Time: string.IsNullOrEmpty(config.SplitTime) ? null : config.SplitTime,
-            LabelTime: string.IsNullOrEmpty(config.SplitTime) || string.IsNullOrEmpty(config.LabelTime) ? null : config.LabelTime,
+            Time: string.IsNullOrEmpty(config.SplitTime) || Environment.GetEnvironmentVariable("MLOOP_EXP_TIME") == "random" ? null : config.SplitTime,
+            LabelTime: string.IsNullOrEmpty(config.SplitTime) || Environment.GetEnvironmentVariable("MLOOP_EXP_TIME") == "random" || string.IsNullOrEmpty(config.LabelTime) ? null : config.LabelTime,
             Learned: learnsLog ? LogLabel.Column : null,
             Answer: learnsLog ? LogLabel.Answer : null,
             // Recorded settings say themselves whether they were fitted for the absolute error.

@@ -60,7 +60,10 @@ public sealed class FoldPlan
     public int Folds => Validated.Count;
 
     /// <summary>Whether this is a single holdout rather than averaged folds.</summary>
-    public bool IsHoldout => Parts != Validated.Count;
+    public bool IsHoldout => !Forward && Parts != Validated.Count;
+
+    /// <summary>Whether a part is fitted on the parts before it only: part 0 is the latest, and a higher part is earlier.</summary>
+    public bool Forward { get; private init; }
 
     /// <summary>
     /// The plan for <paramref name="data"/>: stratified by <paramref name="labelColumn"/> when
@@ -123,12 +126,38 @@ public sealed class FoldPlan
     // A row whose label is only known in the validated period is fitted on in neither part (Unused).
     private static FoldPlan ForTimes(IReadOnlyList<string> keys, bool stratify, IReadOnlyList<int> times, IReadOnlyList<int>? labelTimes, int seed)
     {
+        if (Environment.GetEnvironmentVariable("MLOOP_EXP_TIME") == "forward" && labelTimes is null && ForwardParts(keys, stratify, times) is { } forward)
+            return new FoldPlan(forward, 6, [0, 1, 2], null) { Forward = true };
         var held = TimedParts.Latest(times, 1.0 / TimedParts.ValidationParts);
         var overlapping = labelTimes is null ? null : TimedParts.Overlapping(times, labelTimes, held);
         if (overlapping is not null && Enumerable.Range(0, held.Length).All(i => held[i] || overlapping[i]))
             throw new ArgumentException("Every row before the validated period has its label known within it: there is nothing to fit on.", nameof(labelTimes));
         var (sliceOf, _) = Deal([.. keys.Where((_, i) => held[i])], stratify, Validator.HoldoutSlices, seed);
         return new FoldPlan([.. held.Select((h, i) => h ? 0 : overlapping?[i] == true ? Unused : 1)], TimedParts.ValidationParts, [0], sliceOf);
+    }
+
+    // The latest three sixths of the rows by time, each to be validated by a model of the rows before it; null when the times or the classes do not fill them.
+    private static int[]? ForwardParts(IReadOnlyList<string> keys, bool stratify, IReadOnlyList<int> times)
+    {
+        var partOf = new int[times.Count];
+        var rest = Enumerable.Range(0, times.Count).ToArray();
+        for (var part = 0; part < 3; part++)
+        {
+            int[] order = [.. rest.Select(i => times[i])];
+            if (order.Distinct().Count() < 2)
+                return null;
+            var held = TimedParts.Latest(order, 1.0 / (6 - part));
+            foreach (var i in rest.Where((_, at) => held[at]))
+                partOf[i] = part;
+            if (stratify && rest.Where((_, at) => held[at]).Select(i => keys[i]).Distinct(StringComparer.Ordinal).Take(2).Count() < 2)
+                return null;
+            rest = [.. rest.Where((_, at) => !held[at])];
+        }
+        if (stratify && rest.Select(i => keys[i]).Distinct(StringComparer.Ordinal).Take(2).Count() < 2)
+            return null;
+        foreach (var i in rest)
+            partOf[i] = 3;
+        return partOf;
     }
 
     private static double[] Even(int parts) => [.. Enumerable.Repeat(1.0 / parts, parts)];

@@ -72,8 +72,8 @@ internal class PositionValueView : IDataView
 /// The source data with one more column, <see cref="ColumnName"/>: 1 for the rows of the validated
 /// part, 2 for those of no part (<see cref="FoldPlan.Unused"/>), 0 for the rest — what <c>FilterRowsByColumn</c> splits a fold on.
 /// </summary>
-internal sealed class HoldoutView(IDataView source, IReadOnlyList<int> foldOf, int part)
-    : PositionValueView(source, ColumnName, row => foldOf[row] is var fold && fold == part ? 1f : fold == FoldPlan.Unused ? 2f : 0f)
+internal sealed class HoldoutView(IDataView source, IReadOnlyList<int> foldOf, int part, bool forward = false)
+    : PositionValueView(source, ColumnName, row => foldOf[row] is var fold && fold == part ? 1f : fold == FoldPlan.Unused || (forward && fold < part) ? 2f : 0f)
 {
     public const string ColumnName = "__MLoopHoldout";
 }

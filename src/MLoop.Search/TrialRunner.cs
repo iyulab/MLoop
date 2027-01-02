@@ -583,7 +583,7 @@ public sealed class TrialRunner
         // the next-best trial's refit stands in, as long as the time allows. It is scored on the rows the trial was validated on — every
         // row, over the folds; with a held-out part, that part alone. The other rows may be harder or easier (the periods before the
         // latest one, when the rows are split by time), and their score is not one to set beside the validated one.
-        var validatedRows = plan.IsHoldout ? ValidatedRows(searchTrain, plan) : refitData;
+        var validatedRows = plan.IsHoldout || plan.Forward ? ValidatedRows(searchTrain, plan) : refitData;
         string? fallback = null;
         var notReproduced = false;
         ITransformer? model = null;
@@ -786,7 +786,7 @@ public sealed class TrialRunner
     private const double RefitSlackShare = 0.1;
 
     private static IDataView ValidatedRows(IDataView rows, FoldPlan plan)
-        => new MLContext().Data.FilterRowsByColumn(new HoldoutView(rows, plan.FoldOf, plan.Validated[0]), HoldoutView.ColumnName, 0.5, 1.5);
+        => new MLContext().Data.FilterRowsByColumn(new HoldoutView(rows, [.. plan.FoldOf.Select(f => plan.Validated.Contains(f) ? 1 : 0)], 1), HoldoutView.ColumnName, 0.5, 1.5);
 
     // The request's metric of the model on the rows, or null when it has none to judge by.
     private double? ScoreOn(ITransformer model, IDataView rows)
