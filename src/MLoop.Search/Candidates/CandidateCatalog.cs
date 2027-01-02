@@ -139,7 +139,7 @@ public static class CandidateCatalog
                     FeatureColumnName = c.Features,
                     ExampleWeightColumnName = c.Weight,
                 }), c.Label))),
-            new("LightGbm", LightGbmSpace, 4.765, (ml, p, c, s) => KeyedLabel(ml, c, ml.MulticlassClassification.Trainers.LightGbm(new LightGbmMulticlassTrainer.Options
+            new("LightGbm", LightGbmSpace, 4.765, (ml, p, c, s) => KeyedLabel(ml, c, WithBoundedSteps(ml.MulticlassClassification.Trainers.LightGbm(new LightGbmMulticlassTrainer.Options
             {
                 NumberOfLeaves = p.Int("NumberOfLeaves"),
                 NumberOfIterations = p.Int("NumberOfTrees"),
@@ -158,7 +158,7 @@ public static class CandidateCatalog
                 LabelColumnName = c.Label,
                 FeatureColumnName = c.Features,
                 ExampleWeightColumnName = c.Weight,
-            }))),
+            })))),
             new("LbfgsMaximumEntropy", LbfgsSpace, 7.980, (ml, p, c, s) => KeyedLabel(ml, c, ml.MulticlassClassification.Trainers.LbfgsMaximumEntropy(new LbfgsMaximumEntropyMulticlassTrainer.Options
             {
                 L1Regularization = p.Single("L1Regularization"),
@@ -207,6 +207,23 @@ public static class CandidateCatalog
             ManyClassTextFrom = manyFrom,
             ManyClassTextTrialsOfTheOpener = c.Name == "LightGbm" ? LightGbmTrialsOfTheOpener : null,
         })];
+    }
+
+    /// <summary>
+    /// The largest step a leaf of a multiclass LightGBM takes before the learning rate (<c>max_delta_step</c>; LightGBM's own default bounds nothing).
+    /// </summary>
+    /// <remarks>
+    /// A leaf's step is its gradient over its curvature, and the curvature of a class most rows are certain not to be is next to nothing: one large step
+    /// makes the next larger, and at the learning rate of 1 the search starts from, four trees could end far worse than no model. Measured on four
+    /// public tables of 3 to 36 classes, and the more rows the surer: at 100,000 rows the log-loss of a few trees went from 1.15, 2.18, 0.37 and 4.48 to 0.06,
+    /// 0.51, 0.35 and 2.45 with this bound, and at a learning rate of 0.1 it moved by less than 0.001 on average. Bounds of 1 and 3 did much the same; 5 did worse.
+    /// </remarks>
+    internal const int MulticlassLargestStep = 2;
+
+    private static T WithBoundedSteps<T>(T trainer) where T : class
+    {
+        LightGbmParameters.Set(trainer, "max_delta_step", MulticlassLargestStep.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return trainer;
     }
 
     // LightGBM's first trial against SDCA maximum entropy's on the same 40 tables of long documents (10 and 20 classes, 1,000 to 4,000 rows): 15 times as long in

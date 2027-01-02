@@ -66,6 +66,40 @@ public sealed class LightGbmBundlingTests
         Assert.Equal(Scores(bundled: true), Scores(bundled: false));
     }
 
+    /// <summary>Only the multiclass trainer is given a largest step: the others were not measured with one.</summary>
+    [Fact]
+    public void AMulticlassLightGbm_BoundsTheStepOfALeaf()
+    {
+        var ml = new MLContext(1);
+        Assert.Equal("2", Parameters(LightGbm(ml, CandidateCatalog.Multiclass()))["max_delta_step"]);
+        Assert.All(new[] { CandidateCatalog.Binary(), CandidateCatalog.Regression() }, c => Assert.DoesNotContain("max_delta_step", Parameters(LightGbm(ml, c)).Keys));
+    }
+
+    /// <summary>Four trees at a learning rate of 1, where the search starts, on ten classes one column tells and a rare one: without the bound the log-loss is past 20.</summary>
+    [Fact]
+    public void AFewTreesOnATableOfManyClasses_DoNotDiverge()
+    {
+        Assert.SkipUnless(HasLightGbm(), "LightGBM has no native library on this platform.");
+        var ml = new MLContext(1);
+        var random = new Random(5);
+        var rows = Enumerable.Range(0, 20_000).Select(row =>
+        {
+            var features = new float[40];
+            for (var i = 0; i < 6; i++)
+                features[i] = random.Next(50);
+            // The first rows are of class 0, 1, 2 and so on: the scores come in the order the classes are met.
+            var label = row < 11 ? row : random.NextDouble() switch { < 0.02 => 10, < 0.1 => random.Next(10), _ => (int)features[0] / 5 };
+            return new Row { Label = label, Features = features };
+        }).ToArray();
+        var data = ml.Data.LoadFromEnumerable(rows);
+
+        var scored = LightGbm(ml, CandidateCatalog.Multiclass()).Fit(data).Transform(data);
+        var probabilities = scored.GetColumn<float[]>("Score").ToArray();
+        var loss = rows.Select((r, i) => -Math.Log(Math.Max(probabilities[i][(int)r.Label], 1e-15))).Average();
+
+        Assert.True(loss < 1, $"log-loss {loss:0.###}; knowing only the classes' shares is 2.35");
+    }
+
     private sealed class Row
     {
         public float Label { get; set; }
