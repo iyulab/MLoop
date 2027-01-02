@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using MLoop.CLI.Commands;
+using MLoop.Core.Training;
 using MLoop.Ops.Configuration;
 
 namespace MLoop.Tests.Commands;
@@ -86,6 +87,51 @@ public sealed class TrainRefitFullTests : IDisposable
         Assert.Contains("[exp-002] fitted again on all 240 rows", table.ReplaceLineEndings(" "));
         var (_, compared, _) = await CliRunner.RunAsync("compare", "exp-001", "exp-002");
         Assert.Contains("refit on all 240", compared.ReplaceLineEndings(" "));
+    }
+
+    [Fact]
+    public void WhereNothingIsSaid_OnlyASplitByTimeEndsInAFitOnEveryRow()
+    {
+        static bool Refits(bool? said, string? time, string task = "regression") => TrainingRunner.UsesFullRefit(
+            ModelTrainingConfig.From(new ModelDefinition { Task = task, Label = "y", RefitFull = said, SplitTime = time }, "default", "train.csv", 60, 0.2));
+
+        foreach (var task in new[] { "regression", "binary-classification", "multiclass-classification" })
+        {
+            Assert.True(Refits(null, "day", task));
+            Assert.False(Refits(null, null, task));
+            Assert.False(Refits(false, "day", task));
+            Assert.True(Refits(true, null, task));
+        }
+        // The rows of many series made by the run itself: `panel.refit` is their choice.
+        Assert.False(Refits(null, MLoop.Core.Forecasting.PanelRows.OriginColumn));
+        Assert.False(Refits(null, null, "clustering"));
+    }
+
+    [Fact]
+    public async Task ToldBothToRefitAndNotTo_IsRefused()
+    {
+        var (exit, output, error) = await CliRunner.RunAsync("train", "t.csv", "--refit-full", "--no-refit-full");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("give one of them", output + error);
+    }
+
+    [Fact]
+    public async Task RowsACallerDecidesBetweenModelsOn_AreNotLearned_WhateverTheYamlSays()
+    {
+        await ProjectAsync();
+        var rows = await File.ReadAllLinesAsync("datasets/train.csv");
+        await File.WriteAllLinesAsync("apart.csv", [rows[0], .. rows[181..]]);
+        await File.WriteAllLinesAsync("datasets/train.csv", rows[..181]);
+        await File.WriteAllTextAsync("mloop.yaml", "project: p\nmodels:\n  default:\n    task: binary-classification\n    label: y\n    refit_full: true\n");
+
+        var (exit, output, error) = await CliRunner.RunAsync("train", "datasets/train.csv", "--time", "60", "--max-trials", "2", "--no-promote", "--held-out", "apart.csv");
+
+        Assert.True(exit == 0, output + error);
+        using var metadata = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine("models", "default", "staging", "exp-001", "metadata.json")));
+        var result = metadata.RootElement.GetProperty("result");
+        Assert.Equal(60, result.GetProperty("testRows").GetInt32());
+        Assert.False(result.TryGetProperty("refit", out var refit) && refit.ValueKind == JsonValueKind.Object, refit.ToString());
     }
 
     [Theory]

@@ -47,7 +47,7 @@ public static partial class TrainCommand
     /// <summary>Project, model name, configuration and the validated effective definition — null after an error was shown.</summary>
     private static async Task<TrainSetup?> ResolveSetupAsync(
         string? modelName, string? label, string? task, int? time, int? maxTrials, string? trainers, int? epochs, string? metric, double? testSplit,
-        string? groupColumn, string? weight, string? balance, bool portable, bool? ensemble, bool refitFull, string? encoder, int? bankSize,
+        string? groupColumn, string? weight, string? balance, bool portable, bool? ensemble, bool? refitFull, string? encoder, int? bankSize,
         string? userColumn, string? itemColumn, string? splitGroup, string? presentRule, string? splitTime, string? labelTransform, FileSystemManager fileSystem, ProjectDiscovery projectDiscovery, Action<string?> noteTask)
     {
         // Find project root
@@ -167,8 +167,8 @@ public static partial class TrainCommand
             ErrorConsole.Error(Markup.Escape(ensembleError));
             return null;
         }
-        if (refitFull)
-            effectiveDefinition.RefitFull = true;
+        if (refitFull is not null)
+            effectiveDefinition.RefitFull = refitFull;
         if (ModelTrainingConfig.RefitFullConflict(effectiveDefinition) is { } refitError)
         {
             ErrorConsole.Error(Markup.Escape(refitError));
@@ -827,7 +827,15 @@ public static partial class TrainCommand
         // rows did not, nor where the project holds whole groups or the latest rows out: the split is then made here as for any training.
         if (heldOut is not null && testDataFile is null && string.IsNullOrEmpty(effectiveDefinition.SplitGroup) && string.IsNullOrEmpty(effectiveDefinition.SplitTime)
             && !preprocessingEngine.HasPreprocessingScripts())
+        {
             testDataFile = await HeldOutRows.ForTrainingAsync(heldOut, resolvedDataFile, appliedPrepSteps, effectiveDefinition.Label, effectiveDefinition.Weight, effectiveDefinition.Task);
+            // The caller decides between models on these rows: one that had learned them would win on them without being better.
+            if (testDataFile is not null && effectiveDefinition.RefitFull == true)
+            {
+                Notices.Narrate("No final fit on every row: the rows tested on are the ones this model is then compared with production on, and it must not have learned them.");
+                effectiveDefinition.RefitFull = false;
+            }
+        }
 
         return new PreparedData(resolvedDataFile, testDataFile, allDataFilesUsed, preFeaturizer, preFeaturizerColumns, appliedPrepSteps, scriptsThatChangedValues, null);
     }

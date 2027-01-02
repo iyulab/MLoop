@@ -282,6 +282,20 @@ public class TrainDefinitionApiTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task ARequestThatRefusesAFinalFit_HasNone_WhateverTheYamlSays_AndOneThatSaysNothingLeavesItToTheYaml()
+    {
+        WriteYaml("nref", "    task: binary-classification\n    label: y\n    refit_full: true\n");
+        var configs = _factory.Services.GetRequiredService<MLoop.Ops.Configuration.ConfigLoader>();
+
+        foreach (var (asked, expected) in new (bool?, bool)[] { (false, false), (null, true) })
+        {
+            var (definition, error) = await TrainingDefinition.ResolveAsync(configs, new TrainingDefinition.Request("nref", "binary-classification", "y", 60, "auto", 0.2, RefitFull: asked));
+            error.Should().BeNull();
+            definition!.RefitFull.Should().Be(expected);
+        }
+    }
+
+    [Fact]
     public async Task AFinalFitOnATaskWithNoTrainerSearch_IsRefusedBeforeAJobExists()
     {
         var response = await _client.PostAsJsonAsync("/train", new { dataFile = WriteData(), labelColumn = "y", task = "clustering", name = "refc", refitFull = true });

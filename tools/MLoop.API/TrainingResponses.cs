@@ -36,7 +36,7 @@ public sealed record JobDetailResponse(
     int? Epochs,
     bool? Ensemble,
     bool Portable,
-    bool RefitFull,
+    bool? RefitFull,
     string? InputContract,
     string Metric,
     double? TestSplit,

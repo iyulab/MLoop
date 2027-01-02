@@ -189,7 +189,11 @@ public static partial class TrainCommand
         };
         var refitFullOption = new Option<bool>("--refit-full")
         {
-            Description = "Once the model is measured, fit the same trainer and settings again on every row, the held-out ones included, and save that model (binary, multiclass and regression). The metrics stay those of the model fitted without them. Takes one more fit after the time limit"
+            Description = "Once the model is measured, fit the same trainer and settings again on every row, the held-out ones included, and save that model (binary, multiclass and regression). The metrics stay those of the model fitted without them. Takes one more fit after the time limit. The default with --split-time, whose held-out rows are the latest"
+        };
+        var noRefitFullOption = new Option<bool>("--no-refit-full")
+        {
+            Description = "Save the model the metrics were measured on, which has not learned the held-out rows - with --split-time, the latest ones. Same as `refit_full: false`"
         };
         var groupColumnOption = new Option<string?>("--group-column")
         {
@@ -270,6 +274,7 @@ public static partial class TrainCommand
         command.Options.Add(ensembleOption);
         command.Options.Add(noEnsembleOption);
         command.Options.Add(refitFullOption);
+        command.Options.Add(noRefitFullOption);
         command.Options.Add(maxRowsOption);
         command.Options.Add(samplingStrategyOption);
         command.Options.Add(samplingStrategyAliasOption);
@@ -308,7 +313,7 @@ public static partial class TrainCommand
             {
                 balance = "auto";
             }
-            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), parseResult.GetValue(noEnsembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), parseResult.GetValue(splitTimeOption), parseResult.GetValue(labelTransformOption), parseResult.GetValue(heldOutOption), parseResult.GetValue(trainersOption), parseResult.GetValue(settingsFromOption), parseResult.GetValue(presentRuleOption), parseResult.GetValue(refitFullOption), cancellationToken);
+            return ExecuteAsync(dataFile, name, label, task, time, metric, testSplit, noPromote, analyzeData, generateScript, autoMerge, dropMissingLabels, dataPaths, noAutoTime, autoTime, balance, groupColumn, maxRows, samplingStrategy, seed, json, parseResult.GetValue(recordsOption), parseResult.GetValue(weightOption), parseResult.GetValue(portableOption), parseResult.GetValue(encoderOption), parseResult.GetValue(bankSizeOption), parseResult.GetValue(maxTrialsOption), parseResult.GetValue(epochsOption), parseResult.GetValue(ensembleOption), parseResult.GetValue(noEnsembleOption), userColumn, itemColumn, parseResult.GetValue(allowUnreadTextOption), parseResult.GetValue(inputContractOption), parseResult.GetValue(splitGroupOption), parseResult.GetValue(splitTimeOption), parseResult.GetValue(labelTransformOption), parseResult.GetValue(heldOutOption), parseResult.GetValue(trainersOption), parseResult.GetValue(settingsFromOption), parseResult.GetValue(presentRuleOption), parseResult.GetValue(refitFullOption), parseResult.GetValue(noRefitFullOption), cancellationToken);
         });
 
         return command;
@@ -363,6 +368,7 @@ public static partial class TrainCommand
         string? settingsFrom = null,
         string? presentRule = null,
         bool refitFull = false,
+        bool noRefitFull = false,
         CancellationToken cancellationToken = default)
     {
         // --json reserves stdout for the event stream: every renderer and narrator in the training
@@ -402,12 +408,18 @@ public static partial class TrainCommand
                 return 1;
             }
 
+            if (refitFull && noRefitFull)
+            {
+                ErrorConsole.Error("--refit-full asks for a final fit on every row and --no-refit-full for none; give one of them.");
+                return 1;
+            }
+
             // Initialize components
             var fileSystem = new FileSystemManager();
             var projectDiscovery = new ProjectDiscovery(fileSystem);
 
             var setup = await ResolveSetupAsync(
-                modelName, label, task, time, maxTrials, trainers, epochs, metric, testSplit, groupColumn, weight, balance, portable, noEnsemble ? false : ensemble ? true : null, refitFull, encoder, bankSize,
+                modelName, label, task, time, maxTrials, trainers, epochs, metric, testSplit, groupColumn, weight, balance, portable, noEnsemble ? false : ensemble ? true : null, noRefitFull ? false : refitFull ? true : null, encoder, bankSize,
                 userColumn, itemColumn, splitGroup, presentRule, splitTime, labelTransform, fileSystem, projectDiscovery, resolved => failedTask = resolved);
             if (setup is null)
                 return 1;

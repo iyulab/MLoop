@@ -224,7 +224,7 @@ public record ExperimentConfig
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MLoop.Core.Forecasting.PanelRecipe? Panel { get; init; }
 
-    // Asked to save a model fitted again on every row (TrainingConfig.RefitFull). Absent when false; what the run came to is in Result.Refit.
+    // The run was to save a model fitted again on every row, asked for or by default (TrainingConfig.RefitFull). Absent when false; what the run came to is in Result.Refit.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool RefitFull { get; init; }
 
@@ -292,8 +292,8 @@ public class ExperimentResult
     public MLoop.Core.Models.EnsembleOutcome? Ensemble { get; init; }
 
     /// <summary>
-    /// What a run asked for a final fit on every row (<c>refit_full</c>) came to: the rows the saved model was fitted on, or why the measured
-    /// model was saved. The metrics are never the refitted model's. Absent where it was not asked for.
+    /// What the final fit on every row (<c>refit_full</c>, or the default under <c>split_time</c>) came to: the rows the saved model was fitted on, or why the measured
+    /// model was saved. The metrics are never the refitted model's. Absent where there was to be none.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MLoop.Core.Models.FullRefit? Refit { get; init; }

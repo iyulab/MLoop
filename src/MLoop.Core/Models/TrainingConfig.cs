@@ -354,10 +354,11 @@ public record TrainingConfig
     /// <summary>
     /// Once the run is measured, fit the chosen trainer and settings again on every row, the held-out ones included, and save that model.
     /// The metrics stay the held-out rows' score of the model fitted without them, and so do the calibration, the prediction intervals and
-    /// what a promotion is judged by. Off by default: the metrics are then those of the saved model itself. It costs one more fit after
-    /// the time budget. Binary classification, multiclass classification and regression — another task is refused.
+    /// what a promotion is judged by. <see langword="null"/> (the default) asks for it where the rows are split by time (<see cref="SplitTime"/>): the
+    /// rows held out are then the latest, which the model is most in need of. Elsewhere the metrics are those of the saved model itself. It costs
+    /// one more fit after the time budget. Binary classification, multiclass classification and regression — another task is refused when it asks.
     /// </summary>
-    public bool RefitFull { get; init; }
+    public bool? RefitFull { get; init; }
 
     /// <summary>
     /// How many epochs a deep-learning fit runs; <see langword="null"/> for the module's default (10). A fit

@@ -29,7 +29,7 @@ public static class TrainingDefinition
     /// <param name="PresentRule">The rule the answer is decided by today (<c>--present-rule</c>); null leaves it to mloop.yaml.</param>
     /// <param name="SplitTime">The column by whose time the latest rows are held out (<c>--split-time</c>); null leaves it to mloop.yaml.</param>
     /// <param name="LabelTransform">What a regression learns in the label's place (<c>--label-transform</c>); null leaves it to mloop.yaml.</param>
-    /// <param name="RefitFull"><c>true</c> asks for a final fit on every row (<c>--refit-full</c>); false leaves it to mloop.yaml.</param>
+    /// <param name="RefitFull"><c>true</c> asks for a final fit on every row (<c>--refit-full</c>), <c>false</c> for none (<c>--no-refit-full</c>); null leaves it to mloop.yaml.</param>
     public sealed record Request(
         string ModelName,
         string? Task,
@@ -46,7 +46,7 @@ public static class TrainingDefinition
         string? PresentRule = null,
         string? SplitTime = null,
         string? LabelTransform = null,
-        bool RefitFull = false);
+        bool? RefitFull = null);
 
     /// <summary>The definition, or why the request cannot be trained as asked.</summary>
     public static async Task<(ModelDefinition? Definition, string? Error)> ResolveAsync(
@@ -91,8 +91,8 @@ public static class TrainingDefinition
         // The request's ensemble in the place of --ensemble and --no-ensemble; leaving it out leaves the choice to mloop.yaml, then the time limit.
         if (ensemble is not null)
             definition.Ensemble = ensemble;
-        if (refitFull)
-            definition.RefitFull = true;
+        if (refitFull is not null)
+            definition.RefitFull = refitFull;
         // The request's portable in --portable's place; refused, like the definition's, where the task has no ONNX form.
         if (portable)
             definition.Portable = true;

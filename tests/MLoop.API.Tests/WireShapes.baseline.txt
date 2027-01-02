@@ -435,7 +435,6 @@ $.modelName: string
 $.portable: boolean
 $.promote: boolean
 $.promoted: boolean
-$.refitFull: boolean
 $.status: string
 $.statusMessage: string
 $.task: string
@@ -458,7 +457,6 @@ $.metric: string
 $.modelName: string
 $.portable: boolean
 $.promote: boolean
-$.refitFull: boolean
 $.status: string
 $.statusMessage: string
 $.task: string
@@ -483,7 +481,6 @@ $.modelName: string
 $.portable: boolean
 $.promote: boolean
 $.promoted: boolean
-$.refitFull: boolean
 $.status: string
 $.statusMessage: string
 $.task: string

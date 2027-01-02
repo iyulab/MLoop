@@ -79,6 +79,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and `refit` in `metadata.json`, `train --json`, `compare --json`, `GET /jobs/{id}` and `GET /experiments/{id}` (`refitRows` in `list --json`) has the
   rows the saved model learned - and so do its calibration, its prediction intervals and the gate. A fit that fails or does not reproduce
   the validated score leaves the measured model, with a warning. Binary and multiclass classification and regression.
+  It is the default with a split by time, whose held-out rows are the latest: on 22 public tables with dates the model that had learned them answered the rows after them better on 15 and
+  worse on one. `--no-refit-full`, `refit_full: false` or `"refitFull": false` saves the measured model instead. In `MLoop.Core`, `TrainingConfig.RefitFull` is a `bool?`.
+  A `mloop retrain` turn makes no such fit on the answers it compares the models on.
 - **A classifier's answer can list fewer classes**: `POST /predict?topClasses=<n>` and `mloop predict --json --top-classes <n>` keep each row's
   `n` most probable classes, the predicted label always among them; `0` leaves `probabilities` out. A label of a few hundred classes
   answered every row with all of them, about 10 KB a row.
@@ -99,8 +102,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Split by time: `mloop train --split-time <column>`, `split_time:` in `mloop.yaml`, `"splitTime"` for `POST /train`.** A model that will be asked about
   later dates is tested, split by row, on days whose neighbours it was trained on, and the score does not hold on the next period. With the
   column declared, the latest rows are tested on, every row of one time goes to one side, and the search chooses its model on three later periods of
-  the rows left, each answered by a model of the rows before it. The saved model has
-  not learned the latest rows, and training says so; with `--refit-full` it has. The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
+  the rows left, each answered by a model of the rows before it. Once measured, the
+  model is fitted again on every row, the latest included, and that one is saved (below). The column holds dates or numbers and is never a feature (its parts, made by `extract-date`, can be). Training says the two
   periods, and the `result` event of `train --json` and the experiment's `metadata.json` carry them as `testPeriod`, as does `GET /experiments/{id}`. Binary and multiclass classification and regression; not
   together with `split_group`. A cell that is no time, or a period that holds one class of two, is refused before an experiment is made.
   A `mloop retrain` turn splits its training by the time too when the answers were logged with the column; when they were not, it tests on the rows it keeps for

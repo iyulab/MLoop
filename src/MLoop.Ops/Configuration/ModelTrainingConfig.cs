@@ -66,7 +66,7 @@ public static class ModelTrainingConfig
             Portable = definition.Portable == true,
             Ensemble = definition.Ensemble,
             Panel = PanelOf(definition),
-            RefitFull = definition.RefitFull == true,
+            RefitFull = definition.RefitFull,
         };
 
     /// <summary>

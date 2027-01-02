@@ -332,7 +332,7 @@ public class TrainingEngine : ITrainingEngine
                     InputContract = config.InputContract,
                     Panel = config.Panel,
                     Ensemble = trained.Ensemble is not null,
-                    RefitFull = config.RefitFull,
+                    RefitFull = TrainingRunner.UsesFullRefit(config),
                     Search = trained.Search
                 },
                 Result = new ExperimentResult
@@ -421,7 +421,7 @@ public class TrainingEngine : ITrainingEngine
                     InputContract = config.InputContract,
                     Panel = config.Panel,
                     Ensemble = TrainingRunner.UsesEnsemble(config),
-                    RefitFull = config.RefitFull
+                    RefitFull = TrainingRunner.UsesFullRefit(config)
                 },
                 Result = new ExperimentResult
                 {

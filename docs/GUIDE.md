@@ -201,7 +201,9 @@ mloop train [data-file] [options]    # the label is --label, or the one in mloop
 #   --no-ensemble               Keep the single best trial: a smaller file, a quicker answer, as a rule
 #                               more error. Same as `ensemble: false`
 #   --refit-full                Save a model fitted again on every row once it is measured (binary,
-#                               multiclass, regression). Same as `refit_full: true`
+#                               multiclass, regression); the default with --split-time. Same as `refit_full: true`
+#   --no-refit-full             Save the model that was measured, which has not learned the rows held
+#                               out. Same as `refit_full: false`
 #   --allow-unread-text         Train a text task on text its model cannot read (more than half of a
 #                               column above Latin-1, such as Korean) — refused without it
 #   --input-contract <name>     Your name for how the rows were prepared (your preprocessing's
@@ -383,11 +385,11 @@ reads parts of a date and its rows are split without looking at time.
 Training names the two periods, and `testPeriod` carries them in the `result` event of `train --json` and
 in the experiment's `metadata.json` and `GET /experiments/{id}` (`column`, `trainFrom`, `trainTo`, `testFrom`, `testTo`, `testTimes`). Read
 them beside the score: one tested on two months says little about three years ahead. One later period is also one
-draw: a quiet or a turbulent one moves the score either way. The saved model was trained on the rows before
-the cut, so it has not seen the latest ones, and on a process that drifts it can answer worse than a model
-trained on every period - what the split gives is a score to judge by, not a better model. `--refit-full` (below) fits the model again on every
-row once it is measured, the latest included, and training says so when it was not asked for: on 22 public tables with dates, a fifth of the rows tested on, that
-model answered the rows after them better on 15 and worse on one.
+draw: a quiet or a turbulent one moves the score either way. The model that is measured was trained
+on the rows before the cut, and on a process that drifts one that has not seen the latest rows answers worse. So once it is measured the model is
+fitted again on every row, the latest included, and that one is saved (`--refit-full`, below, is the default with a time split): on 22 public tables with dates, a fifth of the rows
+tested on, it answered the rows after them better on 15 and worse on one. The score stays that of the measured model. `--no-refit-full`, or `refit_full: false`, saves the
+measured model itself, where the score has to be of the very model that is served; training then says that it has not learned the latest rows.
 
 It applies to binary-classification, multiclass-classification and regression, and not together with `split_group`.
 Forecasting and time-series anomaly detection hold out the end of their series already. A two-class label needs
@@ -441,10 +443,10 @@ single model, a column of free text needs `--portable`, which combines with `--e
 `ensemble: true` in `config.json` and, under `result.ensemble` in `metadata.json`, the members, their
 weights and the out-of-fold score of the blend and of the best trial.
 
-**A final fit on every row** (`--refit-full`, or `refit_full: true` under the model in `mloop.yaml`; binary classification,
-multiclass classification and regression). Training holds a share of the rows out to measure the model, so the saved model has
+**A final fit on every row** (`--refit-full`, or `refit_full: true` under the model in `mloop.yaml`; the default with `split_time`, unless
+`--no-refit-full` or `refit_full: false` says otherwise; binary classification, multiclass classification and regression). Training holds a share of the rows out to measure the model, so the saved model has
 not learned from them. With this option the run measures the model as always, and then fits the same trainer, settings and
-featurization once more on all the rows — a file given with `--held-out` included — and saves that model. What it changes and what it does not:
+featurization once more on all the rows and saves that model. What it changes and what it does not:
 
 - **The metrics are of the model fitted without the held-out rows, not of the saved one.** No row is left that the saved model has not
   seen, so its own score cannot be measured. `mloop train`, `report.md`, `mloop list` and `mloop compare` say so beside the metrics,
@@ -454,9 +456,10 @@ featurization once more on all the rows — a file given with `--held-out` inclu
 - It takes one more fit, after the time limit. When that fit fails, or scores on the rows it learned far below what the search
   validated, the measured model is saved with a warning and `result.refit.skippedBecause` says why.
 - With `--balance`, the held-out rows are added as they are, not balanced.
+- A `mloop retrain` turn never lets a candidate learn the answers it is compared with production on: where they are the rows tested on, there is no final fit.
 
 Use it when rows are few and the ones held out are worth learning from; to compare a saved model with another on new rows, use
-`mloop evaluate --against` on a file neither was trained on. `POST /train` takes `"refitFull": true`.
+`mloop evaluate --against` on a file neither was trained on. `POST /train` takes `"refitFull": true` or `false`.
 
 **Input contract** (`--input-contract <name>`; `POST /train` takes `"inputContract"`). A model answers rows prepared
 another way — a text column normalized differently, a token replaced by a placeholder — without an error, and answers

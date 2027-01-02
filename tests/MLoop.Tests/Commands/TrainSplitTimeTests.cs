@@ -178,16 +178,22 @@ public sealed class TrainSplitTimeTests : IDisposable
     }
 
     [Fact]
-    public async Task AModelThatHasNotLearnedTheLatestRows_IsSaidToBeOne_UnlessItIsFittedAgainOnThem()
+    public async Task TheSavedModelHasLearnedTheLatestRows_UnlessToldNotTo_AndThenItIsSaid()
     {
         const string unlearned = "The saved model will not have learned the rows it is tested on, which are the latest: nothing after 2022-04-25.";
         await ProjectAsync(Drifting());
-        var measured = await TrainAsync("--no-promote", "--max-trials", "2", "--split-time", "day");
-        Assert.Contains(unlearned, measured, StringComparison.Ordinal);
-        Assert.Contains("--refit-full", measured, StringComparison.Ordinal);
+        Assert.DoesNotContain(unlearned, await TrainAsync("--no-promote", "--max-trials", "2", "--split-time", "day"), StringComparison.Ordinal);
+        var refitted = await ExperimentAsync("exp-001");
+        Assert.Equal((true, 1200L, 240), (refitted.Config.RefitFull, refitted.Result!.Refit!.Rows, refitted.Result.TestRows));
 
-        Assert.DoesNotContain(unlearned, await TrainAsync("--no-promote", "--max-trials", "2", "--split-time", "day", "--refit-full"), StringComparison.Ordinal);
-        Assert.Equal(1200, (await ExperimentAsync("exp-002")).Result!.Refit!.Rows);
+        var measured = await TrainAsync("--no-promote", "--max-trials", "2", "--split-time", "day", "--no-refit-full");
+        Assert.Contains(unlearned, measured, StringComparison.Ordinal);
+        Assert.Contains("--no-refit-full", measured, StringComparison.Ordinal);
+        var kept = await ExperimentAsync("exp-002");
+        Assert.False(kept.Config.RefitFull);
+        Assert.Null(kept.Result!.Refit);
+        // One model was measured in both: the final fit changes what is saved, not the score.
+        Assert.Equal(kept.Metrics!["rmse"], refitted.Metrics!["rmse"], 6);
     }
 
     [Fact]

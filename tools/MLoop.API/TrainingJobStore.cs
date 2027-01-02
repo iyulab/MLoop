@@ -297,7 +297,7 @@ public class TrainingJob
     public int? Epochs { get; set; }
     public bool? Ensemble { get; set; }
     public bool Portable { get; set; }
-    public bool RefitFull { get; set; }
+    public bool? RefitFull { get; set; }
     /// <summary>The caller's input contract, kept with the experiment (<see cref="MLoop.Core.Models.InputContract"/>); null when none.</summary>
     public string? InputContract { get; set; }
     public bool AllowUnreadText { get; set; }
@@ -410,7 +410,8 @@ public class TrainingJob
 /// <param name="RefitFull">
 /// <c>true</c> saves a model of the same trainer and settings fitted again on every row once it is measured, as <c>mloop train --refit-full</c>
 /// (binary and multiclass classification, regression). The job's <c>metrics</c> are of the model fitted without the held-out rows; <c>refit</c>
-/// says how many rows the saved one was fitted on. Absent or <c>false</c> leaves it to mloop.yaml's <c>refit_full:</c>.
+/// says how many rows the saved one was fitted on. <c>false</c> saves the measured one, as
+/// <c>--no-refit-full</c>; absent leaves it to mloop.yaml's <c>refit_full:</c>, then to the split (a final fit when it is by time).
 /// </param>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public record TrainingJobRequest(
@@ -436,7 +437,7 @@ public record TrainingJobRequest(
     string? PresentRule = null,
     string? SplitTime = null,
     string? LabelTransform = null,
-    bool RefitFull = false)
+    bool? RefitFull = null)
 {
     /// <summary>The model the job trains into — a method, not a property: a property would be a field of the request body
     /// (the schema listed <c>modelName</c> as an input the binder then ignored): the name through the model-name gate - it becomes a directory, and a name with

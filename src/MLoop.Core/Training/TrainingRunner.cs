@@ -337,7 +337,7 @@ public partial class TrainingRunner
             throw new InvalidOperationException(sharesOfLaterRows);
         if (!string.IsNullOrEmpty(config.LabelTransform) && !(IsRegression(config) && config.LabelTransform == LogLabel.Name))
             throw new InvalidOperationException($"label_transform '{config.LabelTransform}' on '{config.Task}': a regression can learn its label as '{LogLabel.Name}', and no other task or transformation is supported.");
-        if (config.RefitFull && !SupportsFullRefit(config.Task))
+        if (config.RefitFull == true && !SupportsFullRefit(config.Task))
             throw new InvalidOperationException($"A final fit on all rows applies to binary-classification, multiclass-classification and regression, not '{config.Task}'.");
         // A column declared `ignore` is kept out of the features by its role, and a role names a column of the
         // loaded view. A numeric one is inside the merged Features vector — no column of its name — so the
@@ -585,9 +585,9 @@ public partial class TrainingRunner
         var period = TimedSplit.Describe(config.SplitTime!, train, test);
         _logger.Info($"Split by the time in '{period.Column}': {period.TrainFrom} to {period.TrainTo} to train on ({train.Length} rows), {period.TestFrom} to {period.TestTo} to test on ({test.Length} rows)");
         // The rows of many series made here have a refit of their own (RefitOnEveryRow), and their own words for it.
-        if (!config.RefitFull && !config.RefitOnEveryRow && !string.Equals(config.SplitTime, Forecasting.PanelRows.OriginColumn, StringComparison.Ordinal))
+        if (!UsesFullRefit(config) && !config.RefitOnEveryRow && !string.Equals(config.SplitTime, Forecasting.PanelRows.OriginColumn, StringComparison.Ordinal))
             _logger.Info($"The saved model will not have learned the rows it is tested on, which are the latest: nothing after {period.TrainTo}. "
-                + "To serve one that has, add --refit-full (refit_full: true in mloop.yaml): once measured, the model is fitted again on every row, and the score stays the one measured.");
+                + "To serve one that has, leave out --no-refit-full (refit_full: false in mloop.yaml): once measured, the model is fitted again on every row, and the score stays the one measured.");
         if (period.TestTimes < TimedSplit.FewTestTimes)
             _logger.Warning($"The test rows are of {period.TestTimes} time(s) of '{period.Column}': the score says how the model does then, and another moment could score quite differently. A larger --test-split tests on a longer period.");
         if (IsClassification(config.Task)
@@ -1070,7 +1070,7 @@ public partial class TrainingRunner
         var trainRows = RowsIn(trainSet);
 
         // Measured first, then fitted again on every row: nothing after this reads the held-out rows to judge the run.
-        (ITransformer? Model, FullRefit Outcome)? refit = config.RefitFull
+        (ITransformer? Model, FullRefit Outcome)? refit = UsesFullRefit(config)
             ? FitOnAllRows(search, ensemble?.Plan, rawTrain, testSet, config, rawRoles, cancellationToken)
             : null;
         // A calibrator that is part of the model answers for the refitted one too, as the calibration beside it does.
@@ -1134,6 +1134,14 @@ public partial class TrainingRunner
     /// </summary>
     public static bool SupportsFullRefit(string? task)
         => Models.TaskTypes.Canonical(task) is "binary-classification" or "multiclass-classification" or "regression";
+
+    /// <summary>
+    /// Whether this run fits its model again on every row: as <see cref="TrainingConfig.RefitFull"/> says, and where it says nothing, when the
+    /// rows are split by time. The rows of many series made here are not: they have a choice of their own (<see cref="TrainingConfig.RefitOnEveryRow"/>).
+    /// </summary>
+    public static bool UsesFullRefit(TrainingConfig config)
+        => SupportsFullRefit(config.Task)
+           && (config.RefitFull ?? (!string.IsNullOrEmpty(config.SplitTime) && !string.Equals(config.SplitTime, Forecasting.PanelRows.OriginColumn, StringComparison.Ordinal)));
 
     /// <summary>
     /// The kept trial — or the blend — fitted again on the training and the held-out rows, for the saved model
