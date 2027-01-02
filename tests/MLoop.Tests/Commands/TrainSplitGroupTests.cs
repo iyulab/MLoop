@@ -197,8 +197,9 @@ public sealed class TrainSplitGroupTests : IDisposable
     {
         var rng = new Random(2);
         var csv = new StringBuilder("lot,a,y\n");
-        for (var lot = 0; lot < 24; lot++)
-            for (var (i, a, y) = (0, rng.NextDouble(), rng.NextDouble()); i < 25; i++)
+        // Eighty lots, sixteen of them tested: of the five tested of twenty-four, a model of nothing can come to an R² of .4 by luck.
+        for (var lot = 0; lot < 80; lot++)
+            for (var (i, a, y) = (0, rng.NextDouble(), rng.NextDouble()); i < 8; i++)
                 csv.Append(CultureInfo.InvariantCulture, $"L{lot},{a + .001 * rng.NextDouble():F5},{y + .01 * rng.NextDouble():F4}\n");
         await ProjectAsync(csv.ToString(), "regression");
         await TrainAsync("--no-promote");
