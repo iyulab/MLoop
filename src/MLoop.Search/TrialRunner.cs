@@ -373,6 +373,7 @@ public sealed class TrialRunner
         var lastSeconds = new Dictionary<string, double>(StringComparer.Ordinal);
         var failuresWithoutScore = new Dictionary<string, int>(StringComparer.Ordinal);
         var retired = new HashSet<string>(StringComparer.Ordinal);
+        var opened = new HashSet<string>(StringComparer.Ordinal);
         var scored = new List<Scored>();
         Scored? best = null;     // the highest score so far
         var toldPastBudget = false;   // FirstTrialPastBudget was called
@@ -414,11 +415,14 @@ public sealed class TrialRunner
             bool MayRun(string id) => !retired.Contains(id) && (best is null || Expected(id) is not { } expected || expected <= left);
             var leader = Environment.GetEnvironmentVariable("MLOOP_EXP_LEADER") == "on" && _request.Fixed is null && best is not null
                 ? schemas.FirstOrDefault(s => s.Candidate.Name == best.Trial.Trainer && tuners[s.Id].HasStartingPointsLeft && MayRun(s.Id)).Id : null;
-            var schemaId = leader ?? proposer.Propose(MayRun);
+            var unopened = Environment.GetEnvironmentVariable("MLOOP_EXP_OPEN") == "on" && _request.Fixed is null && best is not null
+                ? schemas.Where(s => !opened.Contains(s.Id) && MayRun(s.Id)).OrderBy(s => s.Candidate.CostFor(classes, withText)).FirstOrDefault().Id : null;
+            var schemaId = unopened ?? leader ?? proposer.Propose(MayRun);
             if (schemaId is null)
                 break;
             var schema = schemas.First(s => s.Id == schemaId);
             var point = _request.Fixed ?? tuners[schemaId].Propose(trialId);
+            opened.Add(schemaId);
             var trialContext = new MLContext(settings.Seed);
             // The trial's pipeline, made in a given context — the trial's own, and again for the refit, whose
             // context must not be one a budget cut has stopped (FitCancellation marks the context, not the fit).
