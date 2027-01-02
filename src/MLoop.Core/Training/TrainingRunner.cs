@@ -838,7 +838,7 @@ public partial class TrainingRunner
         IProgress<TrainingProgress>? progress,
         CancellationToken cancellationToken)
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
-            Chosen(CandidateCatalog.Binary(name => name switch { "LightGbm" => LightGbmLoads.Value, ExtraTreesTrainer.Name => UsesEnsemble(config), _ => true }), config),
+            Chosen(CandidateCatalog.Binary(name => name switch { "LightGbm" => LightGbmLoads.Value, ExtraTreesTrainer.Name => UsesEnsemble(config), "FastForest" => !(UsesEnsemble(config) && Environment.GetEnvironmentVariable("MLOOP_EXP_FOREST") == "off"), _ => true }), config),
             OptimizingMetric(config), ScoreBinaryWithCalibrationError, progress, cancellationToken,
             (model, predictions, outOfFold) => FinishBinary(model, trainSet, testSet, predictions, outOfFold, config));
 
@@ -1962,6 +1962,7 @@ public partial class TrainingRunner
         {
             "LightGbm" => LightGbmLoads.Value,
             "LbfgsPoissonRegression" => !belowZero.Value,
+            "FastForest" => !(forABlend && Environment.GetEnvironmentVariable("MLOOP_EXP_FOREST") == "off"),
             NetworkTrainer.Name or ExtraTreesTrainer.Name => forABlend,
             _ => true,
         };

@@ -48,7 +48,7 @@ def within_one_se(mean, se):
 SYSTEMS = ['mloop', 'mloop-defaults', 'flaml', 'flaml-nogbm', 'lightgbm', 'xgboost', 'automl-legacy']
 # run only when named in --systems: the blend costs an extra search's worth of time;
 # the single-family FLAML arms attribute a gap to a learner family
-OPTIONAL_SYSTEMS = ['mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-by-time-fifth', 'mloop-by-time-fifth-refit', 'mloop-random-fifth', 'mloop-random-refit', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
+OPTIONAL_SYSTEMS = ['mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-by-time-fifth', 'mloop-by-time-fifth-refit', 'mloop-random-fifth', 'mloop-random-refit', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-no-forest', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # the optional systems that stand for another searcher (or a restriction of one) and are read against `mloop` in their own table
 OTHER_SYSTEMS = ['mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # rows `mloop-refit` holds back for the model's own test; `mloop` holds back 5 % (the product's own `train` needs a test partition)
@@ -328,7 +328,7 @@ def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=No
     row = {'learner': result.get('bestTrainer'), 'trials': trials, 'wall_s': round(wall, 1), 'test': test_metrics, 'reported': result.get('metrics'),
            'trial_log': read_trials(project, result['experimentId'])}
     if entry['task'] == 'regression':
-        row['ranges'] = held_to_ranges(mloop, project, result['experimentId'], entry, work)
+        if os.environ.get('BENCH_RANGES'): row['ranges'] = held_to_ranges(mloop, project, result['experimentId'], entry, work)
     if ensemble:
         row['ensemble'] = read_ensemble_outcome(project, result['experimentId'])
     return row
@@ -560,7 +560,8 @@ def run_all(args):
                         print(entry['name'], seed, name, json.dumps(result.get('test') or result.get('error'))[:100], flush=True)
                     continue
                 try:
-                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-by-time-fifth', 'mloop-by-time-fifth-refit', 'mloop-random-fifth', 'mloop-random-refit', 'mloop-refit'):
+                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-no-forest', 'mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-by-time-fifth', 'mloop-by-time-fifth-refit', 'mloop-random-fifth', 'mloop-random-refit', 'mloop-refit'):
+                        os.environ['MLOOP_EXP_FOREST'] = 'off' if system == 'mloop-no-forest' else ''
                         os.environ['BENCH_FIFTH'] = '1' if 'fifth' in system else ''
                         os.environ['MLOOP_EXP_TIME'] = 'random' if system.endswith('search-random') else 'forward' if system.endswith('forward') else ''
                         result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system != 'mloop' and system != 'mloop-defaults' and system != 'mloop-refit',
