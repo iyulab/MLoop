@@ -560,8 +560,9 @@ def run_all(args):
                         print(entry['name'], seed, name, json.dumps(result.get('test') or result.get('error'))[:100], flush=True)
                     continue
                 try:
-                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-no-forest', 'mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-by-time-fifth', 'mloop-by-time-fifth-refit', 'mloop-random-fifth', 'mloop-random-refit', 'mloop-refit'):
-                        os.environ['MLOOP_EXP_FOREST'] = 'off' if system == 'mloop-no-forest' else ''
+                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-no-forest', 'mloop-measured-costs', 'mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-by-time-fifth', 'mloop-by-time-fifth-refit', 'mloop-random-fifth', 'mloop-random-refit', 'mloop-refit'):
+                        os.environ['MLOOP_EXP_FOREST'] = 'off' if system in ('mloop-no-forest', 'mloop-measured-costs') else ''
+                        os.environ['MLOOP_EXP_COSTS'] = 'measured' if system == 'mloop-measured-costs' else ''
                         os.environ['BENCH_FIFTH'] = '1' if 'fifth' in system else ''
                         os.environ['MLOOP_EXP_TIME'] = 'random' if system.endswith('search-random') else 'forward' if system.endswith('forward') else ''
                         result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system != 'mloop' and system != 'mloop-defaults' and system != 'mloop-refit',

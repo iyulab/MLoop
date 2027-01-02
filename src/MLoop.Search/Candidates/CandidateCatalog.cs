@@ -235,7 +235,7 @@ public static class CandidateCatalog
     {
         TrainerCandidate[] all =
         [
-            new("FastTree", FastTreeSpace, 0.382, (ml, p, c, s) => ml.Regression.Trainers.FastTree(new FastTreeRegressionTrainer.Options
+            new("FastTree", FastTreeSpace, Environment.GetEnvironmentVariable("MLOOP_EXP_COSTS") == "measured" ? 1.0 : 0.382, (ml, p, c, s) => ml.Regression.Trainers.FastTree(new FastTreeRegressionTrainer.Options
             {
                 NumberOfLeaves = p.Int("NumberOfLeaves"),
                 NumberOfTrees = p.Int("NumberOfTrees"),
@@ -303,7 +303,7 @@ public static class CandidateCatalog
             })),
             new(NetworkTrainer.Name, NetworkSpace, 3, (ml, p, c, s) => new NetworkTrainer(ml, c, new NetworkOptions(
                 p.Int("Width"), p.Int("Layers"), p["LearningRate"], p.Int("Steps"), s.Seed))) { ReadsText = false },
-            new(ExtraTreesTrainer.Name, ExtraTreesSpace, 0.5, (ml, p, c, s) => new ExtraTreesTrainer(ml, c, new ExtraTreesOptions(
+            new(ExtraTreesTrainer.Name, ExtraTreesSpace, Environment.GetEnvironmentVariable("MLOOP_EXP_COSTS") == "measured" ? 1.2 : 0.5, (ml, p, c, s) => new ExtraTreesTrainer(ml, c, new ExtraTreesOptions(
                 p.Int("NumberOfTrees"), p.Int("NumberOfLeaves"), p["FeatureFraction"], s.Seed))) { ReadsText = false },
         ];
         return [.. all.Where(t => isAvailable?.Invoke(t.Name) ?? true).Select(ScaledIfLinear).Select(WithStartingPoints)];
