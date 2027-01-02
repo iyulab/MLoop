@@ -56,6 +56,9 @@ public sealed class CostFrugalTuner
     /// <summary>The best point seen so far.</summary>
     public SearchPoint? BestConfig { get; private set; }
 
+    /// <summary>Whether a starting point has not been proposed yet.</summary>
+    public bool HasStartingPointsLeft => _starts.Count > 0;
+
     /// <summary>The point for trial <paramref name="trialId"/>.</summary>
     public SearchPoint Propose(int trialId)
     {

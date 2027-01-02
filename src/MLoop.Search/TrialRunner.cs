@@ -411,7 +411,10 @@ public sealed class TrialRunner
 
             // Past the first success, only a schema whose last trial fits the time left may run next.
             var left = Math.Min(deadline - clock.Elapsed.TotalSeconds, WithAFitToFollow(deadline + reserve - clock.Elapsed.TotalSeconds, plan, scale));
-            var schemaId = proposer.Propose(id => !retired.Contains(id) && (best is null || Expected(id) is not { } expected || expected <= left));
+            bool MayRun(string id) => !retired.Contains(id) && (best is null || Expected(id) is not { } expected || expected <= left);
+            var leader = Environment.GetEnvironmentVariable("MLOOP_EXP_LEADER") == "on" && _request.Fixed is null && best is not null
+                ? schemas.FirstOrDefault(s => s.Candidate.Name == best.Trial.Trainer && tuners[s.Id].HasStartingPointsLeft && MayRun(s.Id)).Id : null;
+            var schemaId = leader ?? proposer.Propose(MayRun);
             if (schemaId is null)
                 break;
             var schema = schemas.First(s => s.Id == schemaId);
