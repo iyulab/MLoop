@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`type: answer-shares` reads a column of thousands of values by the answers each value had.** An address or a product code becomes the share of each class among its training rows and
+  how many those are, counted on every training row even when a large table is searched on a sample, and never with a row's own answer. Declared under `columns:` in `mloop.yaml`, for
+  binary and multiclass classification; such a model is not exported to ONNX. `PositionColumnView` in `MLoop.Search` is the view that adds such a column to the training rows.
 - **`forecasting` records how far its forecasts missed beside the last value repeated.** The forecasts from earlier points of the series that fit the width of the band are now also scored against
   the last known value: `backtest_mae`, `last_value_mae` and `backtest_origins` among the run's metrics, and both errors in the diagnostics. They are numbers to read, not a verdict: over some
   two thousand public series, fewer than half of the models that lost on earlier points lost on the later ones too, so nothing is warned about or refused for them.

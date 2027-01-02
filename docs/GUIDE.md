@@ -580,7 +580,7 @@ as language — short codes or levels such as `sex`, `workclass` — and it has 
 values (or distinct values on under a tenth of its rows). Any other string column is **text** and is featurized with word and character
 n-grams (TF-IDF). Training prints which is which (`Categorical column(s): …`), the decision is made
 once from the whole training file, and the saved schema records it. To decide yourself, declare the
-column `type: categorical` or `type: text` below.
+column `type: categorical`, `type: text` or `type: answer-shares` below.
 
 **Yes/no columns are read as 0/1.** A column whose every value is a yes/no word — `yes`/`no`,
 `true`/`false`, `t`/`f`, `y`/`n` in any case — is a boolean feature in every task, including anomaly
@@ -624,6 +624,27 @@ prep:
 columns:
   shop_code: { type: categorical }
 ```
+
+**A column of thousands of values can be read by the answers each value had.** An address, a product code or a maker's name is neither a handful of
+categories nor language. With `type: answer-shares` (binary and multiclass classification), each value becomes the share of each class among its training
+rows, against the class's share of all rows, and how many rows those are:
+
+```yaml
+columns:
+  address:
+    type: answer-shares
+```
+
+The shares are counted on every training row, also when a large table is searched and fitted on a sample of it, and the features are a few numbers
+instead of thousands of pieces of words, so more trials fit in the same time. That is where it helps: on four public tables of
+90,000 to 825,000 training rows, in one or two minutes, the log-loss fell on each (0.060 to 0.039, 0.46 to 0.41, 0.30 to 0.24, 2.37 to 2.33), while on one of 25,000 rows it was level or a
+little better. It is not a better
+reading of every column - where parts of the value say something of their own, as in a description, text often does better - so compare the two runs. To
+keep both readings, declare a copy made with `add-column` (above).
+
+A training row never reads its own answer: its shares are counted without its part of the rows. Rows that belong together (one incident written as
+several rows, one customer's orders) still tell about each other, and a split by row then scores too well; name what they share with `split_group:`. A
+value training did not hold is read as one nothing is known of. Such a model is not exported to ONNX, and `portable: true` refuses it.
 
 **A text column can also be read through a text encoder.** With `encoder:` (an installed text encoder — `mloop
 encoder install multilingual-minilm` — which runs on ONNX Runtime, `mloop runtime install onnxruntime`; training refuses

@@ -437,6 +437,10 @@ public partial class TrainingRunner
         // Text read through an encoder: each such column gets its sentence vector beside it, embedded once for both
         // partitions and kept in memory — a numeric vector column the trainers read with the text's own featurization.
         // The saved schema is the data's, since that is what a prediction is given.
+        if (AnswerShares.Declared(config.ColumnOverrides) is { Count: > 0 } byShares && !AnswerShares.Supports(config.Task))
+            throw new InvalidOperationException(
+                $"Column {string.Join(", ", byShares.Select(c => $"'{c}'"))} is declared type: {AnswerShares.TypeName}, which reads a value by the share of each class " +
+                $"among its rows: it is made for binary-classification and multiclass-classification, not '{config.Task}'. Declare it text or categorical.");
         var schemaSource = trainSet;
         // The rows as the loader read them: a cached copy numbers its rows from its own first one.
         var heldOut = testSet;
@@ -971,6 +975,8 @@ public partial class TrainingRunner
         TimeSpan Elapsed() => _time.GetElapsedTime(started);
         var roles = BuildColumnRoles(trainSet, config.LabelColumn, InfoOnce, config.ColumnOverrides, config.CategoryColumns);
         var (rawTrain, rawRoles) = (trainSet, roles);
+        ITransformer? shares = null;
+        (roles, shares, trainSet) = WithAnswerShares(roles, trainSet, config);
         ITransformer? portableText = null;
         if (config.Portable)
             (roles, portableText, trainSet, _) = PortableTextFeaturizer.FitAndApply(_mlContext, roles, trainSet, null);
@@ -1051,7 +1057,7 @@ public partial class TrainingRunner
         (ITransformer? Model, EnsemblePlan? Plan, EnsembleOutcome Outcome)? ensemble = UsesEnsemble(config)
             ? FitEnsemble(search, request, metric, score, config, trainSet, Elapsed)
             : null;
-        var bestModel = PortableTextFeaturizer.Prepend(portableText, ensemble?.Model ?? search.Model);
+        var bestModel = PortableTextFeaturizer.Prepend(shares, PortableTextFeaturizer.Prepend(portableText, ensemble?.Model ?? search.Model));
         var predictions = bestModel.Transform(testSet);
         var outOfFold = ensemble?.Plan?.Blended ?? search.OutOfFold;
         var finished = finish is null ? new Finished(bestModel, score(predictions, config.LabelColumn)) : finish(bestModel, predictions, outOfFold);
@@ -1094,11 +1100,21 @@ public partial class TrainingRunner
             Search = request.Settings,
             FitOn = ensemble?.Model is not null || search.FitOn is not { } fitOn ? null : (rows, cancel) =>
             {
-                var (fitted, why) = fitOn(portableText?.Transform(rows) ?? rows, cancel);
-                return (fitted is null ? null : PortableTextFeaturizer.Prepend(portableText, fitted), why);
+                var (_, sharesAgain, read) = WithAnswerShares(rawRoles, rows, config);
+                var (fitted, why) = fitOn(portableText?.Transform(read) ?? read, cancel);
+                return (fitted is null ? null : PortableTextFeaturizer.Prepend(sharesAgain, PortableTextFeaturizer.Prepend(portableText, fitted)), why);
             },
         };
     }
+
+    // The columns declared to be read by their answers' shares, counted on every row given - ahead of the search, so also on those a sampled search leaves out.
+    private (ColumnRoles Roles, ITransformer? Step, IDataView Rows) WithAnswerShares(ColumnRoles roles, IDataView rows, TrainingConfig config)
+        => AnswerShares.Declared(config.ColumnOverrides) is { Count: > 0 } declared
+            ? AnswerShares.FitAndApply(_mlContext, roles, rows,
+                // Named as the file names them, as the other types are matched (BuildColumnRoles).
+                [.. declared.Select(d => rows.Schema.FirstOrDefault(c => c.Name.Trim().Equals(d.Trim(), StringComparison.OrdinalIgnoreCase)).Name ?? d)],
+                string.IsNullOrEmpty(config.SplitGroup) ? null : config.SplitGroup, string.IsNullOrEmpty(config.WeightColumn) ? null : config.WeightColumn)
+            : (roles, null, rows);
 
     /// <summary>Whether a run of <paramref name="task"/> can answer with a blend of its best trials (<see cref="TrainingConfig.Ensemble"/>) — the tasks the blend was measured on.</summary>
     public static bool SupportsEnsemble(string? task)
@@ -1132,6 +1148,7 @@ public partial class TrainingRunner
             IDataView all = new AppendedRows(rawTrain, rawTest);
             var rows = RowsIn(all);
             _logger.Info($"Fitting the model again on all {rows:N0} rows, the held-out ones included...");
+            (roles, var shares, all) = WithAnswerShares(roles, all, config);
             ITransformer? portableText = null;
             if (config.Portable)
                 (_, portableText, all, _) = PortableTextFeaturizer.FitAndApply(_mlContext, roles, all, null);
@@ -1149,7 +1166,7 @@ public partial class TrainingRunner
                     return Measured(why!);
                 model = fitted;
             }
-            return (PortableTextFeaturizer.Prepend(portableText, model), new FullRefit { Rows = rows });
+            return (PortableTextFeaturizer.Prepend(shares, PortableTextFeaturizer.Prepend(portableText, model)), new FullRefit { Rows = rows });
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
@@ -3073,7 +3090,7 @@ public partial class TrainingRunner
     {
         if (overrides is not { Count: > 0 }) return null;
         var kinds = overrides
-            .Where(kv => kv.Value?.Trim().ToLowerInvariant() is "categorical" or "text")
+            .Where(kv => kv.Value?.Trim().ToLowerInvariant() is "categorical" or "text" or AnswerShares.TypeName)
             .ToDictionary(kv => kv.Key, _ => DataKind.String, StringComparer.OrdinalIgnoreCase);
         return kinds.Count > 0 ? kinds : null;
     }
@@ -3126,6 +3143,7 @@ public partial class TrainingRunner
                         numericColumns.Add(col.Name);
                         continue;
                     case "ignore":
+                    case AnswerShares.TypeName:   // read from the column of its shares, added after the roles
                         ignoredColumns.Add(col.Name);
                         continue;
                 }

@@ -138,6 +138,8 @@ public static class ModelTrainingConfig
             return null;
         if (!MLoop.Core.Training.TrainingRunner.SupportsPreFeaturizer(definition.Task))
             return $"portable: a portable model is trained for binary-classification, multiclass-classification or regression, not '{definition.Task}'.";
+        if (definition.Columns?.Where(c => MLoop.Core.Training.AnswerShares.IsType(c.Value.Type)).Select(c => $"'{c.Key}'").ToList() is { Count: > 0 } byShares)
+            return $"portable: column {string.Join(", ", byShares)} is declared type: {MLoop.Core.Training.AnswerShares.TypeName}, which an exported graph does not carry.";
         return TextEncodersOf(definition) is { } encoders
             ? $"portable: column {string.Join(", ", encoders.Keys.Select(c => $"'{c}'"))} is read through a text encoder, which an exported graph does not carry."
             : null;
