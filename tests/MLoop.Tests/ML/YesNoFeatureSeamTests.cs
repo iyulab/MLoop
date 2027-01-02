@@ -62,6 +62,24 @@ public class YesNoFeatureSeamTests : IDisposable
         Assert.Single(served.Warnings!, Said);
     }
 
+    // A linear model answers such a row by going on in a straight line, a tree as it answers the largest it knew: neither was learned, and nothing was said.
+    [Fact]
+    public async Task A_number_far_past_training_is_named_for_a_file_and_for_rows()
+    {
+        var (modelPath, schema) = await TrainAsync(WriteTable("train.csv", 300, 1));
+        var csv = WriteTable("far.csv", 60, 1);
+        File.WriteAllLines(csv, File.ReadAllLines(csv).Select((line, i) => i == 7 ? "250" + line[line.IndexOf(',')..] : line));
+        const string Said = "Column 'x' is far past every value the model was trained on in 1 of 60 row(s): 250, where training had 0";
+
+        using var said = Notices.Collect();
+        await new PredictionEngine().PredictAsync(modelPath, csv, Path.Combine(_tempDir, "said.csv"), schema, CategoricalMapper.UnknownValueStrategy.Auto,
+            labelColumnOverride: "label", taskType: "binary-classification");
+        Assert.Single(said.Warnings, w => w.StartsWith(Said, StringComparison.Ordinal));
+        var served = new PredictionEngine().PredictWithService(PredictionEngine.LoadCsvAsRows(csv, schema, "label"), schema, modelPath, "binary-classification", "label");
+        Assert.Single(served.Warnings!, w => w.StartsWith(Said, StringComparison.Ordinal));
+        Assert.Single(PredictionEngine.FarPastTraining(modelPath, csv, schema, "label"), w => w.StartsWith(Said, StringComparison.Ordinal));
+    }
+
     // The header is there and no row has a value: a file was answered with nothing said, where the serving path named the column.
     [Fact]
     public async Task A_number_column_with_no_value_in_the_file_is_named_with_the_share_training_had()

@@ -115,6 +115,74 @@ public static class ServedRowAudit
     }
 
     /// <summary>
+    /// How far past the values of training a number has to be to be worth a word, as a share of the distance between the smallest and the largest of them: that whole
+    /// distance again. A row a little outside is ordinary - one row in every few hundred is, in some column - and the model is usually right to go a little further.
+    /// </summary>
+    internal const double FarPast = 1;
+
+    /// <summary>
+    /// Warnings for the numbers of <paramref name="rows"/> that lie far past every one the model was trained on. It answers them all the same: a tree as it answers the
+    /// largest it knew, a linear model or a network by going on in a straight line, as far as the number does - and nothing in training says which is right.
+    /// A column that rose through the whole training file (<see cref="Monitoring.FeatureProfile.Trend"/>) is passed over: its next rows are past the last by nature.
+    /// </summary>
+    /// <param name="rows">The rows as the model reads them, read once.</param>
+    /// <param name="trained">The profile of the rows the model was trained on; without one nothing can be said.</param>
+    public static IReadOnlyList<string> DescribeFarPast(IEnumerable<Dictionary<string, object>> rows, Monitoring.DriftProfile? trained)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var known = (trained?.Features ?? [])
+            .Where(f => f is { IsNumeric: true, Trend: false, Min: not null, Max: not null } && f.Max > f.Min)
+            .Select(f => new Extent(f.Column, f.FileMin ?? f.Min!.Value, f.FileMax ?? f.Max!.Value)).ToList();
+        if (known.Count == 0)
+            return [];
+        var count = 0;
+        foreach (var row in rows)
+        {
+            count++;
+            foreach (var column in known)
+                if (Of(row, column.Name) is { } value && double.TryParse(Text(value), NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                    column.See(number);
+        }
+
+        var far = known.Where(c => c.Rows > 0).OrderByDescending(c => c.Past).ToList();
+        var warnings = far.Take(ColumnsNamed).Select(c =>
+            $"Column '{c.Name}' is far past every value the model was trained on in {c.Rows} of {count} row(s): {Number(c.Furthest)}, where training had {Number(c.Min)} to {Number(c.Max)}. " +
+            "Nothing in training says what the answer is there.").ToList();
+        if (far.Count > ColumnsNamed)
+            warnings.Add($"{far.Count - ColumnsNamed} more column(s) hold values far past every one the model was trained on.");
+        return warnings;
+
+        static string Number(double value) => value.ToString("G6", CultureInfo.InvariantCulture);
+
+        // A request may write a name in another case; a file's columns are under the schema's own names already.
+        static object? Of(Dictionary<string, object> row, string name)
+            => row.TryGetValue(name, out var value) ? value : row.FirstOrDefault(field => string.Equals(field.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+    }
+
+    // The numbers of one column in training, and what has been seen far past them.
+    private sealed class Extent(string name, double min, double max)
+    {
+        public string Name => name;
+        public double Min => min;
+        public double Max => max;
+        public int Rows { get; private set; }
+        public double Furthest { get; private set; }
+
+        /// <summary>How far past the nearest value of training <see cref="Furthest"/> is, in distances between the smallest and the largest.</summary>
+        public double Past { get; private set; }
+
+        public void See(double value)
+        {
+            var past = Math.Max(min - value, value - max) / (max - min);
+            if (!(past > FarPast))
+                return;
+            Rows++;
+            if (past > Past)
+                (Furthest, Past) = (value, past);
+        }
+    }
+
+    /// <summary>
     /// Whether <paramref name="missing"/> of <paramref name="rows"/> is news against <paramref name="trained"/>. A column with no value at all is,
     /// unless training's share makes so few rows without one unremarkable.
     /// </summary>

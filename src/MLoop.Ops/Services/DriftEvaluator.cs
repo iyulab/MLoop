@@ -70,16 +70,16 @@ public static class DriftEvaluator
     };
 
     /// <summary>
-    /// Share of the training rows without a value, by column, from the profile beside the model file; <c>null</c> where there is none (a model
-    /// trained before profiles, or whose task has none) or it cannot be read - what it is for is advice, and the prediction goes on.
+    /// The profile of the training rows beside the model file; <c>null</c> where there is none (a model trained before profiles, or whose task has
+    /// none) or it cannot be read - what it is for is advice, and the prediction goes on.
     /// </summary>
-    public static IReadOnlyDictionary<string, double>? TrainedMissingShares(string modelPath)
+    public static DriftProfile? TrainedProfile(string modelPath)
     {
         ArgumentNullException.ThrowIfNull(modelPath);
         var path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(modelPath))!, ExperimentLayout.DriftProfileFileName);
         try
         {
-            return File.Exists(path) ? JsonRecord.Read<DriftProfile>(path, Options).MissingShares : null;
+            return File.Exists(path) ? JsonRecord.Read<DriftProfile>(path, Options) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

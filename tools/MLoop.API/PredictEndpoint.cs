@@ -277,7 +277,8 @@ public static class PredictEndpoint
                         if (File.Exists(residualPath))
                             residual = modelCache.GetOrLoad(residualPath);
                     }
-                    return (Id: id, Record: record, Model: model, Residual: residual, Band: band, Sha256: ModelFingerprint.Of(modelPath).Sha256);
+                    return (Id: id, Record: record, Model: model, Residual: residual, Band: band, Sha256: ModelFingerprint.Of(modelPath).Sha256,
+                        Trained: MLoop.Ops.Services.DriftEvaluator.TrainedProfile(modelPath));
                 }, ct);
                 answeringId = answering.Id;
                 var expData = answering.Record;
@@ -375,7 +376,8 @@ public static class PredictEndpoint
                 // retraining triggers see the traffic the model actually answers. Each row carries the id it
                 // was logged under — the id feedback names. A failure to log never fails the prediction.
                 var predictions = panel is null ? result.Rows : MLoop.Core.Forecasting.PanelRows.ReadBack(panel, historyRows, result.Rows);
-                var warnings = prepNotes.Count > 0 ? [.. prepNotes, .. result.Warnings ?? []] : result.Warnings;
+                var far = ServedRowAudit.DescribeFarPast(prepared, answering.Trained);
+                var warnings = prepNotes.Count + far.Count > 0 ? [.. prepNotes, .. result.Warnings ?? [], .. far] : result.Warnings;
                 if (panel is null && configuration.GetValue("Serve:LogPredictions", true) && predictions.Count == rows.Length)
                 {
                     try

@@ -1,4 +1,5 @@
 using MLoop.Core.Models;
+using MLoop.Core.Monitoring;
 using MLoop.Core.Prediction;
 
 namespace MLoop.Core.Tests.Prediction;
@@ -162,5 +163,65 @@ public class ServedRowAuditTests
 
         Assert.Equal(6, warnings.Count);
         Assert.StartsWith("6 more column(s)", warnings[^1]);
+    }
+
+    private static DriftProfile Ranges(params FeatureProfile[] columns) => new() { Rows = 100, Features = columns };
+
+    private static FeatureProfile Range(string column, double min, double max)
+        => new() { Column = column, IsNumeric = true, Edges = [], Min = min, Max = max, Shares = [1, 0] };
+
+    [Theory]
+    [InlineData("20", false)]       // as far past the largest as the smallest is from it
+    [InlineData("20.5", true)]
+    [InlineData("-10.5", true)]
+    [InlineData("3600", true)]
+    [InlineData("", false)]
+    [InlineData("n/a", false)]
+    public void ANumberFarPastEveryOneOfTraining_IsNamed(string value, bool said)
+        => Assert.Equal(said ? 1 : 0, ServedRowAudit.DescribeFarPast([Row(("a", value)), Row(("a", "5"))], Ranges(Range("a", 0, 10))).Count);
+
+    [Fact]
+    public void ANumberFarPast_IsSaidWithItsRows_TheFurthestAndWhatTrainingHad()
+        => Assert.Equal(
+            "Column 'a' is far past every value the model was trained on in 2 of 3 row(s): 3600, where training had 0 to 10. Nothing in training says what the answer is there.",
+            Assert.Single(ServedRowAudit.DescribeFarPast([Row(("A", 40)), Row(("a", "3600")), Row(("a", 5.5))], Ranges(Range("a", 0, 10)))));
+
+    [Fact]
+    public void AColumnThatOnlyCountsUp_OrHadOneValue_OrATrainingNothingIsKnownOf_HasNothingToSay()
+    {
+        Dictionary<string, object>[] rows = [Row(("a", 1000))];
+        Assert.Empty(ServedRowAudit.DescribeFarPast(rows, Ranges(Range("a", 0, 10) with { Trend = true })));
+        Assert.Empty(ServedRowAudit.DescribeFarPast(rows, Ranges(Range("a", 3, 3))));
+        Assert.Empty(ServedRowAudit.DescribeFarPast(rows, Ranges(Range("a", 0, 10) with { Min = null, Max = null })));
+        Assert.Empty(ServedRowAudit.DescribeFarPast(rows, null));
+    }
+
+    [Fact]
+    public async Task ALargeFilesProfile_KnowsTheEndsItsSampleMissed()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            await System.IO.File.WriteAllLinesAsync(path, ["a", .. Enumerable.Range(0, 2000).Select(i => i == 1000 ? "900" : (i % 10).ToString(System.Globalization.CultureInfo.InvariantCulture))]);
+            var sampled = await DriftProfile.FromCsvAsync(path, [("a", true)], sampleSize: 50);
+            Assert.Equal((9, 900), (sampled.Features[0].Max, sampled.Features[0].FileMax));
+            Assert.Empty(ServedRowAudit.DescribeFarPast([Row(("a", 1000))], sampled));
+            Assert.Null((await DriftProfile.FromCsvAsync(path, [("a", true)])).Features[0].FileMax);
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ManyColumnsFarPast_AreCountedAfterTheFurthestFew()
+    {
+        var warnings = ServedRowAudit.DescribeFarPast(
+            [Row([.. Enumerable.Range(0, 8).Select(i => ($"c{i}", (object)(100 + i)))])], Ranges([.. Enumerable.Range(0, 8).Select(i => Range($"c{i}", 0, 10))]));
+
+        Assert.Equal(6, warnings.Count);
+        Assert.StartsWith("Column 'c7'", warnings[0]);
+        Assert.StartsWith("3 more column(s)", warnings[^1]);
     }
 }

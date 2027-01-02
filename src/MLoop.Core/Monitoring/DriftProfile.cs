@@ -127,7 +127,7 @@ public sealed record DriftProfile
         var columns = ColumnsOf(schema);
         var texts = TextColumnsOf(schema);
         var textRows = sample.Project(texts);
-        return Build(sample.Project(columns.Select(c => c.Column).ToList()), columns, sample.TrendColumns) with
+        return Build(sample.Project(columns.Select(c => c.Column).ToList()), columns, sample.TrendColumns, sample.Extents) with
         {
             Texts = texts.Select((column, i) => TextProfile.Build(column, textRows.Select(r => r[i]).ToList())).ToList(),
         };
@@ -144,7 +144,7 @@ public sealed record DriftProfile
     {
         ArgumentNullException.ThrowIfNull(columns);
         var sample = await SampleCsvAsync(path, sampleSize, cancellationToken).ConfigureAwait(false);
-        return Build(sample.Project(columns.Select(c => c.Column).ToList()), columns, sample.TrendColumns);
+        return Build(sample.Project(columns.Select(c => c.Column).ToList()), columns, sample.TrendColumns, sample.Extents);
     }
 
     /// <summary>Rows of the training file a profile is built from, at most.</summary>
@@ -185,6 +185,7 @@ public sealed record DriftProfile
             var following = Enumerable.Repeat(true, header.Length).ToArray();
             var last = new double?[header.Length];
             var steps = new int[header.Length];
+            var extents = new (double Min, double Max)?[header.Length];
             while (await csv.ReadAsync().ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -192,7 +193,7 @@ public sealed record DriftProfile
                 for (var i = 0; i < header.Length; i++)
                 {
                     row[i] = i < csv.FieldCount ? csv.GetString(i) : null;
-                    if (!following[i] || string.IsNullOrWhiteSpace(row[i]))
+                    if (string.IsNullOrWhiteSpace(row[i]))
                         continue;
                     if (!double.TryParse(row[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var x) || !double.IsFinite(x))
                     {
@@ -200,6 +201,9 @@ public sealed record DriftProfile
                         continue;
                     }
                     x = FeatureProfile.AsSingle(x);
+                    extents[i] = extents[i] is { } known ? (Math.Min(known.Min, x), Math.Max(known.Max, x)) : (x, x);
+                    if (!following[i])
+                        continue;
                     if (last[i] is { } previous)
                     {
                         if (x < previous)
@@ -219,7 +223,12 @@ public sealed record DriftProfile
             for (var i = 0; i < header.Length; i++)
                 if (following[i] && seen >= MinimumTrendRows && steps[i] >= MinimumTrendSteps)
                     trend.Add(header[i]);
-            return new CsvSample(header, reservoir) { TrendColumns = trend };
+            return new CsvSample(header, reservoir)
+            {
+                TrendColumns = trend,
+                Extents = Enumerable.Range(0, header.Length).Where(i => extents[i] is not null).DistinctBy(i => header[i], StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(i => header[i], i => extents[i]!.Value, StringComparer.OrdinalIgnoreCase),
+            };
         }
         finally
         {
@@ -230,7 +239,8 @@ public sealed record DriftProfile
 
     /// <summary>Builds a profile from rows of raw values, one array per row in the order of <paramref name="columns"/>.</summary>
     public static DriftProfile Build(
-        IReadOnlyList<string?[]> rows, IReadOnlyList<(string Column, bool Numeric)> columns, IReadOnlySet<string>? trendColumns = null)
+        IReadOnlyList<string?[]> rows, IReadOnlyList<(string Column, bool Numeric)> columns, IReadOnlySet<string>? trendColumns = null,
+        IReadOnlyDictionary<string, (double Min, double Max)>? extents = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(columns);
@@ -239,6 +249,10 @@ public sealed record DriftProfile
         {
             var values = rows.Select(r => r[i]).ToList();
             var feature = columns[i].Numeric ? FeatureProfile.Numeric(columns[i].Column, values) : FeatureProfile.Categorical(columns[i].Column, values);
+            // Said only where the sample missed the ends of the column.
+            if (columns[i].Numeric && extents is not null && extents.TryGetValue(columns[i].Column, out var whole) && feature.Min is { } low && feature.Max is { } high
+                && (whole.Min < low || whole.Max > high))
+                feature = feature with { FileMin = Math.Min(whole.Min, low), FileMax = Math.Max(whole.Max, high) };
             features.Add(columns[i].Numeric && trendColumns?.Contains(columns[i].Column) == true ? feature with { Trend = true } : feature);
         }
         return new DriftProfile { Rows = rows.Count, Features = features };
@@ -380,6 +394,9 @@ public sealed record CsvSample(IReadOnlyList<string> Header, IReadOnlyList<strin
     /// </summary>
     public IReadOnlySet<string> TrendColumns { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The smallest and largest number of each column over every row of the file, those not sampled included. Empty for a sample that was not read from a file.</summary>
+    public IReadOnlyDictionary<string, (double Min, double Max)> Extents { get; init; } = new Dictionary<string, (double Min, double Max)>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The rows cut down to <paramref name="columns"/>, in that order; a column the file lacks is missing in every row.</summary>
     public IReadOnlyList<string?[]> Project(IReadOnlyList<string> columns)
     {
@@ -421,6 +438,18 @@ public sealed record FeatureProfile
 
     /// <inheritdoc cref="Min"/>
     public double? Max { get; init; }
+
+    /// <summary>
+    /// Numeric: the smallest and largest value of the whole training file, where the profile is of a sample that missed one of them; absent where it
+    /// is <see cref="Min"/> and <see cref="Max"/>. The chance a window's values pass the profile's ends by is reckoned from those, which are of as many values as the
+    /// profile counts; what the model has never seen is past these.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FileMin { get; init; }
+
+    /// <inheritdoc cref="FileMin"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FileMax { get; init; }
 
     /// <summary>
     /// Categorical: the categories kept by name, most frequent first; one more bin holds the rest.
