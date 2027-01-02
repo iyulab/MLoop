@@ -400,6 +400,19 @@ public sealed class TrialRunner
         string? LeaderToFollow(string trainer)
             => schemas.First(s => s.Candidate.Name == trainer) is var (id, candidate) && tried.GetValueOrDefault(id) is > 0 and var n && n <= candidate.StartingPoints.Count ? id : null;
 
+        // On a sample a starting point is held to the trees the time left pays for (TimedStart). False when what fits is not worth a trial; the point is
+        // null when the trainer's next trial is not a starting point of a timed trainer.
+        var timings = schemas.ToDictionary(s => s.Id, _ => new List<(SearchPoint Point, double Seconds)>(), StringComparer.Ordinal);
+        bool StartWithin(string schemaId, double left, out SearchPoint? start)
+        {
+            start = null;
+            var candidate = schemas.First(s => s.Id == schemaId).Candidate;
+            if (sampled is null || left < WorthHoldingFor * _request.Budget.TotalSeconds || timings[schemaId].Count == 0 || tried[schemaId] > candidate.StartingPoints.Count)
+                return true;
+            start = TimedStart.Within(candidate.Space.PointOf(candidate.StartingPoints[tried[schemaId] - 1]), timings[schemaId], left);
+            return start is not null;
+        }
+
         double RefitSeconds(Scored trial) => RefitReserve(trial.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1), scale);
         double ReserveFor(Scored trial) => AbsoluteErrorTrials(scored) is { Count: > 0 } again
             ? AbsoluteErrorCost * (RefitSeconds(trial) + again.Sum(t => t.Trial.RuntimeSeconds ?? 0))
@@ -419,12 +432,14 @@ public sealed class TrialRunner
 
             // Past the first success, only a schema whose last trial fits the time left may run next.
             var left = Math.Min(deadline - clock.Elapsed.TotalSeconds, WithAFitToFollow(deadline + reserve - clock.Elapsed.TotalSeconds, plan, scale));
-            bool Fits(string id) => !retired.Contains(id) && (best is null || Expected(id) is not { } expected || expected <= left);
+            bool Fits(string id) => !retired.Contains(id) && (best is null || ((Expected(id) is not { } expected || expected <= left) && StartWithin(id, left, out _)));
             var schemaId = sampled is not null && best is not null && LeaderToFollow(best.Trial.Trainer) is { } leader && Fits(leader) ? leader : proposer.Propose(Fits);
             if (schemaId is null)
                 break;
             var schema = schemas.First(s => s.Id == schemaId);
             var point = _request.Fixed ?? tuners[schemaId].Propose(trialId);
+            if (best is not null && StartWithin(schemaId, left, out var start) && start is not null)
+                point = start;
             tried[schemaId] = tried.GetValueOrDefault(schemaId) + 1;
             var trialContext = new MLContext(settings.Seed);
             // The trial's pipeline, made in a given context — the trial's own, and again for the refit, whose
@@ -478,6 +493,7 @@ public sealed class TrialRunner
                     _request.KeepOutOfFold ? Keep : null, _request.AsServed);
                 var seconds = (clock.Elapsed - started).TotalSeconds;
                 Took(seconds);
+                timings[schemaId].Add((point, seconds));
                 var trial = new TrialResult
                 {
                     Trainer = schema.Candidate.Name,
@@ -796,6 +812,9 @@ public sealed class TrialRunner
     // budget the search may run to do it (the refits it reserved time for are the first; each further one needs the time of the last).
     private const int RefitAlternatives = 3;
     private const double RefitOverrun = 1.5;
+
+    // The share of the time limit under which a starting point is tried whole: a trial cut there loses little, and one held to fewer trees may not have needed it.
+    private const double WorthHoldingFor = 0.05;
 
     // A refit is scored on the rows its trial was validated on, which it has learned, and may fall short of the validated score by this many standard errors, or this
     // share of the score, whichever is wider — a model scored on its own rows does not usually do worse than on rows it never saw.

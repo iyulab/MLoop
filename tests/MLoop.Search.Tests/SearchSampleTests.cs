@@ -304,6 +304,37 @@ public sealed class SearchSampleTests
             Assert.Contains(orders, trials => trials.Select(t => t.Trainer).Distinct().Count() > 1);
     }
 
+    [Fact]
+    public void ASearchOnASample_HoldsALargerSettingToTheTreesTheTimeLeftPaysFor()
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, roles) = Table(ml, SearchSample.ProbeRows + 10_000);
+        var request = Request(ml, TimeSpan.FromSeconds(10), sample: true, maxTrials: 2) with
+        {
+            Candidates = [.. CandidateCatalog.Binary(name => name == "FastTree").Select(c => c with
+            {
+                Build = (context, point, columns, settings) => new SlowByTrees(c.Build(context, point, columns, settings), point.Int("NumberOfTrees")),
+            })],
+        };
+
+        var trials = new TrialRunner(request).Run(data, roles).Trials;
+
+        // By the first trial's time, a quarter of the trainer's hundred trees could take as long as the whole search.
+        Assert.Equal(2, trials.Count);
+        Assert.InRange(int.Parse(trials[1].Parameters!.First(p => p.Key == "NumberOfTrees").Value, System.Globalization.CultureInfo.InvariantCulture), 8, 24);
+    }
+
+    private sealed class SlowByTrees(IEstimator<ITransformer> inner, int trees) : IEstimator<ITransformer>
+    {
+        public ITransformer Fit(IDataView input)
+        {
+            Thread.Sleep(trees * 60);
+            return inner.Fit(input);
+        }
+
+        public SchemaShape GetOutputSchema(SchemaShape inputSchema) => inner.GetOutputSchema(inputSchema);
+    }
+
     private sealed class SlowByRows(IEstimator<ITransformer> inner, List<long> fitted) : IEstimator<ITransformer>
     {
         public ITransformer Fit(IDataView input)

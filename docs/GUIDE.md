@@ -266,7 +266,8 @@ of 10,000 × 2^k rows for which it would not, and the chosen settings are fitted
 would take more than half of `--time`, on the sample and as many more rows as the time left pays for (a warning says how many;
 a longer `--time` buys more). A search on a sample takes the trainer that leads through its next starting settings, while they
 fit the time left, before it opens another trainer: with time for a few trials, one trial of each trainer's smallest model finds
-no better one. On generated tables
+no better one. A starting setting that would not finish is tried with the trees the time left pays for and a learning rate raised to match (up to 0.3), so the
+trial answers instead of being cut. On generated tables
 (Linux x64 runner with four cores, 20 numeric columns, `--time 60`) training took 66–71 s at 100,000 rows and
 84–131 s at 1,000,000 (the longest where the search found a forest of thousands of trees). The worst case, 1,000,000 rows and 100 classes, took 884 s and 8 GB before the search
 learned to size itself, and takes 108 s and 0.9 GB now.
