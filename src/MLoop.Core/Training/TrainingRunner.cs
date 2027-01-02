@@ -585,7 +585,7 @@ public partial class TrainingRunner
         var period = TimedSplit.Describe(config.SplitTime!, train, test);
         _logger.Info($"Split by the time in '{period.Column}': {period.TrainFrom} to {period.TrainTo} to train on ({train.Length} rows), {period.TestFrom} to {period.TestTo} to test on ({test.Length} rows)");
         // The rows of many series made here have a refit of their own (RefitOnEveryRow), and their own words for it.
-        if (!UsesFullRefit(config) && !config.RefitOnEveryRow && !string.Equals(config.SplitTime, Forecasting.PanelRows.OriginColumn, StringComparison.Ordinal))
+        if (!UsesFullRefit(config) && !config.RefitOnEveryRow && !ForecastsSeries(config))
             _logger.Info($"The saved model will not have learned the rows it is tested on, which are the latest: nothing after {period.TrainTo}. "
                 + "To serve one that has, leave out --no-refit-full (refit_full: false in mloop.yaml): once measured, the model is fitted again on every row, and the score stays the one measured.");
         if (period.TestTimes < TimedSplit.FewTestTimes)
@@ -1023,7 +1023,7 @@ public partial class TrainingRunner
             // Recorded settings say themselves whether they were fitted for the absolute error.
             TryAbsoluteErrorFit: config.Fixed is null && IsRegression(config) && string.Equals(metric, "mae", StringComparison.OrdinalIgnoreCase),
             FixedAbsoluteError: config.Fixed?.Params?.ContainsKey(TrialRunner.AbsoluteErrorParameter) == true,
-            OpenEveryTrainer: UsesEnsemble(config) && IsRegression(config));
+            OpenEveryTrainer: UsesEnsemble(config) && IsRegression(config) && !ForecastsSeries(config));
 
         SearchResult search;
         try
@@ -1142,7 +1142,7 @@ public partial class TrainingRunner
     /// </summary>
     public static bool UsesFullRefit(TrainingConfig config)
         => SupportsFullRefit(config.Task)
-           && (config.RefitFull ?? (!string.IsNullOrEmpty(config.SplitTime) && !string.Equals(config.SplitTime, Forecasting.PanelRows.OriginColumn, StringComparison.Ordinal)));
+           && (config.RefitFull ?? (!string.IsNullOrEmpty(config.SplitTime) && !ForecastsSeries(config)));
 
     /// <summary>
     /// The kept trial — or the blend — fitted again on the training and the held-out rows, for the saved model
@@ -1479,6 +1479,10 @@ public partial class TrainingRunner
         var tempered = FoldCalibration.Temper(_mlContext, scored, config.LabelColumn, string.IsNullOrEmpty(config.WeightColumn) ? null : config.WeightColumn);
         return ReferenceEquals(tempered, scored) ? scored : ScoredOnce(tempered);
     }
+
+    // The regression that panel-forecasting trains on the rows it makes of many series.
+    private static bool ForecastsSeries(TrainingConfig config)
+        => string.Equals(config.SplitTime, Forecasting.PanelRows.OriginColumn, StringComparison.Ordinal);
 
     private static bool IsRegression(TrainingConfig config)
         => config.Task.Equals("regression", StringComparison.OrdinalIgnoreCase);
@@ -1982,10 +1986,10 @@ public partial class TrainingRunner
     /// <summary>
     /// Which regression trainers can learn this label: a Poisson regression is of counts, and ML.NET refuses a label below zero - every trial of it
     /// failed, and took its turn of the budget. The small network and the extra trees are tried where a blend is asked for: what they add is to be wrong
-    /// elsewhere than boosted trees. The random forest is not, unless it is <paramref name="named"/>: with the extra trees beside it, it took a quarter of such a search's
+    /// elsewhere than boosted trees. The random forest is not, unless it is <paramref name="named"/> or asked for (<paramref name="withForest"/>): with the extra trees beside it, it took a quarter of such a search's
     /// time and was one member in fourteen of its blends.
     /// </summary>
-    internal static Func<string, bool> RegressionTrainers(IDataView trainSet, string labelColumn, bool forABlend = false, IReadOnlyList<string>? named = null)
+    internal static Func<string, bool> RegressionTrainers(IDataView trainSet, string labelColumn, bool forABlend = false, IReadOnlyList<string>? named = null, bool withForest = false)
     {
         var belowZero = new Lazy<bool>(() => trainSet.Schema.GetColumnOrNull(labelColumn) is { Type: NumberDataViewType { RawType: var raw } } && raw == typeof(float)
             && trainSet.GetColumn<float>(labelColumn).Any(y => y < 0));
@@ -1994,7 +1998,7 @@ public partial class TrainingRunner
             "LightGbm" => LightGbmLoads.Value,
             "LbfgsPoissonRegression" => !belowZero.Value,
             NetworkTrainer.Name or ExtraTreesTrainer.Name => forABlend,
-            "FastForest" => !forABlend || named?.Any(n => string.Equals(n.Trim(), name, StringComparison.OrdinalIgnoreCase)) == true,
+            "FastForest" => !forABlend || withForest || named?.Any(n => string.Equals(n.Trim(), name, StringComparison.OrdinalIgnoreCase)) == true,
             _ => true,
         };
     }
@@ -2008,7 +2012,9 @@ public partial class TrainingRunner
         => RunWithMLoopSearchAsync(trainSet, testSet, config,
             Chosen(CandidateCatalog.Regression(RegressionTrainers(trainSet, config.LabelColumn,
                 // A run that trains recorded settings again trains what they name, also when only a search for a blend tries it.
-                UsesEnsemble(config) || config.Fixed is not null, config.Fixed is { } again ? [again.Name] : config.Trainers)), config),
+                UsesEnsemble(config) || config.Fixed is not null, config.Fixed is { } again ? [again.Name] : config.Trainers,
+                // Measured on ordinary tables only: the rows made of many series are searched as they were.
+                withForest: ForecastsSeries(config))), config),
             // A share of the label costs another pass over the scored rows, so a trial is measured by it only when it is what trials are ranked by.
             OptimizingMetric(config), (scored, label) => ScoreRegression(scored, label, shareOfLabel: OptimizingMetric(config) == "mape"), progress, cancellationToken,
             (model, predictions, _) =>

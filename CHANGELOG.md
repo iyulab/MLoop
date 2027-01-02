@@ -124,7 +124,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A regression that answers with a blend tries every trainer, and spends no time on the random forest.** The trainers were drawn by what they cost, so a run of 30 seconds
   could end without a trial of the neural network, which is several times better than the trees on some tables; and `FastForest` took a quarter of the time and was one member in fourteen
   of the blends. The search now tries every trainer once, then the leader's next starting settings, and leaves `FastForest` out. On 121 public tables over five splits not used while
-  building it, the error was lower on 33 (by up to 38 %), level on 78 and higher on 10 (by up to 4 %). A table searched on a sample keeps its order of trials. *Migration:* `--trainers`
+  building it, the error was lower on 33 (by up to 38 %), level on 78 and higher on 10 (by up to 4 %). A table searched on a sample keeps its order of trials, and `panel-forecasting` is searched as before. *Migration:* `--trainers`
   with `FastForest` among the names, or `training.trainers`, searches it as before; a run that keeps the single best trial (`--no-ensemble`) still tries it. The same seed tries its trials in another order.
 - **The classes of a multiclass model are listed in the order of their values, not of the rows they first appear in.** The folds of a search each began with another class, so what is taken over
   all of them by class - a blend's macro accuracy, the out-of-fold answers a metric script reads - could count one class as another. The probabilities keep their class names; only the order

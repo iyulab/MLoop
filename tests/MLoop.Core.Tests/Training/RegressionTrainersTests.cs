@@ -46,5 +46,6 @@ public class RegressionTrainersTests
         Assert.False(TrainingRunner.RegressionTrainers(data, "Y", forABlend: true)("FastForest"));
         Assert.False(TrainingRunner.RegressionTrainers(data, "Y", forABlend: true, ["LightGbm"])("FastForest"));
         Assert.True(TrainingRunner.RegressionTrainers(data, "Y", forABlend: true, ["LightGbm", "fastforest"])("FastForest"));
+        Assert.True(TrainingRunner.RegressionTrainers(data, "Y", forABlend: true, withForest: true)("FastForest"));
     }
 }
