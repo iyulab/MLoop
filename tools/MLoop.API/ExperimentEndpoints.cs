@@ -481,6 +481,7 @@ public static class ExperimentEndpoints
                 var (metrics, confusion) = evaluation;
                 if (evaluation.UntaughtClassNote is { } untaught)
                     warnings.Add(untaught);
+                warnings.AddRange(PredictionEngine.FarPastTraining(modelPath, resolvedTestPath, experiment.Config.InputSchema, labelColumn));
                 if (MLoop.Core.Evaluation.MetricSanitizer.UnmeasuredNote(metrics) is { } unmeasured)
                     warnings.Add(unmeasured);
 

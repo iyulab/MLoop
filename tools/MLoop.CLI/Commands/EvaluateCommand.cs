@@ -308,6 +308,8 @@ public static partial class EvaluateCommand
 
             if (untaught is not null)
                 WarningConsole.Warn(Markup.Escape(untaught));
+            foreach (var far in PredictionEngine.FarPastTraining(resolvedModelPath, resolvedTestDataFile, experimentData!.Config.InputSchema, experimentData.Config.LabelColumn))
+                WarningConsole.Warn(Markup.Escape(far));
 
             IReadOnlyList<EvaluationSlices.Slice>? slices = null;
             if (!string.IsNullOrWhiteSpace(sliceBy))

@@ -56,8 +56,10 @@ public class PredictionEngine
         if (trainedSchema != null)
         {
             var spelled = HeaderSpelling.AsTrained(inputDataPath, trainedSchema);
-            foreach (var warning in MLoop.Core.Prediction.ServedRowAudit.DescribeFile(
-                ReadCsvRows(spelled, trainedSchema, labelColumnOverride), trainedSchema, DriftEvaluator.TrainedMissingShares(modelPath)))
+            var trained = DriftEvaluator.TrainedProfile(modelPath);
+            IEnumerable<Dictionary<string, object>> Rows() => ReadCsvRows(spelled, trainedSchema, labelColumnOverride);
+            foreach (var warning in MLoop.Core.Prediction.ServedRowAudit.DescribeFile(Rows(), trainedSchema, trained?.MissingShares)
+                .Concat(MLoop.Core.Prediction.ServedRowAudit.DescribeFarPast(Rows(), trained)))
                 Notices.Warn(warning);
             var mappingResult = _categoricalMapper.PreprocessPredictionData(
                 spelled,
@@ -788,7 +790,10 @@ public class PredictionEngine
         CategoricalMapper.UnknownValueStrategy unknownStrategy = CategoricalMapper.UnknownValueStrategy.Auto)
     {
         var service = new PredictionService(_mlContext);
-        return service.Predict(rows, schema, modelPath, taskType, labelColumn, interval, unknownStrategy);
+        var result = service.Predict(rows, schema, modelPath, taskType, labelColumn, interval, unknownStrategy);
+        var far = MLoop.Core.Prediction.ServedRowAudit.DescribeFarPast(rows, DriftEvaluator.TrainedProfile(modelPath));
+        return far.Count == 0 ? result
+            : new PredictionResult { TaskType = result.TaskType, Rows = result.Rows, Metadata = result.Metadata, Warnings = [.. result.Warnings ?? [], .. far] };
     }
 
     /// <summary>
@@ -812,6 +817,12 @@ public class PredictionEngine
 
         return [.. ReadCsvRows(csvPath, trainedSchema, labelColumn)];
     }
+
+    /// <summary>What to say of the numbers of a prepared file that lie far past every one the model at <paramref name="modelPath"/> was trained on; empty where nothing is known of its training rows.</summary>
+    public static IReadOnlyList<string> FarPastTraining(string modelPath, string csvPath, InputSchemaInfo? trainedSchema, string? labelColumn)
+        => DriftEvaluator.TrainedProfile(modelPath) is { Features.Count: > 0 } trained && File.Exists(csvPath)
+            ? MLoop.Core.Prediction.ServedRowAudit.DescribeFarPast(ReadCsvRows(csvPath, trainedSchema, labelColumn), trained)
+            : [];
 
     /// <summary>The rows of <see cref="LoadCsvAsRows"/> one at a time, for a reader that keeps none of them.</summary>
     public static IEnumerable<Dictionary<string, object>> ReadCsvRows(string csvPath, InputSchemaInfo? trainedSchema, string? labelColumn)

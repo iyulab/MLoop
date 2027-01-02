@@ -60,6 +60,10 @@ public class PrepStepsWhenScoringApiTests : IClassFixture<TestWebApplicationFact
         (await JobWait.UntilCompletedAsync(_client, job.GetProperty("jobId").GetString())).GetProperty("promoted").GetBoolean().Should().BeTrue();
         var withZero = await ScoreAsync(new { x = 5, c = 0 });
 
+        // A number far past every one of training is answered, and said to be.
+        (await PostAsync("/predict?name=prepared", new[] { new { x = 5000, c = 0 } })).GetProperty("warnings").EnumerateArray().Select(w => w.GetString())
+            .Should().Contain(w => w!.StartsWith("Column 'x' is far past every value the model was trained on in 1 of 1 row(s): 5000"));
+
         // What `mloop train` records for a model whose prep: renames raw to x and fills c with 0.
         var record = Directory.GetFiles(Path.Combine(_factory.TestProjectRoot, "models", "prepared", "staging"), "config.json", SearchOption.AllDirectories).Single();
         var config = JsonNode.Parse(await File.ReadAllTextAsync(record))!;

@@ -912,6 +912,12 @@ mloop predict --output results/forecast.csv
 mloop predict --unknown-strategy use-most-frequent     # Handle unseen categorical values
 ```
 
+**A number far past every one of training is said.** When a column of the rows holds a number farther past the training file's largest or smallest than those two are apart, `predict` warns with the
+column, how many rows, the farthest value and what training had; `evaluate`, `POST /predict` and `POST /evaluate` say the same. The rows are answered: a tree answers them as the largest it knew, and a linear
+model or a network - a member of a blend too - goes on in a straight line, so a column that had 0 to 138 and is given 3,600 can move the answer many times farther than any label. Look first for another
+unit or a mistyped value; if the values are right, the model needs rows like them. It is rare on rows like those of training (one test file in fifteen held such a row, over 121 public tables), and a column that only
+counts up (`trend` in `drift-profile.json`) is passed over. A model trained before its range was recorded says nothing.
+
 ### `mloop list`
 
 List all experiments with status and metrics.

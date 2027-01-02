@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`predict`, `evaluate`, `POST /predict` and `POST /evaluate` say when a number lies far past every one the model was trained on.** A column that had 0 to 138 in training and was given
+  3,600 was answered with nothing said, and a blend with a linear member answered several times the largest label. The warning names the column, the rows, the farthest value and the range of training, when a value is
+  farther past it than it is wide. Answers do not change. `drift-profile.json` has `fileMin` and `fileMax` for a column whose ends the profile's 20,000 sampled rows missed.
 - **`forecasting` records how far its forecasts missed beside the last value repeated.** The forecasts from earlier points of the series that fit the width of the band are now also scored against
   the last known value: `backtest_mae`, `last_value_mae` and `backtest_origins` among the run's metrics, and both errors in the diagnostics. They are numbers to read, not a verdict: over some
   two thousand public series, fewer than half of the models that lost on earlier points lost on the later ones too, so nothing is warned about or refused for them.
