@@ -2,6 +2,7 @@ using Microsoft.ML;
 using Microsoft.ML.Trainers;
 using Microsoft.ML.Trainers.FastTree;
 using Microsoft.ML.Trainers.LightGbm;
+using Microsoft.ML.Transforms;
 using MLoop.Search.Networks;
 using MLoop.Search.Trees;
 using MLoop.Search.Tuning;
@@ -432,10 +433,11 @@ public static class CandidateCatalog
             }
             : candidate;
 
-    // The label as a key for the trainer, and the predicted key back as the label's value.
+    // The label as a key for the trainer, and the predicted key back as the label's value. The classes are numbered by their values, not by the row each is first
+    // seen in: a search's fold models each see other rows, and their answers are put together by the class's number (OutOfFoldScores.Class).
     private static IEstimator<ITransformer> KeyedLabel<TTransformer>(MLContext ml, TrainerColumns columns, IEstimator<TTransformer> trainer)
         where TTransformer : class, ITransformer
-        => ml.Transforms.Conversion.MapValueToKey(columns.Label)
+        => ml.Transforms.Conversion.MapValueToKey(columns.Label, keyOrdinality: ValueToKeyMappingEstimator.KeyOrdinality.ByValue)
             .Append(trainer)
             .Append(ml.Transforms.Conversion.MapKeyToValue("PredictedLabel"));
 

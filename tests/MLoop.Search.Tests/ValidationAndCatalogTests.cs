@@ -379,6 +379,33 @@ public sealed class ValidationAndCatalogTests
             CandidateCatalog.Multiclass().Select(c => c.Name));
     }
 
+    /// <summary>
+    /// The models of a search's folds see the rows begin with different classes, and their answers are put together by the class's number: the number a class has
+    /// must not depend on the rows' order.
+    /// </summary>
+    [Fact]
+    public void AClassHasTheSameNumber_WhicheverRowComesFirst()
+    {
+        var ml = new MLContext(seed: 1);
+        var random = new Random(5);
+        string[] classes = ["low", "mid", "high"];
+        var rows = Enumerable.Range(0, 90).Select(i =>
+            new ClassRow { Label = classes[i % 3], Features = [(float)(i % 3 + random.NextDouble()), (float)random.NextDouble()] }).ToList();
+        var candidate = CandidateCatalog.Multiclass().Single(c => c.Name == "LbfgsMaximumEntropy");
+
+        string[] NumberedAfter(IEnumerable<ClassRow> order)
+        {
+            var data = ml.Data.LoadFromEnumerable(order.ToList());
+            var scored = candidate.Build(ml, candidate.Space.PointAt(candidate.Space.Default), new TrainerColumns("Label", "Features"), new SearchSettings()).Fit(data).Transform(data);
+            VBuffer<ReadOnlyMemory<char>> names = default;
+            scored.Schema["Score"].GetSlotNames(ref names);
+            return [.. names.DenseValues().Select(n => n.ToString())];
+        }
+
+        Assert.Equal(["high", "low", "mid"], NumberedAfter(rows));
+        Assert.Equal(["high", "low", "mid"], NumberedAfter(Enumerable.Reverse(rows)));
+    }
+
     private sealed class WeightedClassRow
     {
         public string Label { get; set; } = "";
