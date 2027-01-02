@@ -1553,11 +1553,11 @@ public partial class TrainingRunner
     /// real Probability column on the exact model that gets persisted and served.
     /// </summary>
     public static ITransformer EnsureCalibratedModel(
-        MLContext mlContext, ITransformer model, IDataView predictions, string labelColumn, bool hasProbability)
+        MLContext mlContext, ITransformer model, IDataView predictions, string labelColumn, bool hasProbability, string? weightColumn = null)
     {
         if (hasProbability) return model;
 
-        var calibrator = mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: labelColumn, scoreColumnName: "Score");
+        var calibrator = mlContext.BinaryClassification.Calibrators.Platt(labelColumnName: labelColumn, scoreColumnName: "Score", exampleWeightColumnName: weightColumn);
         var calibratorTransformer = calibrator.Fit(predictions);
         return model.Append(calibratorTransformer);
     }
