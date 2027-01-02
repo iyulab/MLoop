@@ -54,8 +54,9 @@ public sealed class RefitReproducesTests
     {
         var ml = new MLContext(1);
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "iris.csv");
-        var data = ml.Data.ShuffleRows(ml.Data.LoadFromTextFile<Row>(path, separatorChar: ',', hasHeader: true), seed: 3);
-        var split = ml.Data.TrainTestSplit(data, 0.2, seed: 42);
+        var data = ml.Data.ShuffleRows(ml.Data.LoadFromTextFile<Row>(path, separatorChar: ',', hasHeader: true), seed: 8);
+        // A split on which the top trial's refit does collapse: of 24 drawn, four do.
+        var split = ml.Data.TrainTestSplit(data, 0.2, seed: 2);
         var roles = new ColumnRoles("Species",
             [new("SepalLength", ColumnRole.Numeric), new("SepalWidth", ColumnRole.Numeric), new("PetalLength", ColumnRole.Numeric), new("PetalWidth", ColumnRole.Numeric)]);
         // The space the collapse was seen in, written out: the guard is what is tested, not which penalties the catalog searches.
@@ -74,7 +75,7 @@ public sealed class RefitReproducesTests
         var result = new TrialRunner(request, null).Run(split.TrainSet, roles);
 
         var learned = ml.MulticlassClassification.Evaluate(result.Model.Transform(split.TrainSet), "Species").MicroAccuracy;
-        // The search's top score is the linear model's, which refit to 0.667 on these rows when nothing checked it: the guard ran
+        // The search's top score is the linear model's, whose refit falls short of it on these rows: the guard ran
         // and another trainer's refit stands in.
         Assert.Equal("SdcaMaximumEntropy", result.TopScoring.Trainer);
         Assert.True(result.RefitNotReproduced, $"top {result.TopScoring.Trainer}, kept {result.Best.Trainer}");
