@@ -48,7 +48,7 @@ def within_one_se(mean, se):
 SYSTEMS = ['mloop', 'mloop-defaults', 'flaml', 'flaml-nogbm', 'lightgbm', 'xgboost', 'automl-legacy']
 # run only when named in --systems: the blend costs an extra search's worth of time;
 # the single-family FLAML arms attribute a gap to a learner family
-OPTIONAL_SYSTEMS = ['mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-random-refit', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
+OPTIONAL_SYSTEMS = ['mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-by-time-fifth', 'mloop-by-time-fifth-refit', 'mloop-random-fifth', 'mloop-random-refit', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # the optional systems that stand for another searcher (or a restriction of one) and are read against `mloop` in their own table
 OTHER_SYSTEMS = ['mloop-refit', 'flaml-lgbm', 'flaml-forest', 'autogluon']
 # rows `mloop-refit` holds back for the model's own test; `mloop` holds back 5 % (the product's own `train` needs a test partition)
@@ -254,7 +254,7 @@ def run_mloop(mloop, entry, work, budget, aligned, ensemble=False, train_rows=No
     started = time.time()
     train = subprocess.run(mloop + ['train', os.path.join(work, 'train.csv'), '--label', entry['target'],
                                     '--task', TASK_FLAG[entry['task']], '--time', str(budget), '--no-promote', '--json']
-                           + (['--metric', OPTIMIZE[entry['task']], '--test-split', '%.6f' % test_split(train_rows)] if aligned else [])
+                           + (['--metric', OPTIMIZE[entry['task']], '--test-split', '%.6f' % (0.2 if os.environ.get('BENCH_FIFTH') else test_split(train_rows))] if aligned else [])
                            + (['--ensemble'] if ensemble else ['--no-ensemble'] if aligned else []) + list(extra),
                            cwd=project, capture_output=True, text=True)
     wall = time.time() - started
@@ -499,10 +499,11 @@ def run_all(args):
                         print(entry['name'], seed, name, json.dumps(result.get('test') or result.get('error'))[:100], flush=True)
                     continue
                 try:
-                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-random-refit', 'mloop-refit'):
+                    if system in ('mloop', 'mloop-defaults', 'mloop-ensemble', 'mloop-ensemble-no-dates', 'mloop-by-time', 'mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-by-time-fifth', 'mloop-by-time-fifth-refit', 'mloop-random-fifth', 'mloop-random-refit', 'mloop-refit'):
+                        os.environ['BENCH_FIFTH'] = '1' if 'fifth' in system else ''
                         os.environ['MLOOP_EXP_TIME'] = 'random' if system.endswith('search-random') else 'forward' if system.endswith('forward') else ''
                         result = run_mloop(mloop, entry, work, args.budget, aligned=system != 'mloop-defaults', ensemble=system != 'mloop' and system != 'mloop-defaults' and system != 'mloop-refit',
-                                           extra=(['--split-time', entry['later']] if 'by-time' in system else []) + (['--refit-full'] if system in ('mloop-by-time-refit', 'mloop-by-time-search-random', 'mloop-by-time-forward', 'mloop-random-refit') else []),
+                                           extra=(['--split-time', entry['later']] if 'by-time' in system else []) + (['--refit-full'] if 'refit' in system or system in ('mloop-by-time-search-random', 'mloop-by-time-forward') else []),
                                            ignored=[c for c in entry['dates'] if c in df] if system == 'mloop-ensemble-no-dates' else (),
                                            train_rows=len(train) if system == 'mloop-refit' else None)
                     elif system == 'automl-legacy':
