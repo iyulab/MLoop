@@ -68,6 +68,15 @@ public class FirstTrialOverrunTests
     }
 
     [Fact]
+    public void AModelFittedOnPartOfTheRows_SaysOnHowMany()
+    {
+        var sentence = TrainingRunner.SampledSearchNotice(new SamplingOutcome(1_000_000, 10_000, RefitRows: 120_000, ProbeSeconds: 9), 60);
+
+        Assert.Contains($"the model was fitted on {120_000:N0} rows", sentence, StringComparison.Ordinal);
+        Assert.DoesNotContain("the same", sentence, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ASearchOnAllTheRows_SaysNothingAboutASample()
     {
         Assert.Null(TrainingRunner.SampledSearchNotice(null, 60));

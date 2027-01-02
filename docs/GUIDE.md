@@ -263,7 +263,8 @@ maximum-entropy L-BFGS took 0.9 s. So a multiclass search opens with a trainer t
 five classes or more, and from 50,000 training rows the search times its own first trial on a sample of 10,000 rows
 first: when that trial on all the rows would take more than a tenth of `--time`, the trials run on the largest sample
 of 10,000 × 2^k rows for which it would not, and the chosen settings are fitted on all the rows — or, when that fit
-would take more than half of `--time`, on the sample (a warning says which; a longer `--time` buys more rows). On generated tables
+would take more than half of `--time`, on the sample and as many more rows as the time left pays for (a warning says how many;
+a longer `--time` buys more). On generated tables
 (Linux x64 runner with four cores, 20 numeric columns, `--time 60`) training took 66–71 s at 100,000 rows and
 84–131 s at 1,000,000 (the longest where the search found a forest of thousands of trees). The worst case, 1,000,000 rows and 100 classes, took 884 s and 8 GB before the search
 learned to size itself, and takes 108 s and 0.9 GB now.

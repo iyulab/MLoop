@@ -341,6 +341,7 @@ public sealed class TrialRunner
         var searchKeys = (IReadOnlyList<string>)keys;
         var searchTies = ties;
         SamplingOutcome? sampling = null;
+        bool[]? sampled = null;
         int[]? sampledRows = null;   // the partition's row at each place of the sample
         if (_request.SampleLargeTables && keys.Length >= SearchSample.ProbeRows)
         {
@@ -357,6 +358,7 @@ public sealed class TrialRunner
                 searchTrain = SearchSample.Rows(new MLContext(settings.Seed), train, keep,
                     cache: trainInMemory ? searchRows * SearchSample.CopyBelow <= keys.Length : KeepsRowsInMemory(searchRows, train.Schema.Count, textColumns));
                 searchKeys = [.. keys.Where((_, i) => keep[i])];
+                sampled = keep;
                 sampledRows = [.. Enumerable.Range(0, keys.Length).Where(i => keep[i])];
                 searchTies = ties.Kept(keep);
             }
@@ -565,11 +567,18 @@ public sealed class TrialRunner
         }
         var winner = Choose(scored, top);
         // The model is fitted on all the rows unless the search ran on a sample and a refit on all of them would take more than
-        // the share of the budget SearchSample allows — then on the sample, which is what the time bought.
-        var refitRows = scale > 1 && !SearchSample.RefitsOnAllRows(
-            keys.Length, searchKeys.Count, winner.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1), _request.Budget.TotalSeconds)
-            ? searchKeys.Count : keys.Length;
-        var refitData = refitRows == keys.Length ? train : searchTrain;
+        // the share of the budget SearchSample allows — then on the sample and as many more rows as the time left pays for.
+        var winnerRefitSeconds = winner.FitSeconds * plan.Parts / Math.Max(plan.Parts - 1, 1);
+        // The partition is read from its file when it is too big to keep, all of it for every pass over a part: no more rows than can be kept are taken then.
+        bool Kept(int rows) => trainInMemory ? (long)rows * SearchSample.CopyBelow <= keys.Length : KeepsRowsInMemory(rows, train.Schema.Count, textColumns);
+        var refitRows = sampled is null || SearchSample.RefitsOnAllRows(keys.Length, searchKeys.Count, winnerRefitSeconds, _request.Budget.TotalSeconds)
+            ? keys.Length
+            : SearchSample.RowsToRefit(keys.Length, searchKeys.Count, winnerRefitSeconds,
+                (_request.BudgetWithBlend ?? _request.Budget).TotalSeconds * (1 - BlendOverheadShare) - clock.Elapsed.TotalSeconds,
+                trainInMemory ? null : Kept);
+        var refitData = refitRows == keys.Length ? train
+            : refitRows == searchKeys.Count ? searchTrain
+            : SearchSample.Rows(new MLContext(settings.Seed), train, SearchSample.Widened(keys, _request.Stratify, sampled!, refitRows, settings.Seed), Kept(refitRows));
 
         // The refit fits in a context of its own: the winner's trial context may carry the budget's cut, set as
         // the trial finished — measured on a CI runner, the refit then died with OperationCanceledException.
@@ -842,7 +851,9 @@ public sealed class TrialRunner
     // The refit the search reserves time for: on all the rows (the sample's fit scaled by the rows) when that is within the share of
     // the budget SearchSample allows, else the sample's own.
     private double RefitReserve(double sampleRefitSeconds, double scale)
-        => scale > 1 && sampleRefitSeconds * scale <= SearchSample.RefitShare * _request.Budget.TotalSeconds ? sampleRefitSeconds * scale : sampleRefitSeconds;
+        => scale > 1 && sampleRefitSeconds * scale <= SearchSample.RefitShare * _request.Budget.TotalSeconds ? sampleRefitSeconds * scale
+            : scale > 1 && _request.BudgetWithBlend is null ? Math.Max(sampleRefitSeconds, SearchSample.PartRefitShare * _request.Budget.TotalSeconds)
+            : sampleRefitSeconds;
 
     /// <summary>The most members a blend is fitted from (<see cref="Ensemble.EnsembleSelection.DefaultMaxMembers"/>), and how far past its estimate their fit may run.</summary>
     private const double BlendFitSlack = 1.25, BlendOverheadShare = 0.03;

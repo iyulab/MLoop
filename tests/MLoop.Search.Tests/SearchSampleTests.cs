@@ -74,6 +74,34 @@ public sealed class SearchSampleTests
     public void ARefitOnAllTheRows_IsMadeWhenItsPredictionFitsHalfTheBudget(int rows, int sampleRows, double sampleSeconds, double budget, bool expected)
         => Assert.Equal(expected, SearchSample.RefitsOnAllRows(rows, sampleRows, sampleSeconds, budget));
 
+    [Theory]
+    [InlineData(1_000_000, 10_000, 1.0, 13.0, 100_000)]   // ten fits of the sample, each with a quarter to spare
+    [InlineData(1_000_000, 10_000, 1.0, 1.0, 10_000)]     // not even one: the sample, as before
+    [InlineData(1_000_000, 10_000, 1.0, -5.0, 10_000)]    // the search ran over
+    [InlineData(25_000, 10_000, 1.0, 60.0, 25_000)]       // never more than there are
+    public void ARefitOnPartOfTheRows_IsOnAsManyAsTheTimeLeftPaysFor(int rows, int sampleRows, double sampleSeconds, double left, int expected)
+        => Assert.Equal(expected, SearchSample.RowsToRefit(rows, sampleRows, sampleSeconds, left));
+
+    [Theory]
+    [InlineData(45_000, 40_000)]   // the most whole samples under it
+    [InlineData(5_000, 10_000)]    // the sample itself is never given up
+    public void ARefitOnPartOfTheRows_TakesNoMoreThanMayBeKept(int most, int expected)
+        => Assert.Equal(expected, SearchSample.RowsToRefit(1_000_000, 10_000, 1.0, 130, rows => rows <= most));
+
+    [Fact]
+    public void AWidenedSample_KeepsTheRowsItHad_AndEachClassesShare()
+    {
+        var keys = Enumerable.Range(0, 100_000).Select(i => (i % 10) switch { < 6 => "a", < 9 => "b", _ => "c" }).ToArray();
+        var sample = SearchSample.Stratified(keys, stratify: true, 10_000, seed: 3);
+        var wider = SearchSample.Widened(keys, stratify: true, sample, 40_000, seed: 3);
+
+        Assert.Equal(40_000, wider.Count(k => k));
+        Assert.DoesNotContain(Enumerable.Range(0, keys.Length), i => sample[i] && !wider[i]);
+        Assert.InRange(keys.Where((_, i) => wider[i]).Count(k => k == "a"), 23_980, 24_020);
+        Assert.InRange(keys.Where((_, i) => wider[i]).Count(k => k == "c"), 3_980, 4_020);
+        Assert.All(SearchSample.Widened(keys, stratify: true, sample, keys.Length, seed: 3), Assert.True);
+    }
+
     // ---- the sample ----
 
     [Fact]
@@ -219,11 +247,45 @@ public sealed class SearchSampleTests
         Assert.Equal(SearchSample.ProbeRows + 5_000, sampling.Rows);
         Assert.InRange(sampling.SearchRows, SearchSample.ProbeSample, sampling.Rows - 1);
         Assert.Equal(sampling.SearchRows, result.Folds.FoldOf.Count);   // the folds are the sample's
-        Assert.True(sampling.RefitRows == sampling.Rows || sampling.RefitRows == sampling.SearchRows);
+        Assert.InRange(sampling.RefitRows, sampling.SearchRows, sampling.Rows);
         Assert.True(sampling.ProbeSeconds > 0);
         Assert.NotNull(sampling.FirstTrialSeconds);
         Assert.NotEmpty(result.Trials);
         Assert.Equal(sampling.Rows, result.Model.Transform(data).GetColumn<bool>("PredictedLabel").Count());
+    }
+
+    [Fact]
+    public void TimeTheSearchLeaves_IsSpentOnMoreRowsThanItsSample()
+    {
+        var ml = new MLContext(seed: 1);
+        var (data, roles) = Table(ml, SearchSample.ProbeRows + 10_000);
+        // A fit takes 5 ms for every thousand rows, so 10,000 rows are searched. All 60,000 take 0.3 s at the least, over half of 0.5 s; the run's own minute has room, however slow the machine.
+        var logistic = CandidateCatalog.Binary(name => name == "LbfgsLogisticRegression").Single();
+        var fitted = new List<long>();
+        var slow = logistic with { Build = (context, point, columns, settings) => new SlowByRows(logistic.Build(context, point, columns, settings), fitted) };
+
+        // Two trials, and a blend's share of the time left over: the blend's own budget is the run's.
+        var request = Request(ml, TimeSpan.FromSeconds(0.5), sample: true, maxTrials: 2) with { Candidates = [slow], BudgetWithBlend = TimeSpan.FromMinutes(1) };
+        var result = new TrialRunner(request).Run(data, roles);
+
+        var sampling = Assert.IsType<SamplingOutcome>(result.Sampling);
+        Assert.True(sampling.Sampled);
+        Assert.True(sampling.RefitRows > sampling.SearchRows, $"{sampling.RefitRows} of {sampling.SearchRows}");
+        Assert.Equal(sampling.RefitRows, fitted[^1]);
+        Assert.Equal(sampling.RefitRows, result.RefitRows);
+    }
+
+    private sealed class SlowByRows(IEstimator<ITransformer> inner, List<long> fitted) : IEstimator<ITransformer>
+    {
+        public ITransformer Fit(IDataView input)
+        {
+            var rows = input.GetColumn<bool>("Label").LongCount();
+            fitted.Add(rows);
+            Thread.Sleep((int)(rows / 200));
+            return inner.Fit(input);
+        }
+
+        public SchemaShape GetOutputSchema(SchemaShape inputSchema) => inner.GetOutputSchema(inputSchema);
     }
 
     [Fact]

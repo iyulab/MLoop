@@ -41,6 +41,12 @@ public static class SearchSample
     public const double RefitShare = 0.5;
 
     /// <summary>
+    /// The share of the time budget the search leaves for a refit on part of the rows when one on all of them is over <see cref="RefitShare"/>. A
+    /// run that may blend leaves that much already (<see cref="SearchRequest.BudgetWithBlend"/>), and a blend, fitted on all the rows, is as far out of reach.
+    /// </summary>
+    public const double PartRefitShare = 0.3;
+
+    /// <summary>
     /// A sample of at most one in this many of the rows, taken from a table already in memory, is copied there: every pass of a trainer
     /// over a view that skips the rest reads all of the rows (a model of hundreds of iterations makes hundreds of passes), and a copy this small
     /// costs a quarter of the table's memory at most. A larger sample is read through the table in memory instead of being copied.
@@ -101,6 +107,41 @@ public static class SearchSample
     /// </summary>
     public static bool RefitsOnAllRows(long rows, int sampleRows, double sampleRefitSeconds, double budgetSeconds)
         => sampleRows >= rows || sampleRefitSeconds * rows / sampleRows <= RefitShare * budgetSeconds;
+
+    /// <summary>
+    /// The rows a refit is made on when one on all of them is not (<see cref="RefitsOnAllRows"/>): as many times the sample as the time left
+    /// pays for, by the sample's own fit, and the sample at the least. More rows make a better model of the same settings, and the time a refit on
+    /// all the rows would have overrun is otherwise left unspent.
+    /// </summary>
+    /// <param name="rows">Rows of the training partition.</param>
+    /// <param name="sampleRows">Rows the search ran on.</param>
+    /// <param name="sampleRefitSeconds">How long a fit on the sample takes.</param>
+    /// <param name="secondsLeft">The time left of the run's budget.</param>
+    /// <param name="allowed">Whether a fit may take that many rows, or null when any number will do.</param>
+    public static int RowsToRefit(long rows, int sampleRows, double sampleRefitSeconds, double secondsLeft, Func<int, bool>? allowed = null)
+    {
+        var most = (int)Math.Min(rows, Math.Max(Math.Floor(secondsLeft / (RefitSlack * Math.Max(sampleRefitSeconds, 1e-6))), 1) * sampleRows);
+        while (most > sampleRows && allowed?.Invoke(most) == false)
+            most = Math.Max(most - sampleRows, sampleRows);
+        return most;
+    }
+
+    /// <summary>How far past its estimate a refit on more rows than the sample may run: the time is scaled up from a fit on few of them.</summary>
+    internal const double RefitSlack = 1.25;
+
+    /// <summary>
+    /// <paramref name="kept"/> and as many other rows as make <paramref name="size"/>, each class keeping its share. The rows already kept stay:
+    /// a refit is checked against the rows its trial was validated on, and has to have learned them.
+    /// </summary>
+    internal static bool[] Widened(IReadOnlyList<string> keys, bool stratify, bool[] kept, int size, int seed)
+    {
+        var rest = Enumerable.Range(0, keys.Count).Where(i => !kept[i]).ToArray();
+        var more = Stratified([.. rest.Select(i => keys[i])], stratify, Math.Max(size - (keys.Count - rest.Length), 0), seed);
+        var keep = (bool[])kept.Clone();
+        for (var i = 0; i < rest.Length; i++)
+            keep[rest[i]] |= more[i];
+        return keep;
+    }
 
     /// <summary>
     /// A sample of <paramref name="size"/> rows: with <paramref name="stratify"/>, <paramref name="keys"/> are the rows' label keys and each key keeps its share, rows drawn by <paramref name="seed"/>. The keep flags are by row position; the same

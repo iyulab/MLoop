@@ -111,6 +111,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A large table's model learns more of its rows.** When a fit on all the rows would take more than half of the time limit, the chosen settings were fitted on the sample the
+  search ran on, and the rest of the time was left unspent; they are now fitted on that sample and as many more rows as the time left pays for. The warning says how many. A run
+  on such a table takes nearer to its time limit than it did.
 - **Breaking: training answers with a blend of the best trials by default.** What `--ensemble` asked for is now what `mloop train` and `POST /train` do in binary and multiclass
   classification and regression when the time limit is 20 seconds or more; the single best trial still stands where no blend scores better out of fold. On 25 public tables that were not
   used to build it, over five splits, the blend was better on 18, level on 7 and worse on none, in 20 seconds and in 60 alike.
@@ -171,6 +174,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Multiclass LightGBM no longer diverges at the learning rate the search starts from.** From 50,000 rows, on a table with a rare class or ten classes and more, a few trees could
+  score worse than answering with the classes' shares: a search on a sample then chose settings that failed when they were fitted on more rows, and the run ended with "No refit
+  reproduced its validated score" or with a weaker trainer. What one tree adds to a score is now bounded (`max_delta_step` is 2 over the learning rate).
 - **An x64 process on Apple silicon is told why time-series training cannot run in it.** It was told that no build of the library exists for the machine; the x64 library is there and lacks an OpenMP runtime beside it, and the message now says which file to put where.
 - **`mloop validate` reads the `expression` of an `add-column` step.** One it does not know, or a `concat:` of one column, passed validation and stopped the run. The guide now shows both forms, `copy:` and `concat:`.
 - **`retrain` and `sample create` follow a `prep:` step that makes or renames a column.** The labeled answers were written with the columns the steps had made and without the ones they were made
