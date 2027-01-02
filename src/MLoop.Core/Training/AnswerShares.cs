@@ -42,6 +42,15 @@ public static class AnswerShares
     public static bool Supports(string? task)
         => Models.TaskTypes.Canonical(task) is "binary-classification" or "multiclass-classification";
 
+    /// <summary>
+    /// Why columns declared <see cref="TypeName"/> cannot be read in a run split by <paramref name="splitTime"/>, or <c>null</c>. The shares a training row is given
+    /// are counted on rows before and after it: the search would choose its model with answers of the periods it is scored on.
+    /// </summary>
+    public static string? SplitTimeConflict(IReadOnlyList<string> declared, string? splitTime)
+        => declared.Count == 0 || string.IsNullOrWhiteSpace(splitTime) ? null
+            : $"split time '{splitTime.Trim()}': column {string.Join(", ", declared.Select(c => $"'{c}'"))} is declared type: {TypeName}, whose shares count the answers of later rows too, " +
+              "so the model would be chosen knowing what came after. Declare it text or categorical, or leave split_time unset.";
+
     /// <summary>The columns declared <see cref="TypeName"/>.</summary>
     public static IReadOnlyList<string> Declared(IReadOnlyDictionary<string, string>? overrides)
         => [.. (overrides ?? new Dictionary<string, string>()).Where(o => IsType(o.Value)).Select(o => o.Key)];

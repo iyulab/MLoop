@@ -356,7 +356,8 @@ public static class ModelTrainingConfig
         if (definition.Columns?.FirstOrDefault(c => string.Equals(c.Key.Trim(), time, StringComparison.OrdinalIgnoreCase)) is { Key: not null } declared
             && !string.Equals(declared.Value.Type, "ignore", StringComparison.OrdinalIgnoreCase))
             return $"split time '{time}' is also declared as a {declared.Value.Type} column in mloop.yaml; the time itself is never a feature — the model is asked about times past the ones it has seen. Make a feature of its parts with the prep step extract-date.";
-        return null;
+        return MLoop.Core.Training.AnswerShares.SplitTimeConflict(
+            [.. (definition.Columns ?? []).Where(c => MLoop.Core.Training.AnswerShares.IsType(c.Value.Type)).Select(c => c.Key)], time);
     }
 
     /// <summary>What the definition asks a regression to learn in the label's place, as it is spelled in <see cref="MLoop.Core.Training.LogLabel.Name"/>; null for the label itself.</summary>

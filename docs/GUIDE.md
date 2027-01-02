@@ -650,7 +650,8 @@ keep both readings, declare a copy made with `add-column` (above).
 
 A training row never reads its own answer: its shares are counted without its part of the rows. Rows that belong together (one incident written as
 several rows, one customer's orders) still tell about each other, and a split by row then scores too well; name what they share with `split_group:`. A
-value training did not hold is read as one nothing is known of. Such a model is not exported to ONNX, and `portable: true` refuses it.
+value training did not hold is read as one nothing is known of. Such a model is not exported to ONNX, and `portable: true` refuses it. So does
+a split by time (`split_time:`): the shares count the answers of later rows too.
 
 **A text column can also be read through a text encoder.** With `encoder:` (an installed text encoder — `mloop
 encoder install multilingual-minilm` — which runs on ONNX Runtime, `mloop runtime install onnxruntime`; training refuses

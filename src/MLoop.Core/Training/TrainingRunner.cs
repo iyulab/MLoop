@@ -333,6 +333,8 @@ public partial class TrainingRunner
             throw new InvalidOperationException($"Splitting by the time in '{config.SplitTime}' applies to binary-classification, multiclass-classification and regression, not '{config.Task}'.");
         if (!string.IsNullOrEmpty(config.SplitTime) && !string.IsNullOrEmpty(config.SplitGroup))
             throw new InvalidOperationException($"The rows are split by the groups of '{config.SplitGroup}' or by the time in '{config.SplitTime}', not by both.");
+        if (AnswerShares.SplitTimeConflict(AnswerShares.Declared(config.ColumnOverrides), config.SplitTime) is { } sharesOfLaterRows)
+            throw new InvalidOperationException(sharesOfLaterRows);
         if (!string.IsNullOrEmpty(config.LabelTransform) && !(IsRegression(config) && config.LabelTransform == LogLabel.Name))
             throw new InvalidOperationException($"label_transform '{config.LabelTransform}' on '{config.Task}': a regression can learn its label as '{LogLabel.Name}', and no other task or transformation is supported.");
         if (config.RefitFull && !SupportsFullRefit(config.Task))

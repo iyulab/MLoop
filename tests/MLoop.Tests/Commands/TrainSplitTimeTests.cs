@@ -123,6 +123,11 @@ public sealed class TrainSplitTimeTests : IDisposable
             ModelTrainingConfig.SplitTimeConflict(Definition(columns: new() { ["day"] = new ColumnOverride { Type = "numeric" } })));
 
     [Fact]
+    public void AColumnReadByTheAnswersOfLaterRows_IsRefused()
+        => Assert.Contains("'place'",
+            ModelTrainingConfig.SplitTimeConflict(Definition("binary-classification", columns: new() { ["place"] = new ColumnOverride { Type = "answer-shares" } })));
+
+    [Fact]
     public async Task AFileThatCannotBeSplitByIt_IsRefusedBeforeAnExperimentExists()
     {
         async Task<string?> RefusalAsync(string csv, ModelDefinition definition)

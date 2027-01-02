@@ -113,7 +113,7 @@ public class AnswerSharesTests
         })];
     }
 
-    private static async Task<(TrainedModel Trained, MLContext Ml, IDataView Data)> Train(List<Row> rows, string task = "multiclass-classification", bool refit = false, bool blend = false)
+    private static async Task<(TrainedModel Trained, MLContext Ml, IDataView Data)> Train(List<Row> rows, string task = "multiclass-classification", bool refit = false, bool blend = false, string? splitTime = null)
     {
         var ml = new MLContext(42);
         var all = ml.Data.LoadFromEnumerable(rows);
@@ -130,6 +130,7 @@ public class AnswerSharesTests
             ColumnOverrides = new() { ["place"] = AnswerShares.TypeName },
             RefitFull = refit,
             Ensemble = blend,
+            SplitTime = splitTime,
         });
         return (trained, ml, data);
     }
@@ -182,6 +183,15 @@ public class AnswerSharesTests
         Assert.Contains("'Place'", refusal.Message);
         Assert.Contains(AnswerShares.TypeName, refusal.Message);
         Assert.Equal(0, sink.Length);
+    }
+
+    /// <summary>The shares a row reads count the answers of rows after it, which a search in time order is not to know.</summary>
+    [Fact]
+    public async Task ARunSplitByTimeRefusesIt()
+    {
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => Train(Places(told: true), splitTime: "Size"));
+        Assert.Contains("'place'", refusal.Message);
+        Assert.Contains("split time 'Size'", refusal.Message);
     }
 
     [Fact]
