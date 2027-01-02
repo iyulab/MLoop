@@ -3,22 +3,30 @@ using Microsoft.ML.Data;
 
 namespace MLoop.Search.Validation;
 
+/// <summary>A <see cref="PositionColumnView{TColumn}"/> whose column is a number.</summary>
+internal class PositionValueView(IDataView source, string columnName, Func<int, float> valueAt)
+    : PositionColumnView<float>(source, columnName, NumberDataViewType.Single, (int row, ref float value) => value = valueAt(row));
+
+/// <summary>Writes the value of the row at <paramref name="row"/>; <paramref name="value"/> holds the last one written, whose buffers can be used again.</summary>
+public delegate void PositionGetter<TColumn>(int row, ref TColumn value);
+
 /// <summary>
-/// The source data with one more number column, whose value comes from the row's position — which is why the view never
-/// shuffles and gives one cursor.
+/// The source data with one more column, whose value comes from the row's position - which is why the view never shuffles and gives one cursor.
+/// The source is read whole: a view that leaves rows out goes over this one, not under it.
 /// </summary>
-internal class PositionValueView : IDataView
+public class PositionColumnView<TColumn> : IDataView
 {
     private readonly IDataView _source;
-    private readonly Func<int, float> _valueAt;
+    private readonly PositionGetter<TColumn> _valueAt;
 
-    public PositionValueView(IDataView source, string columnName, Func<int, float> valueAt)
+    public PositionColumnView(IDataView source, string columnName, DataViewType type, PositionGetter<TColumn> valueAt)
     {
+        ArgumentNullException.ThrowIfNull(source);
         _source = source;
         _valueAt = valueAt;
         var builder = new DataViewSchema.Builder();
         builder.AddColumns(source.Schema);
-        builder.AddColumn(columnName, NumberDataViewType.Single);
+        builder.AddColumn(columnName, type);
         Schema = builder.ToSchema();
     }
 
@@ -38,7 +46,7 @@ internal class PositionValueView : IDataView
     public DataViewRowCursor[] GetRowCursorSet(IEnumerable<DataViewSchema.Column> columnsNeeded, int n, Random? rand = null)
         => [GetRowCursor(columnsNeeded, rand)];
 
-    private sealed class Cursor(PositionValueView view, DataViewRowCursor source, bool valueActive) : DataViewRowCursor
+    private sealed class Cursor(PositionColumnView<TColumn> view, DataViewRowCursor source, bool valueActive) : DataViewRowCursor
     {
         public override DataViewSchema Schema => view.Schema;
         public override long Position => source.Position;
@@ -51,7 +59,7 @@ internal class PositionValueView : IDataView
         {
             if (column.Index != view._source.Schema.Count)
                 return source.GetGetter<TValue>(view._source.Schema[column.Index]);
-            ValueGetter<float> getter = (ref float value) => value = view._valueAt(checked((int)source.Position));
+            ValueGetter<TColumn> getter = (ref TColumn value) => view._valueAt(checked((int)source.Position), ref value);
             return (ValueGetter<TValue>)(Delegate)getter;
         }
 

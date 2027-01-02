@@ -27,7 +27,7 @@ public static class ValidateCommand
 
     private static readonly HashSet<string> ValidColumnTypes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "text", "categorical", "numeric", "ignore"
+        "text", "categorical", "numeric", "ignore", MLoop.Core.Training.AnswerShares.TypeName
     };
 
     public static Command Create()

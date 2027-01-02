@@ -326,9 +326,10 @@ public class GateLimit
 public class ColumnOverride
 {
     /// <summary>
-    /// Column type: "text", "categorical", "numeric", or "ignore".
+    /// Column type: "text", "categorical", "numeric", "answer-shares", or "ignore".
     /// - text: Treated as free-form text (TF-IDF featurization)
     /// - categorical: Treated as categorical (OneHotEncoding)
+    /// - answer-shares: Each value read as the share of each class among its training rows (classification; many-valued columns)
     /// - numeric: Treated as numeric feature
     /// - ignore: Excluded from features entirely
     /// </summary>

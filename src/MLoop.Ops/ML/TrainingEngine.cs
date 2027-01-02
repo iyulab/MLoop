@@ -1586,6 +1586,7 @@ public class TrainingEngine : ITrainingEngine
                     switch (normalizedType)
                     {
                         case "text":
+                        case MLoop.Core.Training.AnswerShares.TypeName:
                             dataType = SchemaDataTypes.Text;
                             if (purpose != "Label") purpose = "Feature";
                             break;

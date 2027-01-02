@@ -144,6 +144,12 @@ public static class OnnxExport
                 "This model cannot be exported to ONNX: the data does not have the columns the model reads — " + ex.Message, ex);
         }
 
+        // The lookups that read a column by its answers' shares are written to no graph, and the converter's own complaint names neither the column nor the cause.
+        if (input.Schema.Where(c => !c.IsHidden && c.Type is TextDataViewType && input.Schema.GetColumnOrNull(Training.AnswerShares.ColumnOf(c.Name)) is null
+                && scored.GetColumnOrNull(Training.AnswerShares.ColumnOf(c.Name)) is not null).Select(c => $"'{c.Name}'").ToList() is { Count: > 0 } byShares)
+            throw new OnnxExportException($"This model cannot be exported to ONNX: column {string.Join(", ", byShares)} is declared `type: {Training.AnswerShares.TypeName}`, which has no "
+                + "ONNX form. Declare it `type: categorical`, or `type: text` in a model trained portable (`portable: true`), and retrain.");
+
         var outputColumns = PredictionColumns
             .Where(name => scored.GetColumnOrNull(name) is { IsHidden: false })
             .ToArray();

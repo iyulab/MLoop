@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`type: answer-shares` reads a column of thousands of values by the answers each value had.** An address or a product code becomes the share of each class among its training rows and
+  how many those are, counted on every training row even when a large table is searched on a sample, and never with a row's own answer. Declared under `columns:` in `mloop.yaml`, for
+  binary and multiclass classification; such a model is not exported to ONNX. `PositionColumnView` in `MLoop.Search` is the view that adds such a column to the training rows.
 - **`predict`, `evaluate`, `POST /predict` and `POST /evaluate` say when a number lies far past every one the model was trained on.** A column that had 0 to 138 in training and was given
   3,600 was answered with nothing said, and a blend with a linear member answered several times the largest label. The warning names the column, the rows, the farthest value and the range of training, when a value is
   farther past it than it is wide. Answers do not change. `drift-profile.json` has `fileMin` and `fileMax` for a column whose ends the profile's 20,000 sampled rows missed.
