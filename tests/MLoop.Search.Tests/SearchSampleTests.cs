@@ -289,7 +289,9 @@ public sealed class SearchSampleTests
         {
             var request = Request(ml, TimeSpan.FromSeconds(0.5), sample: true, maxTrials: 3) with
             {
-                Candidates = candidates, BudgetWithBlend = TimeSpan.FromMinutes(1), Settings = new SearchSettings(Seed: seed),
+                Candidates = candidates,
+                BudgetWithBlend = TimeSpan.FromMinutes(1),
+                Settings = new SearchSettings(Seed: seed),
             };
             var result = new TrialRunner(request).Run(data, roles);
             Assert.Equal(sampled, result.Sampling is { Sampled: true });
