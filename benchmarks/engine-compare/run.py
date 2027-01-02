@@ -178,6 +178,8 @@ def feature_frames(train, test, target):
     import pandas as pd
     xtr, xte = train.drop(columns=[target]).copy(), test.drop(columns=[target]).copy()
     for c in xtr.columns:
+        if pd.api.types.is_datetime64_any_dtype(xtr[c]):
+            continue
         if not pd.api.types.is_numeric_dtype(xtr[c]) or pd.api.types.is_bool_dtype(xtr[c]):
             cats = pd.Categorical(xtr[c].astype(str)).categories
             xtr[c] = pd.Categorical(xtr[c].astype(str), categories=cats)
@@ -362,6 +364,21 @@ def run_ensemble(command, entry, work, budget, seed):
 def run_flaml(entry, train, test, budget, seed, estimators=None):
     from flaml import AutoML
     target, task = entry['target'], entry['task']
+    if 'dates' in entry:
+        # A date is given to FLAML as one: it reads the parts of a date column itself.
+        import pandas as pd
+        train, test = train.copy(), test.copy()
+        for c in entry['dates']:
+            if c not in train or pd.api.types.is_numeric_dtype(train[c]):
+                continue
+            both = pd.concat([train[c], test[c]]).astype('string')
+            read = pd.to_datetime(both, format='mixed', errors='coerce', utc=True)
+            if (read.isna() & both.notna()).any():
+                read = pd.to_datetime(both, format='mixed', dayfirst=True, errors='coerce', utc=True)
+            if read.isna().mean() > both.isna().mean() + .5:
+                read = pd.to_datetime(both.str[:19], errors='coerce', utc=True)
+            read = read.dt.tz_localize(None)
+            train[c], test[c] = read.iloc[:len(train)].to_numpy(), read.iloc[len(train):].to_numpy()
     xtr, xte = feature_frames(train, test, target)
     log_path = os.path.join(tempfile.mkdtemp(prefix='flaml-log-'), 'trials.log')
     options = dict(time_budget=budget, verbose=0, seed=seed, n_jobs=-1, log_file_name=log_path, log_type='all')

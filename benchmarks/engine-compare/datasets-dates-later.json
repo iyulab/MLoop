@@ -1,0 +1,385 @@
+[
+ {
+  "id": 42079,
+  "name": "house_sales-later",
+  "task": "regression",
+  "target": "price",
+  "openml_licence": "CC0 Public Domain",
+  "dates": [
+   "date"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "date",
+  "later_format": "%Y%m%dT%H%M%S"
+ },
+ {
+  "id": 42998,
+  "name": "metro_traffic-later",
+  "task": "regression",
+  "target": "traffic_volume",
+  "openml_licence": "Publicly available",
+  "dates": [
+   "date_time"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "date_time",
+  "later_format": null
+ },
+ {
+  "id": 43820,
+  "name": "avocado-later",
+  "task": "regression",
+  "target": "AveragePrice",
+  "openml_licence": "Database: Open Database, Contents:  Original Authors",
+  "dates": [
+   "Date"
+  ],
+  "drop": [
+   "Unnamed:_0"
+  ],
+  "rows": 30000,
+  "later": "Date",
+  "later_format": null
+ },
+ {
+  "id": 46315,
+  "name": "weather_au-later",
+  "task": "binary",
+  "target": "RainTomorrow",
+  "openml_licence": "Publicly available",
+  "dates": [
+   "Date"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "Date",
+  "later_format": null
+ },
+ {
+  "id": 42961,
+  "name": "parking-later",
+  "task": "regression",
+  "target": "Occupancy",
+  "openml_licence": "Publicly available",
+  "dates": [
+   "LastUpdated"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "LastUpdated",
+  "later_format": null
+ },
+ {
+  "id": 43383,
+  "name": "superstore-later",
+  "task": "regression",
+  "target": "Sales",
+  "openml_licence": "GPL 2",
+  "dates": [
+   "Order_Date",
+   "Ship_Date"
+  ],
+  "drop": [
+   "Row_ID",
+   "Order_ID",
+   "Customer_ID",
+   "Customer_Name",
+   "Product_ID",
+   "Product_Name"
+  ],
+  "rows": 30000,
+  "later": "Order_Date",
+  "later_format": "%d/%m/%Y"
+ },
+ {
+  "id": 42125,
+  "name": "employee_salaries-later",
+  "task": "regression",
+  "target": "current_annual_salary",
+  "openml_licence": "Public Domain (CC0)",
+  "dates": [
+   "date_first_hired"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "date_first_hired",
+  "later_format": "%m/%d/%Y"
+ },
+ {
+  "id": 46940,
+  "name": "marketing-later",
+  "task": "binary",
+  "target": "Response",
+  "openml_licence": "Public",
+  "dates": [
+   "Dt_Customer"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "Dt_Customer",
+  "later_format": null
+ },
+ {
+  "id": 46297,
+  "name": "seoul_bike-later",
+  "task": "regression",
+  "target": "13",
+  "openml_licence": "CC BY 4.0",
+  "dates": [
+   "0"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "0",
+  "later_format": null
+ },
+ {
+  "id": 47247,
+  "name": "basildon-later",
+  "task": "regression",
+  "target": "price_gbp",
+  "openml_licence": "CC BY",
+  "dates": [
+   "date"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "date",
+  "later_format": null
+ },
+ {
+  "id": 43606,
+  "name": "california-later",
+  "task": "binary",
+  "target": "Target",
+  "openml_licence": "CC0: Public Domain",
+  "dates": [
+   "Date"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "Date",
+  "later_format": "%m/%d/%Y"
+ },
+ {
+  "id": 43641,
+  "name": "violations-later",
+  "task": "binary",
+  "target": "violation_type",
+  "openml_licence": "CC0: Public Domain",
+  "dates": [
+   "date",
+   "time"
+  ],
+  "drop": [
+   "Unnamed:_0",
+   "location",
+   "description",
+   "model"
+  ],
+  "rows": 30000,
+  "later": "date",
+  "later_format": null
+ },
+ {
+  "id": 42876,
+  "name": "workers-later",
+  "task": "regression",
+  "target": "UltimateIncurredClaimCost",
+  "openml_licence": "CC0",
+  "dates": [
+   "DateTimeOfAccident",
+   "DateReported"
+  ],
+  "drop": [
+   "ClaimDescription"
+  ],
+  "rows": 30000,
+  "later": "DateTimeOfAccident",
+  "later_format": null
+ },
+ {
+  "id": 43734,
+  "name": "nashville-later",
+  "task": "regression",
+  "target": "Sale_Price",
+  "openml_licence": "CC0: Public Domain",
+  "dates": [
+   "Sale_Date"
+  ],
+  "drop": [
+   "Unnamed:_0",
+   "Unnamed:_0.1",
+   "Parcel_ID",
+   "Property_Address",
+   "Legal_Reference",
+   "Owner_Name",
+   "Address",
+   "image",
+   "Suite/_Condo___#"
+  ],
+  "rows": 30000,
+  "later": "Sale_Date",
+  "later_format": null
+ },
+ {
+  "id": 42897,
+  "name": "bias_correction-later",
+  "task": "regression",
+  "target": "Next_Tmax",
+  "openml_licence": "CC-BY",
+  "dates": [
+   "Date"
+  ],
+  "drop": [
+   "Next_Tmin"
+  ],
+  "rows": 30000,
+  "later": "Date",
+  "later_format": null
+ },
+ {
+  "id": 43746,
+  "name": "uber-later",
+  "task": "regression",
+  "target": "pickups",
+  "openml_licence": "CC0: Public Domain",
+  "dates": [
+   "pickup_dt"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "pickup_dt",
+  "later_format": null
+ },
+ {
+  "id": 43752,
+  "name": "gym-later",
+  "task": "regression",
+  "target": "number_people",
+  "openml_licence": "Database: Open Database, Contents: Database Contents",
+  "dates": [
+   "date"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "date",
+  "later_format": "gym"
+ },
+ {
+  "id": 43751,
+  "name": "solar-later",
+  "task": "regression",
+  "target": "Radiation",
+  "openml_licence": "Database: Open Database, Contents: Database Contents",
+  "dates": [
+   "Data",
+   "Time",
+   "TimeSunRise",
+   "TimeSunSet"
+  ],
+  "drop": [
+   "UNIXTime"
+  ],
+  "rows": 30000,
+  "later": "Data",
+  "later_format": null
+ },
+ {
+  "id": 46340,
+  "name": "french_load-later",
+  "task": "regression",
+  "target": "Load",
+  "openml_licence": "Public",
+  "dates": [
+   "date"
+  ],
+  "drop": [
+   "Unnamed: 0"
+  ],
+  "rows": 30000,
+  "later": "date",
+  "later_format": null
+ },
+ {
+  "id": 46263,
+  "name": "campsite-later",
+  "task": "regression",
+  "target": "uebernachtungen_anzahl",
+  "openml_licence": "CC-BY",
+  "dates": [
+   "date"
+  ],
+  "drop": [
+   "ankuenfte_anzahl",
+   "durchsch_aufenthaltsdauer_tage",
+   "ankuenfte_veraenderung_zum_vorjahreszeitraum_prozent",
+   "uebernachtungen_veraenderung_zum_vorjahreszeitraum_prozent"
+  ],
+  "rows": 30000,
+  "later": "date",
+  "later_format": null
+ },
+ {
+  "id": 43250,
+  "name": "garments-later",
+  "task": "regression",
+  "target": "actual_productivity",
+  "openml_licence": "Public",
+  "dates": [
+   "date"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "date",
+  "later_format": null
+ },
+ {
+  "id": 46369,
+  "name": "fraud-later",
+  "task": "binary",
+  "target": "is_fraud",
+  "openml_licence": "CC BY 4.0",
+  "dates": [
+   "trans_date_trans_time",
+   "dob"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "trans_date_trans_time",
+  "later_format": null
+ },
+ {
+  "id": 42143,
+  "name": "nfl-later",
+  "task": "binary",
+  "target": "result1",
+  "openml_licence": "CC0",
+  "dates": [
+   "date"
+  ],
+  "drop": [
+   "score1",
+   "score2"
+  ],
+  "rows": 30000,
+  "later": "date",
+  "later_format": null
+ },
+ {
+  "id": 47248,
+  "name": "essex-later",
+  "task": "regression",
+  "target": "price_gbp",
+  "openml_licence": "CC BY",
+  "dates": [
+   "date"
+  ],
+  "drop": [],
+  "rows": 30000,
+  "later": "date",
+  "later_format": null
+ }
+]
