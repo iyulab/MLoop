@@ -108,7 +108,9 @@ public sealed class TrainEnsembleTests : IDisposable
     {
         var definition = new ModelDefinition
         {
-            Task = "binary-classification", Label = "y", Portable = true,
+            Task = "binary-classification",
+            Label = "y",
+            Portable = true,
             Columns = new() { ["place"] = new ColumnOverride { Type = "answer-shares" }, ["size"] = new ColumnOverride { Type = "numeric" } },
         };
 

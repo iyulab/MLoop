@@ -120,8 +120,16 @@ public class AnswerSharesTests
         var data = ml.Transforms.DropColumns("Lot", "Times").Fit(all).Transform(all);
         var trained = await new TrainingRunner(ml, new Provider(ml, data)).RunAsync(new TrainingConfig
         {
-            ModelName = "p", DataFile = "synthetic", LabelColumn = "Kind", Task = task, TimeLimitSeconds = 120, MaxTrials = blend ? 8 : 4, Metric = "auto",
-            ColumnOverrides = new() { ["place"] = AnswerShares.TypeName }, RefitFull = refit, Ensemble = blend,
+            ModelName = "p",
+            DataFile = "synthetic",
+            LabelColumn = "Kind",
+            Task = task,
+            TimeLimitSeconds = 120,
+            MaxTrials = blend ? 8 : 4,
+            Metric = "auto",
+            ColumnOverrides = new() { ["place"] = AnswerShares.TypeName },
+            RefitFull = refit,
+            Ensemble = blend,
         });
         return (trained, ml, data);
     }
